@@ -1,0 +1,92 @@
+[
+ {
+  "name": "bound",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Tag {\n  n: Int\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.n}\")\n  }\n}\n\nfunc make(k: Int, console: Shared[Console]) fn(Int) Int {\n  let t = Tag(n: k, console: console.retain())\n  return fn[move t](n: Int) Int => Int.wrappingAdd(n, t.n)\n}\n\nclass Desk {\n  steps: List[fn(Int) Int]\n\n  func first(self) Int {\n    if 0 < self.steps.count() {\n      let f = self.steps[0]\n      return f(1)\n    }\n    return 0\n  }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let gs: List[fn(Int) Int] = List.of(make(10, console), make(20, console))\n  if 0 < gs.count() {\n    let f = gs[0]\n    console.print(\"${f(1)}\")\n  }\n  console.print(\"between\")\n  if 0 < gs.count() {\n    let f = gs[0]\n    console.print(\"${f(1)}\")\n  }\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "11",
+   "between",
+   "11",
+   "end",
+   "drop 10",
+   "drop 20"
+  ]
+ },
+ {
+  "name": "annotated",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Tag {\n  n: Int\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.n}\")\n  }\n}\n\nfunc make(k: Int, console: Shared[Console]) fn(Int) Int {\n  let t = Tag(n: k, console: console.retain())\n  return fn[move t](n: Int) Int => Int.wrappingAdd(n, t.n)\n}\n\nclass Desk {\n  steps: List[fn(Int) Int]\n\n  func first(self) Int {\n    if 0 < self.steps.count() {\n      let f = self.steps[0]\n      return f(1)\n    }\n    return 0\n  }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let gs: List[fn(Int) Int] = List.of(make(10, console), make(20, console))\n  if 1 < gs.count() {\n    let f = (gs[0])\n    let h: fn(Int) Int = gs[1]\n    console.print(\"${f(1)} ${h(1)}\")\n  }\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "11 21",
+   "end",
+   "drop 10",
+   "drop 20"
+  ]
+ },
+ {
+  "name": "rebound",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Tag {\n  n: Int\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.n}\")\n  }\n}\n\nfunc make(k: Int, console: Shared[Console]) fn(Int) Int {\n  let t = Tag(n: k, console: console.retain())\n  return fn[move t](n: Int) Int => Int.wrappingAdd(n, t.n)\n}\n\nclass Desk {\n  steps: List[fn(Int) Int]\n\n  func first(self) Int {\n    if 0 < self.steps.count() {\n      let f = self.steps[0]\n      return f(1)\n    }\n    return 0\n  }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let gs: List[fn(Int) Int] = List.of(make(10, console), make(20, console))\n  if 1 < gs.count() {\n    let mut f = gs[0]\n    console.print(\"${f(1)}\")\n    f = gs[1]\n    console.print(\"${f(1)}\")\n  }\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "11",
+   "21",
+   "end",
+   "drop 10",
+   "drop 20"
+  ]
+ },
+ {
+  "name": "rebound_from_own",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Tag {\n  n: Int\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.n}\")\n  }\n}\n\nfunc make(k: Int, console: Shared[Console]) fn(Int) Int {\n  let t = Tag(n: k, console: console.retain())\n  return fn[move t](n: Int) Int => Int.wrappingAdd(n, t.n)\n}\n\nclass Desk {\n  steps: List[fn(Int) Int]\n\n  func first(self) Int {\n    if 0 < self.steps.count() {\n      let f = self.steps[0]\n      return f(1)\n    }\n    return 0\n  }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let gs: List[fn(Int) Int] = List.of(make(10, console), make(20, console))\n  if 1 < gs.count() {\n    let mut f = make(30, console)\n    f = gs[1]\n    console.print(\"${f(1)}\")\n  }\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop 30",
+   "21",
+   "end",
+   "drop 10",
+   "drop 20"
+  ]
+ },
+ {
+  "name": "branch",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Tag {\n  n: Int\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.n}\")\n  }\n}\n\nfunc make(k: Int, console: Shared[Console]) fn(Int) Int {\n  let t = Tag(n: k, console: console.retain())\n  return fn[move t](n: Int) Int => Int.wrappingAdd(n, t.n)\n}\n\nclass Desk {\n  steps: List[fn(Int) Int]\n\n  func first(self) Int {\n    if 0 < self.steps.count() {\n      let f = self.steps[0]\n      return f(1)\n    }\n    return 0\n  }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let gs: List[fn(Int) Int] = List.of(make(10, console), make(20, console))\n  if 1 < gs.count() {\n    let f = if gs.count() > 5 { give gs[0] } else { give gs[1] }\n    console.print(\"${f(1)}\")\n    let own = if gs.count() > 5 { give gs[0] } else { give make(30, console) }\n    console.print(\"${own(1)}\")\n  }\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "21",
+   "31",
+   "drop 30",
+   "end",
+   "drop 10",
+   "drop 20"
+  ]
+ },
+ {
+  "name": "field",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Tag {\n  n: Int\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.n}\")\n  }\n}\n\nfunc make(k: Int, console: Shared[Console]) fn(Int) Int {\n  let t = Tag(n: k, console: console.retain())\n  return fn[move t](n: Int) Int => Int.wrappingAdd(n, t.n)\n}\n\nclass Desk {\n  steps: List[fn(Int) Int]\n\n  func first(self) Int {\n    if 0 < self.steps.count() {\n      let f = self.steps[0]\n      return f(1)\n    }\n    return 0\n  }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let d = Desk(steps: List.of(make(10, console)))\n  console.print(\"${d.first()} ${d.first()}\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "11 11",
+   "end",
+   "drop 10"
+  ]
+ },
+ {
+  "name": "loop_index",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Tag {\n  n: Int\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.n}\")\n  }\n}\n\nfunc make(k: Int, console: Shared[Console]) fn(Int) Int {\n  let t = Tag(n: k, console: console.retain())\n  return fn[move t](n: Int) Int => Int.wrappingAdd(n, t.n)\n}\n\nclass Desk {\n  steps: List[fn(Int) Int]\n\n  func first(self) Int {\n    if 0 < self.steps.count() {\n      let f = self.steps[0]\n      return f(1)\n    }\n    return 0\n  }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let gs: List[fn(Int) Int] = List.of(make(10, console), make(20, console))\n  for i in 0..<gs.count() {\n    let f = gs[i]\n    console.print(\"${f(1)}\")\n  }\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "11",
+   "21",
+   "end",
+   "drop 10",
+   "drop 20"
+  ]
+ }
+]

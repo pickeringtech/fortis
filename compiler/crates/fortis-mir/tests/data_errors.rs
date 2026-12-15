@@ -7,8 +7,15 @@ fn kit_error_metadata_is_linkable() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let library = LibIndex::load(&root);
         let program = fortis_mir::build_library_module(&root, "data", &library).unwrap();
-        assert_eq!(program.types.len(), 5);
-        assert!(program.functions.is_empty());
+        // the five failures, and the five classes of sqlite blocks with their members (Platform 5.1; X-1406)
+        let mut classes: Vec<&str> = program.types.iter().filter(|t| !matches!(t.kind, TypeKind::Error { .. })).map(|t| t.name.as_str()).collect();
+        classes.sort();
+        assert_eq!(classes, ["Change", "ChangeReturning", "Query", "RawChange", "RawQuery"]);
+        assert_eq!(program.types.len(), 10);
+        let functions: Vec<&str> = program.functions.iter().map(|f| f.name.as_str()).collect();
+        let helpers = ["decodeRows", "decodeFirst", "counted"];
+        assert!(functions.iter().all(|f| classes.iter().any(|c| f.contains(&format!("method {c}."))) || helpers.iter().any(|h| f.ends_with(&format!("function {h}")))), "{functions:?}");
+        assert_eq!(functions.len(), 11);
         for (name, suffix) in [("Busy", "busy"), ("Conflict", "conflict"), ("Unavailable", "unavailable"), ("BadRow", "bad_row"), ("MigrationMismatch", "migration_mismatch")] {
             let ty = program.types.iter().find(|t| t.name == name).unwrap();
             assert_eq!(ty.module, "fortis.data");

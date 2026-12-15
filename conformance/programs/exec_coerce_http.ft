@@ -1,0 +1,155 @@
+// execute: 201 "tea x 2"|422 orders.unknown_item order|422 orders.too_many order|409 orders.too_many gift|422 codec.invalid order|500 orders.unknown_item -|200 "1 of tea"|200 "4 of tea"|422 refinement.out_of_range limit|200 "coffee"|422 orders.unknown_item sku|200 "[tea]"|201 "later tea"|422 orders.unknown_item order
+// requires: runtime
+// covers: PLAT-04-08, LANG-08-05
+// Platform 4.1 (X-1413): a coerced handler parameter is decoded as its accepted type, the coercion's parameter type,
+// from the body, the query or the path, then coerced before the handler runs. A coercion's failure is a binding
+// failure: 422 with its code and the parameter, or the status `failures:` maps it to; the handler's own failure is
+// still the handler's. The body type need not be Decodable; a coercion may take its argument `owned` or lend it.
+import fortis.host { Console, Network }
+import fortis.http.client { Header, Response }
+import fortis.http.server { PublicApi, get, operations, post }
+import fortis.text { Text }
+
+const maxQuantity = 20
+
+export error UnknownItem {
+  code: "orders.unknown_item"
+}
+
+export error TooMany {
+  code: "orders.too_many"
+}
+
+export enum Item {
+  Tea
+  Coffee
+}
+
+pure func itemName(item: Item) String => match item {
+  Tea => "tea"
+  Coffee => "coffee"
+}
+
+pure func itemOf(sku: StringView) Item? {
+  if sku == "TEA-01" {
+    return Item.Tea
+  }
+  if sku == "COF-01" {
+    return Item.Coffee
+  }
+  return null
+}
+
+// The body of `POST /orders` as clients send it.
+export class OrderForm derive Codec {
+  export sku: String<scalars: 1..40>
+  export quantity: Int<1..1000>
+}
+
+// An order as the shop works with it, which no request decodes.
+export class OrderRequest {
+  export item: Item
+  export quantity: Int<1..maxQuantity>
+}
+
+// An order request from the form: the SKU names an item, the quantity fits one order.
+export try coercion func orderRequest(form: OrderForm) OrderRequest {
+  let item = itemOf(form.sku) or fail UnknownItem()
+  if form.quantity > maxQuantity {
+    fail TooMany()
+  }
+  return OrderRequest(item, quantity: form.quantity)
+}
+
+// A gift from the form it consumes.
+export try coercion func giftOf(form: owned OrderForm) OrderRequest {
+  if form.quantity > 1 {
+    fail TooMany()
+  }
+  return OrderRequest(item: itemOf(form.sku) or fail UnknownItem(), quantity: 1)
+}
+
+export coercion func searchLimit(n: Int<1..10>?) Int<1..10> => n ?? 1
+
+export coercion func lowerName(name: String<scalars: 1..20>) String => Text.lower(name)
+
+export try coercion func skuItem(sku: String<scalars: 1..40>) Item => itemOf(sku) or fail UnknownItem()
+
+// A word without the white space around it, lent from the text the request carried.
+export coercion func trimmed(text: String) StringView from text => text.trim()
+
+export class Shop {
+  @post("/orders", status: 201)
+  export PublicApi try func place(self, order: OrderRequest coerced by orderRequest) String {
+    return "${itemName(order.item)} x ${order.quantity}"
+  }
+
+  @post("/gifts", status: 201, failures: { TooMany: 409 })
+  export PublicApi try func gift(self, gift: OrderRequest coerced by giftOf) String => "gift ${itemName(gift.item)}"
+
+  // the handler's own failure, unmapped: 500, as before
+  @post("/refused")
+  export PublicApi try func refused(self, order: OrderRequest coerced by orderRequest) String {
+    fail UnknownItem()
+  }
+
+  @get("/search")
+  export PublicApi func search(self, name: String coerced by lowerName, limit: Int<1..10> coerced by searchLimit) String {
+    return "${limit} of ${name}"
+  }
+
+  @get("/items/{sku}")
+  export PublicApi try func item(self, sku: Item coerced by skuItem) String => itemName(sku)
+
+  @get("/echo")
+  export PublicApi func echo(self, word: StringView coerced by trimmed) String => "[${word}]"
+
+  @post("/later", status: 201)
+  export PublicApi async try func later(self, order: OrderRequest coerced by orderRequest) String => "later ${itemName(order.item)}"
+}
+
+application Orders {
+  state: Shop
+  routes: [Shop.place, Shop.gift, Shop.refused, Shop.search, Shop.item, Shop.echo, Shop.later, operations]
+}
+
+error NoMember {
+  code: "test.no_member"
+}
+
+// The text member `name` of a problem's JSON.
+try func member(body: StringView, name: StringView) String {
+  let (_, rest) = body.splitOnce("\"${name}\":\"") or fail NoMember()
+  let (value, _) = rest.splitOnce("\"") or fail NoMember()
+  return move value
+}
+
+// A response as one line: a success's status and body, a problem's status, code and parameter.
+try func shown(r: Response) String {
+  if r.status < 400 {
+    return "${r.status} ${r.body}"
+  }
+  let code = member(r.body, "code") or fail
+  let parameter = if r.body.contains("\"parameter\":") { give member(r.body, "parameter") or fail } else { give "-" }
+  return "${r.status} ${code} ${parameter}"
+}
+
+try func main(network: Network, console: Console) {
+  let server = Orders.start(network, state: Shop()) or fail
+  let client = server.client()
+  let json = List.of(Header.of("Content-Type", "application/json"))
+  console.print(shown(client.send("POST", "/orders", json, "{\"sku\":\"TEA-01\",\"quantity\":2}") or fail) or fail)
+  console.print(shown(client.send("POST", "/orders", json, "{\"sku\":\"XYZ-99\",\"quantity\":2}") or fail) or fail)
+  console.print(shown(client.send("POST", "/orders", json, "{\"sku\":\"TEA-01\",\"quantity\":50}") or fail) or fail)
+  console.print(shown(client.send("POST", "/gifts", json, "{\"sku\":\"TEA-01\",\"quantity\":3}") or fail) or fail)
+  console.print(shown(client.send("POST", "/orders", json, "{\"sku\":\"TEA-01\"}") or fail) or fail)
+  console.print(shown(client.send("POST", "/refused", json, "{\"sku\":\"TEA-01\",\"quantity\":1}") or fail) or fail)
+  console.print(shown(client.get("/search?name=TEA") or fail) or fail)
+  console.print(shown(client.get("/search?name=TEA&limit=4") or fail) or fail)
+  console.print(shown(client.get("/search?name=TEA&limit=50") or fail) or fail)
+  console.print(shown(client.get("/items/COF-01") or fail) or fail)
+  console.print(shown(client.get("/items/NOPE") or fail) or fail)
+  console.print(shown(client.get("/echo?word=%20tea%20") or fail) or fail)
+  console.print(shown(client.send("POST", "/later", json, "{\"sku\":\"TEA-01\",\"quantity\":1}") or fail) or fail)
+  console.print(shown(client.send("POST", "/later", json, "{\"sku\":\"XYZ-99\",\"quantity\":1}") or fail) or fail)
+}

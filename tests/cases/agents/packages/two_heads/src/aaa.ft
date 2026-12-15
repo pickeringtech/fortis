@@ -1,0 +1,11 @@
+import fortis.http.server { PublicApi, get }
+
+export class EarlyState {
+  @get("/early")
+  export PublicApi func home(self) Int => 1
+}
+
+export application Early {
+  state: EarlyState
+  routes: [EarlyState.home]
+}

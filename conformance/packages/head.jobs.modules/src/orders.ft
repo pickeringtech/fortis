@@ -1,0 +1,28 @@
+// The state, its route and its jobs, in a module of their own; the head that lists them is the entry module's
+// (Platform 2.3, 5.5; X-1410), as a head lists another module's routes (D-1056).
+import fortis.http.server { PublicApi, post }
+import fortis.jobs { Queue, TaskContext, job, schedule }
+
+export class Receipt derive Codec {
+  export order: Int<1..>
+}
+
+export class Book {
+  export count: Int
+
+  @post("/orders", status: 201)
+  export PublicApi try func place(self, receipts: Queue[Receipt], order: Int<1..>) Int {
+    receipts.enqueue(Receipt(order: order)) or fail
+    return order
+  }
+
+  @job(retry: { attempts: 3, backoff: 2s })
+  export func send(self, receipt: Receipt, run: TaskContext) {
+    run.log.info("sent")
+  }
+}
+
+@schedule(every: 1h)
+export try func hourly(receipts: Queue[Receipt]) {
+  receipts.enqueue(Receipt(order: 1)) or fail
+}

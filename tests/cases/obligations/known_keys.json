@@ -1,0 +1,272 @@
+[
+  {
+    "name": "map_of_literal_twice",
+    "input": {
+      "source": "func f() Map[Int, Int] => Map.of((1, 1), (2, 2), (1, 3))"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ]
+    }
+  },
+  {
+    "name": "map_of_text_and_const_twice",
+    "input": {
+      "source": "const gbp = \"GBP\"\nfunc f() Map[String, Int] => Map.of((gbp, 1), (\"GBP\", 2))"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ]
+    }
+  },
+  {
+    "name": "ordered_of_spellings_twice",
+    "input": {
+      "source": "func f() OrderedMap[Int, Int] => OrderedMap.of((0x10, 1), (16, 2))"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ]
+    }
+  },
+  {
+    "name": "map_of_negative_twice",
+    "input": {
+      "source": "func f() Map[Int, Bool] => Map.of((-1, true), (-1, false))"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ]
+    }
+  },
+  {
+    "name": "map_of_bool_twice",
+    "input": {
+      "source": "func f() Map[Bool, Int] => Map.of((true, 1), (false, 2), (true, 3))"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ]
+    }
+  },
+  {
+    "name": "map_of_variant_twice",
+    "input": {
+      "source": "enum Status derive Hashable, Equatable {\n Active\n Closed\n}\nfunc f() Map[Status, Int] => Map.of((Status.Active, 1), (Status.Closed, 2), (Status.Active, 3))"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ]
+    }
+  },
+  {
+    "name": "map_of_linear_computed_key",
+    "input": {
+      "source": "func f(k: Int) Map[Int, Outcome[Int]] => Map.of((1, Outcome.success(1)), (k, Outcome.success(2)))"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "map_of_linear_entry_not_written",
+    "input": {
+      "source": "func f(entry: owned (Int, Outcome[Int])) Map[Int, Outcome[Int]] => Map.of(move entry)"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "ordered_of_linear_twice",
+    "input": {
+      "source": "func f() OrderedMap[Int, Outcome[Int]] => OrderedMap.of((1, Outcome.success(1)), (1, Outcome.success(2)))"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ]
+    }
+  },
+  {
+    "name": "map_of_escaped_text_is_computed",
+    "input": {
+      "source": "func f() Map[String, Outcome[Int]] => Map.of((\"a\\u{62}\", Outcome.success(1)))"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "map_of_linear_known_keys_accepted",
+    "input": {
+      "source": "const two = 2\nenum Status derive Hashable, Equatable, Comparable {\n Active\n Closed\n}\nfunc f() Map[Int, Outcome[Int]] => Map.of((1, Outcome.success(1)), (two, Outcome.success(2)), (-3, Outcome.success(3)))\nfunc g() OrderedMap[Status, Outcome[Int]] => OrderedMap.of((Status.Active, Outcome.success(1)), (Status.Closed, Outcome.success(2)))"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "map_of_computed_keys_accepted",
+    "input": {
+      "source": "func f(a: Int, b: Int) Map[Int, String] => Map.of((a, \"x\"), (b, \"y\"), (a, \"z\"))"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "map_of_distinct_spellings_accepted",
+    "input": {
+      "source": "func f() Map[String, Int] => Map.of((\"a\", 1), (\"A\", 2), (\"a \", 3))"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "set_of_item_twice",
+    "input": {
+      "source": "func f() Set[Int] => Set.of(1, 2, 0x1)"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ]
+    }
+  },
+  {
+    "name": "set_of_linear_member",
+    "input": {
+      "source": "class Lease implements Equatable, Hashable {\n export id: Int\n token: Must\n export pure func equals(self, other: Lease) Bool => self.id == other.id\n export pure func hash(self, into: editable Hasher) {\n }\n}\nfunc f(a: owned Lease) Set[Lease] => Set.of(move a)"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "set_of_computed_items_accepted",
+    "input": {
+      "source": "func f(a: Int, b: Int) Set[Int] => Set.of(a, b, a, 3)"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "map_of_bare_variant_twice",
+    "input": {
+      "source": "enum Status derive Hashable, Equatable, Comparable {\n Active\n Closed\n}\nfunc f() Map[Status, Int] => Map.of((Active, 1), (Closed, 2), (Status.Active, 3))"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ]
+    }
+  },
+  {
+    "name": "set_of_bare_variant_twice",
+    "input": {
+      "source": "enum Status derive Hashable, Equatable, Comparable {\n Active\n Closed\n}\nfunc f() Set[Status] => Set.of(Active, Closed, Active)"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ]
+    }
+  },
+  {
+    "name": "map_of_linear_bare_variants_accepted",
+    "input": {
+      "source": "enum Status derive Hashable, Equatable, Comparable {\n Active\n Closed\n}\nfunc f() OrderedMap[Status, Outcome[Int]] => OrderedMap.of((Active, Outcome.success(1)), (Closed, Outcome.success(2)))"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "map_literal_twice",
+    "input": {
+      "source": "func f() Map[Int, Int] => [1: 1, 2: 2, 1: 3]"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ]
+    }
+  },
+  {
+    "name": "map_literal_bare_variant_twice",
+    "input": {
+      "source": "enum Side derive Hashable, Equatable {\n  Buy\n  Sell\n}\nfunc f() Map[Side, Int] => [Buy: 1, Sell: 2, Side.Buy: 3]"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ]
+    }
+  },
+  {
+    "name": "map_literal_linear_computed_key",
+    "input": {
+      "source": "error Bad {\n  code: \"probe.bad\"\n}\ntry func failer() Int {\n  fail Bad()\n}\nfunc f(id: Int) Map[Int, Outcome[Int]] => [1: failer(), id: failer()]"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "map_literal_linear_known_keys_accepted",
+    "input": {
+      "source": "error Bad {\n  code: \"probe.bad\"\n}\ntry func failer() Int {\n  fail Bad()\n}\nfunc f() Map[Int, Outcome[Int]] => [1: failer(), 2: failer()]"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "map_literal_computed_keys_accepted",
+    "input": {
+      "source": "func f(a: Int, b: Int) Map[Int, Int] => [a: 1, b: 2]"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "constant_map_literal_twice",
+    "input": {
+      "source": "const m: Map[String, Int] = [\"GBP\": 2, \"GBP\": 3]"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ]
+    }
+  },
+  {
+    "name": "constant_map_literal_accepted",
+    "input": {
+      "source": "const m: Map[String, Int] = [\"GBP\": 2, \"JPY\": 0]"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

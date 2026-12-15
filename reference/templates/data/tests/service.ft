@@ -1,0 +1,56 @@
+// Each test opens a database of its own in a folder of its own, and starts the service on a port of its own.
+import fortis.data { Database }
+import fortis.host { FileSystem, Network, Path }
+import starter.notes { openDatabase }
+import starter.service { Notes, NotesService }
+
+// A test's folder starts empty, so it writes the migration there, as migrations/0001_notes_by_text.sql holds it.
+try func notes(files: FileSystem) Database {
+  files.writeAll(Path.parse("0001_notes_by_text.sql") or fail, "CREATE UNIQUE INDEX notes_by_text ON notes (text);\n") or fail
+  return openDatabase(files, "notes.db", ".") or fail
+}
+
+test "a note is added, kept and read back" (network: Network, files: FileSystem) {
+  let server = NotesService.start(network, state: Notes.create(notes(files)))
+  let client = server.client()
+
+  let added = client.post("/notes", json: "{\"text\":\"Buy milk\"}")
+  expect added.status == 201
+  expect added.body == "{\"id\":1,\"text\":\"Buy milk\"}"
+
+  expect client.get("/notes/1").body == added.body
+}
+
+test "the migration keeps one of each note" (network: Network, files: FileSystem) {
+  let server = NotesService.start(network, state: Notes.create(notes(files)))
+  let client = server.client()
+
+  expect client.post("/notes", json: "{\"text\":\"Buy milk\"}").status == 201
+  expect client.post("/notes", json: "{\"text\":\"Buy milk\"}").status == 409
+}
+
+test "a migration is applied once" (files: FileSystem) {
+  let database = notes(files)
+
+  expect database.migrate(files, ".") == 0
+}
+
+test "a note that does not exist is a 404" (network: Network, files: FileSystem) {
+  let server = NotesService.start(network, state: Notes.create(notes(files)))
+
+  let missing = server.client().get("/notes/7")
+  expect missing.status == 404
+  expect missing.body.contains("\"code\":\"notes.no_such_note\"")
+}
+
+test "a note with no text is refused" (network: Network, files: FileSystem) {
+  let server = NotesService.start(network, state: Notes.create(notes(files)))
+
+  expect server.client().post("/notes", json: "{\"text\":\"\"}").status == 422
+}
+
+test "the service is ready while its database is" (network: Network, files: FileSystem) {
+  let server = NotesService.start(network, state: Notes.create(notes(files)))
+
+  expect server.client().get("/ready").status == 200
+}

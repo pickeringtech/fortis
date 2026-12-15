@@ -209,10 +209,10 @@ pub fn libraries(messages: &str) -> Vec<PathBuf> {
 
 /// The cargo command `fortisc native` ran before D-2265, which builds the program itself.
 pub fn legacy(dir: &Path, target: &Path) -> Command {
-    let mut c = Command::new("cargo");
+    let mut c = fortis_names::toolchain::rust_tool("cargo", dir);
     // progress redraws and color (`CARGO_TERM_PROGRESS_WHEN`, `CARGO_TERM_COLOR` in a parent environment) are not part
     // of the diagnostic; an explicit never wins over the parent's config
-    c.args(["build", "--color", "never", "--release", "--offline", "--quiet"]).current_dir(dir).env("CARGO_TARGET_DIR", target).env("CARGO_TERM_PROGRESS_WHEN", "never").env("CARGO_TERM_COLOR", "never");
+    c.args(["build", "--color", "never", "--release", "--offline", "--quiet"]).env("CARGO_TARGET_DIR", target).env("CARGO_TERM_PROGRESS_WHEN", "never").env("CARGO_TERM_COLOR", "never");
     c
 }
 
@@ -233,14 +233,18 @@ pub fn build(dir: &Path, target: &Path, crate_name: &str) -> std::io::Result<Out
     let _ = std::fs::remove_file(&plan_file);
     let args = plan.args_into(&out);
     let compiled = plan.output(&out, crate_name);
-    let source = std::fs::read(dir.join("src").join("main.rs")).unwrap_or_default();
+    let mut source = std::fs::read(dir.join("src").join("main.rs")).unwrap_or_default();
+    // the files the program serves are a part of its source (X-1366)
+    if let Ok(files) = std::fs::read(dir.join("src").join("files.bin")) {
+        source.extend_from_slice(fortis_names::sha256::sha256(&files).as_bytes());
+    }
     let want = stamp(&plan, &args, &source, &libraries(&String::from_utf8_lossy(&planned.stdout)));
     let stamp_file = out.join("stamp");
     let kept = want.as_ref().is_some_and(|w| compiled.exists() && std::fs::read_to_string(&stamp_file).is_ok_and(|s| s.trim() == w));
     if !kept {
         let _ = std::fs::remove_file(&stamp_file);
         let _ = std::fs::remove_file(&compiled);
-        let ran = Command::new(&plan.rustc).args(&args).current_dir(&plan.cwd).env_clear().envs(plan.replayed_env().map(|(k, v)| (k, v))).output()?;
+        let ran = fortis_names::toolchain::rust_tool(&plan.rustc, &plan.cwd).args(&args).env_clear().envs(plan.replayed_env().map(|(k, v)| (k, v))).output()?;
         if !ran.status.success() || !compiled.exists() {
             // the diagnostic as cargo gives it
             return legacy(dir, target).output();

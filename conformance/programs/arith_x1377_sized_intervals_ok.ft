@@ -1,0 +1,23 @@
+// accept
+// covers: LANG-06-04
+// 6.3, 6.4 (X-1377): the success value of a sized type's checked operation, called by name or written as the operator
+// under a handler, has the operation's interval clipped to the type's range, as `Int`'s has; a literal argument
+// within the type's range is its value. The wrapping and saturating operations are total and have the declared type.
+try func sums(a: Int8<0..10>, b: Int8<0..10>, big: Int8, x: UInt32, y: UInt32, n: UInt16<0..100>) Int8<0..20> {
+  let named: Int8<0..20> = Int8.add(a, b) or fail
+  let literal: Int8<1..11> = Int8.add(a, 1) or fail
+  let product: UInt16<0..10000> = n * n
+  let square: Int8 = big * big or fail
+  let shifted: UInt32 = UInt32.shiftLeft(x, y) or fail
+  let total: UInt32 = UInt32.wrappingAdd(x, y)
+  let capped: UInt32 = UInt32.saturatingMul(x, y)
+  let other: UInt = UInt.saturatingSub(0, 1)
+  discard literal
+  discard product
+  discard square
+  discard shifted
+  discard total
+  discard capped
+  discard other
+  return named
+}

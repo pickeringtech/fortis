@@ -1,0 +1,78 @@
+// execute: door closed door closed door closed door open door closed|door closed|door open|door closed|door open|door closed|door closed|door open|door closed|door open|1 2 2|door closed door closed door closed door closed|door closed
+// requires: runtime
+// covers: LANG-04-08
+// Two enums of one file declare `Closed` and `Open`: each bare variant is the enum of the type it is expected at (9.7), as a
+// constant, a default, an assignment, an argument, a list's element or a map's key. The interpreter kept no enum for one that
+// reached no declared type of its own, and stopped at the next method call (D-2292).
+import fortis.host { Console }
+
+enum Door derive Equatable, Hashable {
+  Closed
+  Open
+
+  const usual: Door = Closed
+  const pair: List[Door] = List.of(Closed, Open)
+
+  func label(self) String => match self {
+    Closed => "door closed"
+    Open => "door open"
+  }
+}
+
+enum Shop derive Equatable, Hashable {
+  Open
+  Closed
+
+  func label(self) String => match self {
+    Open => "shop open"
+    Closed => "shop closed"
+  }
+}
+
+const front: Door = Closed
+const maybe: Door? = Door.Closed
+const many: List[Door] = List.of(Closed, Open)
+
+class Room {
+  door: Door = Closed
+
+  const first: Door = Open
+}
+
+func byDefault(d: Door = Closed) String => d.label()
+
+func show(d: Door) String => d.label()
+
+func pick(n: Int) Door => if n > 0 { give Closed } else { give Open }
+
+func either(d: Door?) Door => d ?? Closed
+
+func main(console: Console) {
+  console.print("${Door.usual.label()} ${front.label()} ${Room().door.label()} ${Room.first.label()} ${byDefault()}")
+  for d in Door.pair {
+    console.print(d.label())
+  }
+  for d in many {
+    console.print(d.label())
+  }
+  console.print((maybe ?? Door.Open).label())
+  let mut d: Door = Open
+  d = Closed
+  console.print(d.label())
+  let mut room = Room()
+  room.door = Open
+  console.print(room.door.label())
+  let mut xs: List[Door] = List.default()
+  xs.push(Closed)
+  xs.push(Open)
+  for x in xs {
+    console.print(x.label())
+  }
+  let mut m: Map[Door, Int] = Map.default()
+  m.set(Closed, 1)
+  m.set(Door.Open, 2)
+  console.print("${m.get(Door.Closed) ?? 0} ${m.get(Open) ?? 0} ${m.count()}")
+  console.print("${show(pick(1))} ${show(either(null))} ${pick(1).label()} ${either(null).label()}")
+  let f: fn(Door) String = fn(x: Door) String => x.label()
+  console.print(f(Closed))
+}

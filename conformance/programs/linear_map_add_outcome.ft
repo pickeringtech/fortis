@@ -1,0 +1,43 @@
+// execute: tracked 1|1 again: collection.duplicate_key|2 again: collection.duplicate_key|1 failed probe.bad|2 2
+// reports: runtime-failure:code=collection.duplicate_key,cause=['probe.bad']|runtime-failure:code=collection.duplicate_key,cause=[]
+// requires: runtime
+// covers: LANG-10-02, LANG-10-06
+// X-1160 (X-1400): a map's `add` at an `Outcome[T]` whose `T` is not linear. On `collection.duplicate_key` a failure
+// the outcome holds is handed on as the cause of the new failure, and a success's value is destroyed; the map keeps
+// the result it had.
+import fortis.host { Console }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int {
+  fail Bad()
+}
+try func track(pending: editable Map[Int, Outcome[Int]], id: Int, result: owned Outcome[Int]) {
+  pending.add(id, move result) or fail
+}
+recovers func main(console: Console) {
+  let mut pending: Map[Int, Outcome[Int]] = Map.default()
+  track(editable pending, 1, failer()) or recover Void
+  track(editable pending, 2, Outcome.success(2)) or recover Void
+  console.print("tracked 1")
+  track(editable pending, 1, failer()) catch e {
+    console.print("1 again: ${e.code}")
+    report e
+    recover Void
+  }
+  track(editable pending, 2, Outcome.success(20)) catch e {
+    console.print("2 again: ${e.code}")
+    report e
+    recover Void
+  }
+  for entry in move pending {
+    let (id, result) = move entry
+    let n = result catch e {
+      console.print("${id} failed ${e.code}")
+      recover -1
+    }
+    if n >= 0 {
+      console.print("${id} ${n}")
+    }
+  }
+}

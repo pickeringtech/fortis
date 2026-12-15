@@ -1,0 +1,74 @@
+// The pages that the web app renders, and the forms on them. A form that is not valid is shown again, with a message
+// at each field that is wrong, and a `Secret[String]` field is never shown again.
+import fortis.host { Secret }
+import fortis.http.server { CsrfToken }
+import fortis.web.forms { Shown }
+import fortis.web.ssr { Body, Html, Items, Page }
+import starter.notes { Note }
+
+export class SignUp {
+  export email: String<scalars: 3..254>
+  export name: String<scalars: 1..80>
+  export password: Secret[String]
+}
+
+export class SignIn {
+  export email: String<scalars: 3..254>
+  export password: Secret[String]
+}
+
+export class NewNote {
+  export text: String<scalars: 1..280>
+}
+
+export pure func signUpPage(shown: Shown[SignUp], csrf: CsrfToken, notice: String?) Page {
+  let body: Html[Body] = ```html
+  <h1>Create an account</h1>
+  <p>${notice}</p>
+  <form method="post" action="/signup">
+    ${csrf}
+    ${shown.input("email", label: "Email")}
+    ${shown.input("name", label: "Name")}
+    ${shown.input("password", label: "Password")}
+    <button type="submit">Create account</button>
+  </form>
+  <p>Already have one? <a href='/login'>Sign in</a>.</p>
+  ```
+  return Page.html(body, title: "Create an account")
+}
+
+export pure func signInPage(shown: Shown[SignIn], csrf: CsrfToken, notice: String?) Page {
+  let body: Html[Body] = ```html
+  <h1>Sign in</h1>
+  <p>${notice}</p>
+  <form method="post" action="/login">
+    ${csrf}
+    ${shown.input("email", label: "Email")}
+    ${shown.input("password", label: "Password")}
+    <button type="submit">Sign in</button>
+  </form>
+  ```
+  return Page.html(body, title: "Sign in")
+}
+
+pure func noteItem(note: Note) Html[Items] => ```html <li>${note.text}</li>```
+
+export pure func notesPage(name: StringView, notes: List[Note], shown: Shown[NewNote], csrf: CsrfToken, notice: String?) Page {
+  let items: List[Html[Items]] = notes.map(noteItem)
+  let body: Html[Body] = ```html
+  <h1>Notes</h1>
+  <p>Signed in as ${name}.</p>
+  <ul>${items}</ul>
+  <p>${notice}</p>
+  <form method="post" action="/notes">
+    ${csrf}
+    ${shown.input("text", label: "Note")}
+    <button type="submit">Add</button>
+  </form>
+  <form method="post" action="/logout">
+    ${csrf}
+    <button type="submit">Sign out</button>
+  </form>
+  ```
+  return Page.html(body, title: "Notes")
+}

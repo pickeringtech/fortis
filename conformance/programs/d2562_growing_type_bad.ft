@@ -1,0 +1,16 @@
+// reject: E-LIM-001 (at the marked lines)
+// covers: LANG-06-11
+// 6.10 (X-134; D-2562): a generic type that holds itself at an ever larger type argument (`Chain[T]` holding
+// `Chain[List[T]]`) has no last instantiation, so what destroying one runs cannot be known. Where a function owns a
+// value of it, both checkers refuse it with E-LIM-001, naming the instantiation-depth budget (32), where they followed
+// the type's instantiations without end before. A declaration alone, and a loan of one, check.
+enum Chain[T] {
+  End
+  Link(value: T, next: Chain[List[T]])
+}
+
+func again(c: owned Chain[Int]) Chain[Int] {    // reject: E-LIM-001 — the owned parameter
+  return move c                                 // reject: E-LIM-001 — the value returned
+}
+
+func held(c: Chain[Int]) Bool => true

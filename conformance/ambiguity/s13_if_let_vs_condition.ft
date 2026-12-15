@@ -1,0 +1,16 @@
+// accept: S13: `let` after `if` or `while` begins an optional's test, `let pattern = expr`, where any other first
+// token begins a `Bool` condition, and `let` at the start of a statement in the block is a binding (X-1414)
+func pick(o: Int?, c: Bool) Int {
+  if let present(x) = o {
+    let y = x
+    return y
+  } else if c {
+    return 1
+  } else if let present(z) = o {
+    return z
+  }
+  if o != null {
+    return 2
+  }
+  return 0
+}

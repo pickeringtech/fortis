@@ -37,6 +37,12 @@ def body_at(ty, tok):
                 ts = tokens(sig.body)
                 if ts and (ts[0].line, ts[0].col) <= (tok.line, tok.col) <= (ts[-1].line, ts[-1].col):
                     bodies.append(sig.body)
+    if not bodies:
+        # a test's body is no declaration's: the proof follows its locals as a function's (D-2871)
+        block = getattr(ty, 'test_block', None)
+        ts = tokens(block) if block is not None else []
+        if ts and (ts[0].line, ts[0].col) <= (tok.line, tok.col) <= (ts[-1].line, ts[-1].col):
+            return block
     return min(bodies, key=lambda b: len(tokens(b))) if bodies else None
 
 
@@ -95,8 +101,10 @@ def api_only(ty, e, body, seen=()):
     if '.' in path:
         owner, method = path.rsplit('.', 1)
         d = ty.table.get(owner)
+        if method == 'verifier' and opening >= 2 and (ts[opening - 1].line, ts[opening - 1].col) in getattr(ty, 'issuer_verifiers', ()):
+            return True                     # `issuer.verifier(...)`, on a value of the kit's `Issuer` (X-1417)
         if d is not None and d.module == 'fortis.security':
-            if (d.name, method) in (('ApiKeys', 'header'), ('Bearer', 'token'), ('Jwt', 'verifier')):
+            if (d.name, method) in (('ApiKeys', 'header'), ('ApiKeys', 'scoped'), ('Bearer', 'token'), ('Bearer', 'scoped'), ('Jwt', 'verifier')):
                 return True
             if d.name == 'Authenticators' and method == 'of':
                 al = find(e, 'argList')
@@ -120,6 +128,9 @@ def api_only(ty, e, body, seen=()):
 def check_call(ty, owner, where, tok, substitutions, args):
     if owner is None:
         return
+    if owner.module == 'fortis.security.issuers' and owner.name == 'Issuer' and where.endswith('.verifier'):
+        # an issuer's verifier checks tokens, an API credential, which `api_only` then proves by this call (X-1417)
+        ty.issuer_verifiers = getattr(ty, 'issuer_verifiers', frozenset()) | {(tok.line, tok.col)}
     if owner.module == 'fortis.security.sessions' and owner.name == 'Sessions' and where.endswith('.cookie'):
         caller = substitutions.get('C')
         if caller is not None and known(caller):

@@ -1,0 +1,4 @@
+// LANG-06-17 (X-1404): `Pence` derives `Arithmetic` here, and every module that can name it may use its operators.
+export type Pence = Int<0..> derive Arithmetic
+
+export pure func price(each: Int<0..100000>) Pence => Pence(each)

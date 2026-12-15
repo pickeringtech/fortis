@@ -1,0 +1,31 @@
+// reject: E-EFF-001 (at the marked lines)
+// covers: LANG-11-03
+// D-3140 (the deep review's P0-6): every trusted operation of the library, a kit's included, has its effect row, so
+// none is read as `pure noalloc` for want of one. Opening a database, loading a certificate, writing a log record,
+// enqueueing a job's payload and parsing a key allocate; a server's port, an upload's size and a sine do not.
+import fortis.data.postgres { Postgres }
+import fortis.host { FileSystem, Network, Path, Secret }
+import fortis.http.server { Logger }
+import fortis.jobs { Queue }
+import fortis.numeric.math { sin }
+import fortis.runtime { RunningServer, Tls }
+import fortis.security { Tokens }
+import fortis.web.forms { Upload }
+
+noalloc try func sneakyPg(net: Network, url: Secret[String]) { discard Postgres.open(net, url) or fail }   // reject: E-EFF-001: a pool of connections
+
+pure noalloc try func sneakyCheckKey(k: Secret[String]) { Tokens.checkKey("HS256", k) or fail }   // reject: E-EFF-001: the key's bytes
+
+noalloc func sneakyLog(logger: Logger) { logger.info("hello") }   // reject: E-EFF-001: a JSON record
+
+noalloc try func sneakyTls(fs: FileSystem, cert: Path, key: Path) { discard Tls.load(fs, cert, key) or fail }   // reject: E-EFF-001: the parsed chain
+
+noalloc try func sneakyQueue(q: Queue[Int]) { discard q.enqueue(1) or fail }   // reject: E-EFF-001: the payload's wire text
+
+pure noalloc func sneakyClaim(payload: StringView) Bool? => Tokens.claimInteger(payload, "n") != null   // reject: E-EFF-001: the payload's members
+
+pure noalloc func port(server: RunningServer) Int => server.port()
+
+pure noalloc func size(upload: Upload) Int => upload.size()
+
+pure noalloc func wave(x: Float) Float => sin(x)

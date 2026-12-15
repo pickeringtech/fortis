@@ -1,0 +1,47 @@
+// execute: -12.50 3.75 2.5000000000000000000000000000 -3.75 false true|numeric.overflow|0 5.00 8.50 0.75|9.00
+// requires: runtime
+// covers: LANG-06-17
+// 6.9 (X-1404): a newtype over `Decimal` that derives `Arithmetic` takes the unit table's operators, each the
+// checked `Decimal` operation of 6.5 in a checked region, failing `numeric.overflow` as `Decimal.add` fails; its
+// literal operands are `Decimal` literals, read as the newtype beside `+`, `-` and a comparison; its negation is
+// total, and `Money / Money` is a plain `Decimal`.
+import fortis.host { Console }
+
+export type Money = Decimal derive Arithmetic
+
+pure try func change(amount: Money, sign: Decimal) Money => amount * sign or fail
+
+pure try func plus(a: Money, b: Money) Money => a + b or fail
+
+pure try func ratio(a: Money, b: Money) Decimal => a / b or fail
+
+pure func back(a: Money) Money => -a
+
+pure func positive(a: Money) Bool => a > 0d
+
+pure func bigger(a: Money, b: Money) Bool => a > b
+
+pure try func balance(amounts: List[Money]) Money {
+  let mut total = Money(0d)
+  for amount in amounts {
+    total = total + amount or fail
+  }
+  return total
+}
+
+try recovers func main(console: Console) {
+  let a = change(Money(12.50d), -1d) or fail
+  let b = plus(Money(1.25d), Money(2.50d)) or fail
+  let c = ratio(Money(10d), Money(4d)) or fail
+  console.print("${a} ${b} ${c} ${back(b)} ${positive(a)} ${bigger(b, a)}")
+  let d = Money(79228162514264337593543950335d) + Money(1d) catch f {
+    console.print(f.code)
+    recover Money(0d)
+  }
+  let e = b + 1.5d - 0.25d or fail
+  let f = b * 2d + 1d or fail
+  let g = b % 1d or fail
+  console.print("${d} ${e} ${f} ${g}")
+  let total = balance([Money(2.50d), Money(6.50d)]) or fail
+  console.print("${total}")
+}

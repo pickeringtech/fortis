@@ -32,6 +32,11 @@ There is no top type (`any`, `unknown`), no implicit conversion between distinct
 inspection (LR 6.1, LR 1). Anonymous records (`{ name: A, other: B }`) and tuples exist for local convenience
 but may not appear in an exported signature (LR 6.9).
 
+Nor is there a prototype to add methods to. An `extend` block (LR 9.9, X-1403) adds methods to a type your module
+did not declare, `extend StringView { pure func slug(self) String { … } }`, as Kotlin's, C#'s and Swift's extensions
+do: the type itself does not change, another module sees the methods only where a braced import names them, and a
+type's own member always wins, since an extension of its name is refused.
+
 ## `null` is one thing, and nothing is truthy
 
 There is no `undefined`, and `null` exists only as the absent case of an optional type `T?` (LR 6.8). `??` and
@@ -148,7 +153,7 @@ class Cart {
 }
 
 func main(console: Console) {
-  let mut cart = Cart(items: List.of("tea"))
+  let mut cart = Cart(items: ["tea"])
   let snapshot = copy cart
   cart.items.push("milk")
   console.print("cart has ${cart.items.count()}, snapshot has ${snapshot.items.count()}")
@@ -240,7 +245,7 @@ captures and how, and names its kind: `fn` reads, `fn mut` may change what it ca
 import fortis.host { Console }
 
 func main(console: Console) {
-  let prices: List[Int<0..1000>] = List.of(120, 80, 45, 300)
+  let prices: List[Int<0..1000>] = [120, 80, 45, 300]
   let limit = 100
   let cheap = prices.filter(fn[limit](p: Int<0..1000>) Bool => p < limit)
   let doubled = prices.map(fn(p: Int<0..1000>) Int => p * 2)

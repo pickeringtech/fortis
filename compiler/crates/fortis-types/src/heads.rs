@@ -14,7 +14,7 @@ use crate::decls::{named_of_decl, Decl, DeclChecker};
 use crate::types::Type;
 
 fn tok(kind: Kind, text: &str, line: usize, col: usize) -> Token {
-    Token { html_generated: false, kind, text: text.to_string(), line, col, interps: vec![], closes_type_args: false, holes: Default::default() }
+    Token { generated: None, rewritten: "", kind, text: text.to_string(), line, col, interps: vec![], closes_type_args: false, holes: Default::default() }
 }
 
 fn upper(s: &str) -> bool {
@@ -24,6 +24,11 @@ fn upper(s: &str) -> bool {
 fn fields(application: &str, entry: &str, candidates: Vec<String>) -> Json {
     Json::obj([("application", Json::str(application)), ("entry", Json::str(entry)), ("candidates", Json::strs(candidates))])
 }
+
+const JOB_ENTRY: &str = "a job is a function or a method of the state's type that carries `@job` or `@schedule` of `fortis.jobs`, or an aspect that specialises one (Platform 2.3, 5.5)";
+
+/// The host's job family a schema's counter may not take in a head that lists jobs (X-1410).
+const JOB_COUNTER: &str = "job_runs_total";
 
 const ENDPOINT: &str = "a route is an endpoint, a function or a method of the state's type that carries `@get`, `@post`, `@put`, `@patch` or `@delete`, or an aspect that specialises one (Platform 2.3, 4.1; D-1136)";
 
@@ -187,7 +192,80 @@ impl<'a> DeclChecker<'a> {
             for r in &h.readiness {
                 self.check_readiness(&h, &state, r);
             }
+            for r in &h.jobs {
+                self.check_job_entry(&h, &state, &st, r);
+            }
         }
+    }
+
+    /// A `jobs:` entry names a method of the state's type taking `self`, or a function that takes no parameter of the
+    /// state's type, carrying a job aspect (E-APP-002 at the entry; Platform 2.3, 5.5; X-1410). Its signature is the
+    /// job kit's (E-JOB-002). A port of checker/heads.py `_check_job_entry`.
+    fn check_job_entry(&mut self, h: &Head, state: &Decl<'a>, st: &Type, r: &Ref) {
+        let (owner, member) = self.target(r);
+        let at = tok(if upper(&r.parts[0]) { Kind::Upper } else { Kind::Lower }, &r.parts[0], r.line, r.col);
+        if owner.is_some() || method_form(r) {
+            let Some(owner) = owner else { return };
+            let f = fields(&h.name, "jobs", methods_of(state));
+            if !same(&owner, state) {
+                let msg = format!("the job `{}` is a method of {}, not of the state's type {}: a job is a method of the state's type or a function (Platform 2.3, 5.5)", r.text(), owner.name, state.name);
+                self.rec("E-APP-002", msg, RULE, Some(&at), f, "violated");
+                return;
+            }
+            let sig = state.methods.get(&member);
+            if sig.map_or(true, |s| s.receiver.is_none()) {
+                let what = if sig.is_some() { "an associated function" } else { "no method" };
+                let msg = format!("`{}` is {what} of {}: a job listed as `Type.method` is a method of the state's type taking `self` (Platform 2.3, 5.5)", r.text(), state.name);
+                self.rec("E-APP-002", msg, RULE, Some(&at), f, "violated");
+            } else if !self.carries_job(state, sig.map(|s| s.aspects.as_slice()).unwrap_or(&[])) {
+                self.rec("E-APP-002", format!("the job `{}` carries no aspect of the job kit: {JOB_ENTRY}", r.text()), RULE, Some(&at), f, "violated");
+            }
+            return;
+        }
+        let Some(d) = self.lookup(&member) else { return };
+        if d.kind == "unknown" {
+            return;
+        }
+        if d.kind != "func" {
+            self.rec("E-APP-002", format!("the job `{}` names {}: {JOB_ENTRY}", r.text(), kind_name(&d.kind)), RULE, Some(&at), fields(&h.name, "jobs", vec![]), "violated");
+            return;
+        }
+        let taken = d.sig.as_ref().and_then(|s| s.params.iter().find(|(_, t, _)| mentions(t, st)).map(|(n, _, _)| n.clone()));
+        if let Some(pn) = taken {
+            let msg = format!("the job `{}` takes `{pn}`, of the state's type: a job that uses the state is a method of {}, so that `self` is the shared state (Platform 2.3, 5.5)", r.text(), state.name);
+            self.rec("E-APP-002", msg, RULE, Some(&at), fields(&h.name, "jobs", vec![]), "violated");
+            return;
+        }
+        if !self.carries_job(&d, &d.aspects) {
+            self.rec("E-APP-002", format!("the job `{}` carries no aspect of the job kit: {JOB_ENTRY}", r.text()), RULE, Some(&at), fields(&h.name, "jobs", vec![]), "violated");
+        }
+    }
+
+    /// Whether `d` may be a job: one of its aspect `uses` applies the job kit's `job` or `schedule`, through any
+    /// specialisation, or names an aspect this module cannot resolve (unknown, never a refusal); a port of
+    /// checker/heads.py `_carries_job`.
+    fn carries_job(&self, d: &Decl<'a>, uses: &[N<'a>]) -> bool {
+        uses.iter().any(|u| {
+            let Some(nm) = u.direct_tokens().get(1).map(|t| t.text.clone()) else { return true };
+            let mut cur = self.decl_in_module(&d.module, &nm);
+            if cur.is_none() {
+                return true;
+            }
+            let mut seen: Vec<String> = Vec::new();
+            while let Some(c) = cur.clone() {
+                if c.kind != "aspect" || seen.contains(&c.name) {
+                    break;
+                }
+                seen.push(c.name.clone());
+                if c.module == "fortis.jobs" && (c.name == "job" || c.name == "schedule") {
+                    return true;
+                }
+                let Some(a) = c.aspect.as_ref() else { break };
+                let Some((bname, _, _)) = a.base.clone() else { break };
+                cur = a.base_decl.borrow().clone().or_else(|| self.decl_in_module(&c.module, &bname));
+            }
+            cur.is_none()
+        })
     }
 
     /// `caller:` names a class or enum implementing `fortis.security`'s `Identity` (R19, AQ2; X-929).
@@ -328,6 +406,17 @@ impl<'a> DeclChecker<'a> {
             return;
         }
         let counter = format!("{}_total", crate::literals::snake_case(&d.name));
+        if !h.jobs.is_empty() && counter == JOB_COUNTER {
+            self.rec(
+                "E-APP-004",
+                format!("the metric `{}` is counted as `{counter}`, the host's own counter of the application's job runs: name the schema otherwise (Platform 5.5, 6.6; X-1410)", r.text()),
+                RULE,
+                Some(&at),
+                fields(&h.name, "metrics", vec![]),
+                "violated",
+            );
+            return;
+        }
         if counter.starts_with("http_") || counter == "telemetry_spans_dropped_total" {
             let reserved = if counter.starts_with("http_") { "`http_` families" } else { "`telemetry_spans_dropped_total` counter" };
             self.rec(

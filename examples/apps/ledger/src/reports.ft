@@ -53,12 +53,14 @@ pure func holdingLines(label: StringView, width: Int<0..1000>, holdings: Holding
     lines.push("  ${padRight(label, width)}${padLeft("0", amountWidth)}")
     return lines
   }
+
   let mut first = true
   for amount in amounts {
     let shown = if first { give label as String } else { give String.empty() }
     lines.push("  ${padRight(shown, width)}${amountCell(amount, commodities)}")
     first = false
   }
+
   return lines
 }
 
@@ -78,11 +80,13 @@ export pure try func balanceReport(journal: Journal) List[String] {
   let names = balances.accounts()
   let labels = names.map(fn(n: AccountName) String => n.text())
   let width = nameWidth(labels)
+
   let mut lines: List[String] = List.default()
   lines.push("Balances by account")
   for name in names {
     appendAll(editable lines, holdingLines(name.text(), width, balances.of(name.text()), journal.commodities))
   }
+
   lines.push(rule(clampWidth(Int.saturatingAdd(width, amountWidth))))
   let total = balances.total() or fail
   appendAll(editable lines, holdingLines("total", width, total, journal.commodities))
@@ -95,13 +99,16 @@ export pure try func treeReport(journal: Journal) List[String] {
   let balances = balancesOf(journal, null) or fail
   let tree = balances.rolledUp() or fail
   let names = tree.accounts()
+
   let mut labels: List[String] = List.default()
   for name in names {
     labels.push(treeLabel(name))
   }
+
   let width = nameWidth(labels)
   let mut lines: List[String] = List.default()
   lines.push("Balances by account tree")
+
   let mut i = 0
   for name in names {
     let label = labels.get(i)
@@ -110,6 +117,7 @@ export pure try func treeReport(journal: Journal) List[String] {
     }
     i = i + 1 or fail
   }
+
   return lines
 }
 
@@ -130,9 +138,11 @@ export pure try func trialBalance(journal: Journal) List[String] {
   let names = balances.accounts()
   let labels = names.map(fn(n: AccountName) String => n.text())
   let width = nameWidth(labels)
+
   let mut lines: List[String] = List.default()
   lines.push("Trial balance")
   lines.push("  ${padRight("account", width)}${padLeft("debit", amountWidth)}${padLeft("credit", amountWidth)}")
+
   let mut debits = Holdings.empty()
   let mut credits = Holdings.empty()
   for name in names {
@@ -150,16 +160,20 @@ export pure try func trialBalance(journal: Journal) List[String] {
       first = false
     }
   }
+
   lines.push(rule(clampWidth(Int.saturatingAdd(width, Int.saturatingMul(amountWidth, 2)))))
+
   let mut codes: List[CommodityCode] = List.default()
   for code in debits.codes() {
     codes.push(copy code)
   }
+
   for code in credits.codes() {
     if debits.amountOf(copy code) == 0 {
       codes.push(copy code)
     }
   }
+
   let mut first = true
   for code in codes {
     let shown = if first { give "total" } else { give "" }
@@ -168,11 +182,13 @@ export pure try func trialBalance(journal: Journal) List[String] {
     lines.push("  ${padRight(shown, width)}${amountCell(debit, journal.commodities)}${amountCell(credit, journal.commodities)}")
     first = false
   }
+
   if debits.sameAs(credits) {
     lines.push("  debits equal credits")
   } else {
     lines.push("  OUT OF BALANCE: debits and credits differ")
   }
+
   return lines
 }
 
@@ -184,13 +200,16 @@ export pure try func incomeStatement(journal: Journal, period: Period) List[Stri
   for name in balances.accounts() {
     labels.push(name.text())
   }
+
   labels.push("total income")
   labels.push("total expenses")
   let width = nameWidth(labels)
+
   let mut lines: List[String] = List.default()
   lines.push("Income statement, ${period.first.iso()} to ${period.last.iso()}")
   let mut income = Holdings.empty()
   let mut expenses = Holdings.empty()
+
   lines.push("Income")
   for name in balances.accounts() {
     if name.kind() == Income {
@@ -200,6 +219,7 @@ export pure try func incomeStatement(journal: Journal, period: Period) List[Stri
     }
   }
   appendAll(editable lines, holdingLines("total income", width, income, journal.commodities))
+
   lines.push("Expenses")
   for name in balances.accounts() {
     if name.kind() == Expenses {
@@ -209,6 +229,7 @@ export pure try func incomeStatement(journal: Journal, period: Period) List[Stri
     }
   }
   appendAll(editable lines, holdingLines("total expenses", width, expenses, journal.commodities))
+
   lines.push(rule(clampWidth(Int.saturatingAdd(width, amountWidth))))
   let mut net = Holdings.empty()
   net.addAll(income) or fail
@@ -237,9 +258,11 @@ export pure try func register(journal: Journal, account: AccountName) List[Strin
       }
     }
   }
+
   if count == 0 {
     lines.push("  no postings")
   }
+
   return lines
 }
 

@@ -1,0 +1,45 @@
+// The OpenAPI document of a service that checks an issuer's tokens (Platform 4.4; X-1417): its 503
+// `auth.keys_unavailable` is a problem on every route that needs a caller, a page's too, as both dispatchers answer
+// it (D-2879, Antigravity's review). `fortis openapi` writes tests/cases/openapi/documents/openapi.issuer.json from it.
+import fortis.host { Clock, Network }
+import fortis.http.client { Client }
+import fortis.http.server { PublicApi, get }
+import fortis.security { Authorisation, Claims, Identity }
+import fortis.security.issuers { Issuer }
+import fortis.web.ssr { Page }
+
+export error BadSub {
+  code: "t.bad"
+}
+
+export class Caller derive Codec implements Identity {
+  export sub: String
+  export try func fromClaims(claims: Claims) Caller => Caller(sub: claims.subject() or fail BadSub())
+}
+
+export enum AnyCaller implements Authorisation[Caller] {
+  In
+  export pure func grantedTo(self, who: Caller) Bool => true
+}
+
+export class App {
+  @get("/api", scopes: ["orders:read"])
+  export PublicApi func api(self, who: Caller) String => copy who.sub
+
+  @get("/dash", auth: AnyCaller.In)
+  export PublicApi func dash(self, who: Caller) Page => Page.html(```html
+  <p>ok</p>
+  ```)
+}
+
+application Svc {
+  state: App
+  caller: Caller
+  routes: [App.api, App.dash]
+}
+
+try func main(network: Network, clock: Clock) {
+  let issuer = Issuer.create(Client.create(network), url: "https://id.example") or fail
+  let auth = issuer.verifier(audience: "orders", identify: Caller.fromClaims) or fail
+  Svc.run(network, clock, authenticate: move auth, state: App()) or fail
+}

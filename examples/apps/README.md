@@ -7,7 +7,7 @@ among them, is in [showcase/](../showcase/README.md).
 | Application | What it is | What it shows |
 |---|---|---|
 | [orders/](orders/) | A batch job in three small modules: it reads one order per line from a file, prices each, and prints the revenue | `derive Codec` with refined fields, exact `Money`, a failure that is reported and does not stop the run, and an `@observe` record for each order |
-| [ledger/](ledger/) | A command-line bookkeeping tool in 13 modules: it reads a double-entry journal, reports every faulty line once, and prints balances, a trial balance, an income statement and a register | A program of some 3,700 lines: a parser that carries on after an error, all input and output in `main` and the rest without capabilities, and 77 tests and 18 properties, some beside the code and some in `tests/` |
+| [ledger/](ledger/) | A command-line bookkeeping tool in 13 modules: it reads a double-entry journal, reports every faulty line once, and prints balances, a trial balance, an income statement and a register | A program of some 3,900 lines: a parser that carries on after an error, all input and output in `main` and the rest without capabilities, and 77 tests and 18 properties, some beside the code and some in `tests/` |
 
 Run these from the repository's root, after [building the toolchain](../../CONTRIBUTING.md#build). A program's
 `FileSystem` sees only the directory that `FORTIS_DEV_ROOT` names, so each command gives the application's own `data/`.

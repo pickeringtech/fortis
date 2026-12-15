@@ -9,7 +9,7 @@
 
 use std::cell::Cell;
 
-use fortis_runtime::egress::{self, BadHost, Hosts};
+use fortis_runtime::egress::{BadHost, Hosts};
 
 use crate::failure::{Dyn, Failure, Outcome};
 use crate::numeric::{Duration, Timestamp};
@@ -164,18 +164,15 @@ impl Network {
             Err(BadHost(i)) => Err(fail("network.bad_host").with("index", Dyn::Int(i as i128))),
         }
     }
-    /// Resolves `localhost` only; anything else fails `network.unreachable`, and a host outside the list this network
-    /// was narrowed to `network.not_allowed`.
+    /// The first address the system's resolver gives for `host` that this network's rules permit, looked up on a
+    /// helper thread within 10 seconds or the request's deadline (D-1062, X-1420); `localhost` is 127.0.0.1 without a
+    /// lookup. A host outside the list this network was narrowed to, or one whose every address its rules refuse,
+    /// fails `network.not_allowed`; no address, or a lookup past its deadline, `network.unreachable`.
     #[inline]
     pub fn resolve(&self, host: &str) -> Outcome<String> {
-        if !egress::permits(self.hosts, host) {
-            return Err(fail("network.not_allowed").with("host", Dyn::Str(egress::shown(host).to_string())));
-        }
-        if host == "localhost" {
-            Ok("127.0.0.1".into())
-        } else {
-            Err(fail("network.unreachable").with("host", Dyn::Str(host.to_string())))
-        }
+        use fortis_runtime::connect::{self, RESOLVE_TIMEOUT};
+        let timeout = fortis_runtime::request_limits::remaining().map_or(RESOLVE_TIMEOUT, |left| left.min(RESOLVE_TIMEOUT));
+        connect::resolve(self.hosts, self.loopback, host, timeout).map_err(|(code, host)| fail(code).with("host", Dyn::Str(host)))
     }
 }
 
@@ -241,14 +238,16 @@ pub struct Environment(bool);
 
 impl Environment {
     pub(crate) fn empty() -> Self { Self(true) }
-    /// The variables `Config.load` reads: the process environment, or none for a test's Environment (14, X-817).
+    /// The variables `Config.load` reads: the process environment, or for a test's Environment only those the test
+    /// command passed with `--env` (14, X-817; P-Q4, X-1407).
     pub(crate) fn config_variables(&self) -> Vec<(String, String)> {
-        if self.0 { vec![] } else { fortis_runtime::config::process_environment() }
+        if self.0 { fortis_runtime::test_capabilities::test_variables() } else { fortis_runtime::config::process_environment() }
     }
-    /// A variable's value as a secret, or null for an absent or malformed name.
+    /// A variable's value as a secret, or null for an absent or malformed name; a test's reads only a variable the
+    /// test command passed with `--env`.
     #[inline]
     pub fn get(&self, name: &str) -> Option<Secret<String>> {
-        if self.0 { return None; }
+        if self.0 { return fortis_runtime::test_capabilities::test_variable(name).map(Secret); }
         if name.is_empty() || name.contains('=') {
             return None;
         }
@@ -572,7 +571,11 @@ mod tests {
             assert_eq!(few.hosts().unwrap().texts(), ["api.example.com"]);
             assert!(wide.hosts().is_none() && wide.resolve("localhost").is_ok() && both.resolve("localhost").is_ok());
             assert_eq!(few.resolve("localhost").unwrap_err().code, "network.not_allowed");
-            assert_eq!(few.resolve("api.example.com").unwrap_err().code, "network.unreachable");
+            if wide.is_loopback() {
+                // a listed name a test's network cannot reach, refused before any lookup; outside a test the name would
+                // go to the system's resolver, which no test asks (X-1420)
+                assert_eq!(few.resolve("api.example.com").unwrap_err().code, "network.unreachable");
+            }
             assert_eq!(few.allow_hosts(&[]).unwrap().allow_hosts(&list(&["api.example.com"])).unwrap().hosts().unwrap().texts(), [""; 0]);
             assert_eq!(wide.allow_hosts(&list(&["a.example", "user:secret@b.example"])).unwrap_err().code, "network.bad_host");
             let again = wide.allow_hosts(&list(&["api.example.com", "localhost", "localhost."])).unwrap();

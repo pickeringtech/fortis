@@ -128,7 +128,7 @@ fn class(name: &str, fields: Vec<(&str, Type)>) -> TypeDef {
     TypeDef {
         name: name.into(), module: "main".into(),
         kind: TypeKind::Class { fields: fields.into_iter().map(|(n, ty)| FieldDef { name: n.into(), ty, exported: false, default: None }).collect() },
-        type_params: vec![], bounds: vec![], trivial: false, copyable: false,
+        type_params: vec![], bounds: vec![], trivial: false, copyable: false, copyable_at_arguments: false,
         implements: vec![], derives: vec![], mixins: vec![], lifetimes: vec![],
         cleanup: None, methods: vec![], iface_args: vec![], requires: vec![], sigs: vec![],
     }

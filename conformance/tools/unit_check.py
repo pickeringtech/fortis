@@ -21,6 +21,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -206,7 +207,7 @@ def run(index, size=None):
             else:
                 tests = unittest.TestSuite(GROUPS[index])
             loaded = tests.countTestCases()
-            result = unittest.TextTestRunner(stream=stream, verbosity=0).run(tests)
+            result = run_suite(tests, stream, name)
     finally:
         if watchdog:
             watchdog.cancel()
@@ -216,6 +217,20 @@ def run(index, size=None):
         problems += f"{name}: its worker loaded {loaded} tests, and discovery found {size}\n"
         errors += 1
     return result.testsRun, len(result.failures), errors, len(result.skipped), problems, name, time.perf_counter() - t
+
+
+def run_suite(tests, stream, name, verbosity=0):
+    """Run a suite and return its result. unittest records what a test raises, but lets a `SystemExit` raised in a
+    class's or a module's fixture (`setUpClass`, `setUpModule`) end the run: a `sys.exit` there, website/build.py's on a
+    moved example among them, would leave this worker and the parent with it, and the run would exit 1 with no summary
+    and no line naming the unit (D-2550). It is this suite's error instead, with its traceback."""
+    result = unittest.TextTestResult(stream, True, verbosity)
+    try:
+        result = unittest.TextTestRunner(stream=stream, verbosity=verbosity).run(tests)
+    except SystemExit as e:
+        stream.write(f"ERROR: {name}: SystemExit({e.code!r}) escaped its tests (a fixture called sys.exit)\n{traceback.format_exc()}\n")
+        result.errors.append((tests, traceback.format_exc()))
+    return result
 
 
 def markers(watch):
@@ -337,7 +352,7 @@ def main(argv=None):
         suite = unittest.defaultTestLoader.discover(str(ROOT / "tests" / "python"))
         lost = strays(modules(suite))          # before the run, which empties the suite
         if args.jobs <= 1:
-            result = unittest.TextTestRunner(stream=sys.stderr, verbosity=1).run(suite)
+            result = run_suite(suite, sys.stderr, "the suite", verbosity=1)
             counts = (result.testsRun, len(result.failures), len(result.errors), len(result.skipped))
             ok = result.wasSuccessful()
         else:

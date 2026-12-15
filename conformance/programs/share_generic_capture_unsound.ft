@@ -1,0 +1,24 @@
+// reject: E-TYP-090 (at the marked lines)
+// covers: LANG-12-05
+// D-2556 (X-1381): a generic class is judged at its type arguments for `Shareable` too (12.7). Both checkers let a
+// `Box[MutexGuard[Int]]` pass a `Shareable` bound inside a function whose own parameter `T` is bounded Shareable, and
+// refused it in the same function written with `U`. A guard is never shareable, so the box is not, whatever the
+// enclosing function's parameters are called.
+class Box[T] {
+  export value: T
+}
+
+func needsShare[S](s: S) Int where S implements Shareable {
+  return 1
+}
+
+func viaT[T](b: Box[MutexGuard[Int]], unused: T) Int where T implements Shareable {
+  return needsShare(b)   // reject: E-TYP-090
+}
+
+func viaU[U](b: Box[MutexGuard[Int]], unused: U) Int where U implements Shareable {
+  return needsShare(b)   // reject: E-TYP-090
+}
+
+func main() {
+}

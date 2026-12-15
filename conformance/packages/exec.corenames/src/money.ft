@@ -1,0 +1,5 @@
+// The package's own `Money`, a name the core library also declares (D-3233): every module that reaches it, by import
+// or only through another module's field, names this one, never the library's.
+export trivial class Money derive Equatable {
+  export day: Int
+}

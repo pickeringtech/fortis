@@ -18,10 +18,10 @@ HEADING = re.compile(r"## ([EW]-[A-Z]{2,4}-\d{3}): (.+) \(((?:LR|Platform) [\d.,
 NOT_REPORTED = "## Codes that no tool reports yet"
 # what `fortis check PATH` cannot give: a warning or an error about a manifest, a lockfile or a target, another command's
 # finding, a limit, or a fault of the toolchain. Their entries show the input and what the tool printed.
-SHOWN = {"E-NAM-008", "E-NAM-010", "E-NAM-011", "E-NAM-020", "E-NAM-021", "E-NAM-030", "E-NAM-031", "E-NAM-032", "E-ARC-004",
-         "E-EFF-030", "E-EFF-040", "E-TRC-001", "E-TRC-002", "E-TRC-003", "E-TRC-004", "E-LIM-001", "E-LIM-002", "E-LIM-003",
-         "E-LIM-004", "E-LIM-005", "E-INT-001", "E-INT-002", "E-INT-003", "E-TEL-001", "E-TEL-002", "E-TEL-003", "E-TEL-004",
-         "E-TEL-005", "E-TEL-006", "E-TEL-007"}
+SHOWN = {"E-NAM-008", "E-NAM-010", "E-NAM-011", "E-NAM-012", "E-NAM-013", "E-REF-004", "E-NAM-020", "E-NAM-021", "E-NAM-030", "E-NAM-031", "E-NAM-032", "E-ARC-004",
+         "E-EFF-030", "E-EFF-040", "E-HTTP-006", "E-TRC-001", "E-TRC-002", "E-TRC-003", "E-TRC-004", "E-DOC-001", "E-DOC-002", "E-DOC-003", "E-DOC-004", "E-LIM-001", "E-LIM-002", "E-LIM-003",
+         "E-LIM-004", "E-LIM-005", "E-INT-001", "E-INT-002", "E-INT-003", "E-INT-004", "E-TEL-001", "E-TEL-002", "E-TEL-003", "E-TEL-004",
+         "E-TEL-005", "E-TEL-006", "E-TEL-007", "E-TEL-008", "E-TEL-009", "E-TEL-010", "E-TEL-011", "E-TEL-012", "E-TEL-013"}
 
 
 def read(path):

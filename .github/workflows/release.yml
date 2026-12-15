@@ -1,6 +1,7 @@
 # The release tier: at every `v1` or later tag (release candidates `vX.Y.Z-rc.N` included) and on demand, the full gate
 # (conformance/tools/gate.py --tier full --thorough), every native step included, split across machines, plus what
-# a release needs beyond the gate, in under 30 minutes (X-1349). Thorough rather than quick: Fortis is compiled from
+# a release needs beyond the gate, in under 30 minutes (X-1349); since 1.1.0 about 40 on GitHub's runners, which took
+# 1.7 times the owner's pool's time over rc.2's steps (SHARDS). Thorough rather than quick: Fortis is compiled from
 # nothing, with the release build of the toolchain, and nothing is retried: a flaky step fails the run and says so. Only
 # the third-party crates of compiler/vendor, pinned by checksum, may come compiled from an earlier run (X-1350); the
 # build step still builds the whole compiler from two clean clones. A release candidate needs this run to pass at its
@@ -73,11 +74,15 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # gate.py --tier full --thorough --plan-shards 14 --build-seconds 420 shows the split, by the durations in
+  # gate.py --tier full --thorough --plan-shards 16 --build-seconds 660 shows the split, by the durations in
   # conformance/tools/gate-timings.json, which shard reports refresh (gate.py --timings-from). BUILD_SECONDS is when the
-  # build job's toolchain arrives; a shard's steps that need none run meanwhile (D-901, D-2198)
-  SHARDS: 14
-  BUILD_SECONDS: 420
+  # build job's toolchain arrives; a shard's steps that need none run meanwhile (D-901, D-2198). At 1.1.0-rc.2 GitHub's
+  # runners took 1.7 times the owner's pool's time over the same steps, and its toolchain came 620 to 680 s after a
+  # shard started: 14 shards were planned at 29 minutes and ran 25 to 60, and two were cancelled at the job's limit. At
+  # rc.2's own timings these 16 shards are each planned within 40 minutes, the job's limit is 75, and the public tree's
+  # 8 within 39 (tests/python/foundation/test_release_plan.py)
+  SHARDS: 16
+  BUILD_SECONDS: 660
   # the public tree's quick tier, in shards of its own
   PUBLIC_SHARDS: 8
   CARGO_INCREMENTAL: "0"
@@ -265,7 +270,8 @@ jobs:
     needs: guard
     if: needs.guard.outputs.gate == 'run'
     runs-on: ${{ needs.guard.outputs.runner }}
-    timeout-minutes: 60
+    # (debug, 1) took 45 minutes at 1.1.0-rc.2, and GitHub's runners differ by up to twice over the same work
+    timeout-minutes: 75
     permissions:
       contents: read
       actions: read  # the build job's artifact
@@ -343,14 +349,16 @@ jobs:
     needs: guard
     if: needs.guard.outputs.gate == 'run'
     runs-on: ${{ needs.guard.outputs.runner }}
-    timeout-minutes: 60
+    # each shard is planned within 40 minutes (SHARDS); the rest is for a slow runner, which rc.2's took 1.9 times a
+    # fast one's over the same steps
+    timeout-minutes: 75
     permissions:
       contents: read
       actions: read  # the build job's artifact
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     name: checks (${{ matrix.shard }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -369,6 +377,9 @@ jobs:
       - name: Run the shard
         env:
           GH_TOKEN: ${{ github.token }}
+          # the postgres step's server: a container of the step's own, its image pulled on the runner (X-1407); the
+          # release record refuses a Linux x86-64 gate that skipped the step
+          FORTIS_POSTGRES_PULL: "1"
         run: python3 -I conformance/tools/gate.py --tier full --thorough --shard "${{ matrix.shard }}/$SHARDS" --build-seconds "$BUILD_SECONDS" --toolchain "python3 -I .github/scripts/fetch_tools.py" --json "build/gate-shard-${{ matrix.shard }}.json"
       - name: Publish generated conformance findings
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -430,7 +441,8 @@ jobs:
     needs: guard
     if: needs.guard.outputs.gate == 'run' && github.repository == 'pickeringtech/fortis-internal'
     runs-on: ${{ needs.guard.outputs.runner }}
-    timeout-minutes: 60
+    # as the checks' shards: each part planned within 40 minutes, and the public gate's own deadline (70) inside the job's
+    timeout-minutes: 75
     permissions:
       contents: read
       actions: read  # the build job's artifact
@@ -465,7 +477,7 @@ jobs:
           else
             set -- --shard "$PART/$PUBLIC_SHARDS" --build-seconds "$BUILD_SECONDS" --toolchain "python3 -I '$PWD/.github/scripts/fetch_tools.py' --into '$RUNNER_TEMP/public'"
           fi
-          python3 -I docs/delivery/tools/public_tree.py --check "$RUNNER_TEMP/public" --deadline 50 --tier quick "$@" --json "build/gate-public-$PART.json"
+          python3 -I docs/delivery/tools/public_tree.py --check "$RUNNER_TEMP/public" --deadline 70 --tier quick "$@" --json "build/gate-public-$PART.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

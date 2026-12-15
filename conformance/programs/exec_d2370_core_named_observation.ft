@@ -1,0 +1,44 @@
+// execute: 200 200|# HELP duration_total Events recorded.|# TYPE duration_total counter|duration_total{ok="false"} 1|duration_total{ok="true"} 1|end
+// requires: runtime
+// covers: LANG-13-01, PLAT-04-01
+// LR 13 (D-2370): an observation named as a core type keeps its name. `Duration` is counted as `duration_total`, and its
+// records name the schema `Duration`. The interpreter served `duration@main_total`, which no scraper accepts, and the VM
+// and native code served no series for it: the name that keeps the schema apart from the core type inside the program
+// (`Duration@main`) is not the name the program declared.
+import fortis.host { Console, Network }
+import fortis.http.server { PublicApi, get, operations }
+
+observation Duration {
+  ok: Bool
+}
+
+export class Desk {
+  n: Int
+
+  @get("/kit/{good}")
+  export PublicApi func kit(self, good: Bool) Int {
+    record Duration(ok: good)
+    return self.n
+  }
+}
+
+application Office {
+  state: Desk
+  routes: [Desk.kit, operations]
+  metrics: [Duration]
+}
+
+try func main(network: Network, console: Console) {
+  let server = Office.start(network, state: Desk(n: 3)) or fail
+  let client = server.client()
+  let good = client.get("/kit/true") or fail
+  let bad = client.get("/kit/false") or fail
+  console.print("${good.status} ${bad.status}")
+  let metrics = client.get("/metrics") or fail
+  for line in metrics.body.lines() {
+    if line.contains("duration_total") || line.contains("duration@") {
+      console.print(line)
+    }
+  }
+  console.print("end")
+}

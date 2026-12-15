@@ -1,0 +1,32 @@
+// reject: E-TYP-040, E-TYP-090 (at the marked lines)
+// covers: LANG-06-01, LANG-06-06
+// D-2982, D-2983 (X-916): tuples and anonymous records satisfy no interface (6.9), through a type argument as well
+// as in a field, so `==` judges Equatable at the instantiation, as a set's key does: a generic class that derives
+// Equatable, instantiated at a record or a tuple, has no `==`, no `equals` and no place in a `Set`, and neither does
+// a standard container that holds one. A written `equals` needs Equatable, as `==` does: a class that only displays
+// has none.
+import fortis.host { Console }
+
+class Box[T] derive Equatable, Hashable {
+  item: T
+}
+
+class Point derive Displayable {
+  x: Int
+}
+
+func main(console: Console) {
+  let a = Box(item: { x: 1, y: 2 })
+  let b = Box(item: { x: 1, y: 2 })
+  let t = Box(item: (1, 2))
+  let u = Box(item: (1, 2))
+  let same = a == b                                  // reject: E-TYP-040 — Box[{ x: Int, y: Int }] is not Equatable
+  let pair = t != u                                  // reject: E-TYP-040 — Box[(Int, Int)] is not Equatable
+  let called = a.equals(b)                           // reject: E-TYP-040 — through the written `equals` too
+  let rows: List[(Int, Int)] = List.of((1, 2))
+  let listed = rows == rows                          // reject: E-TYP-040 — List[(Int, Int)] is not Equatable
+  let p = Point(x: 1)
+  let shown = p.equals(Point(x: 1))                  // reject: E-TYP-040 — Point only displays
+  let seen: Set[Box[{ x: Int }]] = Set.default()     // reject: E-TYP-090 — the key rule, unchanged
+  console.print("${same} ${pair} ${called} ${listed} ${shown} ${seen.count()}")
+}

@@ -18,6 +18,8 @@ import characters  # noqa: E402
 import diagnostics  # noqa: E402
 import editions     # noqa: E402
 import elaboration  # noqa: E402
+import error_codes  # noqa: E402
+import escapes      # noqa: E402
 import lexer        # noqa: E402
 import parser       # noqa: E402
 import project      # noqa: E402
@@ -26,7 +28,7 @@ import reading      # noqa: E402
 import tree         # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-CORE_MODULES = ["prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security"]
+CORE_MODULES = ["prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security", "regex"]
 KITS = os.path.join(ROOT, "reference", "library", "kits")
 # 4.6's entry forms: `async` and `try` as needed, and `recovers` when the program discharges a failure it did not report
 # (10.4, 11.3; D-111, the user's decision of 26 Oct 2026), in the grammar's modifier order
@@ -64,6 +66,17 @@ def rel(file):
         relative = ".."
     shown = absolute if relative == ".." or relative.startswith(".." + os.sep) else relative
     return shown.replace(os.sep, "/")
+
+
+def name_line(text: str) -> int:
+    """The line of a manifest's `name` key, as both checkers find it for a record about the name (1 when there is none):
+    the first top-level line, one that does not start with a blank, whose key, before its `:` and without blanks or
+    quotes, is `name`: a nested `name:` under `features:` is not the package's (D-3065). fortis-names' `name_line`."""
+    for i, line in enumerate(text.split("\n")):
+        key, sep, _ = line.partition(":")
+        if sep and not line[:1].isspace() and key.strip().strip("\"'") == "name":
+            return i + 1
+    return 1
 
 
 def manifest_record(error, file):
@@ -138,10 +151,12 @@ def module_syntax_records(m, rec):
     parsed again whole, so its tests are judged as a lone file's are. fortis-syntax's `module_records` and
     fortis-names' `syntax_records` are the same judgement."""
     import run
-    saved, file = run.RECORDS[:], run.CURRENT_FILE[0]
+    saved, file, package = run.RECORDS[:], run.CURRENT_FILE[0], run.CURRENT_PACKAGE[0]
     try:
         del run.RECORDS[:]
         run.CURRENT_FILE[0] = rel(m.file)
+        # a code suggested for an error without one is the package's to judge (10.3; X-1364)
+        run.CURRENT_PACKAGE[0] = (error_codes.code_module(m.path.split("."), m.package.name), error_codes.package_codes(m.package)) if m.error else None
         if m.error is None and m.package.include_tests:
             run.judge_tree(rec, m.tree, lexer.lex(m.source))
         else:
@@ -150,6 +165,7 @@ def module_syntax_records(m, rec):
     finally:
         run.RECORDS[:] = saved
         run.CURRENT_FILE[0] = file
+        run.CURRENT_PACKAGE[0] = package
     if m.error and not found:
         at = re.search(r"at (\d+):(\d+)", m.error)      # the parser names the position of the offending token
         found = [diagnostics.make("E-SYN-000", m.error, "LANG-03-02", rel(m.file), int(at.group(1)) if at else 1, int(at.group(2)) if at else 1, {"expected_tokens": [], "found_token": ""})]
@@ -193,6 +209,31 @@ class PackageSet:
             for p in self.packages.values():
                 if p.name == dep and p.version == ver:
                     out[dep] = p
+        return out
+
+    def namespace_records(self) -> List[dict]:
+        """The refusal of each package of the set named in the standard library's namespace, `fortis` or `fortis.…`
+        (LR 4.1; D-3021): that namespace is the toolchain's own, whose packages are never read from a folder. A package
+        named so was taken for the standard library (its types lost their identity, its body-less functions their
+        effects), and one named `fortis` put its modules in place of the library's (`src/host.ft` for `fortis.host`).
+        The record is `E-NAM-001` at the manifest's `name` line, and the check goes on, so that each of the package's
+        own findings is reported too. fortis-names' `namespace_records`."""
+        out = []
+        for p in self.packages.values():
+            if not package_lock.is_standard(p.name):
+                continue
+            manifest = os.path.join(p.dir, "project.yaml")
+            try:
+                with open(manifest, encoding="utf-8", newline="") as fh:
+                    line = name_line(fh.read())
+            except (OSError, UnicodeDecodeError):
+                line = 1
+            rest = p.name[len("fortis."):] if p.name.startswith("fortis.") else ""
+            suggest = f", such as `{rest}`" if rest else ""
+            message = (f"{rel(manifest)}: package name `{p.name}` is in the standard library's namespace: `fortis` and every `fortis.…` name belong "
+                       f"to the toolchain's own packages (4.1); give the package a name of its own{suggest}")
+            out.append(diagnostics.make("E-NAM-001", characters.visible(message), "LANG-04-10", rel(manifest), line, 1,
+                                        {"name": p.name, "candidates": [rest] if rest else []}))
         return out
 
     def check_prefix_ambiguity(self, pkg: project.Package):
@@ -260,8 +301,12 @@ class PackageSet:
                 names = imp["members"]
                 if target is not None:
                     exported = {d["name"] for d in target.decls if d["exported"] and d["name"]}
+                    # a listed name may name the module's exported extension methods (4.3, 9.9; X-1403): such a name binds
+                    # nothing in the module's namespace, so it neither collides nor counts as bound twice
+                    extensions = set().union(*[tree.extension_names(d["node"]) for d in target.decls if d["kind"] == "extend"])
+                    names = [m for m in names if m in exported or m not in extensions]
                     for m in imp["members"]:
-                        if m not in exported:
+                        if m not in exported and m not in extensions:
                             self.record("E-NAM-001", f"{pkg_name}.{modname} exports no {m}", "LANG-04-04", mod.file, tok.line, tok.col, {"name": m, "candidates": sorted(exported)})
             for n in names:
                 if n in bound or n in seen_names:
@@ -324,22 +369,40 @@ class PackageSet:
         if self.records:
             # an ambiguous dependency set is rejected as a whole (4.3); a module that does not parse is reported by its
             # syntax error, unless its elaboration failed, as fortis-di reports it (D-90)
-            return elaboration.report(self.records + self.ignored_records(), [m for p in self.packages.values() for m in p.modules.values()])
+            return elaboration.report(self.records + self.warning_records(), [m for p in self.packages.values() for m in p.modules.values()])
         for p in self.packages.values():
             for m in p.modules.values():
                 if m.tree is not None:
                     self.check_module(m)
         self.check_entry()
         if self.records:   # with the Dependency injection kit's findings, as fortis-di reports them (D-90)
-            return elaboration.report(self.records + self.ignored_records(), [m for p in self.packages.values() for m in p.modules.values()])
-        self.records.extend(self.ignored_records())
+            return elaboration.report(self.records + self.warning_records(), [m for p in self.packages.values() for m in p.modules.values()])
+        # the records after these are the type pass's, which brings the kits' own findings (checker/check.py)
+        self.records.extend(elaboration.placed(self.warning_records(), [m for p in self.packages.values() for m in p.modules.values()]))
         return self.records
 
+    def warning_records(self):
+        """The warnings that follow the package resolver's records, with or without an error among them: the source files
+        every package ignores (4.2), then the codes of the root package's errors (10.3; X-1364). `run` and `build` read a
+        package without its tests, and give neither."""
+        modules = [(m.path, rel(m.file), m.decls) for m in self.root.modules.values() if m.tree is not None and self.root.include_tests]
+        # and each escape of a string that 3.6 does not give (D-1911), module by module, holes included (D-3089, D-3012)
+        scanned = escapes.KINDS + escapes.HOLED
+        strings = [r for m in self.root.modules.values() if m.tree is not None and self.root.include_tests
+                   for r in escapes.warnings(rel(m.file), [t for t in tree.tokens(m.tree) if t.kind in scanned])]
+        return self.ignored_records() + error_codes.warnings(modules, self.root.name) + strings
+
     def ignored_records(self):
+        """The warning at each source file that nothing reads; one in the folder the package's application serves is
+        published (`files:`, Platform 2.3, X-1366), not ignored."""
+        from checker import heads
+        def served(p, file):
+            folders = [h.files for m in p.modules.values() if m.tree is not None for h, _ in heads.heads_of_tree(m.tree) if h.files]
+            return any(os.path.relpath(file, p.dir).replace(os.sep, "/").startswith(f"{f}/") for f in folders)
         return [diagnostics.make("E-NAM-008", "ignored source file outside src/ and tests/", "LANG-04-02",
                     rel(file), 1, 1, {"name": os.path.relpath(file, p.dir).replace(os.sep, "/"),
                     "candidates": ["src/", "tests/"]}, severity="warning")
-                for p in self.packages.values() for file in p.ignored]
+                for p in self.packages.values() for file in p.ignored if not served(p, file)]
 
 
 def entry_type_shadow(mod, names=ENTRY_TYPES) -> Optional[str]:

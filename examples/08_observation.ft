@@ -17,11 +17,13 @@ observation Line {
 @observe(OrderProcessing)
 func process(prices: List[Int]) Int {
   capture items = prices.count()
+
   let mut total = 0
   for p in prices {
     record Line(value: p)
     total = Int.wrappingAdd(total, p)
   }
+
   capture total = total
   return total
 }

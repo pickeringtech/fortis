@@ -16,14 +16,14 @@ export class Money {
   export amount: Decimal
   export pure func of(currency: Currency, amount: Decimal) Money => Money(currency: currency, amount: amount)
   export pure func zero(currency: Currency) Money => Money(currency: currency, amount: 0d)
-  export pure try func add(a: Money, b: Money) Money {
+  export pure try func add(a: Money, b: Money) Money fails CurrencyMismatch, NumericOverflow {
     if a.currency != b.currency {
       fail CurrencyMismatch(left: a.currency, right: b.currency)
     }
     let sum = Decimal.add(a.amount, b.amount) or fail
     return Money(currency: a.currency, amount: sum)
   }
-  export pure try func subtract(a: Money, b: Money) Money {
+  export pure try func subtract(a: Money, b: Money) Money fails CurrencyMismatch, NumericOverflow {
     if a.currency != b.currency {
       fail CurrencyMismatch(left: a.currency, right: b.currency)
     }
@@ -31,9 +31,9 @@ export class Money {
     return Money(currency: a.currency, amount: difference)
   }
   // intrinsic: the amount times factor at the amount's scale (an Int has scale 0), rounded half to even when it needs more than 96 coefficient bits; fails `numeric.overflow` (6.4); O(digits^2)
-  export trusted pure try func multiply(money: Money, factor: Int) Money
+  export trusted pure try func multiply(money: Money, factor: Int) Money fails NumericOverflow
   // intrinsic: the amount divided by divisor at the largest scale that fits, rounded half to even; fails `numeric.overflow` (6.4); O(digits^2)
-  export trusted pure try func divide(money: Money, divisor: Int<1..>) Money
+  export trusted pure try func divide(money: Money, divisor: Int<1..>) Money fails NumericOverflow
   // Ordered within one currency; amounts in different currencies are incomparable, so greaterThan is false.
   export pure func greaterThan(a: Money, b: Money) Bool => a.currency == b.currency && a.amount > b.amount
 }

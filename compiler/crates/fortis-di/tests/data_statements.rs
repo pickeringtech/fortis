@@ -6,8 +6,14 @@ fn check(input:&Json,expected:&Json){
     let model=&models[0];
     let fields=input.get("where").unwrap().as_arr().unwrap().iter().map(|v|model.columns.iter().position(|c|c.name==v.as_str().unwrap()).unwrap()).collect::<Vec<_>>();
     let actual=fortis_di::models::statements(model,&fields);
+    let all=expected;
     let expected=expected.get("statements").unwrap();
     for (name,sql) in actual {assert_eq!(Some(sql.as_str()),expected.get(&name).and_then(Json::as_str),"{source}\n{name}");}
+    // the same members for PostgreSQL, fixed byte for byte too (X-1407)
+    let postgres=fortis_di::models::postgres_statements(model,&fields);
+    let wanted=all.get("postgres").expect("a postgres object");
+    assert_eq!(postgres.len(),match wanted{Json::Obj(o)=>o.len(),_=>0},"{source}");
+    for (name,sql) in postgres {assert_eq!(Some(sql.as_str()),wanted.get(&name).and_then(Json::as_str),"{source}\npostgres {name}");}
 }
 fortis_testkit::case_tests!("data/statements.json",check;
     column_int,
@@ -42,5 +48,10 @@ fortis_testkit::case_tests!("data/statements.json",check;
     constant_defaults,
     where_one,
     where_several,
-    where_reversed
+    where_reversed,
+    postgres_integer_types,
+    negative_zero_default,
+    nul_string_default,
+    long_name_postgres,
+    string_key_where
 );

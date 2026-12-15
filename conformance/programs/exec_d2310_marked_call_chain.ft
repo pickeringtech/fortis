@@ -1,0 +1,91 @@
+// execute: 14 8|14|22|copied 14 14|2 one|3 14|7|edited 15 true|9|once 5|end
+// requires: runtime
+// covers: LANG-07-04, LANG-08-01
+// D-2310: what follows a marked call has that call's result as its receiver, and builds on the VM and natively. Both gave
+// the first call the type of the whole expression, and said `not built`.
+import fortis.host { Console }
+
+error Empty {
+  code: "crate.empty"
+}
+
+class Crate {
+  export n: Int
+  func halves(owned self) Halves => Halves(left: self.n, right: 8)
+  func wrapped[T](owned self, item: owned T) Box[T] => Box(item: move item, n: self.n)
+  try func opened(owned self) Halves {
+    if self.n == 0 {
+      fail Empty()
+    }
+    return Halves(left: self.n, right: 1)
+  }
+  func add(editable self, by: Int) Halves {
+    self.n = Int.wrappingAdd(self.n, by)
+    return Halves(left: self.n, right: by)
+  }
+}
+
+class Halves {
+  export left: Int
+  export right: Int
+  func pair(owned self) (Int, Int) => (self.left, self.right)
+  func sum(self) Int => Int.wrappingAdd(self.left, self.right)
+  func larger(self) Bool => self.left > self.right
+}
+
+class Box[T] {
+  item: T
+  export n: Int
+  func open(owned self) T {
+    let Box(item: item, n: _) = move self
+    return move item
+  }
+  func both(owned self) (T, Int) {
+    let Box(item: item, n: n) = move self
+    return (move item, n)
+  }
+}
+
+class Shelf {
+  export crate: Crate
+}
+
+func dup(c: Crate) Crate => Crate(n: c.n)
+
+try func tried(n: Int) Int {
+  let c = Crate(n: n)
+  let h = move c.opened() or fail
+  return h.sum()
+}
+
+try recovers func main(console: Console) {
+  let a = Crate(n: 14)
+  let q = move a.halves().pair()
+  console.print("${q.0} ${q.1}")
+  let b = Crate(n: 14)
+  console.print("${move b.halves().left}")
+  let c = Crate(n: 14)
+  let total = move c.halves().sum()
+  console.print("${total}")
+  let d = Crate(n: 14)
+  let (word, n) = move d.wrapped(String.from("copied 14")).both()
+  console.print("${word} ${n}")
+  let e = Crate(n: 2)
+  let one = move e.wrapped(Box(item: String.from("one"), n: 1)).open().open()
+  console.print("2 ${one}")
+  let f = Crate(n: 14)
+  let count = move f.wrapped(List.of(1, 2, 3)).open().count()
+  console.print("${count} 14")
+  let g = tried(6) or fail
+  console.print("${g}")
+  let mut h = Crate(n: 14)
+  let larger = editable h.add(1).larger()
+  console.print("edited ${h.n} ${larger}")
+  let mut s = Shelf(crate: Crate(n: 4))
+  let sum = editable s.crate.add(1).sum()
+  console.print("${Int.wrappingAdd(sum, 3)}")
+  let made = Crate(n: 4)
+  let run = fn once[move made]() Halves => move made.halves()
+  console.print("once ${Int.wrappingSub(move run().sum(), 7)}")
+  console.print("end")
+}

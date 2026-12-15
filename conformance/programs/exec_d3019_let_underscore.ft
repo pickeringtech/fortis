@@ -1,0 +1,30 @@
+// execute: block|in show|cleanup 2|after|cleanup 1
+// requires: runtime
+// covers: LANG-05-01, LANG-07-07
+// D-3019: `let _ = expr` binds `_` until the end of its block, on every backend: natively it is a Rust local of its own,
+// where `let mut _` did not parse (E-INT-002). A value with a cleanup bound to `_` is destroyed with its block.
+import fortis.host { Console }
+
+class Res {
+  n: Int
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.n}") }
+}
+
+func seven() Int => 7
+
+func show(console: Shared[Console]) {
+  let _ = Res(n: 2, console: console.retain())
+  console.print("in show")
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  {
+    let _ = seven()
+    console.print("block")
+  }
+  let _ = Res(n: 1, console: console.retain())
+  show(console.retain())
+  console.print("after")
+}

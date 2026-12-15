@@ -1,0 +1,16 @@
+{
+ "schema": "fortis.effects/v1",
+ "package": "fortis.runtime",
+ "about": "The effects of the fortis.runtime package's bodiless (trusted) operations that their signatures cannot show (Language Reference 11.1, 11.3; D-112, D-3140), in the format of fortis.json beside it: the host that serves an application (Platform 2.3; v0.3 R1 to R3, R13; X-942, X-1410).",
+ "operations": [
+  {"module": "fortis.runtime", "owner": "Application", "name": "build", "effects": ["alloc"], "why": "the host's application, made from the capabilities, an opaque handle (D-2330)"},
+  {"module": "fortis.runtime", "owner": "Application", "name": "run", "effects": ["block", "alloc", "io"], "why": "serves the application until shutdown completes, as serve does"},
+  {"module": "fortis.runtime", "owner": "RunningServer", "name": "port", "effects": [], "why": "reads the port the server holds"},
+  {"module": "fortis.runtime", "owner": "RunningServer", "name": "client", "effects": ["alloc"], "why": "a new client of the server over loopback (R13, X-932)"},
+  {"module": "fortis.runtime", "owner": "RunningServer", "name": "runJobs", "effects": ["block", "alloc"], "why": "runs the due jobs on this thread, each under the context the host mints for it, and returns a new list of what ran (X-1410)"},
+  {"module": "fortis.runtime", "owner": "RunningServer", "name": "advance", "effects": ["block", "alloc"], "why": "moves the job time and runs what falls due on this thread, as runJobs does, and returns a new list of what ran (X-1410)"},
+  {"module": "fortis.runtime", "owner": "Tls", "name": "load", "effects": ["block", "alloc", "io"], "why": "reads the certificate and key files and keeps their parsed chain and key in the host (X-942)"},
+  {"module": "fortis.runtime", "owner": null, "name": "serve", "effects": ["block", "alloc", "io"], "why": "listens and serves on the network until shutdown completes (Platform 2.3)"},
+  {"module": "fortis.runtime", "owner": null, "name": "start", "effects": ["block", "alloc", "io"], "why": "binds the port and starts the server on its own thread, returning its handle (R13)"}
+ ]
+}

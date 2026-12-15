@@ -14,7 +14,7 @@ use fortis_runtime::metrics::Registry;
 use fortis_runtime::server::*;
 
 fn route(method: &str, template: &str, segments: Vec<Segment>, kind: Kind, params: Vec<Param>) -> Route {
-    Route { method: method.into(), template: template.into(), segments, kind, params, status: 200, responses: vec![], failures: vec![], auth: false, limits: Default::default(), page: false }
+    Route { method: method.into(), template: template.into(), segments, kind, params, status: 200, responses: vec![], failures: vec![], auth: false, limits: Default::default(), page: false, upload: false, scopes: vec![] }
 }
 
 fn routes() -> Vec<Route> {
@@ -24,8 +24,13 @@ fn routes() -> Vec<Route> {
         route("GET", "/slow/{ms}", vec![Segment::Literal("slow".into()), Segment::Param("ms".into(), Domain::Int(Some(0), Some(60_000)))], Kind::Handler, vec![ms]),
         route("POST", "/echo", vec![Segment::Literal("echo".into())], Kind::Handler, vec![]),
         route("GET", "/ready", vec![Segment::Literal("ready".into())], Kind::Ready, vec![]),
+        route("GET", "/large", vec![Segment::Literal("large".into())], Kind::Handler, vec![]),
     ]
 }
+
+/// The length of `/large`'s answer: far more than a loopback connection's buffers hold on any host, so a client that stops
+/// reading holds most of it unsent.
+const LARGE: usize = 48 << 20;
 
 struct Fake {
     records: Mutex<Vec<String>>,
@@ -45,7 +50,10 @@ impl Handlers for FakeHandlers {
     fn granted(&mut self, _route: usize, _who: &()) -> bool {
         false
     }
-    fn call(&mut self, route: usize, args: Vec<Arg<u64, ()>>, _request_id: &str, _template: &str) -> Result<Body, String> {
+    fn call(&mut self, route: usize, args: Vec<Arg<u64, ()>>, _request_id: &str, _template: &str) -> Result<Body, Failed> {
+        if route == 4 {
+            return Ok(Body { variant: None, json: Some(format!("\"{}\"", "a".repeat(LARGE - 2))), ..Body::default() });
+        }
         if route == 1 {
             if let Some(Arg::Value(ms)) = args.into_iter().next() {
                 std::thread::sleep(Duration::from_millis(ms));
@@ -59,6 +67,17 @@ impl Handlers for FakeHandlers {
     }
     fn now_ns(&mut self) -> i128 {
         0
+    }
+    /// A run of a job (X-1410): `"slow:MS"` sleeps, `"fail"` fails, anything else succeeds.
+    fn run_job(&mut self, _job: usize, run: &fortis_runtime::jobs::Run) -> (Option<String>, bool) {
+        match run.payload.as_deref() {
+            Some(p) if p.starts_with("slow:") => {
+                std::thread::sleep(Duration::from_millis(p[5..].parse().unwrap_or(0)));
+                (None, false)
+            }
+            Some("fail") => (Some("mail.refused".into()), false),
+            _ => (None, false),
+        }
     }
 }
 
@@ -137,8 +156,8 @@ fn a_request_is_answered_through_the_dispatcher_on_a_port_the_system_chose() {
     assert!(body.contains("\"code\":\"http.not_found\""), "{body}");
     assert_eq!(server.stop().unwrap(), Stopped::Clean);
     let records = fake.records.lock().unwrap();
-    assert_eq!(records.iter().filter(|r| r.contains("\"kind\": \"access\"")).count(), 2, "{records:?}");
-    assert!(records[0].contains(&rid) && records[0].contains("\"route\": \"/hello\""), "{records:?}");
+    assert_eq!(records.iter().filter(|r| r.contains("\"kind\":\"access\"")).count(), 2, "{records:?}");
+    assert!(records[0].contains(&rid) && records[0].contains("\"route\":\"/hello\""), "{records:?}");
 }
 
 /// X-961, D-1163: the host holds at most `max_connections` open; one more is closed as soon as it is accepted, with no
@@ -175,7 +194,7 @@ fn past_its_connection_cap_a_connection_is_closed_unanswered() {
     drop(held);
     let _ = server.stop();
     let records = fake.records.lock().unwrap();
-    assert_eq!(records.iter().filter(|r| r.contains("\"kind\": \"access\"")).count(), 1, "the refused one is unrecorded: {records:?}");
+    assert_eq!(records.iter().filter(|r| r.contains("\"kind\":\"access\"")).count(), 1, "the refused one is unrecorded: {records:?}");
 }
 
 /// D-1164: the status line carries the request's version (hyper's), which the interpreter's host now writes too.
@@ -241,7 +260,74 @@ fn at_the_deadline_a_request_still_running_is_reported_once() {
     let records = fake.records.lock().unwrap();
     let reports: Vec<&String> = records.iter().filter(|r| r.contains("request still running at the shutdown deadline")).collect();
     assert_eq!(reports.len(), 1, "{records:?}");
-    assert!(reports[0].contains("\"request\": \"late-1\"") && reports[0].contains("\"route\": \"/slow/{ms}\""), "{reports:?}");
+    assert!(reports[0].contains("\"request\":\"late-1\"") && reports[0].contains("\"route\":\"/slow/{ms}\""), "{reports:?}");
+}
+
+/// D-2402: an answer still being sent at the shutdown deadline is a request still in flight, as the interpreter's host has
+/// it: the stop reports it and fails, and never ends clean with the answer cut short. The client reads the head and a little
+/// of the body, then nothing more.
+#[test]
+fn at_the_deadline_an_answer_still_being_sent_is_reported() {
+    let (server, fake) = started(settings(2, 8, 500));
+    let addr = server.address();
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+    write!(s, "GET /large HTTP/1.1\r\nHost: t\r\nX-Request-Id: slow-reader\r\n\r\n").unwrap();
+    let mut first = vec![0u8; 64 * 1024];
+    s.read_exact(&mut first).unwrap();
+    assert!(first.starts_with(b"HTTP/1.1 200"), "{:?}", String::from_utf8_lossy(&first[..64]));
+    let t0 = Instant::now();
+    let stopped = server.stop().unwrap();
+    assert!(t0.elapsed() >= Duration::from_millis(500), "the stop did not wait for the answer being sent");
+    assert!(t0.elapsed() < Duration::from_secs(20), "the stop waited far past the deadline");
+    assert_eq!(stopped, Stopped::Deadline(vec![("slow-reader".into(), "/large".into())]));
+    let records = fake.records.lock().unwrap();
+    let reports: Vec<&String> = records.iter().filter(|r| r.contains("request still running at the shutdown deadline")).collect();
+    assert_eq!(reports.len(), 1, "{records:?}");
+    assert!(reports[0].contains("\"request\":\"slow-reader\"") && reports[0].contains("\"route\":\"/large\""), "{reports:?}");
+    drop(s);
+}
+
+/// D-2402: an answer the client has read whole no longer holds its request in flight, though its connection stays open:
+/// a stop then ends clean at once, without waiting for the deadline. The client reads the head and a little, waits while
+/// the stop begins, then reads the rest, and keeps the connection.
+#[test]
+fn an_answer_sent_whole_ends_its_request_on_a_kept_connection() {
+    let (server, fake) = started(settings(2, 8, 30_000));
+    let addr = server.address();
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+    write!(s, "GET /large HTTP/1.1\r\nHost: t\r\nX-Request-Id: whole\r\n\r\n").unwrap();
+    let mut got = Vec::new();
+    let mut chunk = vec![0u8; 64 * 1024];
+    let n = s.read(&mut chunk).unwrap();
+    got.extend_from_slice(&chunk[..n]);
+    let reader = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        let length = loop {
+            if let Some(end) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&got[..end]).to_ascii_lowercase();
+                let length: usize = head.lines().find_map(|l| l.strip_prefix("content-length: ")).unwrap().trim().parse().unwrap();
+                break end + 4 + length;
+            }
+            let n = s.read(&mut chunk).unwrap();
+            got.extend_from_slice(&chunk[..n]);
+        };
+        while got.len() < length {
+            let n = s.read(&mut chunk).unwrap();
+            assert!(n > 0, "the answer ended short: {} of {length} bytes", got.len());
+            got.extend_from_slice(&chunk[..n]);
+        }
+        (got.len() - (length - LARGE), s)
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    let t0 = Instant::now();
+    let stopped = server.stop().unwrap();
+    assert_eq!(stopped, Stopped::Clean);
+    assert!(t0.elapsed() < Duration::from_secs(20), "the stop waited for the deadline though the answer was sent");
+    let (body, _kept) = reader.join().unwrap();
+    assert_eq!(body, LARGE);
+    assert!(!fake.records.lock().unwrap().iter().any(|r| r.contains("still running")));
 }
 
 #[test]
@@ -366,9 +452,9 @@ fn a_refused_head_is_answered_after_the_request_before_it_and_recorded_last() {
     assert!(first < second && out.contains("http.bad_request") && out.contains("Connection: close"), "{out}");
     server.stop().unwrap();
     let records = fake.records.lock().unwrap();
-    let access: Vec<&String> = records.iter().filter(|r| r.contains("\"kind\": \"access\"")).collect();
+    let access: Vec<&String> = records.iter().filter(|r| r.contains("\"kind\":\"access\"")).collect();
     assert_eq!(access.len(), 2, "{records:?}");
-    assert!(access[0].contains("\"request\": \"p1\"") && access[1].contains("\"status\": 400") && access[1].contains("\"method\": \"GET\""), "{access:?}");
+    assert!(access[0].contains("\"request\":\"p1\"") && access[1].contains("\"status\":400") && access[1].contains("\"method\":\"GET\""), "{access:?}");
 }
 
 #[test]
@@ -388,7 +474,7 @@ fn a_request_whose_body_is_still_arriving_at_a_stop_is_in_flight_and_answered() 
     c.read_to_string(&mut out).unwrap();
     assert!(out.starts_with("HTTP/1.1 200"), "{out}");
     assert_eq!(stopping.join().unwrap().unwrap(), Stopped::Clean);
-    assert!(fake.records.lock().unwrap().iter().any(|r| r.contains("\"request\": \"held-1\"") && r.contains("\"status\": 200")));
+    assert!(fake.records.lock().unwrap().iter().any(|r| r.contains("\"request\":\"held-1\"") && r.contains("\"status\":200")));
 }
 
 #[test]
@@ -427,5 +513,192 @@ fn shared_handler_deadline_records() {
         let warnings = records.iter().filter(|r| r.contains("handler finished after request deadline")).count();
         assert_eq!(warnings as i64, row.expect.get("warnings").unwrap().as_i64().unwrap(), "{}: {records:?}", row.name);
         assert!(records.iter().any(|r| r.contains("\"timeout\":true") || r.contains("\"timeout\": true")), "{records:?}");
+    }
+}
+
+/// A served host's jobs (Platform 5.5; X-1410): a runner that is not a test's.
+fn served_jobs(s: &mut Settings, attempts: u32) -> Arc<fortis_runtime::jobs::Runner> {
+    let spec = fortis_runtime::jobs::Spec { attempts, backoff_ns: 3_600_000_000_000, max_backoff_ns: 3_600_000_000_000, ..fortis_runtime::jobs::Spec::job("m.Shop.send") };
+    let runner = Arc::new(fortis_runtime::jobs::Runner::new(vec![spec], fortis_runtime::jobs::wall_ns(), false, fortis_runtime::jobs::fresh_ids()));
+    s.jobs = Some(runner.clone());
+    runner
+}
+
+/// Waits for a record holding every one of `parts`, within a deadline a loaded machine meets.
+fn wait_for_record(fake: &Fake, parts: &[&str]) {
+    let until = Instant::now() + Duration::from_secs(20);
+    while !fake.records.lock().unwrap().iter().any(|r| parts.iter().all(|p| r.contains(p))) {
+        assert!(Instant::now() < until, "no record with {parts:?}: {:?}", fake.records.lock().unwrap());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Platform 5.5 (X-1410): a served host runs what is enqueued on job workers of its own and writes each run's record; a
+/// stop drops the run waiting to retry with one `job.dropped` record, and ends clean.
+#[test]
+fn a_served_host_runs_its_jobs_and_a_stop_drops_what_waits() {
+    let mut s = settings(2, 8, 2000);
+    let runner = served_jobs(&mut s, 2);
+    let (server, fake) = started(s);
+    runner.enqueue(0, Some("ok".into()), None).unwrap();
+    runner.enqueue(0, Some("fail".into()), None).unwrap();
+    wait_for_record(&fake, &["\"kind\":\"job\"", "\"outcome\":\"succeeded\""]);
+    wait_for_record(&fake, &["\"outcome\":\"retrying\"", "\"retry\":\"3600\""]);
+    assert_eq!(server.stop().unwrap(), Stopped::Clean);
+    let records = fake.records.lock().unwrap();
+    let dropped: Vec<&String> = records.iter().filter(|r| r.contains("job.dropped")).collect();
+    assert_eq!(dropped.len(), 1, "{records:?}");
+    assert!(dropped[0].contains("\"count\":\"1\"") && dropped[0].contains("\"job\":\"m.Shop.send\""), "{dropped:?}");
+    assert_eq!(runner.enqueue(0, Some("late".into()), None), Err(fortis_runtime::jobs::STOPPING));
+}
+
+/// Platform 5.5 (X-1410): a run still running at the shutdown deadline is reported as a request is, by its job and run
+/// ID, and the stop fails.
+#[test]
+fn at_the_deadline_a_run_still_running_is_reported_once() {
+    let mut s = settings(2, 8, 150);
+    let runner = served_jobs(&mut s, 1);
+    let (server, fake) = started(s);
+    runner.enqueue(0, Some("slow:1500".into()), None).unwrap();
+    let until = Instant::now() + Duration::from_secs(20);
+    while runner.in_flight().is_empty() {
+        assert!(Instant::now() < until, "the run never started");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let id = runner.in_flight()[0].id.clone();
+    let t0 = Instant::now();
+    let stopped = server.stop().unwrap();
+    assert!(t0.elapsed() < Duration::from_millis(1200), "the stop did not wait past the deadline");
+    assert_eq!(stopped, Stopped::Deadline(vec![(id.clone(), "m.Shop.send".into())]));
+    let records = fake.records.lock().unwrap();
+    let reports: Vec<&String> = records.iter().filter(|r| r.contains("job still running at the shutdown deadline")).collect();
+    assert_eq!(reports.len(), 1, "{records:?}");
+    assert!(reports[0].contains(&format!("\"run\":\"{id}\"")), "{reports:?}");
+}
+
+/// Upload routes (Platform 4.2, Uploads; X-1408): `/up` and `/small` bind upload forms, of 40 MiB and 1 KiB; `/json`
+/// does not. tests/python/http_kit/test_uploads.py checks the interpreter's host the same ways.
+mod uploads {
+    use super::*;
+    const MIB: usize = 1 << 20;
+
+    fn upload_routes() -> Vec<Route> {
+        let mut up = route("POST", "/up", vec![Segment::Literal("up".into())], Kind::Handler, vec![]);
+        up.upload = true;
+        up.limits.body_bytes = Some(40 * MIB);
+        let mut small = route("POST", "/small", vec![Segment::Literal("small".into())], Kind::Handler, vec![]);
+        small.upload = true;
+        small.limits.body_bytes = Some(1024);
+        vec![up, small, route("POST", "/json", vec![Segment::Literal("json".into())], Kind::Handler, vec![])]
+    }
+
+    fn served(s: Settings) -> (Running, Arc<Fake>) {
+        let fake = Arc::new(Fake { records: Mutex::new(vec![]) });
+        (start(upload_routes(), Arc::new(Registry::new()), fake.clone(), s).expect("the host binds a loopback port"), fake)
+    }
+
+    fn connect(addr: SocketAddr, path: &str, length: usize, body: &[u8]) -> TcpStream {
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        write!(s, "POST {path} HTTP/1.1\r\nHost: t\r\nContent-Length: {length}\r\n\r\n").unwrap();
+        s.write_all(body).unwrap();
+        s
+    }
+
+    /// The status, the code of a problem (or the body), and whether the answer closes the connection.
+    fn answer(s: &mut TcpStream) -> (u16, String, bool) {
+        let mut data = Vec::new();
+        let mut buf = [0u8; 65536];
+        while !data.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = s.read(&mut buf).unwrap();
+            if n == 0 { break; }
+            data.extend_from_slice(&buf[..n]);
+        }
+        let at = data.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8_lossy(&data[..at]).to_string();
+        let mut rest = data[at + 4..].to_vec();
+        let length: usize = head.split("\r\n").find_map(|l| l.strip_prefix("content-length: ").or(l.strip_prefix("Content-Length: "))).unwrap().parse().unwrap();
+        while rest.len() < length {
+            let n = s.read(&mut buf).unwrap();
+            if n == 0 { break; }
+            rest.extend_from_slice(&buf[..n]);
+        }
+        let body = String::from_utf8_lossy(&rest[..length]).to_string();
+        let code = fortis_diag::Json::parse(&body).ok().and_then(|j| j.get("code").and_then(|c| c.as_str()).map(str::to_string)).unwrap_or(body);
+        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+        (status, code, head.to_ascii_lowercase().contains("connection: close"))
+    }
+
+    #[test]
+    fn only_an_upload_route_reads_a_body_past_one_mib() {
+        let (server, fake) = served(settings(2, 8, 2000));
+        assert_eq!(answer(&mut connect(server.address(), "/json", 2 * MIB, b"")), (413, "http.too_large".into(), true));
+        assert_eq!(answer(&mut connect(server.address(), "/up", 2 * MIB, &vec![0xff; 2 * MIB])), (200, "\"hi\"".into(), false));
+        assert_eq!(answer(&mut connect(server.address(), "/json", 2, b"{}")), (200, "\"hi\"".into(), false));
+        assert_eq!(server.stop().unwrap(), Stopped::Clean);
+        let routes: Vec<String> = fake.records.lock().unwrap().iter().filter(|r| r.contains("\"kind\":\"access\"")).map(|r| r.split("\"route\":\"").nth(1).unwrap().split('"').next().unwrap().to_string()).collect();
+        assert_eq!(routes, ["/json", "/up", "/json"]);
+    }
+
+    #[test]
+    fn an_upload_routes_own_limit_is_checked_before_its_body() {
+        let (server, _) = served(settings(2, 8, 2000));
+        assert_eq!(answer(&mut connect(server.address(), "/small", 2048, b"")), (413, "http.too_large".into(), true));
+        assert_eq!(answer(&mut connect(server.address(), "/up", 40 * MIB + 1, b"")), (413, "http.too_large".into(), true));
+        assert_eq!(server.stop().unwrap(), Stopped::Clean);
+    }
+
+    /// An answer that comes within `wait`, or None.
+    fn answer_within(s: &mut TcpStream, wait: Duration) -> Option<(u16, String, bool)> {
+        s.set_read_timeout(Some(wait)).unwrap();
+        let mut first = [0u8; 1];
+        match s.peek(&mut first) { Ok(n) if n > 0 => {}, _ => return None }
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        Some(answer(s))
+    }
+
+    #[test]
+    fn the_host_bounds_upload_bodies_in_memory() {
+        let (server, _) = served(settings(4, 16, 2000));
+        let addr = server.address();
+        // three heads of 40 MiB against a bound of 80 MiB: whichever comes last is refused before its body is read, and
+        // the other two wait for theirs, in whatever order the host takes them
+        let mut held: Vec<TcpStream> = (0..3).map(|_| connect(addr, "/up", 40 * MIB, b"")).collect();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut refused = None;
+        while refused.is_none() && Instant::now() < deadline {
+            for (i, s) in held.iter_mut().enumerate() {
+                if let Some(got) = answer_within(s, Duration::from_millis(100)) { refused = Some((i, got)); break; }
+            }
+        }
+        let (at, got) = refused.expect("one of three uploads is refused");
+        assert_eq!(got, (503, "http.overloaded".into(), true));
+        held.remove(at);
+        for s in held.iter_mut() { assert_eq!(answer_within(s, Duration::from_millis(500)), None, "a held upload waits for its body"); }
+        // once one of them goes, its bytes are free again
+        drop(held.remove(0));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let third = loop {
+            let got = answer(&mut connect(addr, "/up", 1, b"x"));
+            if got.0 == 200 || Instant::now() > deadline { break got; }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(third, (200, "\"hi\"".into(), false));
+        drop(held);
+        let _ = server.stop();
+    }
+
+    #[test]
+    fn an_upload_body_has_a_second_more_for_every_64_kib() {
+        let mut s = settings(2, 8, 2000);
+        s.timeouts.body = Duration::from_millis(200);
+        let (server, _) = served(s);
+        for (path, least, most) in [("/json", 150, 1500), ("/up", 2150, 6000)] {
+            let started = Instant::now();
+            assert_eq!(answer(&mut connect(server.address(), path, 2 * 65536, b"")), (408, "http.timeout".into(), true), "{path}");
+            let took = started.elapsed().as_millis();
+            assert!((least..=most).contains(&took), "{path}: {took} ms");
+        }
+        let _ = server.stop();
     }
 }

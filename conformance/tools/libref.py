@@ -38,6 +38,7 @@ EFFECT_DATA = os.path.join(ROOT, "reference", "library", "effects")
 MODULES = [
     ("prelude", "imported into every module: the built-in types, the optional and outcome operations, the built-in interfaces", "LR 4.3, LR 6.2, LR 6.10"),
     ("text", "text building, scalars and graphemes", "LR 6.6"),
+    ("regex", "the values of `regex` blocks: patterns checked at compile time and matched in linear time", "LR 16.2"),
     ("collections", "collection algorithms", "LR 6.7"),
     ("numeric", "integer helpers", "LR 6.4"),
     ("numeric.math", "total floating-point maths with a stated ULP tolerance", "LR 6.5, LR 15"),
@@ -50,12 +51,17 @@ MODULES = [
     ("http.server", "the HTTP kit's server side: the endpoint aspects, a request's context and logger, route groups and the operational routes", "LR 16; Platform 4.1, 4.5, 6.6"),
     ("http.client", "the HTTP client: requests, responses and their limits", "Platform 4.6, 8.3"),
     ("runtime", "the host an `application` head starts: serving, a running server and its HTTPS identity", "LR 16; Platform 2.3"),
+    ("jobs", "jobs and schedules: the job aspects, a run's queue and context, and what a test's server ran", "Platform 5.5"),
     ("codec.json", "the JSON wire format's mixins", "LR 6.10; Platform 4.5"),
     ("data", "database authorities, linear transactions and the data kit's declared errors", "LR 6.12, LR 11.6, LR 16; Platform 5.1, 5.4"),
     ("web.ssr", "checked HTML fragment categories, safe URLs and page responses", "LR 9.2; Platform 7.1"),
     ("web.forms", "validated form values and accessible field presentation", "Platform 4.1, 7.1"),
     ("security.sessions", "cookie authenticators and their SQLite session table", "Platform 8.2"),
+    ("security.issuers", "an OpenID Connect issuer's metadata and keys, kept fresh, and verifiers of its tokens (a preview in 1.1)", "Platform 8.2"),
+    ("security.openid", "signing people in through an OpenID Connect issuer, by the authorisation code flow with PKCE (a preview in 1.1)", "Platform 8.4"),
+    ("security.testing", "a test's own token issuer on its loopback network: test code only (a preview in 1.1)", "LR 14; Platform 8.2, 8.4"),
     ("data.sqlite", "opening a SQLite database through a file-system authority", "LR 11.6; Platform 5.1, 5.2"),
+    ("mail", "sending email: addresses, messages, a mailer for one SMTP server and the outbox a test reads; a preview in 1.1.0 (X-1419), which may change before Edition 2", "LR 4.8, 11.6; Platform 4.7, 8.1"),
 ]
 KITS = os.path.join(ROOT, "reference", "library", "kits")
 
@@ -157,6 +163,9 @@ GUIDE_ABOUT = {
     "web.ssr": "Checked fragment categories, safe URLs and page responses. These seed declarations refuse calls until their runtime adapters arrive",
     "web.forms": "Validated form values and their non-secret field presentation. These seed declarations refuse calls until their runtime adapters arrive",
     "security.sessions": "Cookie authenticators backed by SQLite, imported separately from API credentials. These seed declarations refuse calls until their runtime adapters arrive",
+    "security.issuers": "A preview in 1.1 (X-1417; LR 4.8): it may change in a 1.x release. An identity provider's tokens checked against the keys it publishes: `Issuer.create(client, url)` finds the issuer's metadata and key set when `main` starts, and its `verifier` follows the issuer's key rotation. Kept apart from `fortis.security`, so that importing that module for API keys adds no HTTP client",
+    "security.openid": "A preview in 1.1 (X-1418; LR 4.8): it may change in a 1.x release. Signing people in with Google, Microsoft or any OpenID Connect issuer: two handlers of the program's, one calling `begin` and one calling `complete`, then the session it already has. Sign-ins in progress are rows of the application's database, as sessions are",
+    "security.testing": "A preview in 1.1 (X-1417, X-1418; LR 4.8): it may change in a 1.x release. A test's own OpenID Connect issuer on its loopback network, signing the tokens a service checks and playing the browser through a sign-in, on every backend. Test code only: calling it elsewhere is `E-TYP-120`",
     "prelude": "You never import this module; every module has it already (LR 4.3). It holds the types you use in every "
                "program: the integers and floats, `String` and `StringView`, lists, maps and sets, `Outcome` and `Failure`, "
                "the concurrency types, and the built-in interfaces such as `Equatable` and `Displayable`. The everyday text "
@@ -166,6 +175,10 @@ GUIDE_ABOUT = {
             "`Builder`, which accumulates text a piece at a time, the one-character `Scalar`, `graphemes`, which counts what a "
             "reader sees as characters, `Text.words`, and Unicode 15.1's case mapping and normalisation: `Text.upper`, "
             "`Text.lower`, `Text.nfc` and `Text.nfd`.",
+    "regex": "The values of `regex` blocks (LR 16.2). Importing the module, in any form, installs the block's tag; "
+             "`import fortis.regex { Regex }` also names the type. A block is a `Regex[C]`, its named groups the fields "
+             "of `C`: `matches` and `groups` take the whole text, `find` and `findAll` give `Found[C]` matches, `split` "
+             "the text between them and `replace` a copy with each replaced. Matching takes time linear in the text.",
     "collections": "Algorithms over collections that the prelude's core list, map and set operations do not cover. Import "
                    "what you use, for example `import fortis.collections { sorted }`.",
     "numeric": "Small integer helpers. Import what you use, for example `import fortis.numeric { min, max }`.",
@@ -194,7 +207,15 @@ GUIDE_ABOUT = {
                    "default, and each call fails with a code such as `http.timeout` or `network.unreachable`.",
     "runtime": "The host an `application` head starts (Platform 2.3). The head's `run` and `start` call `serve` and "
                "`start`; a test's `start` returns a `RunningServer`, which stops when it is destroyed. `Tls.load` reads "
-               "the certificate chain and key an HTTPS listener presents.",
+               "the certificate chain and key an HTTPS listener presents. The head's entries are `state:` and `routes:`, "
+               "and, when they are wanted, `caller:`, `readiness:`, `metrics:`, `shutdownDeadline:`, `files:`, a "
+               "folder of files served beside the routes (Platform 4.2), and `jobs:`. A test's server runs its jobs "
+               "when the test calls `runJobs()` or `advance(by:)` (Platform 5.5).",
+    "jobs": "Jobs and schedules (Platform 5.5). `@job` marks a method run when a `Queue` of its payload enqueues one; "
+            "`@schedule(every:)` or `@schedule(cron:)` one the host runs on time, in UTC. The head lists both in "
+            "`jobs:`. A run takes its payload, at most one `TaskContext` and any `Queue` it enqueues into; `retry:`, "
+            "`timeout:`, `concurrency:` and `queue:` bound it. Jobs are kept in memory: a stop drops the runs "
+            "waiting, with a record.",
     "codec.json": "The JSON wire format (Platform 4.5): a class that derives `Codec` reads and writes request and "
                   "response bodies in it, and these mixins give `toJson()` and `fromJson(input)` to a class that "
                   "names them.",
@@ -208,6 +229,12 @@ GUIDE_ABOUT = {
                    "a `StringView` path and returns the `Database` a service keeps in its state. Connections use "
                    "WAL and a five-second busy timeout. See [Keep a service's data](data.md) for the checked "
                    "service setup and [the agent rules](../agent/data.md) for the supported column types.",
+    "mail": "A preview in 1.1.0 (X-1419): the kit may change before Edition 2, as LR 4.8 allows, each change recorded "
+            "in the stability check's exceptions. The mail kit (Platform 4.7): `Mailer.create(network, clock, server)`, made once in `main` and kept in the "
+            "state, checks and writes a `Message` and submits it to one SMTP server, with STARTTLS or TLS from the first "
+            "byte, logging in with a `SmtpLogin` that `SmtpLogin.of` releases with `SecretAccess`. Every header is written "
+            "from typed fields. A test gives the service `outbox.mailer(clock)`, whose messages `outbox.sent()` reads back "
+            "with the bytes a server would be sent. `Rejected`, `Deferred` and the kit's other kinds are declared errors.",
 }
 
 EFFECT_WORDS = [
@@ -244,6 +271,8 @@ def effects_of(d, module, rows, authorities):
     if d["declaration"] not in ("method", "function", "func"):
         return []
     mods = set(d.get("modifiers") or [])
+    if "coercion" in mods:
+        mods.add("pure")                    # `coercion` implies `pure` (LR 8.5, X-1413)
     out = []
     if "try" in mods:
         out.append("fail")
@@ -265,7 +294,9 @@ def effects_of(d, module, rows, authorities):
 
 
 def claims_of(d):
-    return [m for m in (d.get("modifiers") or []) if m in ("pure", "noalloc")]
+    mods = d.get("modifiers") or []
+    # `coercion` implies `pure` (LR 8.5, X-1413)
+    return [m for m in ("pure", "noalloc") if m in mods or (m == "pure" and "coercion" in mods)]
 
 
 def model():

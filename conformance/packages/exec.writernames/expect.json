@@ -1,0 +1,1 @@
+{"verdict": "execute", "expected": "this module's cap 3|alias 50 8|base 10|open closed|1000 3000 6 2001|8 7 open 50 closed|3 5 70 9 100 shop closed", "covers": ["LANG-04-03", "LANG-04-04", "LANG-04-08", "LANG-11-09"]}

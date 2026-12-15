@@ -1,0 +1,139 @@
+// accept
+// covers: PLAT-08-06, LANG-14-04
+// tests: run
+// execute: 6 passed, 0 failed
+// X-1418: a web application signs people in through an OpenID Connect issuer in two handlers of its own, one calling
+// `begin` and one calling `complete`, and then starts its session as after a password. Each test runs the issuer on the
+// test's loopback network (`fortis.security.testing`) and plays the browser through it: a sign-in goes on to `next`
+// with a fresh session, a decline is the program's 403, a return no sign-in began is its 400, a `next` that is not a
+// local path is dropped, and signing out goes to the issuer's end-session endpoint.
+import fortis.config { Config }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Clock, Environment, FileSystem, Network, Path, Secret }
+import fortis.http.client { Client, Header }
+import fortis.http.server { PublicApi, RequestContext, get }
+import fortis.runtime { RunningServer }
+import fortis.security { Authenticator, Authorisation, Identity }
+import fortis.security.issuers { Issuer }
+import fortis.security.openid { OpenIdProvider, SignInCancelled, SignInFailed }
+import fortis.security.sessions { Sessions }
+import fortis.security.testing { TestClaims, TestIssuer }
+import fortis.web.ssr { Page }
+
+class Customer derive Codec implements Identity {
+  export subject: String
+  export name: String
+}
+
+enum Signed implements Authorisation[Customer] {
+  In
+
+  export pure func grantedTo(self, who: Customer) Bool => true
+}
+
+class Keys {
+  export sessionKey: Secret[String]
+  export clientSecret: Secret[String]
+}
+
+class Store {
+  provider: OpenIdProvider
+
+  @get("/signin")
+  export PublicApi try func signIn(self, request: RequestContext, next: String?) Page => self.provider.begin(request, returnTo: "/signin/done", next: next) or fail
+
+  @get("/signin/done", failures: { SignInCancelled: 403, SignInFailed: 400 })
+  export PublicApi try func done(self, request: RequestContext) Page {
+    let signIn = self.provider.complete(request) or fail
+    let name = signIn.claims.text("name") ?? "customer"
+    request.session.start(Customer(subject: copy signIn.subject, name: move name)) or fail
+    return Page.redirect(signIn.next ?? "/orders")
+  }
+
+  // a real application signs out with a POST its form's CSRF token guards; a GET keeps this test short
+  @get("/bye", auth: Signed.In)
+  export PublicApi try func bye(self, who: Customer, request: RequestContext) Page {
+    request.session.end() or fail
+    return self.provider.signOut(then: "/")
+  }
+}
+
+application Shop {
+  state: Store
+  caller: Customer
+  routes: [Store.signIn, Store.done, Store.bye]
+}
+
+// the application as `main` would build it, its sign-ins going to the issuer at `url`
+try func serve(network: Network, clock: Clock, environment: Environment, files: FileSystem, url: StringView) RunningServer {
+  files.writeAll(Path.parse(".env") or fail, "APP__SESSION_KEY=0123456789abcdef0123456789abcdef\nAPP__CLIENT_SECRET=test-client-secret\n") or fail
+  let keys: Keys = Config.load(environment, files, []) or fail
+  let database = Sqlite.open(files, "shop.db") or fail
+  let mut db = database.connect() or fail
+  Sessions.createTable(editable db) or fail
+  OpenIdProvider.createTable(editable db) or fail
+  let issuer = Issuer.create(Client.create(network), url: url) or fail
+  let provider = OpenIdProvider.create(issuer, database, clientId: "shop", clientSecret: keys.clientSecret, site: "https://shop.test") or fail
+  let sessions: Authenticator[Customer] = Sessions.cookie(database, key: keys.sessionKey, sessionLifetime: 1h, loginPage: "/signin")
+  return Shop.start(network, clock, authenticate: move sessions, state: Store(provider: move provider)) or fail
+}
+
+test "a sign-in starts a session and goes on to next" (network: Network, clock: Clock, environment: Environment, files: FileSystem) {
+  let local = TestIssuer.start(network, clock)
+  let server = serve(network, clock, environment, files, local.url) or fail
+  let ada = TestClaims.of(subject: "g-123").text("name", "Ada").email("ada@example.com", verified: true)
+  let back = local.signIn(server.client(), start: "/signin?next=%2Forders", user: ada)
+  expect back.status == 303
+  expect back.header("location") == "/orders"
+  expect (back.header("set-cookie") ?? "").startsWith("__Host-fortis-session=")
+}
+
+test "a person who declines at the issuer gets the program's 403" (network: Network, clock: Clock, environment: Environment, files: FileSystem) {
+  let local = TestIssuer.start(network, clock)
+  let server = serve(network, clock, environment, files, local.url) or fail
+  expect local.declineSignIn(server.client(), start: "/signin").status == 403
+}
+
+test "a return that no sign-in began is refused" (network: Network, clock: Clock, environment: Environment, files: FileSystem) {
+  let local = TestIssuer.start(network, clock)
+  let server = serve(network, clock, environment, files, local.url) or fail
+  let state = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  expect server.client().get("/signin/done?code=x&state=${state}").status == 400
+}
+
+test "a next that is not a local path is dropped" (network: Network, clock: Clock, environment: Environment, files: FileSystem) {
+  let local = TestIssuer.start(network, clock)
+  let server = serve(network, clock, environment, files, local.url) or fail
+  let back = local.signIn(server.client(), start: "/signin?next=https%3A%2F%2Fevil.example%2F", user: TestClaims.of(subject: "g-9"))
+  expect back.status == 303
+  expect back.header("location") == "/orders"
+}
+
+test "signing out goes to the issuer's end-session endpoint" (network: Network, clock: Clock, environment: Environment, files: FileSystem) {
+  let local = TestIssuer.start(network, clock)
+  let server = serve(network, clock, environment, files, local.url) or fail
+  let back = local.signIn(server.client(), start: "/signin", user: TestClaims.of(subject: "g-123"))
+  let parts = (back.header("set-cookie") ?? "").split(";")
+  let session = parts.get(0) ?? ""
+  let out = server.client().withMaxRedirects(0).send("GET", "/bye", [Header.of("Cookie", session)], "")
+  expect out.status == 303
+  expect out.header("location") == "${local.url}/logout?client_id=shop&post_logout_redirect_uri=https%3A%2F%2Fshop.test%2F"
+}
+
+// D-2878 (Antigravity's review): every redirect to the issuer says `Cache-Control: no-store` once; and D-3146 (the deep
+// review, P1-5): it sets the binding cookie every time, keeping the value the browser has, so its Max-Age is this flow's
+test "every redirect to the issuer is never cached" (network: Network, clock: Clock, environment: Environment, files: FileSystem) {
+  let local = TestIssuer.start(network, clock)
+  let server = serve(network, clock, environment, files, local.url) or fail
+  let client = server.client().withMaxRedirects(0)
+  let first = client.send("GET", "/signin", [], "")
+  expect first.status == 303
+  expect first.headers.countWhere(fn(h: Header) => h.name.asciiLower() == "cache-control") == 1
+  expect first.header("cache-control") == "no-store"
+  let parts = (first.header("set-cookie") ?? "").split(";")
+  let binding = parts.get(0) ?? ""
+  let again = client.send("GET", "/signin", [Header.of("Cookie", binding)], "")
+  expect again.status == 303
+  expect again.header("cache-control") == "no-store"
+  expect again.header("set-cookie") == first.header("set-cookie")
+}

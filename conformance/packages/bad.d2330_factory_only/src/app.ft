@@ -1,0 +1,10 @@
+import fortis.host { Console }
+import tickets.tickets { Ticket }
+
+func forged() Ticket => Ticket(number: 5)        // reject: E-NAM-004 — `number` is not exported
+
+func blank() Ticket => Ticket()                  // reject: E-NAM-004 — the correction writes `Ticket.issue`
+
+func main(console: Console) {
+  console.print("${Ticket.issue(3).value()}")
+}

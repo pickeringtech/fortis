@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from typing import Dict, List, Optional, Tuple
@@ -64,6 +65,9 @@ def elaborate(path: str, src: str) -> Tuple[str, List[dict], Optional[List[int]]
     """
     # a relative path is the caller's, read from the working directory; the corpus tools name a file from the root (D-2327)
     cwd = None if os.path.exists(path) else ROOT
+    # a fortisc older than its sources elaborates other sources than the checkout's: `fortis check` says so once (F-14)
+    import stale_compiler
+    stale_compiler.warn_once(FORTISC, ROOT)
     r = subprocess.run([FORTISC, "elaborate", "--before-models", "--source-stdin", "--origins", path],
                        input=src.encode("utf-8"), capture_output=True, cwd=cwd, timeout=60)
     r.stdout, r.stderr = r.stdout.decode("utf-8"), r.stderr.decode("utf-8")
@@ -98,21 +102,112 @@ def read(path: str, src: str) -> Tuple[str, List[dict], Optional[List[int]], int
                                      p["line"], p["column"], p["fields"]) for p in e.problems]
             return src, remap(recs, origins, source_lines), None, source_lines
         if e.origins is None:
-            return e.text, [], origins, source_lines
+            return _kept(e.text, origins, source_lines), [], origins, source_lines
         composed = [origins[line-1] if origins and 1 <= line <= len(origins) else line for line in e.origins]
-        return e.text, [], composed, source_lines if origins else e.source_lines
+        return _kept(e.text, composed, source_lines if origins else e.source_lines), [], composed, source_lines if origins else e.source_lines
     e = heads.elaborate(src, path)
     if e.problems:
         recs = [diagnostics.make(p["code"], p["message"], p["rule"], path, p["line"], p["column"], p["fields"]) for p in e.problems]
         return src, recs, None, e.source_lines
-    return e.text, [], e.origins, e.source_lines
+    return _kept(e.text, e.origins, e.source_lines), [], e.origins, e.source_lines
+
+
+def _kept(text: str, origins: Optional[List[int]], source_lines: int = 0) -> str:
+    """`text`, its origins kept for `origins_of` when a kit changed it."""
+    if origins:
+        _ORIGINS.pop(text, None)
+        _ORIGINS[text] = origins
+        _SOURCE_LINES[text] = source_lines
+        while len(_ORIGINS) > _ORIGINS_KEPT:
+            _SOURCE_LINES.pop(next(iter(_ORIGINS)), None)
+            del _ORIGINS[next(iter(_ORIGINS))]
+    return text
+
+
+# The fields of a record that name a place in its module as `LINE:COLUMN` (an obligation's origin: E-OBL, E-ERR-001).
+# They move with the record (D-2800). fortis-di's `POSITION_FIELDS`.
+POSITION_FIELDS = ("obligation_origin",)
+
+# The line origins of the texts `read` elaborated, by the text, for the interpreter, which is given the text (D-1735); the
+# newest few, so a process that reads many modules keeps a bounded table.
+_ORIGINS: Dict[str, List[int]] = {}
+_SOURCE_LINES: Dict[str, int] = {}
+_ORIGINS_KEPT = 256
+
+
+def source_line(origins: Optional[List[int]], line: int) -> int:
+    """The source line of line `line` of an elaborated text whose lines come from `origins` (from 1): the one mapping
+    every record's line, its correction's edits, its position fields (`remap`) and every runtime record's line (the
+    interpreter's failure origins and `expect` evidence) go through, so a module with an `application` head is not five
+    lines off (D-1735, D-2377, D-2800). fortis-di's `source_line` and fortis-mir's `Program::source_line`."""
+    return origins[line - 1] if origins and isinstance(line, int) and 1 <= line <= len(origins) else line
+
+
+# a place a message names in its module's text: `at L:C`, a lambda's `@L:C`, or `at line L`
+MESSAGE_PLACE = re.compile(r"(?:(?<!\w)at |@)(\d+)(?=:\d)|(?<!\w)at line (\d+)", re.ASCII)
+
+
+def message_lines(message: str, origins: Optional[List[int]]) -> str:
+    """A record's message with each place it names in its module's text (`made at L:C`, `first at L:C`, `lambda@L:C`,
+    `at line L`) moved to the source's line, as the record's own line is, so the message and the record never disagree
+    (D-1735, D-2800). fortis-di's `message_lines`."""
+    def moved(m):
+        n = 1 if m.group(1) is not None else 2
+        return m.group(0)[:m.start(n) - m.start(0)] + str(source_line(origins, int(m.group(n))))
+    return MESSAGE_PLACE.sub(moved, message) if origins else message
+
+
+# the line a function's label names (`lambda@L:C`, an aspect hook's `before@L`), which identifies it on every backend
+LABEL_PLACE = re.compile(r"@(\d+)(?=[: ]|$)", re.ASCII)
+
+
+def label_lines(label: str, origins: Optional[List[int]]) -> str:
+    """A function's label as a runtime record shows it: the line it names moved to the source's, as the record's own
+    line is, so a failure's origin names one place (D-3015). fortis-mir's `Program::source_label`."""
+    return LABEL_PLACE.sub(lambda m: "@" + str(source_line(origins, int(m.group(1)))), label) if origins and isinstance(label, str) else label
+
+
+def source_lines_of(text: str) -> int:
+    """The lines past which a text that `read` elaborated is generated, or 0 for a text no kit changed."""
+    return _SOURCE_LINES.get(text, 0)
+
+
+def coverage_lines(sites: Dict, origins: Optional[List[int]], source_lines: int) -> Dict:
+    """A module's coverage sites (a line, or a tuple whose first item is a line) at the source's lines: a site in code a
+    kit generated is none of the source's and is left out, and two sites that land on one line are one, hit when
+    either is (D-3016). fortis-vm's `Coverage::records` does the same."""
+    if not origins:
+        return sites
+    out: Dict = {}
+    for site, hit in sites.items():
+        line = site[0] if isinstance(site, tuple) else site
+        if not isinstance(line, int) or (source_lines and line > source_lines):
+            continue
+        moved = source_line(origins, line)
+        key = (moved, *site[1:]) if isinstance(site, tuple) else moved
+        out[key] = out.get(key, False) or hit
+    return out
+
+
+def origins_of(text: str) -> Optional[List[int]]:
+    """The line origins of a text that `read` elaborated, or None for a text no kit changed."""
+    return _ORIGINS.get(text)
 
 
 def remap(recs: List[dict], origins: Optional[List[int]], source_lines: int) -> List[dict]:
-    """A record found in generated code moves to the declaration it was generated from (fortis-di `remap`)."""
+    """A record found in generated code moves to the declaration it was generated from (fortis-di `remap`), and every
+    field that names a line of the elaborated text moves with it: the correction's edits and the position fields."""
     if not origins:
         return recs
     for r in recs:
+        if isinstance(r.get("message"), str):
+            r["message"] = message_lines(r["message"], origins)
+        fields = r.get("fields") or {}
+        for name in POSITION_FIELDS:
+            at = fields.get(name)
+            if isinstance(at, str) and ":" in at and at.split(":", 1)[0].isdigit():
+                line, column = at.split(":", 1)
+                fields[name] = f"{source_line(origins, int(line))}:{column}"
         line = r.get("line", 0)
         if 1 <= line <= len(origins):
             if line > source_lines:
@@ -123,9 +218,9 @@ def remap(recs: List[dict], origins: Optional[List[int]], source_lines: int) -> 
                 # the correction's edits name elaborated lines too: they move with the record (D-1037)
                 for e in (r.get("correction") or {}).get("edits", []):
                     for k in ("line", "end_line"):
-                        if isinstance(e.get(k), int) and 1 <= e[k] <= len(origins):
-                            e[k] = origins[e[k] - 1]
-            r["line"] = origins[line - 1]
+                        if k in e:
+                            e[k] = source_line(origins, e[k])
+            r["line"] = source_line(origins, line)
     return recs
 
 
@@ -141,8 +236,18 @@ def report(records: List[dict], modules) -> List[dict]:
     """The kit's records joined to the core's for a set of modules (each with `file`, `di_records`, `origins`,
     `source_lines`), as fortis-di's `report` joins them: a module whose elaboration failed keeps only its kit
     findings; the core records of the others are remapped through their origins."""
-    # the kit's findings in one order, by file, line and column, whatever order the modules were read in
-    di = sorted((r for m in modules for r in m.di_records), key=lambda r: (r.get("file", ""), r.get("line", 0), r.get("column", 0)))
+    di = _findings(modules)
+    return placed(records, modules, di) + di
+
+
+def _findings(modules) -> List[dict]:
+    """The kit's findings in one order, by file, line and column, whatever order the modules were read in."""
+    return sorted((r for m in modules for r in m.di_records), key=lambda r: (r.get("file", ""), r.get("line", 0), r.get("column", 0)))
+
+
+def placed(records: List[dict], modules, di: Optional[List[dict]] = None) -> List[dict]:
+    """The core's records as `report` gives them, without the kit's own findings."""
+    di = _findings(modules) if di is None else di
     failed = {os.path.abspath(r["file"]) for r in di}
     # by the file's absolute path: a record names its file as the caller spelt it, relative to the working directory,
     # which is the repository root only when the check runs there (D-1134)
@@ -157,4 +262,4 @@ def report(records: List[dict], modules) -> List[dict]:
         if m is not None and m.origins:
             remap([r], m.origins, m.source_lines)
         out.append(r)
-    return out + di
+    return out

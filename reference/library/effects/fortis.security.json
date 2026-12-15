@@ -1,7 +1,7 @@
 {
  "schema": "fortis.effects/v1",
  "package": "fortis.security",
- "about": "v0.4 seed effects and failure contracts (X-1000).",
+ "about": "v0.4 seed effects and failure contracts (X-1000); an issuer's keys and a test's issuer (X-1417); sign-in (X-1418).",
  "operations": [
   {
    "module": "fortis.security",
@@ -50,6 +50,408 @@
     "alloc"
    ],
    "why": "Waits on SQLite and creates session storage; fails data.busy or data.unavailable."
+  },
+  {
+   "module": "fortis.security.issuers",
+   "owner": "Issuer",
+   "name": "create",
+   "effects": [
+    "io",
+    "block",
+    "alloc"
+   ],
+   "why": "Fetches the issuer's metadata and key set through the client it is given (X-1417); fails auth.discovery, auth.keys or as the client does."
+  },
+  {
+   "module": "fortis.security.issuers",
+   "owner": "Issuer",
+   "name": "verifier",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds a token verifier over the issuer's held key set (X-1417); fails auth.algorithm or auth.audience."
+  },
+  {
+   "module": "fortis.security.testing",
+   "owner": "TestIssuer",
+   "name": "start",
+   "effects": [
+    "io",
+    "alloc"
+   ],
+   "why": "Listens on the test's loopback network (X-1417); fails auth.algorithm (an algorithm other than RS256 and EdDSA) or network.unreachable."
+  },
+  {
+   "module": "fortis.security.testing",
+   "owner": "TestIssuer",
+   "name": "token",
+   "effects": [
+    "alloc",
+    "nondet"
+   ],
+   "why": "Signs claims with the issuer's current key at the time its clock reads (X-1417); no declared failures."
+  },
+  {
+   "module": "fortis.security.openid",
+   "owner": "OpenIdProvider",
+   "name": "create",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Holds the provider's configuration over its issuer and database; sends nothing (X-1418); fails auth.client or network.not_allowed."
+  },
+  {
+   "module": "fortis.security.openid",
+   "owner": "OpenIdProvider",
+   "name": "begin",
+   "effects": [
+    "io",
+    "block",
+    "alloc",
+    "nondet"
+   ],
+   "why": "Draws the flow's state, nonce and PKCE verifier and records it in the database (X-1418); fails data.busy or data.unavailable."
+  },
+  {
+   "module": "fortis.security.openid",
+   "owner": "OpenIdProvider",
+   "name": "complete",
+   "effects": [
+    "io",
+    "block",
+    "alloc"
+   ],
+   "why": "Takes the flow from the database and exchanges the code at the issuer's token endpoint through the issuer's client (X-1418); fails auth.cancelled, auth.sign_in, data.busy or data.unavailable."
+  },
+  {
+   "module": "fortis.security.openid",
+   "owner": "OpenIdProvider",
+   "name": "createTable",
+   "effects": [
+    "io",
+    "block",
+    "alloc"
+   ],
+   "why": "Waits on SQLite and creates the table of sign-ins in progress (X-1418); fails data.busy or data.unavailable."
+  },
+  {
+   "module": "fortis.security.openid",
+   "owner": "OpenIdProvider",
+   "name": "signOut",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds the redirect to the issuer's end-session endpoint (X-1418); no declared failures."
+  },
+  {
+   "module": "fortis.security.testing",
+   "owner": "TestIssuer",
+   "name": "signIn",
+   "effects": [
+    "io",
+    "block",
+    "alloc"
+   ],
+   "why": "Plays a browser through a sign-in over the test's loopback network (X-1418); fails as the client does."
+  },
+  {
+   "module": "fortis.security.testing",
+   "owner": "TestIssuer",
+   "name": "declineSignIn",
+   "effects": [
+    "io",
+    "block",
+    "alloc"
+   ],
+   "why": "Plays a browser declining a sign-in over the test's loopback network (X-1418); fails as the client does."
+  },
+  {
+   "module": "fortis.security.issuers",
+   "owner": "Issuer",
+   "name": "url",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Returns the issuer's identifier as a new string (X-1417; D-2872); no declared failures."
+  },
+  {
+   "module": "fortis.security.openid",
+   "owner": "SignIn",
+   "name": "verifiedEmail",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Returns the verified email claim as a new string (X-1418; D-2872); no declared failures."
+  },
+  {
+   "module": "fortis.security.testing",
+   "owner": "TestClaims",
+   "name": "of",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds the claims' JSON text anew (X-1417; D-2872); no declared failures."
+  },
+  {
+   "module": "fortis.security.testing",
+   "owner": "TestClaims",
+   "name": "text",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds the claims' JSON text anew (X-1417; D-2872); no declared failures."
+  },
+  {
+   "module": "fortis.security.testing",
+   "owner": "TestClaims",
+   "name": "flag",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds the claims' JSON text anew (X-1417; D-2872); no declared failures."
+  },
+  {
+   "module": "fortis.security.testing",
+   "owner": "TestClaims",
+   "name": "integer",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds the claims' JSON text anew (X-1417; D-2872); no declared failures."
+  },
+  {
+   "module": "fortis.security.testing",
+   "owner": "TestClaims",
+   "name": "texts",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds the claims' JSON text anew (X-1417; D-2872); no declared failures."
+  },
+  {
+   "module": "fortis.security.testing",
+   "owner": "TestClaims",
+   "name": "email",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds the claims' JSON text anew (X-1417; D-2872); no declared failures."
+  },
+  {
+   "module": "fortis.security.testing",
+   "owner": "TestClaims",
+   "name": "scopes",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds the claims' JSON text anew (X-1417; D-2872); no declared failures."
+  },
+  {
+   "module": "fortis.security.testing",
+   "owner": "TestIssuer",
+   "name": "rotate",
+   "effects": [
+    "io"
+   ],
+   "why": "Changes the key the running issuer signs with and publishes (X-1417; D-2872); no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Claims",
+   "name": "subject",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Returns the token's subject as a new string (D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Claims",
+   "name": "text",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Returns a text claim as a new string (D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Claims",
+   "name": "texts",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds the list of an array claim's strings (X-1417; D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Claims",
+   "name": "scopes",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds the list of a token's scopes (X-1417; D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "ApiKeys",
+   "name": "scoped",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds an authenticator holding the key, its caller and its scopes (X-1417; D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Bearer",
+   "name": "scoped",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds an authenticator holding the key, its caller and its scopes (X-1417; D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Algorithm",
+   "name": "label",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Returns the label as a new string (D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "ApiKeys",
+   "name": "header",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds an authenticator holding the key and its caller (D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Authenticator",
+   "name": "authenticate",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Reads the credentials and builds the caller (D-2880); fails as its documentation lists."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Authenticator",
+   "name": "verify",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Verifies the token and builds the caller (D-2880); fails as its documentation lists."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Authenticators",
+   "name": "of",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds one authenticator of two (D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Bearer",
+   "name": "token",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds an authenticator holding the key and its caller (D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Jwt",
+   "name": "verifier",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds a token verifier holding its key and settings (D-2880); fails as its documentation lists."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Tokens",
+   "name": "bearer",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Returns the bearer token as a new string (D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Tokens",
+   "name": "claimText",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Returns a text claim as a new string (D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Tokens",
+   "name": "verify",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Returns the verified payload's text (D-2880); fails as its documentation lists."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Tokens",
+   "name": "checkKey",
+   "effects": [
+    "alloc"
+   ],
+   "why": "parses the key: an HMAC key's bytes, or a PEM's DER and its SubjectPublicKeyInfo, copied onto the heap (fortis-runtime `auth::parse_key`)"
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Tokens",
+   "name": "claimFlag",
+   "effects": [
+    "alloc"
+   ],
+   "why": "parses the payload's members into new strings to find the claim (fortis-runtime `auth::object`)"
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Tokens",
+   "name": "claimInteger",
+   "effects": [
+    "alloc"
+   ],
+   "why": "parses the payload's members into new strings to find the claim (fortis-runtime `auth::object`)"
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Tokens",
+   "name": "sameKey",
+   "effects": [
+    "alloc"
+   ],
+   "why": "the compiled call hands the runtime a copy of the key (fortis-lower `Tokens.sameKey`), which it compares in constant time"
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Claims",
+   "name": "flag",
+   "effects": [
+    "alloc"
+   ],
+   "why": "reads the claim through Tokens.claimFlag, which parses the payload's members into new strings (D-3140)"
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Claims",
+   "name": "integer",
+   "effects": [
+    "alloc"
+   ],
+   "why": "reads the claim through Tokens.claimInteger, which parses the payload's members into new strings (D-3140)"
   }
  ]
 }

@@ -1,0 +1,30 @@
+// reject: E-REF-001, E-REF-002 (at the marked lines)
+// covers: LANG-06-02
+// R12 (6.3; X-1402): `||`'s true branch joins the ways it can be true, so neither disjunct alone narrows it; its false
+// branch carries every disjunct's effects; and its right operand runs where the left one was false.
+export class Cell {
+  export v: Int<0..1>
+}
+
+func reset(c: editable Cell) Bool {
+  c.v = 0
+  return false
+}
+
+pure func small(v: Int<0..100>) Int<0..9> {
+  if v < 10 || v > 90 {
+    return v                                 // reject: E-REF-001 — v may be in [91, 100]
+  }
+  return 0
+}
+
+export func f(c: editable Cell) Int {
+  if c.v == 0 || reset(editable c) {
+    return 0
+  }
+  return 10 / c.v                            // reject: E-REF-002 — `reset` changed `c.v` after the test
+}
+
+pure func below(x: Int) Bool {
+  return x < 0 || x + 1 > 0                  // reject: E-REF-002 — x may be Int.MAX where `x < 0` is false
+}

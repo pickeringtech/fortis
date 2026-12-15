@@ -29,6 +29,28 @@ class PackageWalk(unittest.TestCase):
                     finally:
                         entry.unlink()
 
+    def test_a_pipe_in_a_files_place_is_refused_and_never_waited_for(self):
+        """The second review of X-1366: what the walk took for a file may be a pipe by the time it is opened, and an open that
+        waited for the pipe's other end hung the command. fortis-names' package_pins.rs is the same for Rust."""
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            os.mkfifo(base / 'pipe')
+            (base / 'file').write_bytes(b'text')
+            (base / 'link').symlink_to('file')
+            code = ("import sys; sys.path.insert(0, sys.argv[1]); import project\n"
+                    "try: project.open_regular(sys.argv[2])\nexcept OSError as e: print('refused')")
+            done = subprocess.run([sys.executable, '-I', '-c', code, str(ROOT / 'conformance' / 'tools'), str(base / 'pipe')],
+                                  capture_output=True, encoding='utf-8', timeout=30)
+            self.assertEqual(done.stdout, 'refused\n', done.stderr)
+            for special in ('/dev/null', str(base)):
+                with self.assertRaises(OSError):
+                    project.open_regular(special)
+            for name in ('file', 'link'):
+                with project.open_regular(base / name) as stream:
+                    self.assertEqual(stream.read(), b'text')
+
     def test_manifest_is_regular_before_reading(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'project.yaml'

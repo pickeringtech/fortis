@@ -1,0 +1,57 @@
+// The deep review of 11 December (P0-5): an `@observe` function's frame is written when it ends, cancelled or not,
+// and work that was one went ahead of its turn, so a cancellation at its checkpoint dropped the frame. Observed work
+// now starts at its turn and never runs ahead of it (LR 12.4, 13; D-3161).
+import fortis.host { Console }
+
+error Boom {
+  code: "demo.boom"
+}
+
+func mix(seed: Int, rounds: Int) Int {
+  let mut x = seed
+  let mut i = 0
+  while i < rounds {
+    x = Int.wrappingAdd(Int.wrappingMul(x, 6364136223846793005), 1442695040888963407)
+    i = Int.wrappingAdd(i, 1)
+  }
+  return x
+}
+
+async func spin(seed: Int) Int => mix(seed, 20000000)
+
+observation StepObs {
+  step: Int                          required: all
+}
+
+@observe(StepObs)
+async func victim(n: Int) Int {
+  capture step = n
+  checkpoint()
+  return mix(n, 1000)
+}
+
+async try func boom() Int {
+  fail Boom()
+}
+
+async try func run() Int {
+  scope tasks {
+    let a = tasks.launchParallel(spin(1))
+    let b = tasks.launchParallel(spin(2))
+    let c = tasks.launchParallel(victim(3))
+    let d = tasks.launch(boom())
+    let x = await d or fail
+    discard await a
+    discard await b
+    discard await c
+    return x
+  }
+}
+
+async func main(console: Console) {
+  let r = await run() catch e {
+    report e
+    recover 0
+  }
+  console.print("done ${r}")
+}

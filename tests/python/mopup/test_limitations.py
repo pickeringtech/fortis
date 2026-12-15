@@ -137,7 +137,7 @@ class ReviewLimitations(unittest.TestCase):
         self.assertEqual(limitations.sanitize(text), text)
 
     def test_defect_release_takes_precedence_over_old_triage(self):
-        # a defect assigned to a release after the page's (v1.1 is beyond SCOPE, which ends at v1.0.1) is not listed,
+        # a defect assigned to a release after the page's (v1.1 is beyond SCOPE, which ends at v1.1.0) is not listed,
         # whatever triage said
         defects = {'D-57.9': {'status': 'open', 'release': 'v1.1'}}
         entries = {'D-57.9': {'release': 'v0.6', 'summary': 'Old triage'}}
@@ -159,10 +159,11 @@ class RoundTwoLimitations(unittest.TestCase):
             rows = {line.split('|')[1].strip(): line for line in page.splitlines() if line.startswith('| D-')}
             self.assertNotIn('D-1138', rows)  # v0.7 implements the complete atomic API
             self.assertNotIn('D-1438', rows)  # fixed by streams K4 (with D-1610) and C
-            self.assertNotIn('D-1843', rows)  # fixed by v1.0.1; D-2313 is the parsers' difference that stays open
-            self.assertNotIn('LR 10.3', rows['D-2313'])
-            self.assertIn('LR 3.2', rows['D-2313'])
-            self.assertIn('E-SYN-002', rows['D-2313'])
+            self.assertNotIn('D-1843', rows)  # fixed by v1.0.1, and D-2313 by v1.1.0; D-2388 is what LR 3.2 refuses
+            self.assertNotIn('D-2313', rows)
+            self.assertNotIn('LR 10.3', rows['D-2388'])
+            self.assertIn('LR 3.2', rows['D-2388'])
+            self.assertIn('E-SYN-000', rows['D-2388'])
             self.assertIn('E-TYP-040', rows['D-1016'])
             self.assertIn('E-TYP-150', rows['D-1335'])
         # D-1438's old row: an ambiguous code guesses no section, and the record's own specification is cited
@@ -205,7 +206,7 @@ class RoundTwoLimitations(unittest.TestCase):
 
 class VersionOneLimitations(unittest.TestCase):
     def test_the_pages_describe_v1_and_carry_every_earlier_release(self):
-        self.assertEqual(limitations.RELEASE, "v1.0.1")
+        self.assertEqual(limitations.RELEASE, "v1.1.0")
         self.assertTrue({"v0.9.0", "v1.0", "v1.0.0", "v1.0.1"} <= set(limitations.SCOPE))
 
     def test_named_native_refusals_sit_with_the_backend_refusals(self):
@@ -215,3 +216,62 @@ class VersionOneLimitations(unittest.TestCase):
             with self.subTest(defect=eid):
                 self.assertIn(eid, limitations.LOUD)
                 self.assertEqual(limitations.section_for(eid, defects), 'backend')
+
+
+class NoKnownRustcError(unittest.TestCase):
+    """X-1428: an open defect whose program reaches rustc names the programs native code refuses by name, and every
+    program that says native code refuses a defect belongs to an open defect that lists it."""
+
+    PROGRAM = "conformance/known-defects/d3053_tuple_view_native.ft"
+
+    def test_an_open_record_whose_program_reaches_rustc_needs_its_refusal(self):
+        defects = {"D-9001": {"status": "open", "summary": "Native code gives E-INT-002 (rustc E0308)."}}
+        problems = limitations.native_refusal_problems(defects, programs={})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("D-9001 is open and its program reaches rustc", problems[0])
+        # fixed, or saying nothing of rustc: nothing to name
+        self.assertEqual(limitations.native_refusal_problems({"D-9001": dict(defects["D-9001"], status="fixed")}, programs={}), [])
+        self.assertEqual(limitations.native_refusal_problems({"D-9001": {"status": "open", "summary": "A checker refuses it."}}, programs={}), [])
+
+    def test_the_named_program_says_so_in_its_header(self):
+        record = {"status": "open", "summary": "rustc E0308", "native_refusal": [self.PROGRAM]}
+        self.assertEqual(limitations.native_refusal_problems({"D-9001": record}, programs={"D-9001": [self.PROGRAM]}), [])
+        problems = limitations.native_refusal_problems({"D-9001": record}, programs={})
+        self.assertTrue(any("whose header does not say `// native-refusal: D-9001`" in p for p in problems), problems)
+        missing = dict(record, native_refusal=["conformance/known-defects/no_such_program.ft"])
+        problems = limitations.native_refusal_problems({"D-9001": missing}, programs={})
+        self.assertTrue(any("which does not exist" in p for p in problems), problems)
+
+    def test_a_header_names_an_open_defect_that_lists_it(self):
+        programs = {"D-9001": [self.PROGRAM]}
+        self.assertTrue(any("has no defect record" in p for p in limitations.native_refusal_problems({}, programs=programs)))
+        fixed = {"D-9001": {"status": "fixed", "native_refusal": [self.PROGRAM]}}
+        self.assertTrue(any("which is fixed" in p for p in limitations.native_refusal_problems(fixed, programs=programs)))
+        unlisted = {"D-9001": {"status": "open", "summary": "A checker refuses it."}}
+        self.assertTrue(any("does not list it" in p for p in limitations.native_refusal_problems(unlisted, programs=programs)))
+
+    def test_the_register_and_the_programs_agree(self):
+        defects, _entries, _duplicates = limitations.load()
+        self.assertEqual(limitations.native_refusal_problems(defects), [])
+        programs = limitations.refusal_programs()
+        # the shapes stream H-INT made named refusals, beside FIX4's
+        for eid in ("D-1654", "D-2573", "D-2650", "D-3053", "D-3071", "D-360", "D-2582"):
+            with self.subTest(defect=eid):
+                self.assertTrue(programs.get(eid))
+                self.assertEqual(defects[eid]["native_refusal"], programs[eid])
+        # and the ones fixed here are fixed
+        for eid in ("D-2740", "D-3019", "D-3029", "D-3068"):
+            with self.subTest(defect=eid):
+                self.assertEqual(defects[eid]["status"], "fixed")
+
+    def test_the_pages_link_the_release_note_once_it_is_written(self):
+        # a link to a note not yet written would break the site and link checks (docs/delivery/releases.md: the note is
+        # written before the last candidate)
+        defects, entries, dup = limitations.load()
+        rows = list(limitations.ROWS) + limitations.extra_rows(defects, entries, dup, limitations.covered_ids(limitations.ROWS) | limitations.release_ids())
+        link = f"](../releases/{limitations.RELEASE}.md)"
+        for written in (True, False):
+            with self.subTest(written=written), patch.object(limitations.os.path, "isfile", return_value=written):
+                human, agent, _unknown = limitations.pages(rows)
+                self.assertEqual(link in human, written)
+                self.assertEqual(link in agent, written)

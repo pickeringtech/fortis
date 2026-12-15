@@ -1,0 +1,8 @@
+// accept
+export class Order {
+  export pence: Int
+}
+
+export interface OrderStore {
+  try func save(self, order: Order)
+}

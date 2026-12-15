@@ -1,0 +1,20 @@
+// 8.5 (X-1413): a coercion another module declares is named as a call names it, through an imported name or the
+// module's alias; a function another module declares coerces its parameters when this module calls it.
+import fortis.host { Console }
+import exec.coerce.modules.widths { clampWidth, rule }
+import exec.coerce.modules.widths as widths
+
+pure func shown(width: Int<0..1000> coerced by clampWidth) String => "${width}"
+
+pure try func order(count: Int<0..1000> coerced by widths.clampWidth, what: String coerced by widths.item) String => "${count} x ${what}"
+
+recovers func attempt(sku: StringView) String {
+  return order(5, sku) or recover "refused"
+}
+
+recovers func main(console: Console) {
+  console.print(shown(5000))
+  console.print("${rule(-4)}")
+  console.print(attempt("TEA-01"))
+  console.print(attempt("XYZ"))
+}

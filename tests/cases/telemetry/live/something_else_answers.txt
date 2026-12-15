@@ -1,0 +1,9 @@
+Shop (showcase.shop 0.5.0): http://127.0.0.1:8080/metrics answered 404:
+  another service holds the port, or one built before its head listed
+  operations
+  port 8080: the configuration's initialiser; APP__PORT is not set here
+  Start the service in another terminal, in this folder: fortis run .
+  or, to restart it on every save: fortis run --watch .
+  If it runs elsewhere or on another port, give its address: fortis
+    metrics --url http://HOST:PORT
+  Waiting; this view starts when it answers.

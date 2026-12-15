@@ -1,0 +1,49 @@
+// execute: ann 1|ann@shop.test|bob@shop.test|2|ann none|cat none|3
+// requires: runtime
+import fortis.data { Query, ChangeReturning }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export type AccountId = Int<1..>
+
+export model Account {
+  table: "accounts"
+  key id: AccountId
+  name: String<scalars: 1..20>
+  email: String<scalars: 3..60>
+}
+
+export class Name derive Codec {
+  export name: String
+  export note: String = "none"
+}
+
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "block_transaction.db") or fail
+  let mut db = database.connect() or fail
+  Account.createTable(editable db) or fail
+  let mut tx = db.transaction() or fail
+  let open: ChangeReturning[Account] = ```sqlite
+  INSERT INTO accounts (name, email) VALUES ('ann', 'ann@shop.test'), ('bob', 'bob@shop.test'), ('cat', 'cat@else.test')
+  RETURNING *
+  ```
+  let made = open.all(editable tx) or fail
+  let first = made.at(0) or fail
+  console.print("${first.name} ${first.id}")
+  move tx.commit() or fail
+  let domain = "shop.test"
+  let at: Query[String] = ```sqlite SELECT email FROM accounts WHERE email LIKE '%@' || ${domain} ORDER BY email```
+  for email in at.all(db) or fail {
+    console.print(email)
+  }
+  let picked: Query[Int<0..>] = ```sqlite SELECT COUNT(*) FROM accounts WHERE id IN (${AccountId(1)}, ${AccountId(3)})```
+  let n = picked.first(db) or fail
+  console.print("${n ?? 0}")
+  let names: Query[Name] = ```sqlite SELECT name FROM accounts WHERE id <> ${AccountId(2)} ORDER BY name```
+  for row in names.all(db) or fail {
+    console.print("${row.name} ${row.note}")
+  }
+  let all: Query[Account] = ```sqlite SELECT * FROM accounts```
+  let accounts = all.all(db) or fail
+  console.print("${accounts.count()}")
+}

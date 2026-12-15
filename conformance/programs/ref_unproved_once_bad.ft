@@ -1,0 +1,9 @@
+// reject: E-REF-002 (at the marked line)
+// covers: LANG-06-02, LANG-06-04
+// R11 (6.4; X-1402): an operation that is not proved has the interval of the operation clipped to its type, so the
+// code after it is judged as if it had succeeded: one unproved `+` gives one record, not a second `E-REF-001` where
+// its value is returned.
+pure func step(i: Int<0..>) Int<0..> {
+  let j = i + 1                              // reject: E-REF-002 — i may be Int.MAX
+  return j
+}

@@ -256,6 +256,12 @@ pub struct FnGen<'p> {
     /// The `moved` set is flow-insensitive and would suppress that drop on every path. `Option` rather than
     /// `ManuallyDrop`: `take` on `ManuallyDrop` is unsafe, and the generated crate forbids unsafe code.
     manual: HashSet<LocalId>,
+    /// the `manual` locals a closure edits, each with a Boolean beside it that says whether it holds a value: an exit
+    /// asks before it destroys the closure, which still borrows the local itself (D-2304; `flagged_locals`)
+    flagged: HashSet<LocalId>,
+    /// the locals a closure edits. An exit cannot ask an optional one whether it holds a value before it destroys the
+    /// closure, which may empty it: its `loans-end` is owed, and the value's drop pays it (D-2304)
+    edited: HashSet<LocalId>,
     /// `let mut` bindings of a plain function given another function later, each with the function pointer type it
     /// is declared with (see `reassigned_fns`; D-965)
     reassigned: HashMap<LocalId, String>,
@@ -265,6 +271,8 @@ pub struct FnGen<'p> {
     chosen_at: HashMap<usize, usize>,
     /// bindings of an element of a list of functions (`let f = fs[i]`), each a loan of the element (see `lent_fns`)
     lent_fns: HashSet<LocalId>,
+    /// `let mut` bindings of a text view that a later statement gives another view, each a `&str` (see `lent_views`)
+    lent_views: HashSet<LocalId>,
     /// the collections this function fills with functions of different Rust types, and the functions given to them, by
     /// the expression's address (see `fn_lists`; D-1887)
     fn_lists: FnLists,
@@ -374,14 +382,17 @@ impl<'p> FnGen<'p> {
                 forms[p.local as usize] = Form::Ref;
             }
         }
-        let manual = manual_locals(prog, f);
+        let edited = f.body.as_ref().map(edited_by_closures).unwrap_or_default();
+        let flagged = flagged_locals(prog, f, &edited);
+        let manual = manual_locals(prog, f, &edited, &flagged);
         let reassigned = reassigned_fns(prog, f);
         let (chosen, chosen_at) = chosen_fns(prog, f, &reassigned);
         let held_opt = held_optionals(prog, f);
         let future_items = f.body.as_ref().map(crate::future_items).unwrap_or_default();
         let fn_lists = fn_lists(prog, f, &reassigned);
         let lent_fns = lent_fns(prog, f, &fn_lists);
-        FnGen { prog, f, names, forms, is_try: f.is_try(), is_async: crate::cancellation::function(f), scopes: vec![None], quiet: vec![false], pending_scope: None, deferred_lets: vec![], deferred_binds: vec![], future_fns: HashMap::new(), deferred_decls: vec![], detachable: detached_tasks(f), launch_detachable: false, closure_as_future: false, box_result: false, callable_choice: None, step_block: false, test: f.label.starts_with("test "), labels: 0, await_lets: vec![], await_depth: 0, give: vec![], recover: vec![], arm_prelude: vec![], arm_guards: vec![], boxed_locals: vec![], last_box: None, guard_prelude: vec![], pat_guards: vec![], pat_ref: false, in_guard: false, guard_as_ref: vec![], closure_refs: None, closure_generic: None, give_ty: vec![], recover_ty: vec![], recover_held: vec![], abandonable: vec![vec![]], cleanups: vec![owned_cleanup_params(prog, f)], discards: vec![vec![]], arm_discards: vec![], discard_ord: vec![], defers: vec![vec![]], loops: vec![], give_depth: vec![], recover_depth: vec![], moved: Default::default(), partial: HashSet::new(), manual, reassigned, chosen, chosen_at, lent_fns, fn_lists, future_items, call_target: None, in_defer: 0, held_opt, held_give_depth: vec![], hoist: vec![], hoist_owners: vec![], emitted_temps: vec![], temp_inits: HashMap::new(), mo_temps: HashSet::new(), held: HashMap::new(), split_hoisted: HashSet::new(), transfer_drops: vec![], in_transfer: false, open: vec![], preset: HashMap::new(), binding_operands: HashSet::new(), preset_hits: HashSet::new(), audit, fn_names, errors: vec![], closure_as_constructor: false, future_choice: None }
+        let lent_views = lent_views(prog, f);
+        FnGen { prog, f, names, forms, is_try: f.is_try(), is_async: crate::cancellation::function(f), scopes: vec![None], quiet: vec![false], pending_scope: None, deferred_lets: vec![], deferred_binds: vec![], future_fns: HashMap::new(), deferred_decls: vec![], detachable: detached_tasks(f), launch_detachable: false, closure_as_future: false, box_result: false, callable_choice: None, step_block: false, test: f.label.starts_with("test "), labels: 0, await_lets: vec![], await_depth: 0, give: vec![], recover: vec![], arm_prelude: vec![], arm_guards: vec![], boxed_locals: vec![], last_box: None, guard_prelude: vec![], pat_guards: vec![], pat_ref: false, in_guard: false, guard_as_ref: vec![], closure_refs: None, closure_generic: None, give_ty: vec![], recover_ty: vec![], recover_held: vec![], abandonable: vec![vec![]], cleanups: vec![owned_cleanup_params(prog, f)], discards: vec![vec![]], arm_discards: vec![], discard_ord: vec![], defers: vec![vec![]], loops: vec![], give_depth: vec![], recover_depth: vec![], moved: Default::default(), partial: HashSet::new(), manual, flagged, edited, reassigned, chosen, chosen_at, lent_fns, lent_views, fn_lists, future_items, call_target: None, in_defer: 0, held_opt, held_give_depth: vec![], hoist: vec![], hoist_owners: vec![], emitted_temps: vec![], temp_inits: HashMap::new(), mo_temps: HashSet::new(), held: HashMap::new(), split_hoisted: HashSet::new(), transfer_drops: vec![], in_transfer: false, open: vec![], preset: HashMap::new(), binding_operands: HashSet::new(), preset_hits: HashSet::new(), audit, fn_names, errors: vec![], closure_as_constructor: false, future_choice: None }
     }
 
     pub fn err_pub(&mut self, line: u32, m: impl Into<String>) -> String {
@@ -472,7 +483,8 @@ impl<'p> FnGen<'p> {
                         t = *inner;
                     }
                     if name_of(&t) == Some("Shared") {
-                        s = format!("{s}.{}()", if write { "write" } else { "read" });
+                        // read only: a `Shared[T]` lends `&T` (7.8); the checkers allow no write through one
+                        s = format!("{s}.read()");
                     }
                     if let Some(refusal) = self.seed_context_field(&t, f) {
                         s = refusal;
@@ -489,6 +501,13 @@ impl<'p> FnGen<'p> {
                 }
                 // checked, as on the interpreter and the VM (D-1880)
                 Proj::Index(i) => s.push_str(&format!("[rt::collections::Slot({i})]")),
+                // a marked place's variable index: the value its local holds where the place is read (7.2; D-2545)
+                Proj::IndexLocal(l) => {
+                    let ix = self.place_rw(&Place { local: *l, proj: vec![] }, false);
+                    s.push_str(&format!("[rt::collections::Slot(i64::from(({ix}).clone()))]"));
+                    t = self.member_ty(&t, "0");
+                    continue;
+                }
             }
         }
         s
@@ -515,6 +534,7 @@ impl<'p> FnGen<'p> {
             t = match pr {
                 Proj::Field(f) => self.member_ty(&t, f),
                 Proj::Tuple(i) | Proj::Index(i) => self.member_ty(&t, &i.to_string()),
+                Proj::IndexLocal(_) => self.member_ty(&t, "0"),
             };
         }
         t
@@ -556,6 +576,33 @@ impl<'p> FnGen<'p> {
         })
     }
 
+    /// Whether an expression of text gives a loan natively (`&str`): a read of a binding or parameter held as a
+    /// reference, or a value whose type is a loan (D-3053).
+    fn lends_text(&self, x: &Expr) -> bool {
+        match &x.kind {
+            ExprKind::Place(p, Use::Read | Use::Alias) if p.proj.is_empty() => matches!(self.forms[p.local as usize], Form::Ref | Form::RefMut),
+            ExprKind::Const(_) => false,
+            _ => x.ty.is_loan() && is_string(&x.ty, self.prog),
+        }
+    }
+
+    /// Whether the left side of a lent `??` reads an optional that native code holds as its own `Option<T>` in a place
+    /// (a field or an element reached through a loan, or a local the statement does not move): matched as it is, its
+    /// present value would be moved out of the place, which the program only lends (D-2740). Not a place whose
+    /// optional is already a loan (`Option<&T>`: an optional read parameter, an optional loan), nor a held local.
+    fn lent_optional_place(&self, a: &Expr) -> bool {
+        let ExprKind::Place(p, Use::Read | Use::Alias) = &a.kind else { return false };
+        let owned_optional = |t: &Type| matches!(strip(t), Type::Optional(i) if !i.is_loan() && !trivial(i, self.prog));
+        if !owned_optional(&a.ty) || !owned_optional(&self.place_ty(p)) {
+            return false;
+        }
+        if p.proj.is_empty() {
+            let l = &p.local;
+            return self.forms[*l as usize] == Form::Owned && !self.manual.contains(l) && !self.held_opt.contains(l) && !self.held.contains_key(l);
+        }
+        true
+    }
+
     /// Whether a lent `??` (of a value that is not text) can give a value of its own: its fallback is moved or made,
     /// so its result is a `MaybeOwned` that owns the fallback when it is taken. Not when both sides are borrowed (a
     /// reference into them) or the left side is an optional read parameter (lowered on its own).
@@ -589,6 +636,9 @@ impl<'p> FnGen<'p> {
 
     fn lent_coalesce(&mut self, a: &Expr, b: &Expr, ty: &Type) -> String {
         let l = self.expr(a, Want::Value);
+        // an optional the left side reads in place (`r.code ?? "-"`, `r` a loop's element or a read parameter) is lent
+        // as it is matched: its present value is a loan of the place, never moved out of it (rustc E0507; D-2740)
+        let l = if self.lent_optional_place(a) { format!("{l}.as_ref()") } else { l };
         let place = matches!(b.kind, ExprKind::Place(_, Use::Read | Use::Alias));
         let nested = match &b.kind {
             ExprKind::Coalesce(ba, bb) if lent_coalesce_ty(&b.ty, self.prog) => Some(self.lent_coalesce(ba, bb, &b.ty)),
@@ -860,10 +910,24 @@ impl<'p> FnGen<'p> {
         }
     }
 
+    /// The statement that records whether a `flagged` local holds a value, and nothing for any other local.
+    fn note_held(&self, local: LocalId, held: bool) -> String {
+        if self.manual.contains(&local) && self.flagged.contains(&local) { format!("{} = {held}; ", held_flag(local)) } else { String::new() }
+    }
+
+    /// What the drop of an optional that a closure edits runs first: it pays the `loans-end` its block's exit owes. None for
+    /// a local of any other kind, or one that holds nothing now.
+    fn pays_loans_end(&self, local: LocalId) -> Option<String> {
+        let gone = self.moved.contains(&local) && !self.manual.contains(&local) || self.partial.contains(&local);
+        let optional = matches!(strip(&self.f.locals[local as usize].ty), Type::Optional(i) if !i.is_loan() && crate::declares_cleanup(self.prog, i));
+        (optional && !gone && self.edited.contains(&local) && self.forms[local as usize] == Form::Owned).then(|| "rt::trace::pay_loans_end(); ".to_string())
+    }
+
     /// Read or move a local stored as `Option<T>` (see `manual`).
     fn manual_use(&mut self, local: LocalId, u: Use, ty: &Type, want: Want, line: u32) -> String {
         let name = self.names[local as usize].clone();
         let take = format!("{name}.take().unwrap()");
+        let take = match self.note_held(local, false) { gone if gone.is_empty() => take, gone => format!("{{ {gone}{take} }}") };
         match (want, u) {
             (_, Use::Move) => take,
             (Want::Value, Use::Copy) => {
@@ -1206,8 +1270,10 @@ impl<'p> FnGen<'p> {
         if e.line == 0 || !self.f.written_in_program() || self.prog.is_lifecycle_wrapper(&self.f.name) {
             return code;
         }
-        let function = source_name(self.f);
         let module = self.f.lexical_module();
+        // the source's line, not the elaborated text's, and the label names it too (D-1735, D-3015)
+        let function = self.prog.source_label(module, &source_name(self.f));
+        let line = self.prog.source_line(module, e.line);
         // an owned outcome (not a loan of one): its code is a `Result` value
         let is_outcome = |t: &Type| matches!(t, Type::Named(n) if n.name == "Outcome" && n.package.is_empty());
         // an owned failure value (`Failures.aggregate(…)`, `annotate(…)`)
@@ -1217,17 +1283,17 @@ impl<'p> FnGen<'p> {
             _ => true,
         };
         match &e.kind {
-            ExprKind::MakeFailure { .. } => format!("({code}).placed({function:?}, {module:?}, {})", e.line),
+            ExprKind::MakeFailure { .. } => format!("({code}).placed({function:?}, {module:?}, {line})"),
             ExprKind::Call { callee, .. } if is_failure(&e.ty) && from_library(callee) => {
-                format!("({code}).placed({function:?}, {module:?}, {})", e.line)
+                format!("({code}).placed({function:?}, {module:?}, {line})")
             }
             ExprKind::Call { callee, .. } if is_outcome(&e.ty) && from_library(callee) => {
-                format!("rt::failure::placed({code}, {function:?}, {module:?}, {})", e.line)
+                format!("rt::failure::placed({code}, {function:?}, {module:?}, {line})")
             }
             ExprKind::Binary(..) | ExprKind::Unary(..) | ExprKind::Codec { .. } | ExprKind::Validate { .. } | ExprKind::Await(_)
                 if is_outcome(&e.ty) =>
             {
-                format!("rt::failure::placed({code}, {function:?}, {module:?}, {})", e.line)
+                format!("rt::failure::placed({code}, {function:?}, {module:?}, {line})")
             }
             _ => code,
         }
@@ -1455,6 +1521,16 @@ impl<'p> FnGen<'p> {
             }
             ExprKind::Tuple(es) => {
                 let types = match strip(&e.ty) { Type::Tuple(ts) => ts.clone(), _ => vec![] };
+                // D-3053: a part typed `StringView` is text of its own natively (`String`), so a view given to it (a
+                // `StringView` parameter, a binding of a view, a call whose result is a loan) does not fit (rustc E0308),
+                // and a copy of it is one no source `copy` asks for
+                if let Some(x) = es.iter().zip(&types).find_map(|(x, t)| (name_of(strip(t)) == Some("StringView") && !t.is_loan() && self.lends_text(x)).then_some(x)) {
+                    let shown = match &x.kind {
+                        ExprKind::Place(p, _) if p.proj.is_empty() => format!("the view `{}`", self.f.locals[p.local as usize].name),
+                        _ => "a view".to_string(),
+                    };
+                    return self.err(x.line, format!("`{}` holds {shown} in a tuple, whose `StringView` part native code holds as text of its own (D-3053); keep the view in a binding of its own, or hold owned text in the tuple (`(1, String.from(s))`)", self.f.label));
+                }
                 let parts: Vec<String> = es.iter().enumerate().map(|(i, x)| {
                     let code = self.tuple_part(x);
                     if types.get(i).map_or(false, |t| matches!(strip(t), Type::Optional(_))) && !matches!(strip(&x.ty), Type::Optional(_)) && !matches!(x.kind, ExprKind::Const(Const::Null)) {
@@ -1535,6 +1611,20 @@ impl<'p> FnGen<'p> {
                 } else {
                     format!("{}.{i}", self.expr(a, Want::Any))
                 }
+            }
+            // an element at a literal index changed where it is, the receiver of an `editable self` method (`us[0].fill(6)`):
+            // a place (7.2), reached through the list's own exclusive loan and checked as a marked place is
+            // (`&mut (us)[Slot(0)]`), never a copy that would take the change (7.5, X-345; D-2548). A view is never changed;
+            // an element at a variable index is a value (7.2), which D-2545 leaves to the owner.
+            ExprKind::Index(a, i) if want == Want::RefMut && crate::types::name_of(&a.ty) != Some("ListView") && matches!(i.kind, ExprKind::Const(Const::Int(_))) => {
+                format!("({})[rt::collections::Slot({})]", self.expr(a, Want::RefMut), self.expr(i, Want::Value))
+            }
+            // an element only read (a field of it, a call on it, the list it is, an operand of display or comparison): its
+            // place, checked as the index read is, never a copy whose destruction would run a `cleanup` the interpreter
+            // and the VM never run, or which an element that is not Copyable does not have (D-2546). A view reads its own
+            // slots, which have no such place.
+            ExprKind::Index(a, i) if want == Want::Any && !trivial(&e.ty, self.prog) && crate::types::name_of(&a.ty) != Some("ListView") => {
+                format!("({})[rt::collections::Slot({})]", self.expr(a, Want::Any), self.expr(i, Want::Value))
             }
             ExprKind::Index(a, i) => {
                 // a view or a fixed list reads its own slots, which are not a slice (X-1176)
@@ -1779,6 +1869,16 @@ impl<'p> FnGen<'p> {
                         _ => format!("(&*(match {l}.as_ref() {{ Some(__v) => __v, None => {} }}))", self.expr(b, Want::Ref)),
                     }
                 } else {
+                    // D-3151: `alias place ?? fallback`, an optional held in place and lent, where the result is a value
+                    // of its own (the checkers type `let k = alias r.code ?? "-"` as `String`): natively the loan's
+                    // present value would be moved out of the place the program only lends, into a reference where a
+                    // value is wanted (rustc E0308)
+                    if let ExprKind::Place(p, Use::Alias) = &a.kind {
+                        if want == Want::Value && !e.ty.is_loan()
+                            && matches!(strip(&self.place_ty(p)), Type::Optional(i) if !i.is_loan() && !trivial(i, self.prog)) {
+                            return self.err(e.line, format!("`{}` gives `??` a lent optional (`alias …`) where its result is a value of its own: native code would move the present value out of the place the program only lends (D-3151); write `copy … ?? …` for a value of its own, or use the `??` where it is read (`\"${{r.code ?? \"-\"}}\"`)", self.f.label));
+                        }
+                    }
                     let l = self.expr(a, Want::Value);
                     let fb = self.expr(b, Want::Value);
                     or_else(l, fb, leaves(b))
@@ -1898,7 +1998,8 @@ impl<'p> FnGen<'p> {
                 // the statement still drops its temporaries at its end when this branch does not run.
                 let ab = self.abandon_live();
                 if ab.is_empty() {
-                    self.fail_ret(&v)
+                    // `.into()`: a test's result is a TestFailure, which a failure converts into (D-2691)
+                    self.fail_ret(&format!("({v}).into()"))
                 } else {
                     format!("{{ let __f = {v}; {ab} {} }}", self.fail_ret("__f.into()"))
                 }
@@ -2917,7 +3018,9 @@ impl<'p> FnGen<'p> {
             || matches!(strip(ty), Type::Fn { .. }) || ["return", "?", ".await", "break", "continue", "async "].iter().any(|t| code.contains(t)) {
             return code;
         }
-        let blocks = self.exit_code(0, true);
+        // a case that ends (its budget, a failed `expect`) is not a failure unwinding: it runs the open deferred blocks and
+        // destroys what it owns, and abandons nothing, as the interpreter and the VM (LR 14.3; D-3061)
+        let blocks = self.exit_code(0, false);
         if blocks.trim().is_empty() {
             return code;
         }
@@ -2986,6 +3089,15 @@ impl<'p> FnGen<'p> {
                     if loan_in_tuple(&a.value.ty, self.prog) && !loan_in_tuple(&g.locals[p.local as usize].ty, self.prog)
                         && matches!(strip(&g.locals[p.local as usize].ty), Type::Tuple(_)) {
                         return self.err(line, format!("`{}` passes `{}` a tuple that holds a loan, where its parameter `{}` is a tuple of values: native code would have to copy what the tuple borrows (D-1596); pass the tuple's elements as separate arguments", self.f.label, g.label, p.name));
+                    }
+                }
+                // D-360: the same for a loan in an optional (`(xs.get(0), 1)`) or in a record, given to a parameter that
+                // is a tuple or a record of values: `(Option<&T>, i64)` is not `&(Option<T>, i64)` either. A generic
+                // parameter (`(T?, Int)`) is instantiated at the call and builds.
+                for (i, a) in args.iter().enumerate() {
+                    let Some(p) = g.params.iter().find(|p| p.name == a.param).or_else(|| g.params.get(i)) else { continue };
+                    if let Some(m) = aggregate_loan_refusal(&self.f.label, &format!("`{}`", g.label), &format!("`{}`", p.name), &a.value, &g.locals[p.local as usize].ty, self.prog) {
+                        return self.err(line, m);
                     }
                 }
                 // arguments in parameter order; when one is an exclusive loan, the others are evaluated first into
@@ -3637,6 +3749,31 @@ impl<'p> FnGen<'p> {
         }
     }
 
+    /// A pass of a loop written in the program is a step of a test case's budget (14.3, X-870). While a deferred block
+    /// of this function is registered, a budget that runs out at that step runs the open deferred blocks before the
+    /// case unwinds out of the function, and then lets the unwinding go on, as `unwind_guard` does for a call: the
+    /// generated code inlines a deferred block at each exit of its block, which unwinding passes by (LR 13.3, 14.3;
+    /// D-2981, the rest of D-1000). The step alone is guarded, so no borrow overlaps the blocks; the step is synchronous,
+    /// so an `async` function's loop is guarded too, unless its open blocks await (D-3061). Left out: a cleanup's own body
+    /// (whose step returns) and a deferred block's own loops.
+    fn loop_step_code(&mut self) -> String {
+        let plain = self.step_code();
+        let registered = self.defers.iter().any(|d| d.iter().any(|(_, b)| b.is_some()));
+        let cleanup = self.f.closure.is_none() && self.f.label.starts_with("cleanup ");
+        if !registered || cleanup || self.in_defer > 0 {
+            return plain;
+        }
+        // a case that ends (its budget, a failed `expect`) is not a failure unwinding: it runs the open deferred blocks and
+        // destroys what it owns, and abandons nothing, as the interpreter and the VM (LR 14.3; D-3061)
+        let blocks = self.exit_code(0, false);
+        if blocks.trim().is_empty() || (self.is_async && blocks.contains(".await")) {
+            return plain;
+        }
+        format!(
+            "#[cfg(feature = \"fortis_testing\")] {{ if let Err(__unwinding) = ::std::panic::catch_unwind(rt::testing::step) {{ let _ = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {{ {blocks} }})); ::std::panic::resume_unwind(__unwinding) }} }}"
+        )
+    }
+
     pub fn block_stmts(&mut self, b: &Block) -> String {
         self.abandonable.push(vec![]);
         self.cleanups.push(vec![]);
@@ -3651,7 +3788,8 @@ impl<'p> FnGen<'p> {
         out.push(format!("#[cfg(feature = \"fortis_testing\")] rt::testing::tick({});", b.line));
         // one step of a test case's budget at each pass of a loop written in the program (14.3, X-870)
         if std::mem::take(&mut self.step_block) && self.f.written_in_program() {
-            out.push(self.step_code());
+            let step = self.loop_step_code();
+            out.push(step);
         }
         if let Some(sv) = &scope {
             out.insert(0, format!("let {sv} = rt::task::Scope::new();"));
@@ -3705,7 +3843,11 @@ impl<'p> FnGen<'p> {
                 out.push(format!("{} = true;", flags[*i]));
                 continue;
             }
-            out.push(self.stmt(s));
+            let code = self.stmt(s);
+            out.push(match self.statement_marker(s, &code) {
+                Some(marker) => format!("{marker}\n{code}"),
+                None => code,
+            });
             match &s.kind {
                 StmtKind::Let { local, init } => {
                     let local = *local;
@@ -3903,8 +4045,8 @@ impl<'p> FnGen<'p> {
                     .map(|v| {
                         // an optional one ends them while it holds a value, as `opt_live` (D-2302)
                         let holds = |l: &LocalId| matches!(strip(&self.f.locals[*l as usize].ty), Type::Optional(i) if !i.is_loan() && crate::declares_cleanup(self.prog, i));
-                        v.iter().filter(|l| self.manual.contains(l) && declares(l)).map(|l| format!("{}.is_some()", self.names[*l as usize]))
-                            .chain(v.iter().filter(|l| self.manual.contains(l) && holds(l)).map(|l| format!("matches!({}, Some(Some(_)))", self.names[*l as usize])))
+                        v.iter().filter(|l| self.manual.contains(l) && declares(l)).map(|l| if self.flagged.contains(l) { held_flag(*l) } else { format!("{}.is_some()", self.names[*l as usize]) })
+                            .chain(v.iter().filter(|l| self.manual.contains(l) && holds(l) && !self.edited.contains(l)).map(|l| format!("matches!({}, Some(Some(_)))", self.names[*l as usize])))
                             .collect()
                     })
                     .unwrap_or_default();
@@ -3929,7 +4071,7 @@ impl<'p> FnGen<'p> {
                     .map(|v| {
                         v.iter()
                             .filter(|l| {
-                                !self.manual.contains(l) && !self.held.contains_key(l) && !self.moved.contains(l) && !self.partial.contains(l)
+                                !self.manual.contains(l) && !self.held.contains_key(l) && !self.moved.contains(l) && !self.partial.contains(l) && !self.edited.contains(l)
                                     && self.forms[**l as usize] == Form::Owned
                                     && matches!(strip(&self.f.locals[**l as usize].ty), Type::Optional(i) if !i.is_loan() && crate::declares_cleanup(self.prog, i))
                             })
@@ -3958,7 +4100,9 @@ impl<'p> FnGen<'p> {
                                 && crate::generic_value(&self.f.locals[*l as usize].ty)
                         })
                     });
-                if generic_live {
+                // an optional that a closure edits, too, only its own drop can tell (D-2304)
+                let edited_live = depth > 0 && self.cleanups.get(depth).map_or(false, |v| v.iter().any(|l| self.edited.contains(l) && self.pays_loans_end(*l).is_some()));
+                if generic_live || edited_live {
                     owed = true;
                     if noisy.is_empty() {
                         out.push("rt::trace::owe_loans_end();".into());
@@ -4060,7 +4204,8 @@ impl<'p> FnGen<'p> {
                     } else if let Type::Optional(i) = strip(&self.f.locals[*l as usize].ty) {
                         // an optional's drop is announced for the value it holds (D-2302)
                         if let Some(n) = crate::cleanup_name(self.prog, i).filter(|_| !i.is_loan()) {
-                            body.push_str(&format!("if __held.is_some() {{ rt::trace::event(\"drop {n}\"); }} "));
+                            let pay = self.pays_loans_end(*l).unwrap_or_default();
+                            body.push_str(&format!("if __held.is_some() {{ {pay}rt::trace::event(\"drop {n}\"); }} "));
                         }
                     }
                     body.push_str(&format!("{}(__held);", Self::drop_call(&self.f.locals[*l as usize].ty)));
@@ -4092,6 +4237,7 @@ impl<'p> FnGen<'p> {
                         }
                         let mut body = String::new();
                         if let Some(n) = crate::cleanup_name(self.prog, inner) {
+                            body.push_str(&self.pays_loans_end(*l).unwrap_or_default());
                             body.push_str(&format!("rt::trace::event(\"drop {n}\"); "));
                         }
                         body.push_str(&format!("{}(__held);", Self::drop_call(inner)));
@@ -4225,6 +4371,15 @@ impl<'p> FnGen<'p> {
         format!("{{\n{}\n}}", indent(&self.block_stmts(b), 1))
     }
 
+    /// The line marker before a statement's code (`// fortis line 21`), so that rustc's error in the generated Rust maps
+    /// to the statement it came from rather than to its function's first line (E-INT-002, PROG-CMP-05); the function's
+    /// own marker (`// fortis: main::function main line 17`) names the function. None for a statement that writes no
+    /// code or has no line, and for one woven in from another module, whose line is that module's.
+    fn statement_marker(&self, s: &Stmt, code: &str) -> Option<String> {
+        let own = s.source.first().map_or(true, |p| &*p.module == self.f.lexical_module());
+        (s.line > 0 && own && !code.trim().is_empty()).then(|| format!("// fortis line {}", s.line))
+    }
+
     /// A slice returned as a view of a text parameter (`StringView from text`): borrowed, not copied (7.6).
     fn text_view(&mut self, e: &Expr) -> Option<String> {
         let inner = match &e.kind {
@@ -4303,6 +4458,12 @@ impl<'p> FnGen<'p> {
                     moved = Expr { kind: ExprKind::Place(p.clone(), Use::Move), ..e.clone() };
                     Some(&moved)
                 }
+                // an exclusive loan of a number or a Boolean is returned as its value: no program writes through one, as it
+                // can through a trivial class's, whose methods may edit it (7.5, 7.6; D-2314)
+                ExprKind::Place(p, Use::Editable) if matches!(&self.f.ret, Type::Loan { inner, .. } if crate::types::scalar(inner)) => {
+                    moved = Expr { kind: ExprKind::Place(p.clone(), Use::Read), ty: strip(&e.ty).clone(), ..e.clone() };
+                    Some(&moved)
+                }
                 _ => Some(e),
             },
             None => None,
@@ -4315,6 +4476,34 @@ impl<'p> FnGen<'p> {
         // a byte string returned as a bytes view is the static slice itself (D-390): the signature is `&[u8]`,
         // which the literal's `&[..]` is, where the owned `vec!` would be a reference to a temporary
         let bytes_view = matches!(&self.f.ret, Type::Loan { inner, .. } if name_of(inner) == Some("BytesView"));
+        // D-3071: a binding native code holds as text of its own, returned as a loan of the text it views. A
+        // `StringView`'s `slice` names no `from self`, so its result bound to a local is an owned copy natively, and a
+        // reference to that copy cannot outlive the function (rustc E0515)
+        if let Some(e) = v.filter(|_| by_ref && text_loan) {
+            if let ExprKind::Place(p, _) = &e.kind {
+                let l = p.local as usize;
+                let local_ty = &self.f.locals[l].ty;
+                if p.proj.is_empty() && self.forms[l] == Form::Owned && !self.f.params.iter().any(|q| q.local == p.local)
+                    && !matches!(local_ty, Type::Loan { .. }) && is_string(local_ty, self.prog) {
+                    let name = self.f.locals[l].name.clone();
+                    return self.err(e.line, format!("`{}` returns `{name}`, a `{}` that native code holds as text of its own (a `StringView`'s `slice` is an owned copy natively), as a loan of the text it views (D-3071); slice the `String` itself (`text.slice(0, 1) or fail`), whose slice is a view natively too, or return the slice expression directly (`return v.slice(0, 1) or fail`)", self.f.label, local_ty.show()));
+                }
+                // D-3170: a `let mut` view whose every value is lent (`lent_views`, a `&str`), returned as a loan of the
+                // result's origin, that some statement also gives a view of another parameter (on a path that returns
+                // something else): Rust gives the binding one lifetime, the result's, so rustc refused the other
+                // parameter's loan (E0621) even where that path does not return the binding
+                if p.proj.is_empty() && self.lent_views.contains(&p.local) {
+                    let result = crate::result_origin(&self.f.ret).map(str::to_owned);
+                    let other = view_roots(self.f, p.local).into_iter()
+                        .find_map(|l| self.f.params.iter().find(|q| q.local == l && Some(&q.name) != result.as_ref()).map(|q| q.name.clone()));
+                    if let Some(other) = other {
+                        let name = self.f.locals[p.local as usize].name.clone();
+                        let from = result.unwrap_or_else(|| "its origin".into());
+                        return self.err(e.line, format!("`{}` returns `{name}`, a `StringView` binding that a statement also gives a view of `{other}`, as a loan of `{from}`: native code gives the binding one lifetime, its result's (D-3170); give the binding only views of `{from}`, and return `{other}`'s view where it is taken or keep it in a binding of its own", self.f.label));
+                    }
+                }
+            }
+        }
         let view = match v {
             Some(e) if by_ref && text_loan => self.text_view(e),
             _ => None,
@@ -4433,7 +4622,7 @@ impl<'p> FnGen<'p> {
                     ExprKind::Place(_, Use::Editable) => Form::RefMut,
                     _ if matches!(&t, Type::Loan { mode, .. } if mode == "editable") => Form::RefMut,
                     _ if matches!(&t, Type::Loan { .. }) => Form::Ref,
-                    _ if self.lent_fns.contains(local) => Form::Ref,
+                    _ if self.lent_fns.contains(local) || self.lent_views.contains(local) => Form::Ref,
                     _ => Form::Owned,
                 };
                 self.forms[*local as usize] = form;
@@ -4505,7 +4694,7 @@ impl<'p> FnGen<'p> {
                 };
                 // an owned binding is declared `mut`: a method that edits its receiver needs it (lint allowed), and so is
                 // one lent an element of a list of functions and later another (`lent_fns`)
-                let mutable = form == Form::Owned || self.lent_fns.contains(local);
+                let mutable = form == Form::Owned || self.lent_fns.contains(local) || self.lent_views.contains(local);
                 let manual = form == Form::Owned && self.manual.contains(local);
                 let stored = if manual { format!("Some({v})") } else { v.clone() };
                 // an owned binding carries its type (it settles numeric literals and empty collections). A manual
@@ -4518,6 +4707,9 @@ impl<'p> FnGen<'p> {
                     if manual { format!(": Option<{p}>") } else { format!(": {p}") }
                 } else if let (Some(FnList::Pointers(p)), Form::Owned) = (self.fn_lists.forms.get(local), form) {
                     if manual { format!(": Option<{p}>") } else { format!(": {p}") }
+                } else if self.lent_views.contains(local) {
+                    // a text literal and a lent `String` both give the view (D-3068)
+                    ": &str".to_string()
                 } else {
                     String::new()
                 };
@@ -4533,13 +4725,15 @@ impl<'p> FnGen<'p> {
                     // that could see it uninitialised; this statement's own exits are later.
                     self.deferred_lets.remove(i);
                     if manual {
-                        self.deferred_decls.push(format!("{elements}let mut {name}{ann} = None;"));
-                        return format!("{name} = {stored};");
+                        let flag = if self.flagged.contains(local) { format!("\nlet mut {} = false;", held_flag(*local)) } else { String::new() };
+                        self.deferred_decls.push(format!("{elements}let mut {name}{ann} = None;{flag}"));
+                        return format!("{name} = {stored}; {}", self.note_held(*local, true));
                     }
                     self.deferred_decls.push(format!("{elements}let {}{name}{ann};", if mutable { "mut " } else { "" }));
                     return format!("{name} = {stored};");
                 }
-                format!("{elements}let {}{name}{ann} = {stored};", if mutable || manual { "mut " } else { "" })
+                let flag = if manual && self.flagged.contains(local) { format!("\nlet mut {} = true;", held_flag(*local)) } else { String::new() };
+                format!("{elements}let {}{name}{ann} = {stored};{flag}", if mutable || manual { "mut " } else { "" })
             }
             StmtKind::LetPattern { pattern, init } => {
                 // an optional the checker narrowed to present (`if pair == null { return }`, then `let (a, b) = move
@@ -4634,9 +4828,9 @@ impl<'p> FnGen<'p> {
                     // Assignment does not emit `drop Name`; the interpreter traces that for a block exit or an
                     // owned parameter, and the cleanup method still runs.
                     let drop_prev = if *drop_old { format!("if let Some(__held) = {name}.take() {{ drop(__held); }} ") } else { String::new() };
-                    return format!("{{ let __new = {v}; {drop_prev}{name} = Some(__new); }}");
+                    return format!("{{ let __new = {v}; {drop_prev}{name} = Some(__new); {}}}", self.note_held(place.local, true));
                 }
-                let lent = place.proj.is_empty() && self.lent_fns.contains(&place.local);
+                let lent = place.proj.is_empty() && (self.lent_fns.contains(&place.local) || self.lent_views.contains(&place.local));
                 let v = self.expr(value, if lent { Want::Ref } else { Want::Value });
                 if place.proj.is_empty() {
                     self.note_given_again(place.local);
@@ -4683,13 +4877,25 @@ impl<'p> FnGen<'p> {
                         let name = self.names[p.local as usize].clone();
                         let manual = self.manual.contains(&p.local);
                         if *u == Use::Move {
+                            let lty = self.f.locals[p.local as usize].ty.clone();
                             let mut trace = String::new();
-                            if let Some(n) = crate::cleanup_name(self.prog, &self.f.locals[p.local as usize].ty) {
+                            // an optional whose value has a cleanup traces its drop when it holds one, as the
+                            // interpreter and the VM do (D-2812)
+                            let mut present = None;
+                            if let Some(n) = crate::cleanup_name(self.prog, &lty) {
                                 trace = format!("rt::trace::event(\"drop {n}\"); ");
+                            } else if let Type::Optional(inner) = strip(&lty) {
+                                present = crate::cleanup_name(self.prog, inner);
                             }
-                            let drop = Self::drop_call(&self.f.locals[p.local as usize].ty);
+                            let drop = Self::drop_call(&lty);
                             if manual {
-                                return format!("if let Some(__held) = {name}.take() {{ {trace}{drop}(__held); }}");
+                                if let Some(n) = &present {
+                                    trace = format!("if __held.is_some() {{ rt::trace::event(\"drop {n}\"); }} ");
+                                }
+                                return format!("{}if let Some(__held) = {name}.take() {{ {trace}{drop}(__held); }}", self.note_held(p.local, false));
+                            }
+                            if let Some(n) = &present {
+                                trace = format!("if {name}.is_some() {{ rt::trace::event(\"drop {n}\"); }} ");
                             }
                             self.moved.insert(p.local);
                             return format!("{{ {trace}{drop}({name}); }}");
@@ -4723,7 +4929,7 @@ impl<'p> FnGen<'p> {
                 let drop = Self::drop_call(&ty);
                 if p.proj.is_empty() && self.manual.contains(&p.local) {
                     let name = self.names[p.local as usize].clone();
-                    format!("if let Some(__held) = {name}.take() {{ {trace}{drop}(__held); }}")
+                    format!("{}if let Some(__held) = {name}.take() {{ {trace}{drop}(__held); }}", self.note_held(p.local, false))
                 } else if self.moved.contains(&p.local) {
                     String::new()
                 } else {
@@ -4779,7 +4985,7 @@ impl<'p> FnGen<'p> {
                         let of_temp = projects_temp(e);
                         // a cursor is what `iterate()` of a class that implements `Iterable` gave the loop (5.3, D-545):
                         // it lends its items, so the loop owns none of them
-                        let moving = kind != "ListCursor" && !of_temp && (matches!(e.kind, ExprKind::Place(_, Use::Move)) || !matches!(e.kind, ExprKind::Place(..)));
+                        let moving = kind != "ListCursor" && !of_temp && !stored_read(e);
                         if let Some(b) = binding {
                             let et = self.local_ty(*b).clone();
                             self.forms[*b as usize] = if moving || trivial(&et, self.prog) { Form::Owned } else { Form::Ref };
@@ -4947,14 +5153,20 @@ impl<'p> FnGen<'p> {
                         (n.clone(), val)
                     })
                     .collect();
+                // the statement's own order, which the record's text keeps (X-1227), when it is not the key order
+                let order: Vec<String> = fs.iter().map(|(n, _)| n.clone()).collect();
                 fs.sort_by(|a, b| a.0.cmp(&b.0));
+                let sorted = fs.iter().map(|(n, _)| n).eq(&order);
                 let items: Vec<String> = fs.iter().map(|(n, v)| format!("({n:?}, {v})")).collect();
                 // a counted schema's labels, in declaration order (R12, X-908)
                 let counted = match fortis_mir::metrics::counted_labels(self.prog, schema) {
                     Some(labels) => format!("Some(&[{}])", labels.iter().map(|l| format!("{l:?}")).collect::<Vec<_>>().join(", ")),
                     None => "None".to_string(),
                 };
-                format!("rt::records::event_with({schema:?}, {}, &[{}], {counted});", crate::schema_version(self.prog, schema), items.join(", "))
+                let (call, order) = if sorted { ("event_with", String::new()) } else { ("event_in", format!("&{order:?}, ")) };
+                // the record and the counter name the schema as declared (LR 13; D-2370)
+                let declared = fortis_mir::metrics::declared(schema);
+                format!("rt::records::{call}({declared:?}, {}, {order}&[{}], {counted});", crate::schema_version(self.prog, schema), items.join(", "))
             }
             StmtKind::Report { value, bind } => {
                 let v = self.expr(value, Want::Value);
@@ -4980,12 +5192,12 @@ impl<'p> FnGen<'p> {
                 let value = self.expr(cond, Want::Value);
                 let fail = self.expect_failed("__m");
                 let module = &self.f.module;
-                format!("if let Some(__m) = rt::snapshot::check({module:?}, {name:?}, rt::show::s(&{value}), {}, {column}) {{ {fail} }}", cond.line)
+                format!("if let Some(__m) = rt::snapshot::check({module:?}, {name:?}, rt::show::s(&{value}), {}, {column}) {{ {fail} }}", self.prog.source_line(self.f.lexical_module(), cond.line))
             }
             StmtKind::Expect { cond, column, failure: Some(code), failure_identity, .. } => {
                 let value = self.expr(cond, Want::Value);
                 let expected = if code.is_empty() { "failure".to_string() } else { format!("failure {code}") };
-                let ev = format!("format!(\"expect:{}.{column}:actual={{}} expected={expected}\", __actual)", cond.line);
+                let ev = format!("format!(\"expect:{}.{column}:actual={{}} expected={expected}\", __actual)", self.prog.source_line(self.f.lexical_module(), cond.line));
                 let fail = self.expect_failed(&ev);
                 format!("{{ let __actual = match {value} {{ Ok(_) => Some(String::from(\"success\")), Err(__failure) => if ({code:?}.is_empty() && {failure_identity:?}.is_empty()) || __failure.matches({code:?}, {failure_identity:?}) {{ None }} else {{ Some(format!(\"failure {{}}\", __failure.code)) }} }}; if let Some(__actual) = __actual {{ {fail} }} }}")
             }
@@ -5026,7 +5238,7 @@ impl<'p> FnGen<'p> {
                 };
                 let show = |r: &str, null: bool| if null { "\"null\".to_string()".to_string() } else { format!("rt::Show::show({r})") };
                 let ev = format!("format!(\"actual={{}} expected={sym} {{}}\", {}, {})", show(&ra, a_null), show(&rb, b_null));
-                let ev = format!("format!(\"expect:{}.{column}:{{}}\", {ev})", cond.line);
+                let ev = format!("format!(\"expect:{}.{column}:{{}}\", {ev})", self.prog.source_line(self.f.lexical_module(), cond.line));
                 let fail = self.expect_failed(&ev);
                 format!("{{\n    {la}\n    {lb}\n    if !{cmp} {{\n        {fail}\n    }}\n}}")
             }
@@ -5042,7 +5254,7 @@ impl<'p> FnGen<'p> {
                 };
                 // the evidence re-evaluates the operands on failure only, as the interpreter does (14); inside a closure
                 // the failure unwinds to the test runner (test builds unwind), as the interpreter's exception does
-                let ev = format!("format!(\"expect:{}.{column}:{{}}\", {ev})", cond.line);
+                let ev = format!("format!(\"expect:{}.{column}:{{}}\", {ev})", self.prog.source_line(self.f.lexical_module(), cond.line));
                 // the evidence is built before the case ends, as in the other arms, since it re-evaluates the operands
                 let fail = self.expect_failed(&ev);
                 format!("if !({c}) {{\n    {fail}\n}}")
@@ -5059,6 +5271,9 @@ impl<'p> FnGen<'p> {
         // a statement temporary is an `Option`. An arm that binds by value takes the value out (the statement's
         // `take` then finds `None`). A pattern that only discriminates (`One { h: _, .. }`) does not move in
         // Rust, so the value stays in the slot and the statement drops it (7.9).
+        // `match copy s` or `match move s` over text with literal arms compares a `str` of the scrutinee, and an arm
+        // that binds the whole text owns it: the binding takes the owned value, held beside the match (D-2571)
+        let mut owned_text: Option<(String, String)> = None;
         let (s, by_ref) = if let ExprKind::Temp { .. } = &scrutinee.kind {
             // an arm that binds by value moves the temporary out (`Want::Value`). A pattern that only
             // discriminates borrows the slot, and the statement drops it (7.9).
@@ -5069,7 +5284,10 @@ impl<'p> FnGen<'p> {
             }
         } else {
             let place_move = matches!(scrutinee.kind, ExprKind::Place(_, Use::Move));
-            let moving = place_move || !matches!(scrutinee.kind, ExprKind::Place(..));
+            // `match copy p` matches an independent duplicate of `p`, which the match owns as it owns a fresh value
+            // (7.5, 9.8; D-2571, D-2811): its bindings take their values out of the copy
+            let copied = matches!(scrutinee.kind, ExprKind::Place(_, Use::Copy));
+            let moving = place_move || copied || !stored_read(scrutinee);
             // `match move place` whose arms neither bind nor open the value is not a Rust move: a whole-value
             // `_` leaves the local in place, and the block drops and traces it (D-300). A pattern that opens
             // the value moves it, so a field matched by `_` drops with the arm (D-315). An arm that binds
@@ -5078,7 +5296,12 @@ impl<'p> FnGen<'p> {
             let triv = trivial(&scrutinee.ty, self.prog);
             let strings = arms.iter().any(|a| matches!(a.pattern, Pattern::Literal(Const::Str(_))));
             let take = !keep && (moving || triv);
-            let s = if strings {
+            let binds_text = arms.iter().any(|a| matches!(a.pattern, Pattern::Bind(l) if is_string(self.local_ty(l), self.prog)));
+            let s = if strings && take && binds_text {
+                let tmp = format!("__mtext{}", self.next_id());
+                owned_text = Some((tmp.clone(), format!("let {tmp} = {};", self.expr(scrutinee, Want::Value))));
+                format!("rt::show::s(&{tmp})")
+            } else if strings {
                 format!("rt::show::s(&{})", self.expr(scrutinee, Want::Any))
             } else if take {
                 self.expr(scrutinee, Want::Value)
@@ -5086,6 +5309,9 @@ impl<'p> FnGen<'p> {
                 self.expr(scrutinee, Want::Ref)
             };
             let by_ref = !take || strings;
+            // `null` matched (`match null`, `if let present(x) = null`) is `Never?`, which Rust cannot infer from a bare
+            // `None` (D-2817): Never is `()` natively
+            let s = if matches!(scrutinee.kind, ExprKind::Const(Const::Null)) && !strings { "None::<()>".to_string() } else { s };
             (s, by_ref)
         };
         let mut out = Vec::new();
@@ -5250,6 +5476,14 @@ impl<'p> FnGen<'p> {
                 self.quiet.push(true);
                 Some(depth)
             };
+            // an arm binding the whole text over its `str` takes the owned text once its guard has read the `str`
+            let owned_bind = match (&owned_text, &a.pattern) {
+                (Some((tmp, _)), Pattern::Bind(l)) if is_string(self.local_ty(*l), self.prog) => {
+                    self.forms[*l as usize] = Form::Owned;
+                    Some(format!("let mut {} = {tmp};", self.names[*l as usize]))
+                }
+                _ => None,
+            };
             let body = match &a.body {
                 ArmBody::Expr(e) => {
                     if value {
@@ -5311,13 +5545,21 @@ impl<'p> FnGen<'p> {
                 body
             };
             let body = if prelude.is_empty() { body } else { format!("{{ {prelude} {body} }}") };
+            let body = match owned_bind {
+                Some(bind) => format!("{{ #[allow(unused_mut)] {bind} {body} }}"),
+                None => body,
+            };
             out.push(format!("{p}{g} => {body},"));
         }
         // a match the checker proved exhaustive by its arms may still need a catch-all for Rust
         if !arms.iter().any(|a| matches!(a.pattern, Pattern::Wildcard | Pattern::Otherwise(_) | Pattern::Bind(_))) {
             out.push("#[allow(unreachable_patterns)]\n_ => unreachable!(\"match proved exhaustive\"),".into());
         }
-        format!("match {s} {{\n{}\n}}", indent(&out.join("\n"), 1))
+        let m = format!("match {s} {{\n{}\n}}", indent(&out.join("\n"), 1));
+        match owned_text {
+            Some((_, hold)) => format!("{{ {hold} {m} }}"),
+            None => m,
+        }
     }
 
     fn owns(&self, t: &Type) -> bool {
@@ -5399,7 +5641,7 @@ impl<'p> FnGen<'p> {
             }
             Pattern::Variant { ty, variant, fields } => {
                 let vt = self.variant_fields_inst(ty, variant, t);
-                let boxed = fields.iter().any(|(n, _)| vt.iter().find(|(x, ft)| x == n).map_or(false, |(_, ft)| crate::boxes_field(self.prog, ty, ft)));
+                let boxed = fields.iter().any(|(n, _)| vt.iter().find(|(x, _)| x == n).map_or(false, |(_, ft)| crate::boxes_field(self.prog, ty, ft)));
                 if fields.is_empty() || vt.is_empty() || boxed || fields.iter().any(|(n, _)| !vt.iter().any(|(x, _)| x == n)) {
                     return self.pattern(p, t);
                 }
@@ -6248,7 +6490,7 @@ mod optional_bottom_tests {
         prog.types.push(TypeDef {
             name: "Never".into(), module: "main".into(),
             kind: TypeKind::Class { fields: vec![] },
-            type_params: vec![], bounds: vec![], trivial: true, copyable: true,
+            type_params: vec![], bounds: vec![], trivial: true, copyable: true, copyable_at_arguments: true,
             implements: vec![], derives: vec![], mixins: vec![], lifetimes: vec![],
             cleanup: None, methods: vec![], iface_args: vec![], requires: vec![], sigs: vec![],
         });
@@ -6432,6 +6674,18 @@ pub fn int_suffix(t: &Type) -> &'static str {
         Some("UInt8") | Some("Byte") => "u8",
         Some("Float") => "f64",
         _ => "i64",
+    }
+}
+
+/// What a `for` or a `match` reads without owning it: a place read without `move`, or an element or a field of one,
+/// however deep (`grid[0]`, `rows[i].items`, `opts[0]`). The collection still holds it, so it is lent, never copied
+/// and destroyed by the reader (7.5, 7.9; D-2546; the VM's `stored_read`, D-2547). A move or a fresh value (a call's
+/// result, a statement temporary) is the reader's own.
+pub fn stored_read(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Place(_, u) => !matches!(u, Use::Move),
+        ExprKind::Index(a, _) | ExprKind::Field(a, _) | ExprKind::TupleField(a, _) => stored_read(a),
+        _ => false,
     }
 }
 
@@ -6657,6 +6911,122 @@ struct FnLists {
     items: HashMap<usize, (LocalId, usize, Type)>,
 }
 
+/// D-2573: functions of different Rust types (a closure that captures, beside another function) put in one collection
+/// where no local binding of a declared `fn` element type holds them (`fn_lists`): a list literal returned, passed or
+/// nested as it is (`return [f, g]`, `runAll([f, g])`, `[[f, g]]`), or a collection whose elements hold the functions
+/// in a tuple, a record or an optional (`ps.push(("inc", f))`). One Rust collection holds one closure type, and an
+/// element that holds a function has no type for the others (rustc E0308). Functions that capture nothing still build
+/// (rustc makes them pointers). The line and the refusal, or None.
+pub(crate) fn closure_list_refusal(prog: &Program, f: &Function) -> Option<(u32, String)> {
+    let body = f.body.as_ref()?;
+    let concrete = |t: &Type| matches!(strip(t), Type::Fn { dynamic: false, .. });
+    let holds = |t: &Type| {
+        fn walk(t: &Type, concrete: &dyn Fn(&Type) -> bool) -> bool {
+            match strip(t) {
+                Type::Tuple(ts) => ts.iter().any(|x| concrete(x) || walk(x, concrete)),
+                Type::Record(fs) => fs.iter().any(|(_, x)| concrete(x) || walk(x, concrete)),
+                Type::Optional(i) => concrete(i) || walk(i, concrete),
+                _ => false,
+            }
+        }
+        walk(t, &concrete)
+    };
+    let reassigned = reassigned_fns(prog, f);
+    let lists = fn_lists(prog, f, &reassigned);
+    let sources = FnSources::of(prog, f, body, &reassigned);
+    let captures = |n: &str| prog.function(n).and_then(|g| g.closure.as_ref()).is_some_and(|c| !c.captures.is_empty());
+    let mixed = |given: &[FnGiven]| {
+        let from = sources.sources(given, &mut Vec::new());
+        let pointers = from.iter().all(|s| s.as_ref().map_or(true, |s| match s { FnSource::Own(n) => !captures(n), s => *s == FnSource::Pointer }));
+        differ(&from) && !pointers
+    };
+    // the functions an element holds, by their path inside it (a tuple's or a record's part, an optional's value)
+    fn parts<'e>(e: &'e Expr, path: &mut Vec<usize>, out: &mut Vec<(Vec<usize>, &'e Expr)>) {
+        match &e.kind {
+            ExprKind::Tuple(xs) => xs.iter().enumerate().for_each(|(i, x)| { path.push(i); parts(x, path, out); path.pop(); }),
+            ExprKind::Record(fs) => fs.iter().enumerate().for_each(|(i, (_, x))| { path.push(i); parts(x, path, out); path.pop(); }),
+            ExprKind::Present(x) => parts(x, path, out),
+            _ if matches!(strip(&e.ty), Type::Fn { dynamic: false, .. }) => out.push((path.clone(), e)),
+            _ => {}
+        }
+    }
+    let element = |t: &Type| -> Option<Type> {
+        let Type::Named(n) = strip(t) else { return None };
+        if user_type(&n.name, prog) {
+            return None;
+        }
+        match n.name.as_str() {
+            "List" => n.args.first().cloned(),
+            "Map" => n.args.get(1).cloned(),
+            _ => None,
+        }
+    };
+    let mut found: Option<(u32, String)> = None;
+    // the elements given to each local collection whose element holds a function in a part: by a call, and by the
+    // literal that makes it
+    let mut held: HashMap<LocalId, Vec<(Vec<usize>, FnGiven)>> = HashMap::new();
+    let mut held_at: HashMap<LocalId, u32> = HashMap::new();
+    let mut made: Vec<(LocalId, u32, Vec<(Vec<usize>, FnGiven)>)> = Vec::new();
+    crate::visit_block_with(body, &mut |e| {
+        let ExprKind::Call { callee: Callee::Intrinsic(n), args } = &e.kind else { return };
+        // a list literal of functions that no binding of a declared `fn` element type holds
+        if found.is_none() && n == "List.of" && args_of(&e.ty).first().is_some_and(concrete)
+            && !args.iter().any(|a| lists.items.contains_key(&(&a.value as *const Expr as usize))) {
+            let given: Vec<FnGiven> = args.iter().map(|a| fn_given(prog, f, &a.value)).collect();
+            if mixed(&given) {
+                found = Some((e.line, format!("`{}` puts different functions in a list literal that no local binding of a declared `fn` element type holds (D-2573): native code holds one closure type in one list; bind the list to a local first (`let fs: List[fn(Int) Int] = [f, g]`, then use `fs`), or declare the element `dynamic fn`", f.label)));
+            }
+        }
+        // an element that holds a function in a part, given to a local collection
+        let Some(Arg { value: Expr { kind: ExprKind::Place(p, Use::Editable), .. }, .. }) = args.first() else { return };
+        if !p.proj.is_empty() || !element(&f.locals[p.local as usize].ty).is_some_and(|t| holds(&t)) {
+            return;
+        }
+        for a in &args[1..] {
+            let mut out = Vec::new();
+            parts(&a.value, &mut Vec::new(), &mut out);
+            for (path, x) in out {
+                held.entry(p.local).or_default().push((path, fn_given(prog, f, x)));
+                held_at.entry(p.local).or_insert(e.line);
+            }
+        }
+    }, &mut |s| {
+        if let StmtKind::Let { local, init: Expr { kind: ExprKind::Call { callee: Callee::Intrinsic(n), args }, line, .. } } = &s.kind {
+            if n == "List.of" && element(&f.locals[*local as usize].ty).is_some_and(|t| holds(&t)) {
+                let mut given = Vec::new();
+                for a in args {
+                    let mut out = Vec::new();
+                    parts(&a.value, &mut Vec::new(), &mut out);
+                    given.extend(out.into_iter().map(|(path, x)| (path, fn_given(prog, f, x))));
+                }
+                made.push((*local, *line, given));
+            }
+        }
+    });
+    if found.is_some() {
+        return found;
+    }
+    for (l, line, given) in made {
+        held_at.insert(l, line);
+        held.entry(l).or_default().extend(given);
+    }
+    let mut locals: Vec<_> = held.into_iter().collect();
+    locals.sort_by_key(|(l, _)| *l);
+    for (l, given) in locals {
+        let mut paths: Vec<Vec<usize>> = given.iter().map(|(p, _)| p.clone()).collect();
+        paths.sort();
+        paths.dedup();
+        for path in paths {
+            let at: Vec<FnGiven> = given.iter().filter(|(p, _)| *p == path).map(|(_, g)| g.clone()).collect();
+            if mixed(&at) {
+                let name = &f.locals[l as usize].name;
+                return Some((held_at[&l], format!("`{}` gives `{name}` elements that hold different functions in a tuple, a record or an optional (D-2573): native code gives the element one closure type; declare the function's part `dynamic fn` (`List[(String, dynamic fn(Int) Int)]`)", f.label)));
+            }
+        }
+    }
+    None
+}
+
 /// The `List`s and `Map`s of concrete functions this function makes and fills (`List.of(a)`, `fs.push(b)`, `m.set(k, f)`,
 /// `fs[i] = g`) with functions that certainly have different Rust types, which one Rust collection cannot hold as they
 /// are (D-1887). Functions that capture nothing are held as pointers, as a `let mut` binding holds them (D-965); otherwise
@@ -6781,6 +7151,62 @@ fn lent_fns(prog: &Program, f: &Function, lists: &FnLists) -> HashSet<LocalId> {
     let function = |l: LocalId| f.locals.get(l as usize).is_some_and(|d| !d.mutable || matches!(strip(&d.ty), Type::Fn { .. }));
     let lent: HashSet<LocalId> = given.into_iter().filter(|(l, all)| *all && function(*l)).map(|(l, _)| l).collect();
     if lent.is_empty() || quiet_captures(prog) { lent } else { HashSet::new() }
+}
+
+/// The `let mut` bindings of a text view (`let mut here: StringView = ""`) that a later statement gives another view
+/// (`here = local.trim()`, `here = text`): each is a `&str`, a loan of whatever it was last given, as the checkers
+/// judge it, and not an owned copy of its first value, which a view assigned later is not (rustc E0308; D-3068). Only
+/// a binding whose every value is lent (a place read or aliased, a call whose result is a loan, a text literal) is
+/// one; a binding also given text of its own keeps its owned form.
+fn lent_views(prog: &Program, f: &Function) -> HashSet<LocalId> {
+    let Some(body) = &f.body else { return HashSet::new() };
+    let view = |l: LocalId| f.locals.get(l as usize).is_some_and(|d| {
+        d.mutable && d.kind == LocalKind::Let && matches!(strip(&d.ty), Type::Named(n) if n.name == "StringView" && !user_type("StringView", prog))
+    });
+    let lent = |e: &Expr| matches!(e.kind, ExprKind::Const(Const::Str(_))) || lent_value(e, prog);
+    let mut all_lent: HashMap<LocalId, bool> = HashMap::new();
+    let mut assigned: HashSet<LocalId> = HashSet::new();
+    crate::visit_block_with(body, &mut |_| {}, &mut |s| match &s.kind {
+        StmtKind::Let { local, init } if view(*local) => *all_lent.entry(*local).or_insert(true) &= lent(init),
+        StmtKind::Assign { place, value, .. } if view(place.local) => {
+            let given = place.proj.is_empty() && lent(value);
+            *all_lent.entry(place.local).or_insert(true) &= given;
+            assigned.insert(place.local);
+        }
+        _ => {}
+    });
+    all_lent.into_iter().filter(|(l, all)| *all && assigned.contains(l)).map(|(l, _)| l).collect()
+}
+
+/// The places whose loans a binding is given, by its `let` and by every assignment of the whole binding: for each value,
+/// the local it lends from, through the calls whose result is a loan of an argument (`b.trim()` lends from `b`) and
+/// `or fail` (D-3170). A value whose loan this cannot follow names none.
+fn view_roots(f: &Function, local: LocalId) -> Vec<LocalId> {
+    fn origin(t: &Type) -> Option<&str> {
+        match t {
+            Type::Loan { origin, .. } if !origin.is_empty() && origin != "static" => Some(origin),
+            _ => None,
+        }
+    }
+    fn root(e: &Expr, want: Option<&str>) -> Option<LocalId> {
+        match &e.kind {
+            ExprKind::Place(p, _) => Some(p.local),
+            ExprKind::OrFail(x) => root(x, origin(&e.ty).or(want)),
+            ExprKind::Call { args, .. } => {
+                let o = origin(&e.ty).or(want)?;
+                args.iter().find(|a| a.param == o).and_then(|a| root(&a.value, None))
+            }
+            _ => None,
+        }
+    }
+    let Some(body) = &f.body else { return Vec::new() };
+    let mut out = Vec::new();
+    crate::visit_block_with(body, &mut |_| {}, &mut |s| match &s.kind {
+        StmtKind::Let { local: l, init } if *l == local => out.extend(root(init, None)),
+        StmtKind::Assign { place, value, .. } if place.local == local && place.proj.is_empty() => out.extend(root(value, None)),
+        _ => {}
+    });
+    out
 }
 
 /// Whether no closure of the program owns a capture whose destruction the program could see: one that runs a `cleanup`,
@@ -6950,6 +7376,77 @@ fn loan_in_tuple(t: &Type, prog: &Program) -> bool {
     match strip(t) {
         Type::Tuple(ts) => ts.iter().any(|e| matches!(e, Type::Loan { inner, .. } if !trivial(inner, prog)) || loan_in_tuple(e, prog)),
         _ => false,
+    }
+}
+
+/// D-360's refusal, or None: an argument that holds a loan inside a tuple or a record (directly, in an optional, in a
+/// nested tuple or record; by a literal's parts or by its type) where the parameter's matching part is a value, not
+/// generic: `(Option<&T>, i64)` is not `&(Option<T>, i64)`, and lowering it would copy what the aggregate borrows. The
+/// parameter may itself be optional (`(Token?, Int)?`); a part of it that names a type parameter is instantiated at the
+/// call and builds (`(T?, Int)`, `(Token?, T)` at its `T`). Shared by calls of functions, function values and
+/// `dynamic` methods (the outside review's follow-up).
+pub(crate) fn aggregate_loan_refusal(caller: &str, callee: &str, param_name: &str, arg: &Expr, param: &Type, prog: &Program) -> Option<String> {
+    let param = match strip(param) { Type::Optional(i) => &**i, t => t };
+    if !matches!(strip(param), Type::Tuple(_) | Type::Record(_)) {
+        return None;
+    }
+    let mut paths: Vec<Vec<String>> = Vec::new();
+    arg_loans(arg, prog, &mut Vec::new(), &mut paths);
+    let mismatched = paths.iter().filter(|p| !p.is_empty()).any(|path| match part_at(param, path) {
+        Some(pt) => !matches!(strip(pt), Type::Loan { .. }) && !mentions_type_param(pt),
+        None => false,
+    });
+    if !mismatched {
+        return None;
+    }
+    let shape = if matches!(strip(param), Type::Tuple(_)) { "a tuple" } else { "a record" };
+    Some(format!("`{caller}` passes {callee} {shape} that holds a loan, where its parameter {param_name} is {shape} of values: native code would have to copy what the {} borrows (D-360); keep the loan in its own binding and pass it in a parameter of its own", &shape[2..]))
+}
+
+/// The paths (tuple positions, record fields) inside an argument that hold a loan of a value that is not one in Rust.
+fn arg_loans(e: &Expr, prog: &Program, path: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+    match &e.kind {
+        ExprKind::Tuple(items) => items.iter().enumerate().for_each(|(i, x)| { path.push(i.to_string()); arg_loans(x, prog, path, out); path.pop(); }),
+        ExprKind::Record(fields) => fields.iter().for_each(|(k, x)| { path.push(k.clone()); arg_loans(x, prog, path, out); path.pop(); }),
+        ExprKind::Temp { value, .. } | ExprKind::Present(value) => arg_loans(value, prog, path, out),
+        // `alias own` in a literal that takes the parameter's type is a loan whatever type the literal gives it
+        ExprKind::Place(_, Use::Alias | Use::Editable) if !trivial(&e.ty, prog) && !loan_is_value(&e.ty, prog) => out.push(path.clone()),
+        _ => type_loans(&e.ty, prog, path, out),
+    }
+}
+
+fn type_loans(t: &Type, prog: &Program, path: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+    match t {
+        Type::Loan { .. } if !loan_is_value(t, prog) => out.push(path.clone()),
+        Type::Optional(i) => type_loans(i, prog, path, out),
+        Type::Tuple(ts) => ts.iter().enumerate().for_each(|(i, x)| { path.push(i.to_string()); type_loans(x, prog, path, out); path.pop(); }),
+        Type::Record(fs) => fs.iter().for_each(|(k, x)| { path.push(k.clone()); type_loans(x, prog, path, out); path.pop(); }),
+        _ => {}
+    }
+}
+
+/// The part of a parameter's type at a path of tuple positions and record fields, an optional being transparent.
+fn part_at<'t>(t: &'t Type, path: &[String]) -> Option<&'t Type> {
+    let Some((head, rest)) = path.split_first() else { return Some(t) };
+    match strip(t) {
+        Type::Optional(i) => part_at(i, path),
+        Type::Tuple(ts) => head.parse::<usize>().ok().and_then(|i| ts.get(i)).and_then(|x| part_at(x, rest)),
+        Type::Record(fs) => fs.iter().find(|(k, _)| k == head).and_then(|(_, x)| part_at(x, rest)),
+        _ => None,
+    }
+}
+
+/// Whether a type names a type parameter anywhere.
+pub(crate) fn mentions_type_param(t: &Type) -> bool {
+    match t {
+        Type::TypeParam(_) => true,
+        Type::Named(n) | Type::Dynamic(n) => n.args.iter().any(mentions_type_param),
+        Type::Refined { base, .. } => base.args.iter().any(mentions_type_param),
+        Type::Optional(i) | Type::Loan { inner: i, .. } => mentions_type_param(i),
+        Type::Tuple(ts) => ts.iter().any(mentions_type_param),
+        Type::Record(fs) => fs.iter().any(|(_, t)| mentions_type_param(t)),
+        Type::Fn { params, ret, .. } => params.iter().any(mentions_type_param) || mentions_type_param(ret),
+        Type::Unknown(_) => false,
     }
 }
 
@@ -7469,11 +7966,14 @@ fn payload_free_enum(prog: &Program, t: &Type) -> Option<(String, Vec<String>)> 
 /// operand of `&&`, `||` or `??`. Only those that own a cleanup or are function values are stored as `Option`;
 /// a straight-line move is already recorded in `moved` and dropped by that move (D-181), unless a branch then gives the
 /// local another value, which an exit finds there or not (D-2303).
-fn manual_locals(prog: &Program, f: &Function) -> HashSet<LocalId> {
+fn manual_locals(prog: &Program, f: &Function, edited: &HashSet<LocalId>, flagged: &HashSet<LocalId>) -> HashSet<LocalId> {
     let mut found = HashSet::new();
     if let Some(b) = &f.body {
         walk_block_moves(b, 0, &mut found);
-        found.extend(given_in_a_branch(b));
+        // an exit asks one whose class has a cleanup whether it holds a value, so one that a closure edits has a flag
+        // (`flagged`); a function that a closure edits is left to Rust
+        let asked = |t: &Type| matches!(strip(t), Type::Fn { .. }) || crate::declares_cleanup(prog, t);
+        found.extend(given_in_a_branch(b).into_iter().filter(|l| !edited.contains(l) || flagged.contains(l) || !asked(&f.locals[*l as usize].ty)));
     }
     found.retain(|l| {
         let t = &f.locals[*l as usize].ty;
@@ -7483,11 +7983,9 @@ fn manual_locals(prog: &Program, f: &Function) -> HashSet<LocalId> {
 }
 
 /// The locals a body moves on its straight line and that a later branch, loop or nested block gives another value, before
-/// the straight line does. One a closure edits is left out: the exit asks an `Option` whether it holds a value while the
-/// closure still borrows it (D-2304).
+/// the straight line does (D-2303).
 fn given_in_a_branch(body: &Block) -> HashSet<LocalId> {
     let mut out = HashSet::new();
-    let mut edited = HashSet::new();
     let mut moved: HashSet<LocalId> = HashSet::new();
     let gives = |s: &Stmt| matches!(&s.kind, StmtKind::Assign { place, .. } if place.proj.is_empty());
     let mut all = 0;
@@ -7498,14 +7996,7 @@ fn given_in_a_branch(body: &Block) -> HashSet<LocalId> {
     for s in &body.stmts {
         let one = Block { stmts: vec![s.clone()], ..Default::default() };
         let mut straight = None;
-        crate::visit_block_with(&one, &mut |e| {
-            if let ExprKind::Closure { captures, .. } = &e.kind {
-                edited.extend(captures.iter().filter_map(|c| match &c.kind {
-                    ExprKind::Place(p, Use::Editable) => Some(p.local),
-                    _ => None,
-                }));
-            }
-        }, &mut |x| {
+        crate::visit_block_with(&one, &mut |_| {}, &mut |x| {
             if let StmtKind::Assign { place, .. } = &x.kind {
                 if place.proj.is_empty() {
                     if std::ptr::eq(x, &one.stmts[0]) {
@@ -7521,8 +8012,41 @@ fn given_in_a_branch(body: &Block) -> HashSet<LocalId> {
             moved.remove(&l);
         }
     }
-    out.retain(|l| !edited.contains(l));
     out
+}
+
+/// The locals of a body that a closure captures `editable`.
+fn edited_by_closures(body: &Block) -> HashSet<LocalId> {
+    let mut out = HashSet::new();
+    crate::visit_block_with(body, &mut |e| {
+        if let ExprKind::Closure { captures, .. } = &e.kind {
+            out.extend(captures.iter().filter_map(|c| match &c.kind {
+                ExprKind::Place(p, Use::Editable) => Some(p.local),
+                _ => None,
+            }));
+        }
+    }, &mut |_| {});
+    out
+}
+
+/// The `let` locals of a class with a cleanup that a closure edits. Held as an `Option` (`manual_locals`), such a local has
+/// a flag beside it: a block's exit records that its loans end before it destroys its first local, so it asks whether this
+/// one holds a value while the closure, a later local, still borrows it (rustc E0502; D-2304).
+fn flagged_locals(prog: &Program, f: &Function, edited: &HashSet<LocalId>) -> HashSet<LocalId> {
+    let Some(b) = &f.body else { return HashSet::new() };
+    let mut lets = HashSet::new();
+    crate::visit_block_with(b, &mut |_| {}, &mut |s| {
+        if let StmtKind::Let { local, .. } = &s.kind {
+            lets.insert(*local);
+        }
+    });
+    lets.retain(|l| edited.contains(l) && crate::declares_cleanup(prog, &f.locals[*l as usize].ty));
+    lets
+}
+
+/// The Rust name of a `flagged` local's flag.
+fn held_flag(local: LocalId) -> String {
+    format!("__holds{local}")
 }
 
 fn walk_block_moves(b: &Block, cond: u32, out: &mut HashSet<LocalId>) {

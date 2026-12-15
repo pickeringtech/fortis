@@ -1,0 +1,38 @@
+// When a case ends, by a failed `expect` in a closure or by its budget running out at a pass of its own loop, it
+// runs its open deferred blocks and destroys what it owns, and abandons nothing: ending a case is not a failure
+// unwinding (LR 12.4, 14.3; D-3061). Natively, the guards that run the open blocks also called `abandon` on a live
+// Abandonable local, which the interpreter and the VM never do. Steps: the first case 1 (the call of `apply`), the
+// second the rest. tests/cases/testing/step_budget.json runs it on all three runners.
+class Work implements Abandonable {
+  id: Int
+  export func abandon(owned self) {
+    log.info("abandoned ${self.id}")
+  }
+}
+
+func apply(f: fn(Int) Void) {
+  f(1)
+}
+
+test "a closure's expect fails while an Abandonable is live" {
+  let w = Work(id: 1)
+  defer {
+    log.info("defer 1 ran")
+  }
+  apply(fn(n: Int) Void {
+    expect n == 2
+  })
+  discard move w
+}
+
+test "the budget runs out in the test's own loop while an Abandonable is live" {
+  let w = Work(id: 2)
+  defer {
+    log.info("defer 2 ran")
+  }
+  let mut i = 0
+  while i >= 0 {
+    i = Int.wrappingAdd(i, 1)
+  }
+  discard move w
+}

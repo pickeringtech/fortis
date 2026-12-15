@@ -1,0 +1,8 @@
+schema: fortis.project/v1
+name: exec.x1403.extensions
+version: 1.0.0
+entry: app
+exports: []
+dependencies:
+  fortis: "1.0"
+  ext.x1403.lib: "1.0.0"

@@ -120,6 +120,36 @@ pub enum Refusal {
 }
 
 /// The message of a backend's loud refusal for `Refusal::Unsupported` (X-1239).
+/// `fortis test --env NAME` (LR 14; the owner's decision of 9 December, P-Q4; X-1407): the test command names, in
+/// this variable, comma-separated, the variables every test's `Environment` reads from the process environment; a
+/// test's `Environment` reads no other, and with the variable unset it reads none (X-817). The VM's runner and a native
+/// test program both read it, so a test sees the same variables on each.
+pub const TEST_ENV: &str = "FORTIS_TEST_ENV";
+
+/// A name `--env` takes: ASCII letters, digits and `_`, not starting with a digit.
+pub fn env_name(name: &str) -> bool {
+    let b = name.as_bytes();
+    !b.is_empty() && !b[0].is_ascii_digit() && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+}
+
+fn test_names() -> Vec<String> {
+    let mut names: Vec<String> = std::env::var(TEST_ENV).unwrap_or_default().split(',').filter(|n| env_name(n)).map(String::from).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// The value a test's `Environment.get(name)` reads: the process's, for a name the test command passed.
+pub fn test_variable(name: &str) -> Option<String> {
+    if !test_names().iter().any(|n| n == name) { return None }
+    std::env::var(name).ok()
+}
+
+/// The variables a test's `Config.load` reads: those the test command passed that are set, in name order.
+pub fn test_variables() -> Vec<(String, String)> {
+    test_names().into_iter().filter_map(|n| std::env::var(&n).ok().map(|v| (n, v))).collect()
+}
+
 pub const UNSUPPORTED: &str = "the file system cannot open a path on this host without following symbolic links (D-1783)";
 
 /// Whether this host can open a confined path at all; where it cannot, every file-system operation is refused loudly.
@@ -191,6 +221,9 @@ pub fn open_dir(resolved: &Path) -> Result<HeldDir, Refusal> {
 impl HeldDir {
     /// The names in the held directory, listed through it.
     pub fn names(&self) -> Result<Vec<std::ffi::OsString>, Refusal> { nofollow::list(&self.0) }
+
+    /// The directory `name` in the held one, held in its turn: a link there leaves the root (`files`, X-1366).
+    pub fn enter(&self, name: &OsStr) -> Result<HeldDir, Refusal> { nofollow::enter(&self.0, name).map(HeldDir) }
 
     /// The regular file `name` in the held directory, opened for reading as `open_read` opens one: a link there leaves
     /// the root, anything else that is not a regular file is `NotAFile`.

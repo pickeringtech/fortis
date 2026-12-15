@@ -1,0 +1,23 @@
+// D-1654, open: a map or a set keyed by a map or a set (`Map[FixedMap[Int, Int, 2], Int]`, `Set[Map[Int, Int]]`, a key
+// class with a map field). Both checkers accept it, since they call every map `Hashable`, but no backend hashes a
+// map: the interpreter and the VM stop with a dynamic check where one is hashed (`{1: 2} is not Hashable`), and native
+// code refuses the program by name with E-INT-001 before generating Rust (it gave E-INT-002, rustc E0277: no `Hash`
+// for the runtime's maps). Until a key is hashed the interpreter and the VM run it: this program prints `0 0` first.
+// Workaround: key the outer map by a value that identifies the entry, such as an `Int` or a `String`.
+// native-refusal: D-1654
+import fortis.host { Console }
+
+class Key derive Equatable, Hashable {
+  export m: Map[Int, Int]
+}
+
+try func main(console: Console) {
+  let seen: Set[Map[Int, Int]] = Set.default()
+  let keyed: Map[Key, Int] = Map.default()
+  console.print("${seen.count()} ${keyed.count()}")
+  let mut key: FixedMap[Int, Int, 2] = FixedMap.default()
+  key.set(1, 2) or fail
+  let mut outer: Map[FixedMap[Int, Int, 2], Int] = Map.default()
+  outer.set(move key, 3)
+  console.print("${outer.count()}")
+}

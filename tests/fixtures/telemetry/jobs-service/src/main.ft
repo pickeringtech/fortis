@@ -1,0 +1,56 @@
+// A service with jobs and schedules (Platform 5.5; X-1410), served by the telemetry definition's truth check
+// (conformance/tools/telemetry_definition_check.py) on every backend: an order enqueues a receipt, which is sent, or
+// refused and retried an hour later, so a stop finds it waiting and drops it; a schedule runs every second; another
+// runs nightly. Its definition lists the four job families, the span of each run, the job record and the run's log.
+import fortis.config { Config }
+import fortis.host { Clock, Environment, FileSystem, Network }
+import fortis.http.server { PublicApi, operations, post }
+import fortis.jobs { JobFull, Queue, TaskContext, job, schedule }
+
+export error MailRefused {
+  code: "mail.refused"
+}
+
+export class SendReceipt derive Codec {
+  export order: Int<1..>
+}
+
+export class Shop {
+  @post("/orders", status: 201, failures: { JobFull: 503 })
+  export PublicApi try func placeOrder(self, receipts: Queue[SendReceipt], order: Int<1..>) Int {
+    receipts.enqueue(SendReceipt(order: order)) or fail
+    return order
+  }
+
+  @job(retry: { attempts: 2, backoff: 1h, maxBackoff: 1h })
+  export try func sendReceipt(self, receipt: SendReceipt, run: TaskContext) {
+    run.log.info("sending receipt", order: receipt.order)
+    if receipt.order > 5 {
+      fail MailRefused()
+    }
+  }
+
+  @schedule(every: 1s)
+  export try func tick(self) {
+  }
+
+  @schedule(cron: "0 3 * * *")
+  export try func purge(self) {
+  }
+}
+
+export application Orders {
+  state: Shop
+  routes: [Shop.placeOrder, operations]
+  jobs: [Shop.sendReceipt, Shop.tick, Shop.purge]
+}
+
+// APP__PORT changes it.
+export class Settings {
+  export port: Int<1..65535> = 8080
+}
+
+try func main(network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {
+  let settings: Settings = Config.load(environment, files, args) or fail
+  Orders.run(network, clock, port: settings.port, state: Shop()) or fail
+}

@@ -36,6 +36,11 @@ BODY_TIMEOUT_S = 30.0
 IDLE_TIMEOUT_S = 60.0
 WRITE_TIMEOUT_S = 30.0
 LINGER_S = 2.0
+# upload routes (Platform 4.2, Uploads; X-1408): the default body limit, the least memory the host holds for their
+# bodies at once, and the bytes that earn a body one more second
+UPLOAD_BODY = 8 * 1024 * 1024
+UPLOAD_MEMORY = 64 * 1024 * 1024
+UPLOAD_PACE = 64 * 1024
 
 BAD_REQUEST = "http.bad_request"
 URI_TOO_LONG = "http.uri_too_long"

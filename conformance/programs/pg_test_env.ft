@@ -1,0 +1,38 @@
+// execute: 2 passed, 0 failed
+// requires: postgres
+// tests: run
+// covers: PLAT-05-03
+// `fortis test --env APP__DATABASE_URL` passes that variable to every test's Environment, as a secret, so a test can
+// reach a PostgreSQL server (LR 14; X-1407). Without the option a test's Environment has no variables, as before.
+import fortis.data.postgres { Postgres }
+import fortis.host { Environment, Network }
+
+error NoDatabase {
+  code: "test.no_database"
+}
+
+export model Order {
+  table: "orders"
+  key id: Int
+  quantity: Int<1..>
+}
+
+export model Refund {
+  table: "refunds"
+  key id: Int
+}
+
+test "a new database has no orders" (network: Network, environment: Environment) {
+  let database = Postgres.open(network, url: environment.get("APP__DATABASE_URL") or fail NoDatabase())
+  let mut db = database.connect()
+  Order.createTable(editable db)
+  expect Order.where().count(db) == 0
+}
+
+test "a refund is stored" (network: Network, environment: Environment) {
+  let database = Postgres.open(network, url: environment.get("APP__DATABASE_URL") or fail NoDatabase())
+  let mut db = database.connect()
+  Refund.createTable(editable db)
+  discard Refund.create(editable db, id: 1)
+  expect Refund.where().count(db) == 1
+}

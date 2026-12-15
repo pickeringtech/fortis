@@ -50,4 +50,13 @@ class Canonical(unittest.TestCase):
         self.assertEqual(rows[-1], dict(path="guide#1", ok=False, detail="unclosed fence"))
 
 
+class OldForms(unittest.TestCase):
+    """What `fortis fmt` may drop besides layout (fmt_check criterion 2)."""
+
+    def test_pure_beside_coercion_is_implied(self):
+        # LR 8.5 (X-1413): `coercion` implies `pure`, so the formatter drops a `pure` written beside it, and only there
+        self.assertEqual(fmt_check.old_forms_removed("pure coercion func half(n: Int) Int => n\n", "coercion func half(n: Int) Int => n\n"), ["pure"])
+        self.assertEqual(fmt_check.old_forms_removed("pure noalloc try coercion func h(n: Int) Int => n\n", "noalloc try coercion func h(n: Int) Int => n\n"), ["pure"])
+        self.assertIsNone(fmt_check.old_forms_removed("pure func half(n: Int) Int => n\n", "func half(n: Int) Int => n\n"))
+
 table_tests(Canonical, "formatter/canonical.json", check)

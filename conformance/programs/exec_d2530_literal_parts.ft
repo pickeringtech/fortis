@@ -1,0 +1,21 @@
+// execute: false false 1|3 2
+// requires: runtime
+// covers: LANG-06-10
+// 6.6, 6.10 (D-2530): a type parameter that a tuple or a record literal fixes, where nothing else does, takes the
+// literal's type with each string literal in it a `StringView`, as a string literal alone fixes it: both calls of
+// `second` fix `T` from their first argument, and the second argument is that type. A list given the expected type
+// `List[{ name: String }]` converts each literal to an owned `String` (6.6). Every backend gives the same result.
+import fortis.host { Console }
+
+func second[T](a: T, b: T) Bool => false
+
+func counted(r: { name: StringView, n: Int }) Int => r.n
+
+func main(console: Console) {
+  let picked = second({ name: "tea", n: 1 }, { name: "coffee", n: 2 })
+  let pair = second(("a", 1), ("b", 2))
+  console.print("${picked} ${pair} ${counted({ name: "tea", n: 1 })}")
+  let rs: List[{ name: String }] = [{ name: "tea" }, { name: "coffee" }, { name: "milk" }]
+  let ps: List[(String, Int)] = List.of(("a", 1), ("b", 2))
+  console.print("${rs.count()} ${ps.count()}")
+}

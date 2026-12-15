@@ -99,7 +99,7 @@ pub fn inputs(root: &Path, graph: &Graph, target: &Path) -> Option<String> {
     lines.extend(vars.iter().map(|(k, v)| format!("env {k}={}", at_root(v))));
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     for (tool, args) in [(rustc.clone(), &["-vV"][..]), (rustc, &["--print", "sysroot"][..]), ("cargo".into(), &["-vV"][..])] {
-        let o = std::process::Command::new(&tool).args(args).current_dir(root).output().ok().filter(|o| o.status.success())?;
+        let o = fortis_names::toolchain::rust_tool(&tool, root).args(args).output().ok().filter(|o| o.status.success())?;
         lines.push(format!("tool {} {}: {}", text(&tool), args.join(" "), String::from_utf8_lossy(&o.stdout).trim_end().replace('\n', " | ")));
     }
     let home = std::env::var_os("CARGO_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo")));
@@ -358,7 +358,7 @@ mod tests {
         let a = store.runtime(&one, &graph, &target(&one), || build_in(&target(&one), "v1", &builds)).unwrap();
         let b = store.runtime(&two, &graph, &target(&two), || build_in(&target(&two), "v1", &builds)).unwrap();
         assert_eq!(builds.get(), 1, "the second root copies the kept runtime");
-        assert_eq!(b.paths(&target(&two)).0, target(&two).join("release/deps/libfortis_native-1.rlib"));
+        assert_eq!(b.paths(&target(&two)).0, target(&two).join("release/fortis-native/libfortis_native.rlib"));
         assert_eq!(std::fs::read(&b.rlib).unwrap(), std::fs::read(&a.rlib).unwrap());
         assert_eq!(std::fs::read(target(&two).join("release/fortis-deps/libfortis_runtime-2.rlib")).unwrap(), b"runtime v1");
         assert_eq!(std::fs::read_to_string(target(&two).join("release/fortis-runtime.json")).unwrap().replace(&two.display().to_string(), "R"),

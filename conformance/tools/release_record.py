@@ -65,7 +65,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
 OUT = os.path.join(ROOT, "docs", "delivery", "release", "record.json")
 APPS = ["a", "a2"]
-CORE_MODULES = ["prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security"]
+CORE_MODULES = ["prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security", "regex"]
 CAPABILITIES = ["FileSystem", "Network", "Clock", "Random", "Environment", "Process", "Supervisor", "Console", "SecretAccess", "RawSql"]
 # Programme 2.1's language areas, each with the Language Reference section that defines it
 AREAS = {
@@ -253,6 +253,10 @@ def permitted_skips(host, tier):
         why = gate.platform_skip(n, host=plat) if plat else None
         if why and n not in out:
             out[n] = f"platform {plat}: {why}"
+    # the PostgreSQL server the `postgres` step needs: another host may lack it, Linux x86-64 may not (X-1407, P-D17)
+    if plat and host != "linux-x86_64" and "postgres" not in out:
+        import postgres_server  # noqa: E402
+        out["postgres"] = postgres_server.SKIP
     return out
 
 
@@ -330,6 +334,9 @@ def judge_host(host, tier, reports, head, inventory=None):
     # a skip counts only where the host and the tier permit it, with the gate's reason for it (X-1340): a step skipped
     # elsewhere, or without its reason, is a step not seen to pass
     allowed, reasons = permitted_skips(host, tier), skip_reasons(reports)
+    if host == "linux-x86_64" and steps.get("postgres") == "skipped":
+        problems.append("the postgres step was skipped: a Linux x86-64 release gate runs fortis.data against a PostgreSQL "
+                        "server (FORTIS_POSTGRES_URL, or Docker with postgres:17-alpine; X-1407)")
     unpermitted = [n for n in inventory if steps.get(n) == "skipped" and n not in allowed and n not in TIER1_STEPS]
     if unpermitted:
         problems.append(f"{len(unpermitted)} steps skipped that the {tier} tier on {host} must run ({', '.join(unpermitted[:6])}{', ...' if len(unpermitted) > 6 else ''})")

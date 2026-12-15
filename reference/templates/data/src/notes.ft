@@ -1,0 +1,24 @@
+// The notes, kept in a SQLite database: the model, whose typed reads and writes the service makes, and the
+// database that `openDatabase` opens and migrates.
+import fortis.data { Database }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { FileSystem }
+
+export type NoteId = Int<1..>
+
+// A row of the table `notes`. `Note.createTable` makes the table from these fields, or checks the one there.
+export model Note {
+  table: "notes"
+  key id: NoteId
+  text: String<scalars: 1..280>
+}
+
+// Opens the database file at `path`, makes or checks its table, and applies each migration in the folder
+// `migrations` that it has not applied yet, in the order of their numbers.
+export try func openDatabase(files: FileSystem, path: StringView, migrations: StringView) Database {
+  let database = Sqlite.open(files, path) or fail
+  let mut db = database.connect() or fail
+  Note.createTable(editable db) or fail
+  discard database.migrate(files, migrations) or fail
+  return database
+}

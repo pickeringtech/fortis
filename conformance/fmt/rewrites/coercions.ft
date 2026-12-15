@@ -1,0 +1,11 @@
+// Formatter rewrites for parameter coercions (LR 8.5, X-1413): `pure` beside `coercion` is dropped, since
+// `coercion` implies it, wherever it stands among the modifiers; a coerced parameter is kept as written.
+import fortis.text { Text }
+
+pure coercion func clampWidth(n: Int) Int<0..1000> => Int.clamp(n, 0, 1000)
+
+pure try coercion func digit(n: Int) Int<0..9> => n as Int<0..9> or fail
+
+pure func rule(width: Int<0..1000> coerced by clampWidth) String => "${width}"
+
+pure try func shown(n: Int<0..9> coerced by digit, name: String coerced by Text.lower = "Tea") String => "${n} ${name}"

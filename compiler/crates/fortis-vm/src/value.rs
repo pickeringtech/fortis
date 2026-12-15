@@ -243,10 +243,28 @@ pub struct ClosureVal {
     /// (`copy`, `move`, bare) has its own cell, which every call's frame shares, so a `fn mut` body's assignment
     /// lasts to the next call and a `fn once` body's move out of it is seen when the closure is destroyed
     pub captures: Vec<Value>,
-    /// which captures the closure owns (the by-value ones): destroying it destroys their values (7.9, X-250; D-30)
-    pub owned: Vec<bool>,
+    /// one per capture: how the closure holds it, which says what destroying the closure destroys (7.9, X-250; D-30)
+    pub bindings: Vec<Captured>,
     /// in a development session, the identity a frame of another generation resolves it by (SP-07 design 5)
     pub code: Option<Rc<crate::generation::CodeId>>,
+}
+
+/// How a closure holds a captured binding.
+#[derive(Clone, Debug)]
+pub struct Captured {
+    /// a `copy`, `move` or bare capture, whose cell is the closure's own; an `alias` or `editable` one is its owner's
+    pub by_value: bool,
+    /// whether the binding holds a loan rather than own its value. The binding's frame, the closure, the closures made in its
+    /// body and each of its calls share it, as they share the cell, since a store through any of them changes it: the next
+    /// store, and the binding's end, destroy the value that is there when the binding owns it (7.9; D-2378)
+    pub held: Rc<Cell<bool>>,
+}
+
+impl Captured {
+    /// Whether destroying the closure destroys the value.
+    pub fn owned(&self) -> bool {
+        self.by_value && !self.held.get()
+    }
 }
 
 #[derive(Debug)]
@@ -328,7 +346,8 @@ impl OrderedMap {
         self.entries.is_empty()
     }
     /// Remove the entry at position `i`, keeping the others in order: the structural index of each later entry
-    /// moves up one place (6.7: `remove` costs O(n) in the entries after it).
+    /// moves up one place, and the whole index is walked, so `remove` costs O(n) in all the entries here, where the
+    /// interpreter and native leave a hole (6.7; D-543, a limit of the VM in 1.1.0).
     pub fn remove_at(&mut self, i: usize) -> (Value, Value) {
         let entry = self.entries.remove(i);
         self.index.retain(|_, pos| *pos != i);

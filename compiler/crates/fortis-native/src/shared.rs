@@ -1,47 +1,49 @@
-//! Shared ownership and synchronisation of the synchronous subset (7.8, 12.7): `Shared[T]` is a reference-counted
-//! cell whose duplication is an explicit `retain`, `Weak[T]` its non-owning handle; `Mutex` and atomics are
-//! single-threaded here (parallel pools are DEL-39's).
+//! Shared ownership and synchronisation (7.8, 12.7): `Shared[T]` is an atomically reference-counted owner whose
+//! duplication is an explicit `retain`, `Weak[T]` its non-owning handle, `Mutex[T]` a lock any thread may take, and
+//! the atomics are the standard library's. Every one of them is `Send` and `Sync` when what it holds is, so pooled
+//! work may hold them (Appendix C.1; D-1809).
+//!
+//! No run-time loan check is needed here: a `Shared[T]` gives read access only (7.8), so it lends `&T`; mutation goes
+//! through a `Mutex[T]`, whose Fortis lock (`Hold`) gives one task the value at a time, or through an atomic. The
+//! standard mutex around a `Mutex[T]`'s value is taken only for one `get`, `set` or `replace`, under that lock.
 
-use std::cell::{Cell, RefCell};
-use std::rc::{Rc, Weak};
+use std::sync::{Arc, Condvar, Weak};
 
 use crate::show::Show;
 
 #[derive(Debug)]
-pub struct Shared<T>(pub Rc<RefCell<T>>);
+pub struct Shared<T>(pub Arc<T>);
 
 impl<T> Shared<T> {
     pub fn create(v: T) -> Shared<T> {
-        Shared(Rc::new(RefCell::new(v)))
+        Shared(Arc::new(v))
     }
-    /// `s.retain()`: a second strong handle (the only way to duplicate one)
+    /// `s.retain()`: a second strong handle (the only way to duplicate one); an atomic increment (7.8)
     pub fn retain(&self) -> Shared<T> {
-        Shared(Rc::clone(&self.0))
+        Shared(Arc::clone(&self.0))
     }
     pub fn downgrade(&self) -> WeakRef<T> {
-        WeakRef(Rc::downgrade(&self.0))
+        WeakRef(Arc::downgrade(&self.0))
     }
-    pub fn read(&self) -> std::cell::Ref<'_, T> {
-        self.0.borrow()
-    }
-    pub fn write(&self) -> std::cell::RefMut<'_, T> {
-        self.0.borrow_mut()
+    /// The value, read through the handle: a read loan (7.8).
+    pub fn read(&self) -> &T {
+        &self.0
     }
 }
 
 impl<T: Show> Show for Shared<T> {
     fn show(&self) -> String {
-        self.0.borrow().show()
+        self.0.show()
     }
 }
 impl<T: PartialEq> PartialEq for Shared<T> {
     fn eq(&self, o: &Self) -> bool {
-        *self.0.borrow() == *o.0.borrow()
+        *self.0 == *o.0
     }
 }
 
 #[derive(Debug)]
-pub struct WeakRef<T>(pub Weak<RefCell<T>>);
+pub struct WeakRef<T>(pub Weak<T>);
 
 impl<T> WeakRef<T> {
     pub fn upgrade(&self) -> Option<Shared<T>> {
@@ -57,36 +59,62 @@ impl<T> Show for WeakRef<T> {
     }
 }
 
+fn locked<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// A `Mutex[T]`. Its state is reference-counted so that a guard holds the state itself, not a borrow of the mutex:
-/// a mutex reached through a `Shared` is read through a `Ref` temporary, and a guard borrowing through it could not
+/// a mutex reached through a `Shared` is read through a temporary, and a guard borrowing through it could not
 /// outlive the statement that took the lock (rustc E0716; D-1002). The checkers keep the guard a loan of its mutex
 /// (12.7), so the guard never outlives the mutex in a program.
 #[derive(Debug)]
 pub struct Mutex<T> {
-    state: Rc<MutexState<T>>,
+    state: Arc<MutexState<T>>,
 }
 #[derive(Debug)]
 struct MutexState<T> {
-    value: RefCell<T>,
-    held: Cell<bool>,
-    /// the task that holds it while `held`: its executor's identity and its task (12.7; D-1614)
-    holder: Cell<(u64, usize)>,
+    value: std::sync::Mutex<T>,
+    hold: std::sync::Mutex<Hold>,
+    /// a lock was released, or its holder's thread stopped running tasks
+    freed: Condvar,
+}
+/// The Fortis lock: whether a task holds it, which task (its executor's identity and its task; 12.7, D-1614), and
+/// the thread that runs that task (`task::Runner`).
+#[derive(Debug, Default)]
+struct Hold {
+    held: bool,
+    holder: (u64, usize),
+    runner: Option<crate::task::Runner>,
 }
 impl<T> Mutex<T> {
     pub fn create(v: T) -> Mutex<T> {
-        Mutex { state: Rc::new(MutexState { value: RefCell::new(v), held: Cell::new(false), holder: Cell::new((0, 0)) }) }
+        Mutex { state: Arc::new(MutexState { value: std::sync::Mutex::new(v), hold: std::sync::Mutex::new(Hold::default()), freed: Condvar::new() }) }
     }
-    /// `m.lockBlocking()`: the guard, or `mutex.deadlock` when the lock is held: by this task, or by another that
-    /// cannot run until this one gives way (12.7; X-917).
+    /// `m.lockBlocking()`: the guard, or `mutex.deadlock` when the lock is held by this task, or by another that
+    /// cannot run until this one gives way (12.7; X-917). Natively a task on another thread that is running now gives
+    /// the lock back without this one giving way, so the call waits for it: until it unlocks, or stops running with
+    /// the lock held (parked at a checkpoint), which is the deadlock (12.7; D-1809).
     pub fn lock_blocking<'a>(&self) -> crate::Outcome<Guard<'a, T>> {
-        Self::take(&self.state)
-    }
-    fn take<'a>(state: &Rc<MutexState<T>>) -> crate::Outcome<Guard<'a, T>> {
-        if state.held.replace(true) {
-            return Err(crate::Failure::new("mutex.deadlock", ""));
+        let me = crate::task::identity();
+        let runner = crate::task::runner();
+        let mut hold = locked(&self.state.hold);
+        loop {
+            if !hold.held {
+                return Ok(Self::take(&self.state, &mut hold, me, runner));
+            }
+            let elsewhere = hold.runner.as_ref().is_some_and(|r| !r.same(&runner) && r.running());
+            if hold.holder == me || !elsewhere {
+                return Err(crate::Failure::new("mutex.deadlock", ""));
+            }
+            // the holder's thread runs it now: wait for the unlock, looking again at whether it still runs
+            hold = self.state.freed.wait_timeout(hold, std::time::Duration::from_millis(2)).unwrap_or_else(|e| e.into_inner()).0;
         }
-        state.holder.set(crate::task::identity());
-        Ok(Guard { mutex: Rc::clone(state), loan: std::marker::PhantomData, owner: true })
+    }
+    fn take<'a>(state: &Arc<MutexState<T>>, hold: &mut Hold, me: (u64, usize), runner: crate::task::Runner) -> Guard<'a, T> {
+        hold.held = true;
+        hold.holder = me;
+        hold.runner = Some(runner);
+        Guard { mutex: Arc::clone(state), loan: std::marker::PhantomData, owner: true }
     }
     /// `await m.lock()`, cold until polled (X-1135): the task suspends until the lock is free, so another task that
     /// holds it across a `checkpoint()` gives way. It fails `mutex.deadlock` only when this task holds the lock, or
@@ -95,14 +123,17 @@ impl<T> Mutex<T> {
     where
         T: 'a,
     {
-        let state = Rc::clone(&self.state);
+        let state = Arc::clone(&self.state);
         crate::task::lock_wait(move || {
             let me = crate::task::identity();
-            let holder = state.holder.get();
-            if state.held.get() && holder != me && holder.0 == me.0 {
+            let mut hold = locked(&state.hold);
+            if hold.held && hold.holder != me && hold.holder.0 == me.0 {
                 return None;
             }
-            Some(Self::take(&state))
+            if hold.held {
+                return Some(Err(crate::Failure::new("mutex.deadlock", "")));
+            }
+            Some(Ok(Self::take(&state, &mut hold, me, crate::task::runner())))
         })
     }
 }
@@ -112,7 +143,7 @@ impl<T> Mutex<T> {
 /// generated code's types; the guard holds the mutex's state, so it outlives a temporary the mutex was read through.
 #[derive(Debug)]
 pub struct Guard<'a, T> {
-    mutex: Rc<MutexState<T>>,
+    mutex: Arc<MutexState<T>>,
     loan: std::marker::PhantomData<&'a ()>,
     /// the guard the lock granted, which unlocks when dropped; a copy of the loan (`recover g`) does not (D-1067)
     owner: bool,
@@ -121,7 +152,7 @@ impl<'a, T> Guard<'a, T> {
     /// The guard read as a value where the program keeps using it (`recover g`, then `g.get()`): the same loan of the
     /// locked value, which leaves the lock to the guard that took it, as on the interpreter and the VM (12.7; D-1067).
     pub fn alias(&self) -> Guard<'a, T> {
-        Guard { mutex: Rc::clone(&self.mutex), loan: std::marker::PhantomData, owner: false }
+        Guard { mutex: Arc::clone(&self.mutex), loan: std::marker::PhantomData, owner: false }
     }
 }
 impl<T> Guard<'_, T> {
@@ -130,22 +161,27 @@ impl<T> Guard<'_, T> {
     where
         T: Clone,
     {
-        self.mutex.value.borrow().clone()
+        locked(&self.mutex.value).clone()
     }
-    /// `guard.set(value)`: the old value is dropped.
+    /// `guard.set(value)`: the old value is dropped, after the value's own lock is given back (its `cleanup` may
+    /// read other mutexes).
     pub fn set(&self, v: T) {
-        let old = self.mutex.value.replace(v);
+        let old = std::mem::replace(&mut *locked(&self.mutex.value), v);
         drop(old);
     }
     /// `guard.replace(value)`: the old value, now the caller's.
     pub fn replace(&self, v: T) -> T {
-        self.mutex.value.replace(v)
+        std::mem::replace(&mut *locked(&self.mutex.value), v)
     }
 }
 impl<T> Drop for Guard<'_, T> {
     fn drop(&mut self) {
         if self.owner {
-            self.mutex.held.set(false);
+            let mut hold = locked(&self.mutex.hold);
+            hold.held = false;
+            hold.runner = None;
+            drop(hold);
+            self.mutex.freed.notify_all();
         }
     }
 }

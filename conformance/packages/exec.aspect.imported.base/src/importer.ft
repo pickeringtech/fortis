@@ -1,0 +1,8 @@
+// A module that imports another aspect of the base's name.
+import exec.aspect.imported.base.mid { half }
+import exec.aspect.imported.base.other { capped }
+import fortis.host { Console }
+
+@capped(7)
+@half("importer")
+export func imported(console: Console) Int => 3

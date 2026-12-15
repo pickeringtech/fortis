@@ -20,28 +20,30 @@ import soundness_gen as gen
 FORK = parallel.start_method() == 'fork'
 
 
-def judge(self, program, source=None):
+def judge(self, program, source=None, native=None):
     """A stand-in for Runner.judge, decided by the program alone: the earlier derivations take longest, so a pool
-    finishes them out of order; derivation 5 and 13 (one family) are rejected by one checker only, a finding."""
+    finishes them out of order; derivation 5 and the next of its family are rejected by one checker only, a finding.
+    Every backend shows what the construction entails."""
     time.sleep(0.004 * ((20 - program.index) % 6))
     source = program.source() if source is None else source
     if program.violation:
         checks = {name: check.Observation(1, codes=(program.violation.code,)) for name in ('python', 'rust')}
         return checks, {}, None
     checks = {'python': check.Observation(0, stdout=''), 'rust': check.Observation(0, stdout='')}
-    if program.index in (5, 13):
+    if program.index in (5, 5 + len(gen.FAMILIES)):
         checks['rust'] = check.Observation(1, codes=('E-TYP-040',))
-    out = f'{len(source)}\n'
-    executions = {b: check.Observation(0, stdout=out) for b in check.BACKENDS}
+    want = program.expected()
+    failures = tuple({'code': code, 'payload': payload or {}} for code, payload in want.failures)
+    executions = {b: check.Observation(want.status, stdout=want.stdout, failures=failures) for b in check.BACKENDS}
     return checks, executions, check.Observation(0)
 
 
 def expiring(at):
     """A judge whose deadline ends the campaign at derivation `at`'s first variant."""
-    def j(self, program, source=None):
+    def j(self, program, source=None, native=None):
         if program.index == at and program.violation is not None:
             raise check.BudgetExpired
-        return judge(self, program, source)
+        return judge(self, program, source, native)
     return j
 
 
@@ -87,7 +89,7 @@ class Workers(unittest.TestCase):
         self.assertEqual(report['completed_derivations'], 16)
         self.assertEqual(report['programs'], sum(1 + len(gen.generate(749, i).variants()) for i in range(16)))
         self.assertEqual([f['path'] for f in report['findings']], ['<out>/finding-000/finding.json'])
-        self.assertEqual(report['findings'][0]['occurrences'], 2)          # derivations 5 and 13
+        self.assertEqual(report['findings'][0]['occurrences'], 2)          # derivation 5 and the next of its family
         self.assertEqual([r['program']['index'] for r in a['cases.jsonl']],
                          [i for i in range(16) for _ in range(1 + len(gen.generate(749, i).variants()))])
         cases = [line for line in out4.splitlines() if line.startswith('case ')]
@@ -129,7 +131,7 @@ class Workers(unittest.TestCase):
     def test_each_worker_judges_in_a_directory_of_its_own(self):
         seen = []
 
-        def where(self, program, source=None):
+        def where(self, program, source=None, native=None):
             time.sleep(0.03)
             return {'python': check.Observation(0, stdout=str(self.path)), 'rust': check.Observation(0)}, {}, None
         with tempfile.TemporaryDirectory() as tmp, patch.object(check.Runner, 'judge', where):
@@ -153,6 +155,24 @@ class Workers(unittest.TestCase):
             workers.assert_not_called()
             campaign(tmp, '--case', '4', '--jobs', '8')   # one derivation: judged here
             workers.assert_not_called()
+
+    def test_one_case_builds_native_and_a_campaign_samples_it(self):
+        seen = []
+
+        def asked(self, program, source=None, native=None):
+            seen.append(native)
+            return judge(self, program, source, native)
+        with tempfile.TemporaryDirectory() as tmp:
+            campaign(tmp, '--case', '3', '--jobs', '1', judge_with=asked)
+            self.assertEqual(seen, [True] * (1 + len(gen.generate(749, 3).variants())))   # a replay builds native
+            seen.clear()
+            campaign(tmp, '--cases', '2', '--jobs', '1', judge_with=asked)
+            self.assertEqual(set(seen), {None})                                           # the Runner decides
+            report = json.loads(Path(tmp, 'report.json').read_text(encoding='utf-8'))
+            self.assertFalse(report['thorough'])
+            self.assertEqual(report['native_built'] + report['native_skipped'], report['accepted'])
+            campaign(tmp, '--cases', '1', '--jobs', '1', '--thorough', judge_with=asked)
+            self.assertTrue(json.loads(Path(tmp, 'report.json').read_text(encoding='utf-8'))['thorough'])
 
     def test_a_short_campaign_of_every_family_fails(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,0 +1,42 @@
+// execute: 2|1
+// requires: runtime
+// covers: LANG-07-05, LANG-07-06
+// D-2379: a method that returns an exclusive loan of a `trivial class`, and one that returns an exclusive loan of a
+// number from an `if` expression. Native code refuses each with E-INT-001 naming the method (it gave E-INT-002, rustc
+// E0308: a trivial value is passed by value, and the body returned the reference). The interpreter and the VM print 2
+// and 1. Workaround: declare the class without `trivial`; write `return editable self.a` in each branch of an `if`
+// statement.
+// native-refusal: D-2379
+import fortis.host { Console }
+
+trivial class Point {
+  export x: Int
+
+  func shift(editable self) {
+    self.x = Int.wrappingAdd(self.x, 1)
+  }
+}
+
+class Box {
+  p: Point
+
+  func point(editable self) (editable Point from self) => editable self.p
+}
+
+class Pair {
+  a: Int
+  b: Int
+
+  func pick(editable self, flag: Bool) (editable Int from self) => if flag { give editable self.a } else { give editable self.b }
+}
+
+func main(console: Console) {
+  let mut b = Box(p: Point(x: 1))
+  b.point().shift()
+  console.print("${b.p.x}")
+  let mut p = Pair(a: 1, b: 2)
+  {
+    let r = p.pick(true)
+  }
+  console.print("${p.a}")
+}

@@ -26,11 +26,21 @@ pub struct Deletion {
     pub form: &'static str,
 }
 
-/// Every `Void` written as the return type of a function or method head, or of `cleanup`.
+/// Every `Void` written as the return type of a function or method head, or of `cleanup`; and every `pure` written
+/// beside `coercion`, which implies it (8.5, X-1413). Both are purely syntactic.
 pub fn void_returns(parsed: &Parsed) -> Vec<Deletion> {
     let mut out = Vec::new();
     let root = N::new(&parsed.root, &parsed.toks);
     for n in root.walk() {
+        if n.name() == "modifiers" {
+            let words = n.direct_tokens();
+            if words.iter().any(|t| t.text == "coercion") {
+                if let Some(t) = words.iter().find(|t| t.text == "pure") {
+                    out.push(Deletion { line: t.line, column: t.col, text: t.text.clone(), form: "pure beside coercion" });
+                }
+            }
+            continue;
+        }
         let void = match n.name() {
             "funcSignature" => n.child_node("returnType").and_then(|r| {
                 let ts = r.tokens();
@@ -58,7 +68,8 @@ pub fn redundant_markers_in(parsed: &Parsed, src: &str, unit: Unit) -> (Vec<Reco
     let (records, out) = crate::check::check_unit_with(parsed, src, unit, |ty| ty.redundant_markers.iter().copied().collect::<Vec<_>>());
     let mut out = out.unwrap_or_default();
     let mut dels = Vec::new();
-    if records.is_empty() {
+    // a module the checker accepts: a proof it no longer needs is a warning (E-REF-004; X-1402)
+    if records.iter().all(proof_warning) {
         for (line, column) in out.drain(..) {
             if let Some(t) = parsed.toks.iter().find(|t| t.line == line && t.col == column) {
                 let form = if t.text == "move" { "return move of a local" } else { "editable receiver" };
@@ -67,6 +78,17 @@ pub fn redundant_markers_in(parsed: &Parsed, src: &str, unit: Unit) -> (Vec<Reco
         }
     }
     (records, dels)
+}
+
+/// A proof the checker no longer needs (E-REF-004, X-1402): a warning the module checks with, which no stage of the
+/// formatter waits on; `fortis fmt` removes it itself (fortis-fmt's `old_forms::drop_proved`).
+pub fn proof_warning(r: &Record) -> bool {
+    r.code == "E-REF-004" && r.severity == "warning"
+}
+
+/// The records a rewrite waits on: every record but the warnings `proof_warning` names.
+pub fn waiting(records: Vec<Record>) -> Vec<Record> {
+    records.into_iter().filter(|r| !proof_warning(r)).collect()
 }
 
 /// The (code, line) of each record: what a rewrite must leave as it was.
@@ -111,6 +133,12 @@ mod tests {
         assert!(records.is_empty(), "{records:?}");
         dels.extend(markers);
         apply(src, &dels)
+    }
+
+    #[test]
+    fn pure_goes_from_beside_coercion() {
+        let src = "pure coercion func half(n: Int) Int => n / 2\npure func f(n: Int coerced by half) Int => n\n";
+        assert_eq!(rewrite(src), "coercion func half(n: Int) Int => n / 2\npure func f(n: Int coerced by half) Int => n\n");
     }
 
     #[test]

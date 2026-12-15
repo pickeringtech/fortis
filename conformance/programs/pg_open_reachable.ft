@@ -1,0 +1,20 @@
+// execute: true|true|connected
+// requires: postgres
+// covers: PLAT-05-03
+// Postgres.open connects once before it returns, and the Database it gives is the one class of fortis.data:
+// reachable() takes a pooled connection and runs a trivial query.
+import fortis.data.postgres { Postgres }
+import fortis.host { Console, Environment, Network }
+
+error NoDatabase {
+  code: "test.no_database"
+}
+
+try func main(console: Console, environment: Environment, network: Network) {
+  let url = environment.get("APP__DATABASE_URL") or fail NoDatabase()
+  let database = Postgres.open(network, url) or fail
+  console.print("${database.reachable()}")
+  let db = database.connect() or fail
+  console.print("${database.reachable()}")
+  console.print("connected")
+}

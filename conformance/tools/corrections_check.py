@@ -111,6 +111,33 @@ def main(argv):
             b["work"] += works
             if clean and b["pinned"] is None:
                 b["pinned"] = f"{path} ({rec['code']}: {rec['correction']['kind']})"
+    # documentation records come from `fortisc doc --model`, never from `fortisc check` (X-1411): the pinned
+    # conformance/corrections/documentation*.ft fixtures are judged by it, each correction applied and judged again
+    def doc_records(path):
+        r = subprocess.run([FORTISC, "doc", "--model", path], capture_output=True, text=True, encoding="utf-8", cwd=ROOT, timeout=300)
+        return [x for x in (json.loads(line) for line in r.stdout.splitlines() if line.startswith("{")) if str(x.get("code", "")).startswith("E-DOC-")]
+
+    corrections = os.path.join(ROOT, "conformance", "corrections")
+    for f in sorted(os.listdir(corrections)):
+        if not (f.startswith("documentation") and f.endswith(".ft")):
+            continue
+        path = f"conformance/corrections/{f}"
+        text = open(os.path.join(ROOT, path), encoding="utf-8").read()
+        recs = doc_records(path)
+        for rec in recs:
+            if not rec.get("correction"):
+                continue
+            dst = os.path.join(tmp, f"doc-{len(results)}.ft")
+            open(dst, "w", encoding="utf-8", newline="").write(apply_edits(text, edits_for(rec, path)))
+            recs2 = doc_records(dst)
+            works = not any(x["code"] == rec["code"] and x["line"] == rec["line"] for x in recs2)
+            clean = works and not recs2 and len(recs) == 1
+            results.append({"fixture": path, "code": rec["code"], "line": rec["line"], "kind": rec["correction"]["kind"], "works": works, "clean": clean, "after": sorted({f"{x['code']}@{x['line']}" for x in recs2})})
+            b = by_class.setdefault(diagnostics.class_of(rec["code"])["name"], {"corrections": 0, "work": 0, "pinned": None})
+            b["corrections"] += 1
+            b["work"] += works
+            if clean and b["pinned"] is None:
+                b["pinned"] = f"{path} ({rec['code']}: {rec['correction']['kind']})"
     with_correction = [c["name"] for c in diagnostics.CLASSES if c["correction"]]
     missing = [c for c in with_correction if not by_class.get(c, {}).get("pinned")]
     broken = [r for r in results if not r["works"]]

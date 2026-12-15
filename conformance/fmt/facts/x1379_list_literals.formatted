@@ -1,0 +1,25 @@
+// accept
+// covers: LANG-03-02, LANG-03-03
+// X-1379: the formatter keeps a list literal and a written `List.of(...)` each as written, and lays a literal out as
+// it lays out a call's arguments: no space inside the brackets, one after each comma, an element to a line nested one
+// level deeper, the closing bracket back at the statement's level, and a `[` that begins a line left where it is.
+const primes: List[Int] = [2, 3, 5]
+
+class Basket {
+  counts: List[Int] = []
+}
+
+func size(xs: ListView[Int]) Int => xs.count()
+
+func demo(a: owned String, b: String) Int {
+  let words = [move a, copy b,]
+  let calls = List.of(1, 2)
+  let grid: List[List[Int]] = [
+    [1, 2],
+    [],
+  ]
+  let n = size([4, 5])
+  [n].each(fn(x: Int) {
+  })
+  return Int.wrappingAdd(Int.wrappingAdd(words.count(), calls.count()), grid.count())
+}

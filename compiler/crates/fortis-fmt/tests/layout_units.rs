@@ -32,6 +32,7 @@ fn lr3_2_indentation_property() {
 
 fortis_testkit::case_tests!("formatting/layout.json",check;
     lr3_2_layout_0,
+    lr3_8_regex_block_margin,
     lr3_2_layout_1,
     lr3_2_layout_2,
     lr3_2_layout_3,

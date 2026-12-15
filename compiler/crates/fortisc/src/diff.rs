@@ -147,7 +147,7 @@ pub fn main(args: &[String]) -> ExitCode {
         }
     };
     let records = diff::records(&diff::compare(&before, &after), &options.old, &options.new, options.explain);
-    let out = if json { records.iter().map(|r| r.to_line() + "\n").collect() } else { diff::text(&records) };
+    let out = if json { records.iter().map(|r| r.to_record_line() + "\n").collect() } else { diff::text(&records) };
     // a closed pipe ends the command quietly, as `outln!` does
     use std::io::Write;
     let _ = std::io::stdout().write_all(out.as_bytes());

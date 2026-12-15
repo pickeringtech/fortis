@@ -1,0 +1,26 @@
+// The deep review of 11 December (P0-4): the lowering's walk skipped a codec's operand, so work that opens a scope
+// through `(await opensScope()).toText()` was pooled while both checkers said it stays on the scheduler's thread. The
+// walk now names every expression kind, and the build names the launch as the checkers do (LR 12.5; D-3160).
+import fortis.host { Console }
+
+async func one() Int {
+  checkpoint()
+  return 1
+}
+
+async func opensScope() Int {
+  scope inner {
+    let t = inner.launch(one())
+    return await t
+  }
+}
+
+async func sneaky() String => (await opensScope()).toText()
+
+async func main(console: Console) {
+  scope tasks {
+    let t = tasks.launchParallel(sneaky())
+    let s = await t
+    console.print("got ${s}")
+  }
+}

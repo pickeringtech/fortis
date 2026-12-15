@@ -40,6 +40,16 @@ fn check(input: &Json, expect: &Json) {
         for (key, value) in fields { assert_eq!(record.fields.get(key), Some(value)); }
     }
     if expect.get("no_correction").is_some() { assert!(record.correction.is_none()); }
+    if let Some(Json::Arr(want)) = expect.get("edits") {
+        // the correction's edits, each where it applies and what it writes (the file left out)
+        let got = record.correction.as_ref().and_then(|c| c.get("edits")).and_then(|e| e.as_arr()).cloned().unwrap_or_default();
+        assert_eq!(got.len(), want.len(), "{record:?}");
+        for (g, w) in got.iter().zip(want) {
+            for key in ["line", "column", "end_line", "end_column", "replacement"] {
+                assert_eq!(g.get(key), w.get(key), "{key} of {record:?}");
+            }
+        }
+    }
 }
 
 fortis_testkit::case_tests!("diagnostics/static_records.json", check;
@@ -70,4 +80,8 @@ fortis_testkit::case_tests!("diagnostics/static_records.json", check;
     ordinary_argument_keeps_code,
     interface_receiver_and_parameter,
     reused_bad_aspect_specialisation,
+    x1414_present_wildcard_moving_test_corrected_inside_the_reading,
+    x1414_present_wildcard_place_corrected,
+    x1415_empty_map_literal_names_map,
+    x1379_empty_list_literal_names_list
 );

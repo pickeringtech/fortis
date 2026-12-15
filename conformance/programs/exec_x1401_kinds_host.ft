@@ -1,0 +1,98 @@
+// accept
+// execute: path invalid|outside ../outside.txt|not found missing.txt|not a file dir|closed|wrong mode|not allowed b.example|unreachable example.invalid|bad host 1|future|denied rm|sql|other numeric.overflow
+// requires: runtime
+// covers: LANG-10-03, LANG-11-07
+// The host's kinds (X-1401; D-58.10), imported from fortis.host, with the fields each binds, matched where the
+// development adapters raise them, on every backend. `FsInvalidText` needs a file that is not UTF-8, which the
+// program cannot write (exec_x1401_kinds_construct.ft constructs it).
+// A name under `.invalid` never resolves (RFC 6761 6.4): `resolve` asks the system's resolver (X-1420) and gives
+// `NetworkUnreachable`, as `example.com` did before the resolver was real.
+import fortis.host { Clock, ClockFuture, Console, FileSystem, FsClosed, FsNotAFile, FsNotFound, FsOutsideRoot, FsWrongMode, Network, NetworkBadHost, NetworkNotAllowed, NetworkUnreachable, Path, PathInvalid, Process, ProcessDenied, RawSql, SqlUnavailable }
+
+recovers func kind(f: owned Failure) String {
+  return match move f {
+    is PathInvalid => "path invalid"
+    is FsOutsideRoot(path: p) => "outside ${p}"
+    is FsNotFound(path: p) => "not found ${p}"
+    is FsNotAFile(path: p) => "not a file ${p}"
+    is FsClosed => "closed"
+    is FsWrongMode => "wrong mode"
+    is NetworkNotAllowed(host: h) => "not allowed ${h}"
+    is NetworkUnreachable(host: h) => "unreachable ${h}"
+    is NetworkBadHost(index: i) => "bad host ${i}"
+    is ClockFuture => "future"
+    is ProcessDenied(program: p) => "denied ${p}"
+    is SqlUnavailable => "sql"
+    otherwise(other) => {
+      let code = "${other.code}"
+      report other
+      give "other ${code}"
+    }
+  }
+}
+
+recovers func line[T](o: owned Outcome[T]) String where T implements Displayable {
+  return match move o {
+    success(v) => "${v}"
+    failure(f) => kind(move f)
+  }
+}
+
+recovers func done(o: owned Outcome[Void]) String {
+  return match move o {
+    success(_) => "done"
+    failure(f) => kind(move f)
+  }
+}
+
+try func read(fs: FileSystem, name: String) String {
+  let p = Path.parse(name) or fail
+  return fs.readText(p) or fail
+}
+
+try func directory(fs: FileSystem) String {
+  let p = Path.parse("dir") or fail
+  discard fs.subtree(p)
+  return fs.readText(p) or fail
+}
+
+try func afterClose(fs: FileSystem) {
+  let p = Path.parse("w.txt") or fail
+  let mut f = fs.create(p) or fail
+  f.close()
+  f.writeAll(b"x") or fail
+}
+
+try func wrongMode(fs: FileSystem) {
+  let p = Path.parse("m.txt") or fail
+  let mut f = fs.create(p) or fail
+  defer { f.close() }
+  discard f.readAll() or fail
+}
+
+try func notAllowed(network: Network) String {
+  let narrow = network.allowHosts(["a.example"]) or fail
+  return narrow.resolve("b.example") or fail
+}
+
+try func future(clock: Clock) Int {
+  let later = Timestamp.add(Timestamp.epoch(), Duration.seconds(10)) or fail
+  let d = clock.frozen(Timestamp.epoch()).elapsedSince(later) or fail
+  return d.nanoseconds()
+}
+
+recovers func main(console: Console, fileSystem: FileSystem, network: Network, clock: Clock, process: Process, rawSql: RawSql) {
+  console.print(done(Path.parse("").map(fn(p) => Void)))
+  console.print(line(read(fileSystem, "../outside.txt")))
+  console.print(line(read(fileSystem, "missing.txt")))
+  console.print(line(directory(fileSystem)))
+  console.print(done(afterClose(fileSystem)))
+  console.print(done(wrongMode(fileSystem)))
+  console.print(line(notAllowed(network)))
+  console.print(line(network.resolve("example.invalid")))
+  console.print(done(network.allowHosts(["a.example", "http://b.example/"]).map(fn(n) => Void)))
+  console.print(line(future(clock)))
+  console.print(line(process.run("rm", [])))
+  console.print(line(rawSql.execute("drop table users")))
+  console.print(line(Int.add(9223372036854775807, 1)))
+}

@@ -1,0 +1,20 @@
+// D-1911 (LR 3.6, LANG-03-09): each backslash before a character that is not an escape is the warning E-NAM-014, in a
+// string, a hole's string, a fenced block's hole's string (D-3012) and a byte string; a raw string has no escapes, in a
+// hole too (D-3089), and the seven escapes are none of these.
+import fortis.web.ssr { Html, Flow }
+
+export pure func folder() String => "C:\data"
+
+export pure func bell() String => "${"\a"}"
+
+export pure func bytes() BytesView from static => b"\x41"
+
+export pure func raw() String => """C:\data"""
+
+export pure func escapes() String => "\\ \" \$ \n \t \r \0"
+
+export pure func rawHole() String => "${"""C:\data"""}"
+
+export pure func page() Html[Flow] => ```html
+<p>${"\q"}</p>
+```

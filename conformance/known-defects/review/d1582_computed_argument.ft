@@ -1,0 +1,14 @@
+// Not D-1582: a value computed from a local before the future is made lends nothing, and it builds.
+// Both checkers accept it, every backend runs it. The outside review's follow-up, 10 December 2026.
+import fortis.host { Console }
+async func compute(n: Int) Int => n
+async func carry(f: owned Future[Int]) Future[Int] => move f
+async func main(console: Console) {
+  let msg = "hello"
+  scope tasks {
+    let t = tasks.launch(carry(compute(msg.byteCount())))
+    let f = await t
+    let v = await f
+    console.print("${v}")
+  }
+}

@@ -559,7 +559,7 @@ class MigrateRule(unittest.TestCase):
         self.assertEqual([self.migrate.render(r) for r in records], lines)
         self.assertEqual([r["kind"] for r in records], ["migrate-plan", "migrate-edit", "migrate-edit", "migrate-result"])
         self.assertEqual(self.migrate.json_line(records[0]),
-                         json.dumps({"edition": None, "kind": "migrate-plan", "message": "no edition stated; migrating to edition 1", "package": str(shop), "target": 1}))
+                         json.dumps({"edition": None, "kind": "migrate-plan", "message": "no edition stated; migrating to edition 1", "package": str(shop), "target": 1}, separators=(",", ":")))
         self.assertEqual((records[-1]["status"], records[-1]["edits"]), ("edits-listed", 2))
 
     @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0, "modes, as a user that they bind")

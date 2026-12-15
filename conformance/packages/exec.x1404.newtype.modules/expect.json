@@ -1,0 +1,1 @@
+{"verdict": "execute", "expected": "948 medium 9 48 true|refinement.out_of_range|0", "covers": ["LANG-06-17"]}

@@ -1,0 +1,27 @@
+// reject: E-OWN-001 (at the marked lines)
+// covers: LANG-07-01
+// D-2549: a marker before a list's element that is a method's receiver marks the element, at a literal or a variable
+// index, as it marks a field (LR 7.5): `editable` needs a list that can change, and an `editable self` method a
+// receiver marked `editable`, not `alias`.
+class Cup {
+  export n: Int
+
+  export func fill(editable self, n: Int) {
+    self.n = n
+  }
+
+  export func level(self) Int => self.n
+}
+
+func f(cs: List[Cup], us: editable List[Cup], i: Int) Int {
+  let mut sum = 0
+  if 0 < cs.count() && 0 < us.count() {
+    editable cs[0].fill(1)             // reject: E-OWN-001
+    alias us[0].fill(3)                // reject: E-OWN-001
+    sum = Int.wrappingAdd(sum, alias us[0].level())
+  }
+  if 0 <= i && i < cs.count() {
+    editable cs[i].fill(2)             // reject: E-OWN-001
+  }
+  return sum
+}

@@ -1,0 +1,151 @@
+// execute: replaced:|drop a1|after|drop a2|twiceInOneCall:|drop a1|drop a2|first|drop a3|drop a2|second|drop a3|setToNull:|drop a1|first|second|field:|drop a1|drop a2|after 2|element:|drop a2|after|drop a1|drop a3|captureOfACapture:|drop a1|drop a2|drop a3|inner|after|drop a3|movedAfter:|drop a1|drop a2|after|drop a3|consumed:|drop a1|after|drop a2|ownCapture:|drop a1|first|drop a2|second|drop a2|loan:|after|drop a1
+// requires: runtime
+// covers: LANG-07-07
+// A store through a captured binding destroys the value it replaces, once, whichever body makes it, and a binding that holds
+// nothing or a loan destroys nothing (7.9). On the VM the first store of each call destroyed nothing (D-2378). Each shape prints its name, then what it drops. More are in tests/cases/runtime/captured_stores.json.
+import fortis.host { Console }
+
+class Token {
+  label: String
+  console: Shared[Console]
+
+  cleanup(editable self) {
+    self.console.print("drop ${self.label}")
+  }
+}
+
+func token(console: Shared[Console], label: StringView) Token => Token(label: "${label}", console: console.retain())
+
+class Box {
+  inner: Token?
+  n: Int
+}
+
+func eat(t: owned Token) {
+}
+
+func replaced(console: Shared[Console]) {
+  let mut t = token(console, "a1")
+  let mut g = fn mut[editable t, alias console]() { t = token(console, "a2") }
+  g()
+  console.print("after")
+}
+
+func twiceInOneCall(console: Shared[Console]) {
+  let mut t = token(console, "a1")
+  let mut g = fn mut[editable t, alias console]() {
+    t = token(console, "a2")
+    t = token(console, "a3")
+  }
+  g()
+  console.print("first")
+  g()
+  console.print("second")
+}
+
+func setToNull(console: Shared[Console]) {
+  let mut t: Token? = token(console, "a1")
+  let mut g = fn mut[editable t]() { t = null }
+  g()
+  console.print("first")
+  g()
+  console.print("second")
+}
+
+func field(console: Shared[Console]) {
+  let mut b = Box(inner: token(console, "a1"), n: 1)
+  if true {
+    let mut g = fn mut[editable b, alias console]() {
+      b.inner = token(console, "a2")
+      b.inner = null
+      b.n = 2
+    }
+    g()
+  }
+  console.print("after ${b.n}")
+}
+
+func element(console: Shared[Console]) {
+  let mut ts = List.of(token(console, "a1"), token(console, "a2"))
+  let mut g = fn mut[editable ts, alias console]() {
+    if 1 < ts.count() {
+      ts[1] = token(console, "a3")
+    }
+  }
+  g()
+  console.print("after")
+}
+
+func captureOfACapture(console: Shared[Console]) {
+  let mut t = token(console, "a1")
+  let mut g = fn mut[editable t, alias console]() {
+    t = token(console, "a2")
+    let mut h = fn mut[editable t, alias console]() { t = token(console, "a3") }
+    h()
+    h()
+    console.print("inner")
+  }
+  g()
+  console.print("after")
+}
+
+func movedAfter(console: Shared[Console]) {
+  let mut t = token(console, "a1")
+  if true {
+    let mut g = fn mut[editable t, alias console]() { t = token(console, "a2") }
+    g()
+  }
+  eat(move t)
+  console.print("after")
+  t = token(console, "a3")
+}
+
+func consumed(console: Shared[Console]) {
+  let mut t = token(console, "a1")
+  let g = fn once[editable t, alias console]() { t = token(console, "a2") }
+  move g()
+  console.print("after")
+}
+
+func ownCapture(console: Shared[Console]) {
+  let t = token(console, "a1")
+  let c2 = console.retain()
+  let mut g = fn mut[move t, move c2]() { t = token(c2, "a2") }
+  g()
+  console.print("first")
+  g()
+  console.print("second")
+}
+
+func loan(console: Shared[Console]) {
+  let ts = List.of(token(console, "a1"))
+  let mut t = ts.get(0)
+  let mut g = fn mut[editable t]() { t = null }
+  g()
+  g()
+  console.print("after")
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  console.print("replaced:")
+  replaced(console)
+  console.print("twiceInOneCall:")
+  twiceInOneCall(console)
+  console.print("setToNull:")
+  setToNull(console)
+  console.print("field:")
+  field(console)
+  console.print("element:")
+  element(console)
+  console.print("captureOfACapture:")
+  captureOfACapture(console)
+  console.print("movedAfter:")
+  movedAfter(console)
+  console.print("consumed:")
+  consumed(console)
+  console.print("ownCapture:")
+  ownCapture(console)
+  console.print("loan:")
+  loan(console)
+}

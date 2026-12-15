@@ -1,0 +1,63 @@
+// execute: took 7|no 8|held 9|took 2|{1, 3}|released 9
+// requires: runtime
+// covers: LANG-10-02
+// X-1160, D-1677 (X-1400): `Set.take` takes the member equal to its probe out of the set and hands it back, null when
+// there is none; the probe is only read, as `contains` and `remove` read theirs, and the members after it keep their
+// order.
+import fortis.host { Console }
+class Lease implements Equatable, Hashable {
+  export id: Int
+  token: Must
+  export pure func equals(self, other: Lease) Bool => self.id == other.id
+  export pure func hash(self, into: editable Hasher) {
+  }
+  export func release(owned self, console: Console) {
+    let Lease(id: id, token: t) = move self
+    console.print("released ${id}")
+    Must.discharge(move t)
+  }
+}
+func main(console: Console) {
+  let mut leases: Set[Lease] = Set.default()
+  match leases.replace(Lease(id: 7, token: Must.create())) {
+    present(older) => move older.release(console)
+    null => {}
+  }
+  match leases.replace(Lease(id: 9, token: Must.create())) {
+    present(older) => move older.release(console)
+    null => {}
+  }
+  let probe = Lease(id: 7, token: Must.create())
+  match leases.take(probe) {
+    present(taken) => {
+      console.print("took ${taken.id}")
+      let Lease(id: _, token: t) = move taken
+      Must.discharge(move t)
+    }
+    null => console.print("no 7")
+  }
+  let other = Lease(id: 8, token: Must.create())
+  match leases.take(other) {
+    present(taken) => {
+      move taken.release(console)
+    }
+    null => console.print("no 8")
+  }
+  let Lease(id: _, token: p) = move probe
+  Must.discharge(move p)
+  let Lease(id: _, token: o) = move other
+  Must.discharge(move o)
+  for lease in leases {
+    console.print("held ${lease.id}")
+  }
+  let mut plain: Set[Int] = Set.default()
+  discard plain.add(1)
+  discard plain.add(2)
+  discard plain.add(3)
+  let taken = plain.take(2) ?? 0
+  console.print("took ${taken}")
+  console.print("${plain}")
+  for lease in move leases {
+    move lease.release(console)
+  }
+}

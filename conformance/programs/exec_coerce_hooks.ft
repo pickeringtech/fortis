@@ -1,0 +1,58 @@
+// execute: before 1000|body 1000|before 7|body 7|handled demo.denied|refused
+// requires: runtime
+// reports: runtime-failure:demo.denied|runtime-failure:demo.low
+// covers: LANG-08-05, LANG-11-09
+// 8.5, 11.8 (X-1413): a function's coercions run before its aspects' hooks, which see the coerced value; a failure
+// of the body reaches the `on failure` handler, and a coercion's failure does not: it is the function's own.
+import fortis.host { Console }
+
+export error Denied {
+  code: "demo.denied"
+}
+
+export error Low {
+  code: "demo.low"
+}
+
+export aspect traced() {
+  needs console: Console
+  needs width: Int<0..1000>
+  before {
+    console.print("before ${width}")
+  }
+  on failure(f: Failure) Int {
+    console.print("handled ${f.code}")
+    report f
+    return 0
+  }
+}
+
+try coercion func atLeastFive(n: Int) Int<0..1000> {
+  if n < 5 {
+    fail Low()
+  }
+  return Int.clamp(n, 0, 1000)
+}
+
+@traced()
+try func measure(console: Console, width: Int<0..1000> coerced by atLeastFive) Int {
+  console.print("body ${width}")
+  if width == 7 {
+    fail Denied()
+  }
+  return width
+}
+
+recovers func run(console: Console, n: Int) {
+  discard measure(console, n) catch f {
+    report f
+    console.print("refused")
+    return
+  }
+}
+
+func main(console: Console) {
+  run(console, 5000)
+  run(console, 7)
+  run(console, 2)
+}

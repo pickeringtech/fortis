@@ -1,0 +1,96 @@
+// execute: 5|1 2|8|2|Cocoa 1|Coffee 6|Tea 15|ann 2|bob 1|cat 0|2 none|3 a@x
+// requires: runtime
+import fortis.data { Query }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export type AccountId = Int<1..>
+export type OrderId = Int<1..>
+
+export enum Product {
+  Tea
+  Coffee
+  Cocoa
+}
+
+export model Account {
+  table: "accounts"
+  key id: AccountId
+  name: String<scalars: 1..80>
+  email: String?
+}
+
+export model Order {
+  table: "orders"
+  key id: OrderId
+  owner: AccountId
+  product: Product
+  quantity: Int<1..20>
+}
+
+export class ProductTotal derive Codec {
+  export product: String
+  export total: Int
+}
+
+export class Spend derive Codec {
+  export name: String
+  export orders: Int<0..>
+}
+
+export class Line derive Codec {
+  export id: OrderId
+  export customer: String
+}
+
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "block_rows.db") or fail
+  let mut db = database.connect() or fail
+  Account.createTable(editable db) or fail
+  Order.createTable(editable db) or fail
+  let ann = Account.create(editable db, name: "ann", email: null) or fail
+  let bob = Account.create(editable db, name: "bob", email: null) or fail
+  discard Account.create(editable db, name: "cat", email: "a@x") or fail
+  discard Order.create(editable db, owner: ann.id, product: Product.Tea, quantity: 7) or fail
+  discard Order.create(editable db, owner: ann.id, product: Product.Tea, quantity: 8) or fail
+  discard Order.create(editable db, owner: bob.id, product: Product.Coffee, quantity: 5) or fail
+  discard Order.create(editable db, owner: AccountId(9), product: Product.Cocoa, quantity: 1) or fail
+  discard Order.create(editable db, owner: AccountId(9), product: Product.Coffee, quantity: 1) or fail
+  let count: Query[Int<0..>] = ```sqlite SELECT COUNT(*) FROM orders```
+  let n = count.first(db) or fail
+  console.print("${n ?? 0}")
+  let owners: Query[AccountId] = ```sqlite SELECT DISTINCT owner FROM orders WHERE product = ${Product.Tea} OR product = 'Coffee' ORDER BY owner LIMIT 2```
+  let ids = owners.all(db) or fail
+  let first = ids.at(0) or fail
+  let second = ids.at(1) or fail
+  console.print("${first} ${second}")
+  let most: Query[Int<1..20>?] = ```sqlite SELECT MAX(quantity) FROM orders WHERE owner = ${ann.id}```
+  let tops = most.all(db) or fail
+  let top = tops.at(0) or fail
+  console.print("${top ?? 1}")
+  let nothing: Query[Int?] = ```sqlite SELECT SUM(quantity) FROM orders WHERE owner = ${AccountId(42)}```
+  let sums = nothing.all(db) or fail
+  let sum = sums.at(0) or fail
+  console.print(if sum == null { give "2" } else { give "sum" })
+  let totals: Query[ProductTotal] = ```sqlite
+  SELECT CAST(product AS TEXT) AS product, SUM(quantity) AS total FROM orders GROUP BY product HAVING SUM(quantity) > ${0} ORDER BY product
+  ```
+  for t in totals.all(db) or fail {
+    console.print("${t.product} ${t.total}")
+  }
+  let spends: Query[Spend] = ```sqlite
+  SELECT a.name, COUNT(o.id) AS orders FROM accounts AS a LEFT JOIN orders AS o ON o.owner = a.id GROUP BY a.name ORDER BY a.name
+  ```
+  for s in spends.all(db) or fail {
+    console.print("${s.name} ${s.orders}")
+  }
+  let lines: Query[Line] = ```sqlite SELECT o.id, a.name AS customer FROM orders AS o JOIN accounts AS a ON a.id = o.owner ORDER BY o.id```
+  let joined = lines.all(db) or fail
+  let unmatched: Query[Account] = ```sqlite SELECT * FROM accounts WHERE email IS NULL ORDER BY id```
+  let open = unmatched.all(db) or fail
+  console.print("${open.count()} none")
+  let withEmail: Query[Account] = ```sqlite SELECT * FROM accounts WHERE email IS NOT NULL```
+  for a in withEmail.all(db) or fail {
+    console.print("${joined.count()} ${a.email ?? "none"}")
+  }
+}

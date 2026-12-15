@@ -1,0 +1,9 @@
+// reject: E-EFF-001 (at the marked line)
+// covers: LANG-10-04
+// D-3010: a Mutex is the Rc-shared cell C.2 describes, so making one allocates (C.3), as Shared.create does: not
+// permitted under noalloc. Its empty map allocates nothing.
+export class Notes {
+  saved: Mutex[Map[Int, String]]
+
+  export pure noalloc func create() Notes => Notes(saved: Mutex.create(Map.default()))   // reject: E-EFF-001
+}

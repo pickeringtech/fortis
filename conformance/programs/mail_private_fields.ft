@@ -1,0 +1,10 @@
+// reject: E-NAM-004 (at the marked lines)
+// covers: LANG-04-04
+// X-1419 (Platform 4.7): an address's text and name, and a login's password, are the kit's own: a program builds them
+// with `Address.parse`, `withName` and `SmtpLogin.of`, and reads none of them back.
+import fortis.host { Secret }
+import fortis.mail { Address, SmtpLogin }
+
+export func local(a: Address) String => copy a.address        // reject: E-NAM-004 - the address is private to the kit
+
+export func secret(login: SmtpLogin) Secret[String] => copy login.password        // reject: E-NAM-004 - the password stays in the kit

@@ -1,0 +1,8 @@
+import fortis.host { FileSystem }
+import dep_port.ports { Repo }
+
+export class FsRepo implements Repo {
+  export fs: FileSystem
+
+  export func size(self) Int => 1
+}

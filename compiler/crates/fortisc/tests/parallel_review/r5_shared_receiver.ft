@@ -1,0 +1,21 @@
+// The second re-check of 11 December (agy, Medium): `launchParallel(w.retain().run())` stays on the scheduler's thread,
+// since its receiver is a `Shared` handle, and the build passed the handle where the method reads the shared value
+// (E-INT-002). The method now reads through the handle (LR 7.8, 12.5; D-3168).
+import fortis.host { Console }
+
+class Worker {
+  n: Int
+  async func run(self) Int {
+    checkpoint()
+    return self.n
+  }
+}
+
+async func main(console: Console) {
+  let w = Shared.create(Worker(n: 42))
+  scope tasks {
+    let t = tasks.launchParallel(w.retain().run())
+    let r = await t
+    console.print("got ${r}")
+  }
+}

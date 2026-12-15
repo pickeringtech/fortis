@@ -46,6 +46,7 @@ sys.path.insert(0, HERE)
 from cite_check import SPECS, CITE, doc_pages, present_specs, spec_sections  # noqa: E402
 import planning  # noqa: E402
 from extract import closing_fence  # noqa: E402
+from docset_check import TUTORIALS  # noqa: E402
 import highlight  # noqa: E402
 import hostcmd  # noqa: E402
 
@@ -584,9 +585,9 @@ def title_of(page):
 
 # The guide's chapters by what a reader wants of them; the agent mode's pages have the same names. A page is in the first group that
 # has a pattern for its name. A group is in the order of its patterns, and then in the order its mode's index links its pages.
-GROUPS = (("Start here", ("README", "tour", "01-overview", r"from-\w+", "SKILL")),
+GROUPS = (("Start here", ("README", "tour", "first-service", "editors", "01-overview", r"from-\w+", "SKILL")),
           ("The language", (*(rf"{n:02}-[\w-]+" for n in range(3, 17)), "embedded-languages")),
-          ("Build something", ("worked-example", "web-service", "data", "web-apps", "web-forms", "production", "scale", "worked-examples")),
+          ("Build something", ("worked-example", "web-service", "data", "web-apps", "web-forms", "production", "scale", "documenting", "agents", "worked-examples")),
           ("Error codes", (r"errors[\w-]*|codes|records",)), ("Look it up", ("library", "glossary", r"appendix-[\w-]+", r".*")))
 # a page's name in the lists of pages, where its title says more than the list needs
 NAMES = {"docs/guide/README.md": "About the guide", "docs/agent/README.md": "Fortis for agents", "skills/fortis-code/SKILL.md": "The fortis-code skill",
@@ -597,6 +598,8 @@ SETS = (("human", "Guide"), ("agent", "For agents"), ("spec", "Reference"), ("re
 # what the front page says of a page, in a few words
 SAYS = {
     "tour": "The tools, a first program, and a whole one explained.",
+    "first-service": "Start a web service, call it, change it as it runs, test it and build it.",
+    "editors": "Colours, the checker as you type, quick fixes and formatting.",
     "03-lexical": "Names, literals, strings and comments.",
     "04-modules": "Files, packages, imports, and the layers of a program.",
     "05-statements": "Bindings, branches, loops and operators.",
@@ -619,6 +622,8 @@ SAYS = {
     "web-apps": "Checked HTML, forms, login, sessions and migrations.",
     "production": "Traces, metrics, readiness, limits and containers.",
     "scale": "Review a change by its guarantees, and trace a feature to its spec.",
+    "documenting": "A package's reference pages, with its comments checked against its code.",
+    "agents": "A briefing for AI agents in AGENTS.md, generated from the checked code and kept current.",
     "worked-examples": "Larger programs, explained line by line.",
     "errors": "What each code means, a program that gives it, and the same program put right.",
     "library": "Every operation of the standard modules and the kits, with its signature.",
@@ -701,7 +706,9 @@ def code_block(linker, page, lang, code, inner, before):
     named = next((m.group(1) for m in (re.match(r"(?://|#|<!--) file: (\S+)", l) for l in lines[:2]) if m), None)
     if lang == "fortis":
         codes = list(dict.fromkeys(CODE_ID.findall(lines[0])))
-        kind = "accept" if lines[0].startswith("// accept") else "reject" if lines[0].startswith("// reject") else "illustrative"
+        # a tutorial's block has no marker: tutorial_check.py runs it as a step, and the page says what it is (X-1376)
+        kind = ("accept" if lines[0].startswith("// accept") else "reject" if lines[0].startswith("// reject")
+                else "illustrative" if lines[0].startswith("// illustrative") or page not in TUTORIALS else "")
         if kind == "reject":
             slots = []
             for c in codes:
@@ -710,7 +717,7 @@ def code_block(linker, page, lang, code, inner, before):
             # the line the checkers refuse is lit
             inner = "\n".join(f'<span class="hit">{m}</span>' if k and "// reject:" in lines[k] else m for k, m in enumerate(inner.split("\n")))
         else:
-            verdict = {"accept": "Accepted", "illustrative": "A sketch, not a whole program"}[kind]
+            verdict = {"accept": "Accepted", "illustrative": "A sketch, not a whole program", "": ""}[kind]
             ends = re.search(r"\(exit status (\d+)\)", lines[0])
             verdict += f", and ends with status {ends.group(1)}" if ends and kind == "accept" else ""
     elif lang in ("output", "records") and before:
@@ -894,10 +901,12 @@ def folder(path, src, assets):
                    f"<p>A directory of the repository.</p><ul>{items}</ul></article></main></div>", assets)
 
 
-START = """git clone https://github.com/pickeringtech/fortis
-cd fortis
-make
-bin/fortis run examples/showcase/v0.1.0-coffee.ft"""
+START = """curl -fsSL https://fortis.picktech.co.uk/install.sh | sh
+export PATH="$HOME/.fortis/bin:$PATH"
+fortis doctor
+fortis new hello
+cd hello
+fortis run ."""
 
 
 def front_page(nav, linker, commit, assets):
@@ -932,7 +941,7 @@ def front_page(nav, linker, commit, assets):
 <p>Learn the language, build something with it, or look up what the checker just told you. Every program in the guide is checked and run before a release.</p>
 <button class="find wide" type="button" aria-keyshortcuts="/">{GLASS}<span>Search the docs</span><kbd>/</kbd></button>
 <p class="first">{f'<a class="button" href="{address(guide("tour")[:-3] + ".html")}">Take the tour</a>' if guide("tour") in every else ""}<span>Coming from {from_}</span></p>{news}</div>
-<div class="code" data-lang="sh"><p class="code-bar"><span>Build Fortis and run a program</span><button class="take" type="button">Copy</button></p><pre><code>{highlight.block("sh", START)}</code></pre></div>
+<div class="code" data-lang="sh"><p class="code-bar"><span>Install Fortis and run a program</span><button class="take" type="button">Copy</button></p><pre><code>{highlight.block("sh", START)}</code></pre></div>
 </div></section>
 <div class="wrap front">
 <section><h2>The language</h2><p class="lead">Take {link(guide("tour"), "the tour") if guide("tour") in every else "the tour"} first, then read the chapters in order.</p><ol class="doors four">{rows(of("human", "The language"))}</ol></section>

@@ -206,9 +206,10 @@ pub fn corrupt(id: &str, p: &mut Program) -> bool {
             }
             None => false,
         },
-        "C1.copy" => match p.types.iter_mut().find(|t| t.module == "main" && t.copyable && !t.trivial) {
+        "C1.copy" => match p.types.iter_mut().find(|t| t.module == "main" && t.copyable_at_arguments && !t.trivial) {
             Some(t) => {
                 t.copyable = false;
+                t.copyable_at_arguments = false;
                 true
             }
             None => false,

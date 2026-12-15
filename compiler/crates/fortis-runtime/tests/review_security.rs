@@ -21,7 +21,7 @@ impl Drop for Temp { fn drop(&mut self) { sessions::set(None); let _ = std::fs::
 fn text<'a>(v: &'a Json, k: &str) -> &'a str { v.get(k).unwrap().as_str().unwrap() }
 fn number(v: &Json, k: &str) -> i64 { v.get(k).unwrap().as_i64().unwrap() }
 fn config(db: Database, login: &str) -> String { sessions::configure(db, &"k".repeat(32), 2_000_000_000, login).unwrap() }
-fn answer(content: &'static str) -> Answer { Answer { status:200, content:Some(content), body:String::new(), extra:vec![], failure:None } }
+fn answer(content: &'static str) -> Answer { Answer { status:200, content:Some(content), body:String::new(), extra:vec![], failure:None, log:None } }
 #[test]
 fn csrf_origins() {
     let temp = Temp::new(); let cfg = config(temp.database(), "/login");

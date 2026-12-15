@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: openapi.types
+version: 1.2.0
+entry: main
+exports: []
+dependencies:
+  fortis: "1.0"

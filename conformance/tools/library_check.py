@@ -23,8 +23,10 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "conformance", "tools"))
-MODULES = ("prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security")
-SIG = re.compile(r"^\s*(export\s+)?(trusted\s+)?((?:[A-Z]\w*\s+)*(?:pure\s+)?(?:noalloc\s+)?(?:async\s+)?(?:try\s+)?(?:recovers\s+)?)func\s+(\w+)")
+MODULES = ("prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security", "regex")
+KITS = os.path.join(ROOT, "reference", "library", "kits")
+# a named contract may come before `trusted` as well as after it (`export PublicApi trusted func health()`; D-3140)
+SIG = re.compile(r"^\s*(export\s+)?(?:[A-Z]\w*\s+)*(trusted\s+)?((?:[A-Z]\w*\s+)*(?:pure\s+)?(?:noalloc\s+)?(?:async\s+)?(?:try\s+)?(?:recovers\s+)?(?:coercion\s+)?)func\s+(\w+)")   # `coercion` last (LR 8.5)
 
 
 def signatures(path: str, *, include_private: bool = False) -> dict:
@@ -85,7 +87,8 @@ def effect_data_problems(summaries: dict) -> list:
             elif key in impl and impl[key]["body"]:
                 label = f"method {owner}.{name}" if owner else f"function {name}"
                 s = summaries.get(short, {}).get(label)
-                proved = set(s.effects) & set(DECLARABLE) if s is not None else None
+                # what the body proves: an effect a callback parameter's type only permits is not proved (D-2880)
+                proved = {e for e in s.effects if s.status(e) == "violated"} & set(DECLARABLE) if s is not None else None
                 if proved is None:
                     out.append(f"effect data: {module} {key}: the implementation's body has no summary ({label})")
                 elif proved - set(effs):
@@ -95,6 +98,127 @@ def effect_data_problems(summaries: dict) -> list:
             if not os.path.exists(prof) or key not in signatures(prof, include_private=True):
                 out.append(f"effect data: {module} {key} ({', '.join(effs)}) names no operation of the module")
     print(f"effect data: {len(trusted_effects)} rows, {len(out)} problems")
+    return out
+
+
+# Trusted operations whose result is a heap type and which allocate nothing all the same: an empty collection (LR C.3;
+# D-3010), the fixed collections, which are inline (X-1177), and a route group, which the head reads when the program
+# is checked and which has no value when it runs (X-923). `allocation_problems` names every other one that lacks
+# `alloc` (D-2880, D-3140).
+ALLOCATION_FREE = {"List.default", "Map.default", "Set.default", "OrderedMap.default", "FixedList.default",
+                   "FixedMap.default", "FixedMap.keys", "FixedMap.values", "Routes.of"}
+HEAP_RESULT = re.compile(r"\b(String|Bytes|BigInt|List|Array|Map|OrderedMap|Set|FixedList|FixedMap)\b")
+
+
+def trusted_operations(kits: str = KITS) -> dict:
+    """Every operation whose effects a caller reads from the effect data alone, because no Fortis body proves them
+    (LR 11.3): a core module's signature whose implementation is `trusted`, and every `trusted` signature of a kit
+    module (`kits`, one `<module>.ft` each). {(module, key): signature row}"""
+    out = {}
+    for short in MODULES:
+        ref = signatures(os.path.join(ROOT, "reference", "library", short + ".ft"), include_private=True)
+        impl = signatures(os.path.join(ROOT, "library", "fortis", short + ".ft"), include_private=True)
+        for key, r in ref.items():
+            i = impl.get(key)
+            if r["trusted"] and not (i is not None and i["body"]):
+                out[(f"fortis.{short}", key)] = r
+    for f in sorted(os.listdir(kits)):
+        if f.endswith(".ft"):
+            for key, r in signatures(os.path.join(kits, f), include_private=True).items():
+                if r["trusted"] and not r["body"]:
+                    out[(f[:-3], key)] = r
+    return out
+
+
+def heap_classes(kits: str = KITS) -> set:
+    """The library's classes a value of which holds heap storage, so that making one allocates: a class with a field of
+    a heap type (a built-in one, HEAP_RESULT, or such a class), and a kit's opaque handle, a class whose one field is
+    its private `handle`, whose state the host keeps (D-2330: `Tls`, `RunningServer`, `Client`, `Routes`). A core
+    type's `handle: Void` only stands for the built-in representation, which HEAP_RESULT judges (D-3140)."""
+    paths = [(os.path.join(ROOT, "reference", "library", m + ".ft"), False) for m in MODULES]
+    paths += [(os.path.join(kits, f), True) for f in sorted(os.listdir(kits)) if f.endswith(".ft")]
+    classes = {}
+    for path, kit in paths:
+        owner = None
+        with open(path, encoding="utf-8") as source:
+            for line in source:
+                m = re.match(r"export (class|enum|interface|error|mixin|contract|aspect) (\w+)", line)
+                if m:
+                    owner = m.group(2) if m.group(1) == "class" and not line.rstrip().endswith("{}") else None
+                    if owner is not None:
+                        classes.setdefault(owner, []).append((kit, []))
+                    continue
+                if line.startswith("}"):
+                    owner = None
+                    continue
+                f = re.match(r"^\s+(?:export\s+)?(\w+)\s*:\s*([^=]+?)\s*(?:=.*)?$", line)
+                if owner is not None and f and not line.strip().startswith("//") and "func " not in line:
+                    classes[owner][-1][1].append((f.group(1), f.group(2)))
+    heap, changed = set(), True
+    while changed:
+        changed = False
+        for name, shapes in classes.items():
+            if name in heap:
+                continue
+            for kit, fields in shapes:
+                opaque = kit and fields and all(n == "handle" for n, _ in fields)
+                if opaque or any(heap_type(t, heap) for n, t in fields if n != "handle"):
+                    heap.add(name)
+                    changed = True
+                    break
+    return heap
+
+
+def heap_type(text: str, heap: set) -> bool:
+    """Whether a value of the type `text` holds heap storage: a built-in heap type that is not a view, or a class of
+    `heap` (a type parameter, a view and a loan are not)."""
+    if HEAP_RESULT.search(text) and "View" not in text:
+        return True
+    return any(n in heap for n in re.findall(r"\b[A-Z]\w*", text))
+
+
+def allocation_problems(summaries: dict, kits: str = KITS, data: dict | None = None) -> list:
+    """`noalloc` and `pure` are checked promises (D-2880, D-3140): a caller sees a library operation's `trusted`
+    signature and its effect row, never its implementation, so the row must say what the implementation does. Three
+    cases: an operation of a core module written in Fortis whose body the checker proves allocates without saying so;
+    a trusted operation of a core or kit module with no row at all, which every caller would read as having no
+    effect, `pure noalloc` (an operation that has none says so with an empty row and its `why`); and a trusted
+    operation whose row lacks `alloc` though it returns a new heap value (text, bytes, a collection, a library class
+    holding one, or a kit's opaque handle), but for ALLOCATION_FREE. An operation the reference signatures do not
+    declare is out of every caller's reach."""
+    from checker.effects import effect_data
+    data = effect_data() if data is None else data
+    out = []
+    for short in MODULES:
+        ref = signatures(os.path.join(ROOT, "reference", "library", short + ".ft"), include_private=True)
+        impl = signatures(os.path.join(ROOT, "library", "fortis", short + ".ft"), include_private=True)
+        for key, r in sorted(ref.items()):
+            if re.search(r"\bnoalloc\b", r["text"]):
+                continue
+            owner, name = key.split(".", 1) if "." in key else (None, key)
+            if "alloc" in data.get((f"fortis.{short}", owner, name), ()):
+                continue
+            i = impl.get(key)
+            if i is not None and i["body"]:
+                s = summaries.get(short, {}).get(f"method {owner}.{name}" if owner else f"function {name}")
+                if s is not None and "alloc" in s.effects and s.status("alloc") == "violated":
+                    out.append(f"allocation: fortis.{short} {key} allocates in its body, but its effect facts do not say `alloc` (D-2880)")
+    heap = heap_classes(kits)
+    for (module, key), r in sorted(trusted_operations(kits).items()):
+        owner, name = key.split(".", 1) if "." in key else (None, key)
+        row = data.get((module, owner, name))
+        if row is None:
+            out.append(f"effects: {module} {key} is trusted and has no effect row, so every caller reads it as having no "
+                       f"effect, `pure noalloc`: give it its row in reference/library/effects, an empty one with its `why` "
+                       f"when it has none (D-3140)")
+            continue
+        if "alloc" in row or re.search(r"\bnoalloc\b", r["text"]) or key in ALLOCATION_FREE:
+            continue
+        result = r["text"].split(" where ", 1)[0]
+        result = result[result.rfind(")") + 1:].strip()
+        if heap_type(result, heap):
+            out.append(f"allocation: {module} {key} returns a new {result}, but its effect facts do not say `alloc` (D-2880)")
+    print(f"allocation: {len(out)} library operations allocate without saying so or have no effect row")
     return out
 
 
@@ -145,6 +269,7 @@ def main(argv):
         print(f"{mod:<12} {len(ref):3} signatures: {len(bodies):2} Fortis bodies, {len(intrinsic):3} intrinsics, "
               f"{len(missing)} missing, {len(records)} checker diagnostics, {len(claims)} pure/noalloc claims carried")
     problems += effect_data_problems(summaries)
+    problems += allocation_problems(summaries)
     for p in problems:
         print("FAIL", p)
     if "--json" in argv:

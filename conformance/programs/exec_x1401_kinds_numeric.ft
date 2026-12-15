@@ -1,0 +1,81 @@
+// accept
+// execute: overflow add|overflow operator|overflow negate|overflow abs|overflow pow|overflow decimal|overflow duration|overflow sum|zero div|zero rem|zero operator|zero decimal|shift left|shift right|shift operator|overflow left again|other conversion.parse
+// requires: runtime
+// covers: LANG-10-03, LANG-06-04
+// The prelude's numeric kinds (X-1401; D-58.10): each is matched by `is` where the library raises it, on every
+// backend, by the library's code; a failure of another kind is not matched.
+import fortis.host { Console }
+
+recovers func kind(f: owned Failure, at: StringView) String {
+  return match move f {
+    is NumericOverflow => "overflow ${at}"
+    is NumericDivideByZero => "zero ${at}"
+    is NumericShiftRange => "shift ${at}"
+    otherwise(other) => {
+      let code = "${other.code}"
+      report other
+      give "other ${code}"
+    }
+  }
+}
+
+pure try func plus(a: Int, b: Int) Int {
+  return a + b or fail
+}
+
+pure try func negated(a: Int) Int {
+  return -a or fail
+}
+
+pure try func quotient(a: Int, b: Int) Int {
+  return a / b or fail
+}
+
+pure try func shifted(a: Int, b: Int) Int {
+  return a << b or fail
+}
+
+recovers func line(o: owned Outcome[Int], at: StringView) String {
+  return match move o {
+    success(n) => "${n}"
+    failure(f) => kind(move f, at)
+  }
+}
+
+recovers func decimal(o: owned Outcome[Decimal], at: StringView) String {
+  return match move o {
+    success(d) => "${d}"
+    failure(f) => kind(move f, at)
+  }
+}
+
+recovers func duration(o: owned Outcome[Duration], at: StringView) String {
+  return match move o {
+    success(d) => "${d.nanoseconds()}"
+    failure(f) => kind(move f, at)
+  }
+}
+
+recovers func main(console: Console) {
+  let max = 9223372036854775807
+  let min = -9223372036854775807 - 1
+  let big = 79228162514264337593543950335d
+  let values = [max, 1]
+  console.print(line(Int.add(max, 1), "add"))
+  console.print(line(plus(max, 1), "operator"))
+  console.print(line(negated(min), "negate"))
+  console.print(line(Int.abs(min), "abs"))
+  console.print(line(Int.pow(2, 64), "pow"))
+  console.print(decimal(Decimal.mul(big, 10d), "decimal"))
+  console.print(duration(Duration.multiply(Duration.seconds(1), max), "duration"))
+  console.print(line(values.sumOf(fn(n) => n), "sum"))
+  console.print(line(Int.div(1, 0), "div"))
+  console.print(line(Int.rem(1, 0), "rem"))
+  console.print(line(quotient(1, 0), "operator"))
+  console.print(decimal(Decimal.div(1d, 0d), "decimal"))
+  console.print(line(Int.shiftLeft(1, 64), "left"))
+  console.print(line(Int.shiftRight(1, -1), "right"))
+  console.print(line(shifted(1, 64), "operator"))
+  console.print(line(Int.shiftLeft(max, 1), "left again"))
+  console.print(line("x" as Int, "parse"))
+}

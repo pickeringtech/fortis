@@ -1,0 +1,112 @@
+// execute: alias 1 b|get 2|loans ended|edited 9 2|row c|closure 9 generic 2|cell 4 8 1|copy 5 2 1 1|coalesce 1 7|match 7|owned 1 1 1 1|end|drop c|drop d|drop a|drop b
+// requires: runtime
+// covers: LANG-07-01, LANG-07-07
+// D-2369: the marked forms of a list's element run alike on the interpreter, the VM and natively. A loan
+// (`alias ts[0]`, `ts.get(0)`) destroys nothing when it ends, so each `cleanup` runs once, when the list ends; a
+// copy (`copy rows[0]`) is a value of its own, which a change does not reach the list through; `editable ts[0]`
+// changes the list's element.
+import fortis.host { Console }
+
+class Res {
+  export n: Int
+  export name: String
+  export console: Shared[Console]
+
+  cleanup(editable self) {
+    self.console.print("drop ${self.name}")
+  }
+}
+
+class Row {
+  export n: Int
+  export tags: List[String]
+}
+
+func bump(r: editable Res) {
+  r.n = 9
+}
+
+func keep(r: owned Row) Int => r.n
+
+func pick(rows: List[Row]) Row {
+  if 0 < rows.count() {
+    return copy rows[0]
+  }
+  return Row(n: 0, tags: List.default())
+}
+
+func firstCopy[T](xs: List[T], d: owned T) T where T implements Copyable {
+  if 0 < xs.count() {
+    return copy xs[0]
+  }
+  return move d
+}
+
+func firstSeen[T](xs: List[T]) Int {
+  if 0 < xs.count() {
+    let t = alias xs[0]
+    discard t
+  }
+  return xs.count()
+}
+
+func main(console: Console) {
+  let c = Shared.create(move console)
+  let mut ts = List.of(Res(n: 1, name: "a", console: c.retain()), Res(n: 2, name: "b", console: c.retain()))
+  let grid = List.of(List.of(Res(n: 3, name: "c", console: c.retain()), Res(n: 4, name: "d", console: c.retain())))
+  if 1 < ts.count() {
+    {
+      let t = alias ts[0]
+      let nm = alias ts[1].name
+      c.print("alias ${t.n} ${nm}")
+    }
+    {
+      let g = ts.get(1)
+      c.print("get ${g?.n ?? 0}")
+    }
+    c.print("loans ended")
+    bump(editable ts[0])
+    let e0 = alias ts[0]
+    let e1 = alias ts[1]
+    c.print("edited ${e0.n} ${e1.n}")
+  }
+  for row in grid {
+    if 0 < row.count() {
+      let r = alias row[0]
+      c.print("row ${r.name}")
+    }
+  }
+  let f = fn[alias ts]() Int {
+    if 0 < ts.count() {
+      let t = alias ts[0]
+      return t.n
+    }
+    return 0
+  }
+  c.print("closure ${f()} generic ${firstSeen(ts)}")
+  let rows = List.of(Row(n: 1, tags: List.of("x")))
+  let opts: List[Row?] = List.of(null, Row(n: 7, tags: List.default()))
+  let table = List.of(List.of(Row(n: 3, tags: List.default()), Row(n: 4, tags: List.of("t"))))
+  if 0 < table.count() && 1 < table[0].count() {
+    let cell = alias table[0][1]
+    let mut own = copy table[0][1]
+    own.n = 8
+    c.print("cell ${cell.n} ${own.n} ${cell.tags.count()}")
+  }
+  if 0 < rows.count() && 1 < opts.count() {
+    let mut r = copy rows[0]
+    r.n = 5
+    r.tags.push("y")
+    c.print("copy ${r.n} ${r.tags.count()} ${rows[0].n} ${rows[0].tags.count()}")
+    let o = copy opts[0] ?? copy rows[0]
+    let p = copy opts[1] ?? Row(n: 0, tags: List.default())
+    c.print("coalesce ${o.n} ${p.n}")
+    match opts[1] {
+      null => { c.print("none") }
+      present(q) => { c.print("match ${q.n}") }
+    }
+    let pair = (copy rows[0], 2)
+    c.print("owned ${keep(copy rows[0])} ${pick(rows).n} ${firstCopy(rows, Row(n: 0, tags: List.default())).n} ${pair.0.n}")
+  }
+  c.print("end")
+}

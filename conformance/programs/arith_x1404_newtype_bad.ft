@@ -1,0 +1,38 @@
+// reject: E-TYP-040, E-REF-001, E-REF-002, E-TYP-090, E-TYP-020 (at the marked lines)
+// covers: LANG-06-17
+// 6.9 (X-1404): a newtype has arithmetic only when it derives `Arithmetic`, and only the unit table's: a product of
+// two, a sum with a plain number, a number divided by one, another newtype, a shift and a bitwise operator are
+// `E-TYP-040`. A result the interval rules do not prove within the representation is `E-REF-001` outside a checked
+// region, an unproved overflow `E-REF-002`, and a literal read as the newtype out of its range `E-REF-001`. The
+// derivation is refused on a representation that is not an integer type, and a newtype derives nothing else. A
+// relation between two places is no interval, so `if spent <= budget` proves nothing about `budget - spent`.
+export type OrderId = Int<1..>
+export type Pence = Int<0..> derive Arithmetic
+export type Cents = Int<0..> derive Arithmetic
+export type Label = String derive Arithmetic   // reject: E-TYP-090, not a number
+export type Flag = Bool derive Arithmetic      // reject: E-TYP-090, not a number
+export type Code = Int derive Hashable         // reject: E-TYP-090, a newtype derives only Arithmetic
+export type Inner = Pence derive Arithmetic    // reject: E-TYP-090, another newtype
+
+pure func next(id: OrderId) OrderId => id + 1                       // reject: E-TYP-040, OrderId derives no arithmetic
+pure func square(price: Pence) Pence => price * price               // reject: E-TYP-040, a product of two Pence
+pure func wrong(price: Pence, quantity: Int) Pence => price + quantity    // reject: E-TYP-040, write Pence(quantity)
+pure func left(budget: Pence, spent: Pence) Pence => budget - spent       // reject: E-REF-001, may be below 0
+pure func ratio(price: Pence) Int => 100 / price                    // reject: E-TYP-040, no unit
+pure func mixed(a: Pence, b: Cents) Pence => a + b                  // reject: E-TYP-040, another newtype
+pure func shifted(a: Pence) Pence => a << 1                         // reject: E-TYP-040, no shifts
+pure func masked(a: Pence) Pence => a & 3                           // reject: E-TYP-040, no bitwise operators
+pure func below(a: Pence) Bool => a < -1                            // reject: E-REF-001, -1 is no Pence
+pure func added(a: Pence) Pence => a + -5                           // reject: E-REF-001, -5 is no Pence
+pure func negated(a: Pence) Pence => -a                             // reject: E-REF-001, below 0
+pure func total(a: Pence, b: Pence) Pence => a + b                  // reject: E-REF-002, may overflow
+pure func within(spent: Pence, budget: Pence) Pence {
+  if spent <= budget {
+    return budget - spent                                           // reject: E-REF-001, no relational facts
+  }
+  return Pence(0)
+}
+
+export class Line {
+  export pence: Pence<0..100000>                                    // reject: E-TYP-020, a newtype is not refined
+}

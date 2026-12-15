@@ -14,7 +14,9 @@ its `present` lists text they must hold (the state's cleanup record after SIGTER
 with the test material of tests/fixtures/tls, so the harness sends its requests over TLS trusting the test authority
 (X-942). `backends` names the backends a row is for, when they answer differently (a defect, LR 10.8; D-1039); without
 it a row is for every backend. A request with `"hold": true` is sent and left running: the harness goes on once its
-handler has written a `request.log` record naming it, and its answer is never read; the expectation's
+handler has written a `request.log` record naming it, or, with `"until": "access"`, once the host has written its
+access record, which it writes as the answer is made and before any byte of it is sent, so a stop never starts before
+the answer has begun however loaded the machine is (D-2558); its answer is never read; the expectation's
 `exits_at_deadline` is the head's `shutdownDeadline` (the program must declare it), and the process must exit after
 SIGTERM no sooner than that and before it plus the host's grace and a margin for a loaded machine (`exit_window`; a
 request still running at the shutdown deadline, D-1038, D-1040).
@@ -168,11 +170,13 @@ def send(port, req, tls=False):
 
 
 def hold(port, req, err_path):
-    """Send a held request and leave it running once its handler has logged (D-1038): the open socket."""
+    """Send a held request and leave it running once its handler has logged (D-1038), or, with `"until": "access"`,
+    once its answer has begun (the host's access record; D-2558): the open socket."""
     c = socket.create_connection(("127.0.0.1", port), timeout=20)
     rid = req.get("headers", {}).get("X-Request-Id", "")
+    kind = "access" if req.get("until") == "access" else "log"
     c.sendall(f"{req['method']} {req['target']} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 0\r\nX-Request-Id: {rid}\r\n\r\n".encode("ascii"))
-    until = time.monotonic() + 30
+    until = time.monotonic() + 60       # a loaded machine may take seconds to make a large answer
     while time.monotonic() < until:
         with open(err_path, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -181,10 +185,10 @@ def hold(port, req, err_path):
                         r = json.loads(line)
                     except ValueError:
                         continue
-                    if r.get("kind") == "log" and r.get("request") == rid:
+                    if r.get("kind") == kind and r.get("request") == rid:
                         return c
         time.sleep(0.02)
-    raise AssertionError(f"the held request {rid} never started")
+    raise AssertionError(f"the held request {rid} never started" if kind == "log" else f"the held request {rid}'s answer never began")
 
 
 def serve_once(command, case_input, port):

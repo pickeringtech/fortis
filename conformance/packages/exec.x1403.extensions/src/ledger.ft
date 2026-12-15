@@ -1,0 +1,13 @@
+export enum AccountClass {
+  Assets
+  Liabilities
+}
+
+export enum Problem {
+  Late
+}
+
+export class Line {
+  export pence: Int<0..1000000>
+  export quantity: Int<1..100>
+}

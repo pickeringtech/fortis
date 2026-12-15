@@ -4,8 +4,14 @@ use crate::sync::Rc;
 use fortis_runtime::data::{self as host, DataError, ErrorKind};
 
 pub fn error(e: DataError) -> Value {
-    if e.kind == ErrorKind::MigrationMismatch { return failure("data.migration_mismatch", vec![]); }
-    let code = match e.kind { ErrorKind::Busy => "data.busy", ErrorKind::Conflict => "data.conflict", ErrorKind::BadRow => "data.bad_row", ErrorKind::Unavailable => "data.unavailable", ErrorKind::MigrationMismatch => "data.migration_mismatch" };
+    match e.kind {
+        ErrorKind::MigrationMismatch => return failure("data.migration_mismatch", vec![]),
+        // a database host the `Network` does not reach, as its HTTP client names it (X-1359, X-1407)
+        ErrorKind::NotAllowed => return failure(fortis_runtime::egress::NOT_ALLOWED, vec![("host", Value::str(&e.detail))]),
+        ErrorKind::Unreachable => return failure("network.unreachable", vec![("host", Value::str(&e.detail))]),
+        _ => {}
+    }
+    let code = match e.kind { ErrorKind::Busy => "data.busy", ErrorKind::Conflict => "data.conflict", ErrorKind::BadRow => "data.bad_row", _ => "data.unavailable" };
     let mut payload = vec![("message", Value::str(&e.detail))];
     if e.kind == ErrorKind::BadRow { payload.push(("column", Value::str(&e.column))); }
     let f = failure(code, payload);
@@ -29,6 +35,25 @@ pub fn call(vm: &mut Vm, name: &str, a: &[Value]) -> R<Value> {
                     }
                     Err(e) => e,
                 }
+            }
+        }
+        // `Postgres.open(network, url:, poolSize:, certificates:)` (X-1407): the URL a secret, read here and never
+        // shown; the `Network`'s `allowHosts` list and a test's loopback limit apply before anything is looked up
+        ("Postgres.open", [network @ Value::Cap(c), Value::Secret(url), Value::Int(size), certificates]) => {
+            #[cfg(feature = "postgres")]
+            {
+                let url = crate::intrinsics::text(url)?;
+                let certificates = match certificates { Value::Null => None, other => Some(crate::intrinsics::text(other)?.to_string()) };
+                let hosts = crate::intrinsics::network_hosts(network)?;
+                let loopback = matches!(c.state.borrow().get("loopback"), Some(Value::Bool(true)));
+                let size = usize::try_from(*size).unwrap_or(0);
+                let _outside = crate::http::outside(vm);
+                result(host::Database::postgres(&url, size, certificates.as_deref(), hosts.as_ref(), loopback), Value::Database)
+            }
+            #[cfg(not(feature = "postgres"))]
+            {
+                let _ = (network, c, url, size, certificates);
+                unavailable("PostgreSQL unavailable: this VM was built without the postgres feature")
             }
         }
         ("Database.migrate", [Value::Database(db), Value::Cap(files), Value::Str(path)]) => {
@@ -59,6 +84,19 @@ pub fn call(vm: &mut Vm, name: &str, a: &[Value]) -> R<Value> {
             };
             for e in errors { vm.emit_report(&error(e), "cleanup"); }
             v
+        }
+        // the private intrinsics with one statement per engine (X-1407): the connection's engine chooses
+        ("fortis.data.execute" | "fortis.data.query", [conn, Value::Str(sqlite), Value::Str(postgres), Value::List(params)]) => {
+            let params: Option<Vec<String>> = params.borrow().iter().map(|p| match p.deref() { Value::Str(s) => Some(s.to_string()), _ => None }).collect();
+            let Some(params) = params else { return Ok(unavailable("parameters must be canonical text")) };
+            let _outside = crate::http::outside(vm);
+            if name.ends_with(".execute") {
+                let r = match conn { Value::Db(db) => db.execute_for(sqlite, postgres, &params), Value::Tx(tx) => tx.borrow().execute_for(sqlite, postgres, &params), _ => return Ok(unavailable("connection has no database adapter")) };
+                result(r, |n| Value::Int(n as i128))
+            } else {
+                let r = match conn { Value::Db(db) => db.query_for(sqlite, postgres, &params), Value::Tx(tx) => tx.borrow().query_for(sqlite, postgres, &params), _ => return Ok(unavailable("connection has no database adapter")) };
+                result(r, |rows| Value::List(shared(rows.iter().map(|s| Value::str(s)).collect())))
+            }
         }
         ("fortis.data.execute" | "fortis.data.query", [conn, Value::Str(sql), Value::List(params)]) => {
             let params: Option<Vec<String>> = params.borrow().iter().map(|p| match p.deref() { Value::Str(s) => Some(s.to_string()), _ => None }).collect();

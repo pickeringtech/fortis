@@ -1,0 +1,556 @@
+[
+ {
+  "name": "let_copyable",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  if 0 < ts.count() {\n    let t = ts[0]\n    return t.n\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[0]",
+   "message": "kept by the list `ts`"
+  }
+ },
+ {
+  "name": "let_not_copyable",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Solo]) Int {\n  if 0 < ts.count() {\n    let t = ts[0]\n    discard t\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "alias ts[0]"
+  }
+ },
+ {
+  "name": "let_field",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  if 0 < ts.count() {\n    let nm = ts[0].name\n    return nm.scalarCount()\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[0].name"
+  }
+ },
+ {
+  "name": "let_nested",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(grid: Array[Array[Tag, 2], 2]) Int {\n  let c = grid[0][1]\n  return c.n\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy grid[0][1]"
+  }
+ },
+ {
+  "name": "let_self_field",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nclass Bag {\n  items: Array[Tag, 2]\n  func first(self) Int {\n    let t = self.items[1]\n    return t.n\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy self.items[1]"
+  }
+ },
+ {
+  "name": "let_noalloc",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nnoalloc func f(ts: Array[Tag, 2]) Int {\n  let t = ts[0]\n  return t.n\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "alias ts[0]"
+  }
+ },
+ {
+  "name": "return_copyable",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Tag {\n  if 0 < ts.count() {\n    return ts[0]\n  }\n  return Tag(n: 0, name: \"\")\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[0]"
+  }
+ },
+ {
+  "name": "return_not_copyable",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Solo], d: owned Solo) Solo {\n  if 0 < ts.count() {\n    return ts[0]\n  }\n  return move d\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": null,
+   "message": "a `from` signature with `alias ts[0]`"
+  }
+ },
+ {
+  "name": "expression_body",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: Array[Tag, 2]) Tag => ts[1]\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[1]"
+  }
+ },
+ {
+  "name": "generic_element",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f[T](xs: List[T], d: owned T) T {\n  if 0 < xs.count() {\n    return xs[0]\n  }\n  return move d\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": null
+  }
+ },
+ {
+  "name": "owned_argument",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  if 0 < ts.count() {\n    return keep(ts[0])\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[0]"
+  }
+ },
+ {
+  "name": "owned_argument_not_copyable",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc eat(s: owned Solo) {}\nfunc f(ts: List[Solo]) {\n  if 0 < ts.count() {\n    eat(ts[0])\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": null,
+   "message": "taking the element out of the list (`pop`)"
+  }
+ },
+ {
+  "name": "variadic_argument",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  if 0 < ts.count() {\n    let l = List.of(ts[0])\n    return l.count()\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[0]"
+  }
+ },
+ {
+  "name": "field_initialiser",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  if 0 < ts.count() {\n    let b = Box(t: ts[0])\n    return b.t.n\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[0]"
+  }
+ },
+ {
+  "name": "tuple_element",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  if 0 < ts.count() {\n    let p = (ts[0], 1)\n    return p.1\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[0]"
+  }
+ },
+ {
+  "name": "record_element",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  if 0 < ts.count() {\n    let r = {t: ts[0], k: 1}\n    return r.k\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[0]"
+  }
+ },
+ {
+  "name": "editable_argument",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: editable List[Tag]) {\n  if 0 < ts.count() {\n    bump(ts[0])\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "editable ts[0]"
+  }
+ },
+ {
+  "name": "editable_argument_trivial",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\ntrivial class Pt {\n  export x: Int\n}\nfunc set(p: editable Pt) {\n  p.x = 1\n}\nfunc f(ps: editable List[Pt]) {\n  if 0 < ps.count() {\n    set(ps[0])\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "editable ps[0]"
+  }
+ },
+ {
+  "name": "assignment",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  if 0 < ts.count() {\n    let mut m = Tag(n: 1, name: \"\")\n    m = ts[0]\n    return m.n\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[0]"
+  }
+ },
+ {
+  "name": "give",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  if 0 < ts.count() {\n    let g = if ts.count() > 1 { give ts[0] } else { give Tag(n: 1, name: \"\") }\n    return g.n\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[0]"
+  }
+ },
+ {
+  "name": "destructure",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ps: List[(Tag, Int)]) Int {\n  if 0 < ps.count() {\n    let (t, k) = ps[0]\n    return Int.wrappingAdd(t.n, k)\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ps[0]"
+  }
+ },
+ {
+  "name": "coalesce_owned",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(os: List[Tag?]) Int {\n  if 0 < os.count() {\n    let t = os[0] ?? Tag(n: 0, name: \"\")\n    return t.n\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ]
+  }
+ },
+ {
+  "name": "closure_return",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  let g = fn[alias ts]() Tag {\n    if 0 < ts.count() {\n      return ts[0]\n    }\n    return Tag(n: 0, name: \"\")\n  }\n  return g().n\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[0]"
+  }
+ },
+ {
+  "name": "owned_self_receiver",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nclass Cup {\n  export n: Int\n  export func drink(owned self) Int => self.n\n}\nfunc f(cs: List[Cup]) Int {\n  if 0 < cs.count() {\n    return cs[0].drink()\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": null,
+   "message": "copy it first (`let c = copy cs[0]`, then `move c.drink(…)`)"
+  }
+ },
+ {
+  "name": "owned_self_receiver_not_copyable",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nclass Cup {\n  export s: Shared[Int]\n  export func drink(owned self) Int => 1\n}\nfunc f(cs: List[Cup]) Int {\n  if 0 < cs.count() {\n    return cs[0].drink()\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": null,
+   "message": "is not Copyable"
+  }
+ },
+ {
+  "name": "editable_self_receiver_immutable",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nclass Cup {\n  export n: Int\n  export func fill(editable self) {\n    self.n = 1\n  }\n}\nfunc f(cs: List[Cup]) {\n  if 0 < cs.count() {\n    cs[0].fill()\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": null,
+   "message": "`fill` takes `editable self`, and `cs[0]` cannot change"
+  }
+ },
+ {
+  "name": "marked_forms",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  if 0 < ts.count() {\n    let a = alias ts[0]\n    let c = copy ts[0]\n    let g = ts.get(0)\n    discard g\n    return Int.wrappingAdd(a.n, keep(copy ts[0]))\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "trivial_element",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ns: List[Int]) Int {\n  if 0 < ns.count() {\n    let n = ns[0]\n    return n\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "function_element",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(fs: List[fn(Int) Int]) Int {\n  if 0 < fs.count() {\n    let g = fs[0]\n    return g(1)\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "optional_function_element",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(fs: List[(fn(Int) Int)?]) Int {\n  if 0 < fs.count() {\n    let g = fs[0]\n    return if g != null { give g(1) } else { give 0 }\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "variable_index",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  let mut sum = 0\n  for i in 0..<ts.count() {\n    let t = ts[i]\n    sum = Int.wrappingAdd(sum, t.n)\n  }\n  return sum\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[i]"
+  }
+ },
+ {
+  "name": "view_element",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(vs: ListView[Tag]) Int {\n  if 0 < vs.count() {\n    let t = vs[0]\n    return t.n\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "read_positions",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  if 0 < ts.count() {\n    if ts[0].n == 1 && \"${ts[0].name}\" == \"a\" {\n      return read(ts[0])\n    }\n    match ts[0].n {\n      1 => { return 1 }\n      otherwise => { return ts[0].name.scalarCount() }\n    }\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "receivers_kept",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nclass Box {\n  export t: Tag\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc read(t: Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nclass Cup {\n  export n: Int\n  export func drink(owned self) Int => self.n\n  export func fill(editable self) {\n    self.n = 1\n  }\n  export func level(self) Int => self.n\n}\nfunc f(cs: editable List[Cup]) Int {\n  if 0 < cs.count() {\n    cs[0].fill()\n    let c = copy cs[0]\n    return Int.wrappingAdd(move c.drink(), cs[0].level())\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "variable_let",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  let mut sum = 0\n  for i in 0..<ts.count() {\n    let t = ts[i]\n    sum = Int.wrappingAdd(sum, t.n)\n  }\n  return sum\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[i]",
+   "message": "kept by the list `ts`"
+  }
+ },
+ {
+  "name": "variable_let_not_copyable",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Solo]) Int {\n  for i in 0..<ts.count() {\n    let t = ts[i]\n    discard t\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "alias ts[i]"
+  }
+ },
+ {
+  "name": "variable_field",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  let mut sum = 0\n  for i in 0..<ts.count() {\n    let nm = ts[i].name\n    sum = Int.wrappingAdd(sum, nm.scalarCount())\n  }\n  return sum\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[i].name"
+  }
+ },
+ {
+  "name": "variable_owned_argument",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  let mut sum = 0\n  for i in 0..<ts.count() {\n    sum = Int.wrappingAdd(sum, keep(ts[i]))\n  }\n  return sum\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[i]"
+  }
+ },
+ {
+  "name": "variable_editable_argument",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: editable List[Tag], i: Int) {\n  if 0 <= i && i < ts.count() {\n    bump(ts[i])\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "editable ts[i]"
+  }
+ },
+ {
+  "name": "variable_return",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag], i: Int) Tag {\n  if 0 <= i && i < ts.count() {\n    return ts[i]\n  }\n  return Tag(n: 0, name: \"\")\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": "copy ts[i]"
+  }
+ },
+ {
+  "name": "variable_complex_index",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(arr: Array[Tag, 2], i: Int) Int {\n  if 0 <= i {\n    let t = arr[i % 2]\n    return t.n\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "replacement": null,
+   "message": "bind its index first"
+  }
+ },
+ {
+  "name": "variable_marked_unproved",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag], i: Int) Int {\n  let t = alias ts[i]\n  return t.n\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-002"
+   ]
+  }
+ },
+ {
+  "name": "variable_assignment",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: editable List[Tag], i: Int) {\n  if 0 <= i && i < ts.count() {\n    ts[i] = Tag(n: 1, name: \"\")\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "an index write takes a literal index"
+  }
+ },
+ {
+  "name": "variable_capture",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag], i: Int) Int {\n  if 0 <= i && i < ts.count() {\n    let g = fn[copy ts[i]]() Int => 1\n    return g()\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "message": "in a capture list"
+  }
+ },
+ {
+  "name": "variable_loan_conflict",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: editable List[Tag], i: Int) {\n  if 0 <= i && i < ts.count() && 0 < ts.count() {\n    let t = alias ts[i]\n    bump(editable ts[0])\n    discard t\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-010"
+   ]
+  }
+ },
+ {
+  "name": "variable_marked_forms",
+  "input": {
+   "source": "class Tag {\n  export n: Int\n  export name: String\n}\nclass Solo {\n  export s: Shared[Int]\n}\nfunc keep(t: owned Tag) Int => t.n\nfunc bump(t: editable Tag) {\n  t.n = 7\n}\nfunc f(ts: List[Tag]) Int {\n  let mut sum = 0\n  for i in 0..<ts.count() {\n    let a = alias ts[i]\n    let c = copy ts[i]\n    sum = Int.wrappingAdd(sum, Int.wrappingAdd(a.n, keep(copy ts[i])))\n    discard c\n  }\n  return sum\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "marked_element_receivers",
+  "input": {
+   "source": "class Cup {\n  export n: Int\n  export func fill(editable self, n: Int) {\n    self.n = n\n  }\n  export func level(self) Int => self.n\n}\nfunc f(us: editable List[Cup], i: Int) Int {\n  if 0 <= i && i < us.count() && 0 < us.count() {\n    editable us[0].fill(1)\n    editable us[i].fill(2)\n    return Int.wrappingAdd(alias us[0].level(), alias us[i].level())\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "marked_element_receiver_immutable",
+  "input": {
+   "source": "class Cup {\n  export n: Int\n  export func fill(editable self, n: Int) {\n    self.n = n\n  }\n  export func level(self) Int => self.n\n}\nfunc f(us: List[Cup]) {\n  if 0 < us.count() {\n    editable us[0].fill(1)\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001"
+   ],
+   "message": "needs a root that is a `let mut`"
+  }
+ }
+]

@@ -1,2 +1,5 @@
 // Kit signature fixture (DEL-06).
-export class SafeHtml {}
+export class SafeHtml {
+  // private (4.4), so only the kit makes one (9.2; D-2330); a `Void` holds nothing
+  handle: Void
+}

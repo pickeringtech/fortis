@@ -49,7 +49,7 @@ fn route(j: &Json) -> Route {
     }).collect();
     let pairs = |k: &str| -> Vec<(String, u16)> { j.get(k).unwrap().as_arr().unwrap().iter().map(|x| { let x = x.as_arr().unwrap(); (text(&x[0]), opt(&x[1]).unwrap() as u16) }).collect() };
     Route {
-            limits: Default::default(), page: false,
+            limits: Default::default(), page: false, upload: false,
         method: text(j.get("method").unwrap()),
         template: text(j.get("template").unwrap()),
         segments,
@@ -59,6 +59,8 @@ fn route(j: &Json) -> Route {
         responses: pairs("responses"),
         failures: pairs("failures"),
         auth: truth(j.get("auth")),
+        // `scopes:`, those the credential must all hold (X-1417; http/scopes.json)
+        scopes: j.get("scopes").and_then(Json::as_arr).map(|a| a.iter().map(text).collect()).unwrap_or_default(),
     }
 }
 
@@ -90,16 +92,20 @@ impl Handlers for Mock<'_> {
     fn granted(&mut self, _route: usize, who: &String) -> bool {
         self.data.get("granted").unwrap().as_arr().unwrap().iter().any(|g| text(g) == *who)
     }
-    fn call(&mut self, route: usize, args: Vec<Arg<String, String>>, request_id: &str, template: &str) -> Result<Body, String> {
+    fn call(&mut self, route: usize, args: Vec<Arg<String, String>>, request_id: &str, template: &str) -> Result<Body, Failed> {
         let h = self.data.get("handlers").unwrap().get(&route.to_string()).unwrap();
         if let Some(code) = h.get("fail") {
-            return Err(text(code));
+            // `coerced`: the failure is that parameter's coercion's, which the handler never saw (LR 8.5)
+            return Err(match h.get("coerced") {
+                Some(p) => Failed::coerced(&text(p), text(code)),
+                None => text(code).into(),
+            });
         }
         if truth(h.get("empty")) {
             return Ok(Body { variant: None, json: None, ..Body::default() });
         }
         if let Some(j) = h.get("json") {
-            return Ok(Body { variant: h.get("variant").and_then(|v| v.as_str()).map(|v| v.to_string()), json: Some(text(j)), problem: truth(h.get("problem")), html: truth(h.get("html")), location: h.get("location").and_then(Json::as_str).map(str::to_string) });
+            return Ok(Body { variant: h.get("variant").and_then(|v| v.as_str()).map(|v| v.to_string()), json: Some(text(j)), problem: truth(h.get("problem")), html: truth(h.get("html")), location: h.get("location").and_then(Json::as_str).map(str::to_string), download: None, cookie: None });
         }
         let mut parts: Vec<String> = self.routes[route].params.iter().zip(args).map(|(p, a)| {
             let v = match a {
@@ -126,6 +132,8 @@ impl Handlers for Mock<'_> {
 fn check(input: &Json, expect: &Json) {
     let routes: Vec<Route> = input.get("routes").unwrap().as_arr().unwrap().iter().map(route).collect();
     let registry = Registry::new();
+    // the process's start, which a served `/metrics` ends with (X-1412)
+    registry.set_started_ns(input.get("started_ns").and_then(Json::as_i64).unwrap_or(0) as i128);
     let phase = match text(input.get("phase").unwrap()).as_str() { "starting" => Phase::Starting, "stopping" => Phase::Stopping, _ => Phase::Serving };
     let host = Host { routes: &routes, phase, authenticator: truth(input.get("authenticator")), metrics: &registry };
     let q = input.get("request").unwrap();
@@ -135,6 +143,10 @@ fn check(input: &Json, expect: &Json) {
         target: text(q.get("target").unwrap()),
         headers: q.get("headers").unwrap().as_arr().unwrap().iter().map(|h| { let h = h.as_arr().unwrap(); (text(&h[0]), text(&h[1])) }).collect(),
         body: text(q.get("body").unwrap()),
+        // what the host's authentication step found besides the caller: the credential's scopes, and whether an
+        // issuer's key set could not be had (X-1417; http/scopes.json)
+        scopes: input.get("credential_scopes").and_then(Json::as_arr).map(|a| a.iter().map(text).collect()).unwrap_or_default(),
+        unavailable: truth(input.get("unavailable")),
         ..Request::default()
     };
     let identity = input.get("identity").and_then(|i| i.as_str()).map(|i| i.to_string());
@@ -146,7 +158,16 @@ fn check(input: &Json, expect: &Json) {
     assert_eq!(out.response.body, text(expect.get("body").unwrap()));
     assert_eq!(out.failure, expect.get("failure").and_then(|f| f.as_str()).map(|f| f.to_string()));
     assert_eq!(out.route, expect.get("route").and_then(|r| r.as_str()).unwrap_or(UNMATCHED));
-    assert!(out.access.0.contains(&format!("\"status\": {}", out.response.status)), "{}", out.access.0);
+    assert!(out.access.0.contains(&format!("\"status\":{}", out.response.status)), "{}", out.access.0);
+    // a refusal's request record: its level, message, fields, request and route, or none (X-1417)
+    if let Some(want) = expect.get("log") {
+        let got = out.log.as_ref().map(|(json, _)| {
+            let record = Json::parse(json).unwrap();
+            let Json::Obj(m) = record else { panic!("a record is an object: {json}") };
+            Json::Obj(m.into_iter().filter(|(k, _)| ["level", "message", "fields", "request", "route"].contains(&k.as_str())).collect())
+        });
+        assert_eq!(got.as_ref().unwrap_or(&Json::Null), want);
+    }
 }
 
 fortis_testkit::case_tests!("http/dispatch.json", check;
@@ -206,7 +227,10 @@ fortis_testkit::case_tests!("http/dispatch.json", check;
     bool_path,
     empty_body_result,
     patch_unknown_body_member,
-    metrics_exposition
+    metrics_exposition,
+    coercion_failure_is_422_naming_the_parameter,
+    coercion_failure_takes_the_status_failures_maps,
+    coercion_failure_on_a_page_is_the_kits_page
 );
 
 // ---- the caller a host passes to `dispatch` (R19; X-929) -------------------------------------------------------------
@@ -233,7 +257,7 @@ impl Handlers for Keys {
     fn granted(&mut self, _route: usize, _who: &String) -> bool {
         true
     }
-    fn call(&mut self, _route: usize, _args: Vec<Arg<String, String>>, _request_id: &str, _template: &str) -> Result<Body, String> {
+    fn call(&mut self, _route: usize, _args: Vec<Arg<String, String>>, _request_id: &str, _template: &str) -> Result<Body, Failed> {
         Ok(Body { variant: None, json: Some("1".into()), ..Body::default() })
     }
     fn ready(&mut self) -> bool {
@@ -245,7 +269,7 @@ impl Handlers for Keys {
 }
 
 fn guarded(template: &str, auth: bool) -> Route {
-    Route { method: "GET".into(), template: template.into(), segments: vec![Segment::Literal(template[1..].into())], kind: Kind::Handler, params: vec![], status: 200, responses: vec![], failures: vec![], auth, limits: Default::default(), page: false }
+    Route { method: "GET".into(), template: template.into(), segments: vec![Segment::Literal(template[1..].into())], kind: Kind::Handler, params: vec![], status: 200, responses: vec![], failures: vec![], auth, limits: Default::default(), page: false, upload: false, scopes: vec![] }
 }
 
 fn get(target: &str, headers: &[(&str, &str)]) -> Request {
@@ -407,4 +431,117 @@ fn expired_request_skips_authentication_and_bucket() {
     let answer=preflight(&host,0,&routes[0],&req,Some(&"alice".to_string()),"r",&mut keys).unwrap();
     assert_eq!(answer.status,503);
     assert_eq!(req.bucket.unwrap().lock().unwrap().len(),0);
+}
+
+mod scopes {
+use super::*;
+// `scopes:` on the HTTP aspect (X-1417): the credential's scopes, the 403 naming the endpoint's, the issuer's 503, and
+// a route without `scopes:` as in 1.0
+fortis_testkit::case_tests!("http/scopes.json", check;
+    scoped_credential_holds_the_scope,
+    scoped_credential_lacks_the_scope,
+    scoped_credential_holds_no_scopes,
+    scoped_every_listed_scope_is_needed,
+    scoped_every_listed_scope_held,
+    scoped_scope_compared_whole_not_as_prefix,
+    scoped_scope_compared_with_case,
+    scoped_no_credential_is_401,
+    scoped_without_authenticator_is_401,
+    scoped_issuer_keys_unavailable_is_503,
+    scope_then_rule_both_pass,
+    scope_held_rule_refuses_as_in_1_0,
+    scope_step_comes_before_the_rule,
+    unscoped_rule_route_unchanged_401,
+    unscoped_rule_route_unchanged_403,
+    public_route_ignores_the_authentication_step,
+);
+}
+
+// ---- the host's authentication step with scopes (X-1417) -------------------------------------------------------------
+
+/// An authenticator whose key `good` names `alice` with the scope `orders:read`, whose key `gone` stands for an issuer
+/// whose key set cannot be had, and which refuses any other.
+struct Scoped;
+
+impl Handlers for Scoped {
+    type Value = String;
+    type Identity = String;
+    fn authenticate(&mut self, credentials: &[(String, String)]) -> Result<String, String> {
+        self.authenticate_scoped(credentials).map(|(who, _)| who)
+    }
+    fn authenticate_scoped(&mut self, credentials: &[(String, String)]) -> Result<(String, Vec<String>), String> {
+        match credentials.iter().find(|(k, _)| k == "x-api-key").map(|(_, v)| v.as_str()) {
+            Some("good") => Ok(("alice".into(), vec!["orders:read".into()])),
+            Some("gone") => Err(KEYS_UNAVAILABLE.into()),
+            Some(_) => Err("auth.unknown_key".into()),
+            None => Err("auth.missing".into()),
+        }
+    }
+    fn decode(&mut self, _route: usize, _param: usize, json: &str, _lenient: bool) -> Result<String, json::Invalid> {
+        Ok(json.to_string())
+    }
+    fn granted(&mut self, _route: usize, _who: &String) -> bool {
+        true
+    }
+    fn call(&mut self, _route: usize, _args: Vec<Arg<String, String>>, _request_id: &str, _template: &str) -> Result<Body, Failed> {
+        Ok(Body { variant: None, json: Some("1".into()), ..Body::default() })
+    }
+    fn ready(&mut self) -> bool {
+        true
+    }
+    fn now_ns(&mut self) -> i128 {
+        0
+    }
+}
+
+fn scoped(template: &str, scopes: &[&str]) -> Route {
+    Route { scopes: scopes.iter().map(|s| s.to_string()).collect(), ..guarded(template, false) }
+}
+
+#[test]
+fn a_route_with_scopes_alone_asks_the_authenticator_and_keeps_the_credentials_scopes() {
+    let routes = vec![scoped("/orders", &["orders:read"]), scoped("/reports", &["reports:read"]), guarded("/about", false)];
+    let registry = Registry::new();
+    let host = Host { routes: &routes, phase: Phase::Serving, authenticator: true, metrics: &registry };
+    assert!(needs_caller(&routes, "GET", "/orders") && !needs_caller(&routes, "GET", "/about"));
+    let mut req = get("/orders", &[("X-Api-Key", "good")]);
+    let (who, refused) = authenticate_request(&host, &mut req, "f", &mut Scoped);
+    assert_eq!((who.as_deref(), refused), (Some("alice"), None));
+    assert_eq!((req.scopes.clone(), req.unavailable), (vec!["orders:read".to_string()], false));
+    let out = dispatch(&host, &req, who, "f", &mut Scoped);
+    assert_eq!((out.response.status, out.log), (200, None));
+    let mut req = get("/reports", &[("X-Api-Key", "good")]);
+    let (who, _) = authenticate_request(&host, &mut req, "f", &mut Scoped);
+    let out = dispatch(&host, &req, who, "f", &mut Scoped);
+    assert_eq!(out.response.status, 403);
+    let (json, _) = out.log.expect("the refusal's record");
+    assert!(json.contains("\"message\":\"authorisation refused\"") && json.contains("\"scopes\":\"reports:read\""), "{json}");
+    assert!(!json.contains("orders:read"), "the record names the endpoint's scopes, never the credential's: {json}");
+}
+
+#[test]
+fn an_issuers_keys_that_cannot_be_had_are_an_error_record_and_a_503() {
+    let routes = vec![scoped("/orders", &["orders:read"]), guarded("/staff", true)];
+    let registry = Registry::new();
+    let host = Host { routes: &routes, phase: Phase::Serving, authenticator: true, metrics: &registry };
+    for target in ["/orders", "/staff"] {
+        let mut req = get(target, &[("X-Api-Key", "gone"), ("X-Request-Id", "r-9")]);
+        let (who, refused) = authenticate_request(&host, &mut req, "f", &mut Scoped);
+        assert!(who.is_none() && req.unavailable && req.scopes.is_empty());
+        let (json, _) = refused.expect("the record");
+        let record = Json::parse(&json).unwrap();
+        assert_eq!(record.get("level").and_then(Json::as_str), Some("error"));
+        assert_eq!(record.get("message").and_then(Json::as_str), Some(UNAVAILABLE));
+        assert_eq!(record.get("fields").and_then(|f| f.get("reason")).and_then(Json::as_str), Some(KEYS_UNAVAILABLE));
+        assert_eq!(record.get("route").and_then(Json::as_str), Some(target));
+        let out = dispatch(&host, &req, who, "f", &mut Scoped);
+        assert_eq!((out.response.status, out.failure.as_deref()), (503, Some(KEYS_UNAVAILABLE)));
+        assert!(!out.response.headers.iter().any(|(k, _)| k == "WWW-Authenticate"));
+    }
+    // any other refusal is the `warn` record and the 401, as in 1.0
+    let mut req = get("/orders", &[("X-Api-Key", "bad")]);
+    let (who, refused) = authenticate_request(&host, &mut req, "f", &mut Scoped);
+    assert!(!req.unavailable);
+    assert!(refused.unwrap().0.contains(&format!("\"message\":\"{REFUSED}\"")));
+    assert_eq!(dispatch(&host, &req, who, "f", &mut Scoped).response.status, 401);
 }

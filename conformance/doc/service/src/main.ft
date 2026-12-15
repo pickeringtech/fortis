@@ -1,0 +1,77 @@
+// The v0.3.0 showcase: a small JSON orders service (v0.3 R2, R4, R5, R8, R10 to R12, R19, R20). Every connection is
+// a declaration or a call: `main` takes its capabilities, loads the configuration, builds the authenticator and the
+// state, and starts the host; the head names the state's type, the caller's type, the routes, the readiness check
+// and the metrics; a handler reaches the state through `self`, the caller through `who`, the request's logger
+// through `request`, and its rule through `auth:`.
+import fortis.config { Config }
+import fortis.host { Clock, Environment, FileSystem, Network }
+import fortis.http.server { PublicApi, RequestContext, get, operations, post }
+import fortis.security { Algorithm, ApiKeys, Authenticators, Jwt }
+import showcase.orders.access { Caller, OrderAccess }
+import showcase.orders.orders { NewOrder, NoSuchOrder, Order, OrderCount, TooMany }
+import showcase.orders.settings { OrdersConfig, listener }
+
+// one event per order placed; the head lists it under `metrics:`, so `/metrics` counts it by its label
+observation OrderPlaced {
+  large: Bool
+}
+
+// The state every request shares. Its endpoints are its methods, so `self` is the shared state; the orders sit behind
+// a `Mutex`, which a request holds while it reads or changes them.
+export class OrderBook {
+  maxQuantity: Int<1..1000>
+  orders: Mutex[Map[Int, Order]]
+
+  export func create(maxQuantity: Int<1..1000>) OrderBook => OrderBook(maxQuantity: maxQuantity, orders: Mutex.create(Map.default()))
+
+  export func loaded(self) Bool => true
+
+  @get("/orders/{id}", auth: OrderAccess.Read, failures: { NoSuchOrder: 404 })
+  export PublicApi try func getOrder(self, who: Caller, id: Int<1..>) Order {
+    let guard = self.orders.lockBlocking() or fail
+    let orders = guard.get()
+    let order = orders.get(id) or fail NoSuchOrder(id: id)
+    return copy order
+  }
+
+  @get("/orders", auth: OrderAccess.Read)
+  export PublicApi try func countOrders(self, who: Caller) OrderCount {
+    let guard = self.orders.lockBlocking() or fail
+    return OrderCount(count: guard.get().count())
+  }
+
+  @post("/orders", status: 201, auth: OrderAccess.Write, failures: { TooMany: 422 })
+  export PublicApi try func placeOrder(self, who: Caller, request: RequestContext, order: NewOrder) Order {
+    if order.quantity > self.maxQuantity {
+      fail TooMany(limit: self.maxQuantity)
+    }
+    let guard = self.orders.lockBlocking() or fail
+    let mut orders = guard.get()
+    let next = orders.count() + 1 or fail
+    let id = next as Int<1..> or fail
+    let placed = Order(id: id, item: copy order.item, quantity: order.quantity, account: who.account)
+    orders.set(id, copy placed)
+    guard.set(move orders)
+    request.log.info("order placed", id: id, quantity: order.quantity, account: who.account)
+    record OrderPlaced(large: order.quantity > 10)
+    return placed
+  }
+}
+
+export application Orders {
+  state: OrderBook
+  caller: Caller
+  routes: [OrderBook.getOrder, OrderBook.countOrders, OrderBook.placeOrder, operations]
+  readiness: [OrderBook.loaded]
+  metrics: [OrderPlaced]
+  shutdownDeadline: 10s
+}
+
+try func main(network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: OrdersConfig = Config.load(environment, files, args) or fail
+  let jwt = Jwt.verifier(key: config.jwtKey, algorithm: RS256, issuer: config.issuer, audience: "orders", identify: Caller.fromClaims) or fail
+  let keys = ApiKeys.header("X-Api-Key", key: config.apiKey, caller: Caller.service())
+  let authenticate = Authenticators.of(move jwt, move keys)
+  let tls = listener(files, config.tlsDirectory) or fail
+  Orders.run(network, clock, port: config.port, tls: move tls, authenticate: move authenticate, state: OrderBook.create(config.maxQuantity)) or fail
+}

@@ -1,16 +1,21 @@
 // reject: E-REF-002, E-TYP-040 (at the marked lines)
 // covers: LANG-06-04
-// 6.4 (X-345): the sized integer types have no checked operation, so an unproved operator on one stays `E-REF-002`
-// under `or fail`, `or recover` and `catch`, and its record asks for a refined type or a test, not `Int.add`. It is
-// reported once: the handler does not add an `E-TYP-040` saying the arithmetic is proved safe. Int right shift
-// has a checked form in v0.2 (X-785). A proved region, on a sized type too, still cannot fail (`E-TYP-040`).
-try func sized(a: Int32, b: Int32, c: UInt8, d: UInt8, n: Int, k: Int, small: Int32<0..10>) Int32 {
-  let s = a + b or fail                         // reject: E-REF-002 — Int32 has no checked operation
-  let q = a / b or recover 0                    // reject: E-REF-002 — the divisor may be zero
-  let p = c * d catch e {                       // reject: E-REF-002 — UInt8 has no checked operation
-    give 0
+// 6.4 (X-345, X-1377): an unproved operator on a sized integer type in a checked region is that type's checked
+// operation (`Int32.add`, `UInt8.mul`), as one on `Int` is `Int.add`. `Byte`, which names `UInt8` (6.2), declares no
+// checked family, so an unproved operator on it stays `E-REF-002` under `or fail`, `or recover` and `catch`, and its
+// record asks for a refined type or a test, not a checked operation. It is reported once: the handler does not add an
+// `E-TYP-040` saying the arithmetic is proved safe. A proved region, on a sized type too, cannot fail: its handler is the
+// warning `E-REF-004` (X-1402), and handling a value that is not an outcome at all is `E-TYP-040`.
+try recovers func sized(a: Int32, b: Int32, c: Byte, d: Byte, e: UInt8, f: UInt8, small: Int32<0..10>) Int32 {
+  let s = a + b or fail                         // accepted: Int32.add (X-1377)
+  let q = a / b or recover 0                    // accepted: Int32.div
+  let w = e * f or fail                         // accepted: UInt8.mul
+  let x = c + d or fail                         // reject: E-REF-002 — Byte has no checked operation
+  let y = c / d or recover 0                    // reject: E-REF-002 — the divisor may be zero
+  let p = c * d catch problem {                 // reject: E-REF-002 — Byte has no checked operation
+    recover 0
   }
-  let h = n >> k or fail                        // accepted: checked Int right shift (X-785)
-  let t = small + small or fail                 // reject: E-TYP-040 — proved safe: drop `or fail`
+  let t = small + small or fail                 // accepted: the warning E-REF-004, proved safe: drop `or fail`
+  let u = small or fail                         // reject: E-TYP-040 — not an outcome
   return small
 }

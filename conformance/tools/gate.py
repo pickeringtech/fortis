@@ -39,9 +39,11 @@ once before starting the build jobs and shards, under the same three-minute dead
 combiner requires that passing unit report from the same commit and tier whenever units are selected. The build
 steps are left to CI's own build jobs. The steps are dealt out longest first, by the durations in gate-timings.json (CI's
 own, refreshed with `--timings-from REPORT...`; a step the table lacks counts DEFAULT_SECONDS), to the shard with
-the least work so far; a step longer than half a shard's share is split where it can be (SPLITS: docset by page,
-the pilot's tests by module, parity and native by program). Each shard first runs the steps whose results its own steps read (syntax always,
-and PREREQS), so a shard never reads results another machine produced. With `--toolchain CMD`, a shard starts
+the least work so far, or within a cap to the shard they add least to (plan_shards: whichever ends sooner); a step
+longer than half a shard's share is split where it can be (SPLITS: docset by page, the pilot's tests by module, parity
+and native by program, the frontend's comparison by fixture). Each shard first runs the steps whose results its own steps read (syntax always,
+and PREREQS), so a shard never reads results another machine produced; in the full tier such a run leaves FULL_ENV's
+checks of the caches to the step's own run (verifies). With `--toolchain CMD`, a shard starts
 before CI's build job ends: it runs the steps that need no compiled toolchain first (its prerequisites, mostly),
 then CMD, which fetches the build's binaries, then the rest.
 
@@ -78,7 +80,8 @@ STEPS = [
     # twice as slowly; a module that hangs is stopped at unit_check's own per-module deadline (D-2187).
     ("unit", "python3 -I conformance/tools/unit_check.py --json", 90),
     ("hygiene", "python3 -I conformance/tools/hygiene_check.py --json", 10),
-    ("cargo-build-release", "cd compiler && cargo build --release && cargo build --release -p fortisc --features qdb-faults --target-dir target/faults", 60),
+    # build_warnings.py: the release build that `make` runs prints no warning of our own crates (D-2385)
+    ("cargo-build-release", "cd compiler && cargo build --release && python3 -I ../conformance/tools/build_warnings.py && cargo build --release -p fortisc --features qdb-faults --target-dir target/faults", 60),
     ("cargo-build-debug", "cd compiler && cargo build", 60),
     # cargo_tests.py builds its five cargo test runs once (INVOCATIONS: the workspace; the allocator test, query-db's
     # tests/alloc_run.rs, on its own with one harness thread, which cargo test leaves out; the HTTP host's and client's
@@ -100,13 +103,17 @@ STEPS = [
     ("frontend", "python3 -I conformance/tools/frontend_check.py --binary compiler/target/debug/fortisc", 90),
     # the tag campaign: 180 derivations, the work one core did in its 1,800-second budget (measured 3 Dec 2026; D-2253),
     # judged at once by the step's workers, with the budget kept as the campaign's deadline
-    ("soundness", "python3 -I conformance/tools/soundness_check.py --cases 180 --seconds 1800", 31),
+    ("soundness", "python3 -I conformance/tools/soundness_check.py --cases 180 --seconds 1800 --thorough", 31),
     ("ir", "python3 -I conformance/tools/ir_check.py --json", 60),
     ("corrections", "python3 -I conformance/tools/corrections_check.py --json", 30),
     ("vm", "python3 -I conformance/tools/vm_check.py --json", 60),
     ("validator", "python3 -I conformance/tools/validator_check.py --json", 60),
     ("native", "python3 -I conformance/tools/native_check.py --json", 120),
     ("parity", "python3 -I conformance/tools/parity_check.py --core --json", 120),
+    # fortis.data on a PostgreSQL server (X-1407): the pg_ fixtures on all three backends, the statements table and both
+    # clients' engine tests. Its server is FORTIS_POSTGRES_URL's, else a container of its own (postgres_server.py);
+    # without either the step is skipped, loudly, and the release record refuses a Linux x86-64 run that skipped it
+    ("postgres", "python3 -I conformance/tools/postgres_check.py --json", 45),
     ("shapes", "python3 -I conformance/tools/shapes_check.py --json", 30),
     ("adapters", "python3 -I conformance/tools/adapter_check.py --json", 60),
     ("di", "python3 -I conformance/tools/di_check.py --json", 60),
@@ -134,23 +141,41 @@ STEPS = [
     ("docset", "python3 -I conformance/tools/docset_check.py --json", 90),
     # the first native build compiles the HTTP and data runtime from cold: minutes on a two-vCPU runner (D-2188)
     ("otlp", "python3 -I conformance/tools/otlp_check.py --json", 30),
+    # Platform 6.8 (X-1412): the example services' telemetry definitions against what each emits on all three backends;
+    # seven native builds, cached by cargo between runs
+    ("telemetry", "python3 -I conformance/tools/telemetry_definition_check.py --json", 30),
+    # Platform 6.8 (X-1412): the monitoring kit's golden files, the query check on them and on mutated copies, Grafana's
+    # vendored schemas, promtool where a verified copy has been fetched, and the command on three packages
+    ("monitoring", "python3 -I conformance/tools/monitoring_check.py --json", 15),
     # v1.0's prices showcase adds a migration on both toolchains and a native build (X-1261); D-1697 found 15 minutes
-    # short under load already
-    ("showcase", "python3 -I conformance/tools/showcase_check.py --json", 30),
+    # short under load already, and at 1.1.0-rc.2 it ran 1,176 s on one of GitHub's runners and passed 1,411 s on a
+    # slower one, which they differ by up to twice: 30 minutes was short there
+    ("showcase", "python3 -I conformance/tools/showcase_check.py --json", 45),
+    # X-1409: the OpenAPI documents against the official OpenAPI 3.1 schema (vendored), and each reference service
+    # served on the interpreter, the VM and natively, every answer judged against its document (Platform 4.4)
+    ("openapi", "python3 -I conformance/tools/openapi_check.py --json", 45),
     ("cite", "python3 -I conformance/tools/cite_check.py --json", 15),
     ("site", "python3 -I conformance/tools/site.py --json", 30),
+    # `fortis doc`'s pages of the ledger, the showcase of checked documentation, on the site's renderer (X-1411)
+    ("docpages", "python3 -I conformance/tools/docpages_check.py --json", 15),
+    # X-1416: every committed AGENTS.md part current, the goldens, and the cross-check against doc, metrics, view and openapi
+    ("agents", "python3 -I conformance/tools/agents_check.py --json", 20),
     ("terms", "python3 -I conformance/tools/terms_check.py --json", 15),
     ("libref", "python3 -I conformance/tools/libref.py --check", 10),
     ("limitations", "python3 -I docs/delivery/tools/limitations.py --check", 5),
     # the shell's `bin/fortis test examples/apps/ledger --format json && compiler/target/release/fortisc test --format
-    # json examples/apps/ledger`, the two whole-package runs at once, their output and status as the shell gave them
-    ("pilot", "python3 -I conformance/tools/pilot_tests.py --full", 30),
+    # json examples/apps/ledger`, the two whole-package runs at once, their output and status as the shell gave them;
+    # beside them the ledger built natively, its commands compared with the VM's byte for byte and its tests run
+    # natively (F-09, the outside review's triage row 15)
+    ("pilot", "python3 -I conformance/tools/pilot_tests.py --full", 40),
     ("api", "python3 -I conformance/tools/api_check.py --json", 30),
     # LR 4.8's stability promise against the release's baseline (conformance/stability): the core modules' and kits'
     # surfaces, the codes, the record schemas and manifest keys, and the corpus's expectations only grow (X-1329)
     ("stability", "python3 -I conformance/tools/stability_check.py --json", 10),
     # v0.9 R3, R4: the guarantee diff over the semantic-diff corpus, its schema, text and exit statuses (under a minute)
     ("diff", "python3 -I conformance/tools/diff_check.py --json", 30),
+    # P16, P15 (X-1411): the documentation model over its corpus, its records, cards and exit statuses (under a minute)
+    ("doc", "python3 -I conformance/tools/doc_check.py --json", 15),
     ("limits", "python3 -I conformance/tools/limits_check.py --json", 30),
     # features reads the frontend step's comparison of the checker's builds (D-2268); by hand it makes it again, and
     # matrix by hand reruns features' target checks (D-2175)
@@ -179,23 +204,30 @@ QUICK_SKIPS = {
     "lock": "the lockfile check",
     "features": "the feature sets, the sandboxed check and the debug-build comparison",
     "matrix": "the supported matrix (it reruns the features check)",
+    "telemetry": "the example services served against their telemetry definitions (the unit step runs the derivation's and the comparison's tables)",
+    "monitoring": "the monitoring kit's promtool runs and the command on three packages (the unit step compares the golden files, runs the query check's tables and validates the dashboards against Grafana's schema)",
 }
 # The quick tier runs these in a lighter or split form: (command, what is left out or how it differs).
 QUICK_FORMS = {
     "soundness": ("python3 -I conformance/tools/soundness_check.py --cases 27 --seconds 270",
                   "the tag campaign's 180 derivations (quick judges 27, the work one core did in 270 seconds, within at most five minutes including reduction)"),
-    "cargo-build-release": ("cd compiler && cargo build --release",
+    "cargo-build-release": ("cd compiler && cargo build --release && python3 -I ../conformance/tools/build_warnings.py",
                             "the build with the query database's fault switches (qdb-faults)"),
     "docset": ("python3 -I conformance/tools/docset_check.py --json --backends interpreter,vm",
                "the native runs of the documentation examples (both checkers, the interpreter and the VM still judge every example)"),
     "pilot": ("python3 -I conformance/tools/pilot_tests.py",
-              "nothing: the same interpreter and VM tests, run module by module so that they can be split"),
+              "the native build of the ledger, its commands compared with the VM's and its native tests (the same interpreter and VM tests run, module by module so that they can be split)"),
     "build": ("python3 -I conformance/tools/build_check.py --json --no-clones",
               "the compiler and an application built from two clean clones (one package is still built from two directories)"),
+    "openapi": ("python3 -I conformance/tools/openapi_check.py --json --documents-only",
+                "the contract: each reference service served on the interpreter, the VM and natively, its answers judged against its "
+                "document (every document is still validated against the official OpenAPI 3.1 schema)"),
     "lsp": ("python3 -I conformance/tools/lsp_check.py --json --sample 4",
             "every fourth package and file opened, and fewer packages edited (the corrections fixtures and the dependency edit still run)"),
     "mcp": ("python3 -I conformance/tools/mcp_check.py --json --sample 4",
             "every fourth package, file and code (the protocol, the outside refusals and the edit on disk still run)"),
+    "postgres": ("python3 -I conformance/tools/postgres_check.py --json --no-cargo --backends interpreter,vm",
+                 "the native runs of the pg_ programs and fortis-runtime's own engine tests (the interpreter and the VM still run every pg_ program, the VM on the runtime code native programs link)"),
 }
 # `--thorough` (the release workflow): larger budgets where a step takes one
 THOROUGH = {
@@ -246,9 +278,9 @@ WIDTH = {
     "unit": 16, "cargo-build-release": 32, "cargo-build-debug": 32, "cargo-test": 32, "build": 24,
     "docset": 24, "daemon": 8, "lsp": 8, "mcp": 8, "migration": 16,
     "names": 16, "checker": 16, "execute": 16, "genparser": 16, "frontend": 16, "features": 16, "matrix": 8,
-    "native": 5, "parity": 3, "view": 16, "review": 8, "soundness": 16, "ir": 8, "vm": 8,
+    "native": 5, "parity": 3, "postgres": 4, "view": 16, "review": 8, "soundness": 16, "ir": 8, "vm": 8,
     "codec": 16, "di": 16, "test-coverage": 16, "acceptance-a": 12, "acceptance-a2": 4, "validator": 8, "batch": 4, "otlp": 4,
-    "packages": 16, "fmt": 16, "tests": 16, "showcase": 11, "lock": 8, "pilot": 2,
+    "packages": 16, "fmt": 16, "tests": 16, "showcase": 11, "openapi": 3, "lock": 8, "pilot": 3, "telemetry": 4, "agents": 8,
 }
 # a step that runs its cases at once starts with at least this many cores of the budget (or all of it, if smaller),
 # so that it is not started on one core while a larger share is about to free up
@@ -270,12 +302,17 @@ FULL_PREREQS = {"plan": ["names", "packages", "checker", "execute"]}
 SPLITS = {"docset": ("docset_check.py", "--shard {j}/{k}"), "pilot": ("pilot_tests.py", "--shard {j}/{k}"),
           "build": ("build_check.py", "--shard {j}/{k}"),
           "parity": ("parity_check.py", "--shard {j}/{k}"), "native": ("native_check.py", "--shard {j}/{k}"),
-          "migration": ("migration_check.py", "--shard {j}/{k}")}
+          "migration": ("migration_check.py", "--shard {j}/{k}"),
+          # 2,622 s alone on one of GitHub's runners at 1.1.0-rc.2, which a 60-minute shard could not hold with its setup
+          "frontend": ("frontend_check.py", "--shard {j}/{k}")}
 # at most this many parts: each part of parity brings the checker's and the interpreter's whole runs as prerequisites, and
 # each of native the interpreter's
-SPLIT_MAX = {"parity": 2, "native": 3, "build": 2, "migration": 8}
-# a split step's parts count alike, but for build's two, its clean clones and its other checks (measured: 744 s and 323 s)
-PART_SHARES = {"build": (0.7, 0.3)}
+SPLIT_MAX = {"parity": 2, "native": 3, "build": 2, "migration": 8, "frontend": 4}
+# a split step's parts count alike, but for build's two, its clean clones and its other checks (measured: 744 s and 323 s),
+# and native's three, whose second has the most programs' native builds (1.1.0-rc.2 on GitHub's runners and on the owner's
+# pool, in both tiers, each part's seconds divided by its runner's speed over the interpreter's run: 0.24 to 0.28, 0.41 to
+# 0.44 and 0.31 to 0.32)
+PART_SHARES = {"build": (0.7, 0.3), "native": (0.26, 0.43, 0.31)}
 
 
 def part_share(part):
@@ -293,6 +330,31 @@ def splittable(name, cmd):
     return name in SPLITS and SPLITS[name][0] in cmd and "--full" not in cmd and "--no-clones" not in cmd
 TIMINGS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate-timings.json")
 DEFAULT_SECONDS = 30
+# the timings table's key for a step's run as another step's prerequisite, where that run differs from its own (verifies)
+PREREQUISITE_KEY = "{} (prerequisite)"
+
+
+def verifies(tier, name):
+    """Whether a step's own run differs from its run as a prerequisite: in the full tier, its own run checks a cache
+    against fresh work (FULL_ENV), which a prerequisite's run, made only for its results, leaves to it. The checker's
+    check of its caches doubled its time on GitHub's runners at 1.1.0-rc.2 (1,105 s against 561 s), and three shards ran
+    it again only for its results."""
+    return tier == "full" and name in FULL_ENV
+
+
+def prerequisite_command(tier, name, cmd):
+    """A step's command as another step's prerequisite: its own, less FULL_ENV's checks of the caches (verifies)."""
+    switch = FULL_ENV.get(name, "") + " "
+    return cmd[len(switch):] if verifies(tier, name) and cmd.startswith(switch) else cmd
+
+
+def step_seconds(timings, tier, name, role="own"):
+    """The seconds a step or part counts in a shard's plan: its share of its step's timing as its own, or its run as a
+    prerequisite (PREREQUISITE_KEY), which is the step's own timing unless the two runs differ (verifies)."""
+    base = name.split("[")[0]
+    if role != "own" and verifies(tier, base) and PREREQUISITE_KEY.format(base) in timings:
+        return float(timings[PREREQUISITE_KEY.format(base)])
+    return float(timings.get(base, DEFAULT_SECONDS)) * (part_share(name) if role == "own" else 1)
 
 
 def load_timings(tier):
@@ -323,9 +385,11 @@ def tier_steps(tier):
 
 
 # steps that need no compiled toolchain (the reference tools in Python, and the pilot's interpreter parts): with
-# --py-shards P, they fill shards 1 to P, which CI starts at once, without waiting for its build job
-PYTHON_ONLY = {"unit", "hygiene", "syntax", "names", "checker", "execute", "cfg", "aspects", "diagnostics", "library", "cite",
-               "terms", "limitations", "plan"}
+# --py-shards P, they fill shards 1 to P, which CI starts at once, without waiting for its build job. Not diagnostics:
+# since X-1374 it compares `fortisc check --short`'s lines with the reference's, and a shard that ran it before its
+# toolchain arrived failed at 1.1.0-rc.1 (unit test: no step here names compiler/target)
+PYTHON_ONLY = {"unit", "hygiene", "syntax", "names", "checker", "execute", "cfg", "aspects", "library", "cite",
+               "terms", "limitations", "plan", "monitoring"}
 
 
 def python_only(part):
@@ -340,14 +404,18 @@ def python_only(part):
 def plan_shards(tier, n, py=0, build=0, selected=None):
     """The N shards of a tier: for each, its (name, command, minutes, role) in step order, role `own` or
     `prerequisite`. With py > 0, shards 1 to py take only steps that need no compiled toolchain. With build > 0,
-    the toolchain arrives `build` seconds after a shard starts in a cold run (CI's build job; --toolchain), and
-    WARM_BUILD seconds after in a warm one, and a shard's steps that need no toolchain run meanwhile: a shard ends
-    at max(build, its python steps) plus its toolchain steps. The parts go to the shard whose cold and warm ends,
-    added, grow least, so a shard with long prerequisites takes less of the rest; a step some shard already runs as a
-    prerequisite is that shard's. Deterministic for a given table of timings."""
+    the toolchain arrives `build` seconds after a shard starts (CI's build job; --toolchain), and a shard's steps that
+    need no toolchain run meanwhile: a shard ends at max(build, its python steps) plus its toolchain steps. Every run
+    is planned cold: CI's build jobs compile Fortis's own crates in every run (X-1350), so the toolchain never comes
+    in WARM_BUILD seconds, and a shard that waits for it is planned with the wait (on GitHub's runners at 1.1.0-rc.2,
+    ten minutes of a shard's forty). The parts are dealt longest first (deal), a shard with long prerequisites taking
+    less of the rest; a step some shard already runs as a prerequisite is that shard's, unless its own run checks
+    more than that run does (verifies): that one goes where it ends soonest, and a shard that runs it as a
+    prerequisite already counts only the difference. Deterministic for a given table of timings."""
     timings = load_timings(tier)
     steps = [st for st in tier_steps(tier) if st[0] not in CI_STEPS and (selected is None or st[0] in selected)]
-    cost = {name: float(timings.get(name, DEFAULT_SECONDS)) for name, _, _ in steps}
+    cost = {name: step_seconds(timings, tier, name) for name, _, _ in steps}
+    pre = {name: step_seconds(timings, tier, name, "prerequisite") for name, _, _ in steps}
     share = sum(cost.values()) / n
     order = {name: i for i, (name, _, _) in enumerate(steps)}
     parts = []          # (name, command, minutes, cost, order key)
@@ -361,55 +429,92 @@ def plan_shards(tier, n, py=0, build=0, selected=None):
                 part = f"{name}[{j}/{k}]"
                 parts.append((part, cmd + " " + SPLITS[name][1].format(j=j, k=k), minutes, cost[name] * part_share(part), (order[name], j)))
     by_name = {name: (name, cmd, minutes) for name, cmd, minutes in steps}
-    pyload, toolload = [0.0] * n, [0.0] * n     # each shard's seconds of steps that need no toolchain, and of the rest
-    present = [set() for _ in range(n)]         # the steps a shard runs, its own and their prerequisites
-    owned = [[] for _ in range(n)]
 
     def needs(name):
         base = name.split("[")[0]
         more = PREREQS.get(base, []) + (FULL_PREREQS.get(base, []) if tier == "full" else [])
         return [p for p in (["syntax"] + more if base != "syntax" else []) if p in by_name]
 
-    def adds(k, part):
-        """(python seconds, toolchain seconds) that `part` adds to shard k, with the prerequisites it brings; a shard
-        that already runs one saves it."""
-        total = {True: 0.0, False: 0.0}
-        for p in needs(part[0]):
-            if p not in present[k] and p in by_name:
-                total[python_only(p)] += cost.get(p, DEFAULT_SECONDS)
-        total[python_only(part[0])] += part[3]
-        return total[True], total[False]
-
-    def ends(k, add=(0.0, 0.0)):
-        p, t = pyload[k] + add[0], toolload[k] + add[1]
-        if not build:
-            return p + t
-        return (max(build, p) + t if t else p) + (max(min(build, WARM_BUILD), p) + t if t else p)
-
     # longest first, a step counted with the prerequisites it brings
-    for part in sorted(parts, key=lambda x: (-(x[3] + sum(cost.get(p, DEFAULT_SECONDS) for p in needs(x[0]) if p != "syntax")), x[4])):
-        pool = range(n) if not py else (range(py) if python_only(part[0]) else range(py, n))
-        running = [i for i in range(n) if part[0] in present[i]]
-        if running:
-            # a shard runs it already, for a step of its own that reads its results: that run is the step's, whichever
-            # kind of shard it is, and no shard runs it once more only to own it
-            k, a = min(running, key=lambda i: (ends(i), i)), (0.0, 0.0)
-        else:
-            k = min(pool, key=lambda i: (ends(i, adds(i, part)), i))
-            a = adds(k, part)
-        pyload[k] += a[0]
-        toolload[k] += a[1]
-        present[k] |= {part[0]} | set(needs(part[0]))
-        owned[k].append(part)
+    ranked = sorted(parts, key=lambda x: (-(x[3] + sum(pre[p] for p in needs(x[0]) if p != "syntax")), x[4]))
+
+    def deal(cap=None):
+        """The parts dealt out, longest first: (each shard's ends, its parts), or None when a part fits under no
+        shard's `cap`. Without a cap, each part goes to the shard where it ends soonest. With one, to the shard it
+        grows least among those where it ends within the cap, so that a shard that already runs its prerequisites,
+        or already waits for the toolchain, takes it before a shard that would run them again only for it."""
+        pyload, toolload = [0.0] * n, [0.0] * n     # each shard's seconds of steps that need no toolchain, and of the rest
+        present = [set() for _ in range(n)]         # the steps a shard runs, its own and their prerequisites
+        owned = [[] for _ in range(n)]
+
+        def adds(k, part):
+            """(python seconds, toolchain seconds) that `part` adds to shard k, with the prerequisites it brings; a
+            shard that already runs one saves it, and one that runs the part's step as a prerequisite counts only what
+            its own run adds (verifies)."""
+            total = {True: 0.0, False: 0.0}
+            for p in needs(part[0]):
+                if p not in present[k] and p in by_name:
+                    total[python_only(p)] += pre[p]
+            mine = part[3] - pre.get(part[0], part[3]) if part[0] in present[k] else part[3]
+            total[python_only(part[0])] += max(0.0, mine)
+            return total[True], total[False]
+
+        def ends(k, add=(0.0, 0.0)):
+            p, t = pyload[k] + add[0], toolload[k] + add[1]
+            return max(build, p) + t if t else p
+
+        for part in ranked:
+            pool = range(n) if not py else (range(py) if python_only(part[0]) else range(py, n))
+            running = [i for i in range(n) if part[0] in present[i]]
+            if running and not verifies(tier, part[0]):
+                # a shard runs it already, for a step of its own that reads its results: that run is the step's,
+                # whichever kind of shard it is, and no shard runs it once more only to own it
+                k, a = min(running, key=lambda i: (ends(i), i)), (0.0, 0.0)
+            else:
+                grows = {i: (ends(i, adds(i, part)), ends(i, adds(i, part)) - ends(i)) for i in sorted(set(pool) | set(running))}
+                if cap is None:
+                    k = min(grows, key=lambda i: (grows[i][0], i))
+                else:
+                    fits = [i for i in grows if grows[i][0] <= cap]
+                    if not fits:
+                        return None
+                    k = min(fits, key=lambda i: (grows[i][1], grows[i][0], i))
+                a = adds(k, part)
+            pyload[k] += a[0]
+            toolload[k] += a[1]
+            present[k] |= {part[0]} | set(needs(part[0]))
+            owned[k].append(part)
+        return [ends(k) for k in range(n)], owned
+
+    # the soonest end of the ways of dealing (fewer seconds in all, on a tie): every part where it ends soonest, or
+    # every part within a cap, for 201 caps from half to all of that way's longest shard. Within a cap the parts run
+    # their prerequisites and wait for the toolchain in fewer shards: at 1.1.0-rc.2's timings, 16 shards of the full
+    # tier end within 39.3 minutes on GitHub's runners and take 609 minutes in all this way, against 41.1 and 649 the
+    # soonest way, which runs the interpreter (1,065 s there) in 9 shards rather than 5. A larger cap does not always
+    # fit every part where a smaller one did, so each cap is tried rather than searched for.
+    soonest = deal()
+    high = max(soonest[0])
+    capped = [deal(high * (100 + i) / 200) for i in range(201)]
+    best = min([soonest] + [x for x in capped if x], key=lambda x: (max(x[0]), sum(x[0])))
+    owned = best[1]
     shards = []
     for k in range(n):
         own = {x[0] for x in owned[k]}
         rows = [(x[0], x[1], x[2], "own", x[4]) for x in owned[k]]
         for p in sorted({q for x in owned[k] for q in needs(x[0]) if q in by_name and q not in own}):
             name, cmd, minutes = by_name[p]
-            rows.append((name, cmd, minutes, "prerequisite", (order[name], 0)))
+            rows.append((name, prerequisite_command(tier, name, cmd), minutes, "prerequisite", (order[name], 0)))
         shards.append([r[:4] for r in sorted(rows, key=lambda r: r[4])])
     return shards
+
+
+def shard_seconds(tier, shard, timings, build=0, scale=1.0):
+    """A planned shard's seconds, cold: the toolchain arrives `build` seconds after it starts, and its steps that need
+    none run meanwhile (each step's or part's timing as its role runs it, times `scale`)."""
+    secs = {True: 0.0, False: 0.0}
+    for nm, _, _, role in shard:
+        secs[python_only(nm)] += step_seconds(timings, tier, nm, role) * scale
+    return max(build, secs[True]) + secs[False] if secs[False] else secs[True]
 
 
 def combine(paths, change_plan=None, unit_report=None):
@@ -522,9 +627,14 @@ def timings_from(paths):
     runs, got = {}, {}
     for x in paths:
         r = json.load(open(x, encoding="utf-8"))
+        tier = r.get("tier", "full")
         for st in r.get("steps", []):
             if st["status"] == "pass":
-                runs.setdefault((r.get("tier", "full"), st["step"]), []).append(st["seconds"])
+                step = st["step"]
+                # a prerequisite's run that left its own run's checks of the caches out (verifies) is timed on its own
+                if verifies(tier, step) and st.get("command") and not st["command"].startswith(FULL_ENV[step] + " "):
+                    step = PREREQUISITE_KEY.format(step)
+                runs.setdefault((tier, step), []).append(st["seconds"])
     for (tier, step), seconds in runs.items():
         base, steps = step.split("[")[0], got.setdefault(tier, {})
         steps[base] = steps.get(base, 0) + sum(seconds) / len(seconds)
@@ -548,7 +658,7 @@ RUN_TMP = None          # this run's own directory under build/tmp/ (main); each
 PLANNED = []            # the names of the steps this run runs (main)
 DELIVERED = False       # whether another job builds this run's toolchain (--toolchain; main): its steps do not build it again
 TOOLCHAIN_MINUTES = 30  # --toolchain's deadline
-WARM_BUILD = 15         # with --build-seconds: when the toolchain arrives in a warm run, CI's build all cached
+WARM_BUILD = 15         # with --build-seconds: when the toolchain would arrive with CI's build all cached (--plan-shards prints it)
 
 # X-1241: these checks exercise OS facilities, not portable language behaviour.
 # Keep the rows in reports even under --only: a platform omission is never a pass.
@@ -644,10 +754,23 @@ def run_tree(argv, cwd, env, capture_output, text, timeout, encoding=None, error
     return subprocess.CompletedProcess(argv, p.returncode, out, err)
 
 
+def server_skip(name, environ=None):
+    """Why a step that needs a server has none (the `postgres` step's PostgreSQL server: postgres_server.py), or None.
+    A skip is never a pass: the gate prints it first and last, and the release record refuses one on Linux x86-64."""
+    if name != "postgres":
+        return None
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import postgres_server
+    return postgres_server.availability(environ)
+
+
 def run_step(tree, name, cmd, minutes, cores=None):
     why = platform_skip(name)
     if why:
         return {"step": name, "command": cmd, "status": "skipped", "seconds": 0, "tail": [f"platform {sys.platform}: {why}"]}
+    why = server_skip(name)
+    if why:
+        return {"step": name, "command": cmd, "status": "skipped", "seconds": 0, "tail": [why]}
     need = NEEDS.get(name)
     if need and not os.path.exists(os.path.join(tree, need)):
         why = f"{need} is a maintainers' planning tool and is not in this checkout"
@@ -813,11 +936,8 @@ def main(argv):
     if a.plan_shards:
         timings = load_timings(a.tier)
         for i, shard in enumerate(plan_shards(a.tier, a.plan_shards, a.py_shards, a.build_seconds, selected), 1):
-            secs = {True: 0.0, False: 0.0}
-            for nm, _, _, _ in shard:
-                secs[python_only(nm)] += float(timings.get(nm.split("[")[0], DEFAULT_SECONDS)) * part_share(nm)
-            end = max(a.build_seconds, secs[True]) + secs[False] if secs[False] else secs[True]
-            warm = max(min(a.build_seconds, WARM_BUILD), secs[True]) + secs[False] if secs[False] else secs[True]
+            end = shard_seconds(a.tier, shard, timings, a.build_seconds)
+            warm = shard_seconds(a.tier, shard, timings, min(a.build_seconds, WARM_BUILD))
             print(f"shard {i}/{a.plan_shards} (about {end:.0f} s" + (f", {warm:.0f} s warm" if a.build_seconds else "") + "): "
                   + ", ".join(nm + (" (prerequisite)" if role != "own" else "") for nm, _, _, role in shard))
         return 0
@@ -852,6 +972,11 @@ def main(argv):
               f"a release needs the full tier", flush=True)
     else:
         print("gate: tier full: every step", flush=True)
+    # a step without its server is skipped, and says so before anything runs as well as at the end (X-1407)
+    for name, _, _ in steps:
+        why = server_skip(name)
+        if why:
+            print(f"gate: {name} will be skipped: {why}", flush=True)
     reduced, planned = [], []
     for name, cmd, minutes in steps:
         if a.shard:

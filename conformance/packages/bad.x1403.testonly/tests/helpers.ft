@@ -1,0 +1,4 @@
+// accept
+extend Int {
+  export pure func positive(self) Bool => self > 0
+}

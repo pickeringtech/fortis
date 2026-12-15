@@ -1,0 +1,28 @@
+// reject: E-REF-001 (at the marked lines)
+// covers: LANG-06-02
+// 3.5, 6.3, 6.10 (Appendix B; D-2570, D-3052): a map literal and a list literal build the same aggregates as
+// `Map.of` and `List.of`, so a record literal inside one fixes `{ n: Int }`, not the literal's exact value: once a
+// `set` or a `push` gives `{ n: 200 }`, a read of `n` is not proved at `Int<1..1>`. Each refusal is a program
+// origin/master accepted, which printed 200 through a binding typed `Int<1..1>`.
+func mapped() Int {
+  let mut m = ["a" as String: { n: 1 }]
+  m.set("b" as String, { n: 200 })
+  return match m.get("b") {
+    present(r) => {
+      let k: Int<1..1> = r.n                    // reject: E-REF-001 — an entry's n is an Int
+      give k
+    }
+    null => 0
+  }
+}
+
+func listed() Int {
+  let mut xs = [{ n: 1 }]
+  xs.push({ n: 200 })
+  let mut last = 0
+  for r in xs {
+    let k: Int<1..1> = r.n                      // reject: E-REF-001 — an element's n is an Int
+    last = k
+  }
+  return last
+}

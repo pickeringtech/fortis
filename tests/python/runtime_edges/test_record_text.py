@@ -75,7 +75,7 @@ class RecordJson(unittest.TestCase):
     VM and native code; tests/cases/runtime/record_json.json is shared with fortis-runtime's tests."""
 
 
-table_tests(RecordJson, "runtime/record_json.json", lambda t, r, e: t.assertEqual(json.dumps(r, sort_keys=True), e))
+table_tests(RecordJson, "runtime/record_json.json", lambda t, r, e: t.assertEqual(records.json_line(r), e))
 
 
 if __name__ == "__main__":

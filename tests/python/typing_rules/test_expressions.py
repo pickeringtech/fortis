@@ -27,7 +27,8 @@ def check(test, inp, expect):
         expr = FortisParser(lex(source)).parse('expr')
     if inp['op'] == 'narrow':
         yes, no, _ = ty.narrow(expr, env)
-        test.assertEqual([list(f.ints.get('x', (0, 9))) for f in [yes, no]], expect)
+        # the interval each branch proves with: v1.0's facts and the first cut's over them (X-1402)
+        test.assertEqual([list(f.fine_at('x') or (0, 9)) for f in [yes, no]], expect)
     elif inp['op'] == 'statement':
         ty.statement(expr, env)
         test.assertEqual(sorted({r['code'] for r in ty.records}), expect)

@@ -7,18 +7,34 @@
 //! is the reference; the host and its relay to the program's thread are fortis-runtime's `server` and `relay`.
 
 use fortis_mir::model::{Expr, HttpApp, HttpDomain, HttpSegment, Program};
-use fortis_runtime::dispatch::{Arg, Body, Domain, Handlers, Kind, Param, Place, Route, Scalar, Segment};
+use fortis_runtime::dispatch::{Arg, Body, Domain, Failed, Handlers, Kind, Param, Place, Route, Scalar, Segment};
 
 use crate::machine::{dynamic, Exit, Flow, Frame, Halt, Vm, R};
 use crate::sync::Rc;
 use crate::value::{shared, Obj, Value};
 
+/// The caller and the scopes of the library's `Authenticated` (X-1417).
+fn authenticated(v: &Value) -> Option<(Value, Vec<String>)> {
+    let Value::Obj(o) = v.deref() else { return None };
+    let o = o.borrow();
+    let caller = o.get("caller")?.clone();
+    let scopes = match o.get("scopes")?.deref() {
+        Value::List(l) => l.borrow().iter().map(|s| match s.deref() {
+            Value::Str(t) | Value::Scalar(t) => Some(t.to_string()),
+            _ => None,
+        }).collect::<Option<Vec<String>>>()?,
+        _ => return None,
+    };
+    Some((caller, scopes))
+}
+
 /// The dispatcher's routes for the head's route table.
-pub fn routes(app: &HttpApp) -> Vec<Route> {
+pub fn routes(prog: &fortis_mir::model::Program, app: &HttpApp) -> Vec<Route> {
     app.routes
         .iter()
         .map(|r| Route {
-            limits: fortis_runtime::request_limits::Limits { body_bytes: r.body_bytes, timeout_ns: r.timeout_ns, rate: r.rate.map(|(requests,per_ns)| fortis_runtime::request_limits::Rate { requests,per_ns }) }, page: r.page,
+            limits: fortis_runtime::request_limits::Limits { body_bytes: r.body_bytes, timeout_ns: r.timeout_ns, rate: r.rate.map(|(requests,per_ns)| fortis_runtime::request_limits::Rate { requests,per_ns }), file_bytes: r.file_bytes }, page: r.page,
+            upload: r.params.iter().any(|p| fortis_mir::web::upload_form(prog, &p.ty)),
             method: r.method.clone(),
             template: r.template.clone(),
             segments: r
@@ -49,7 +65,8 @@ pub fn routes(app: &HttpApp) -> Vec<Route> {
                 .map(|p| Param {
                     name: p.name.clone(),
                     place: match p.place.as_str() {
-                        "context" => Place::Context,
+                        // a `Queue[T]` the host mints, as it mints the request's context (Platform 5.5; X-1410)
+                        "context" | "queue" => Place::Context,
                         "who" => Place::Who,
                         "path" => Place::Path,
                         "query" => Place::Query,
@@ -71,6 +88,7 @@ pub fn routes(app: &HttpApp) -> Vec<Route> {
             responses: r.responses.clone(),
             failures: r.failures.clone(),
             auth: r.auth.is_some(),
+            scopes: r.scopes.clone(),
         })
         .collect()
 }
@@ -101,6 +119,23 @@ pub struct VmHandlers<'v, 'p> {
     clock: Option<Value>,
     /// each route's `auth:` rule, evaluated once
     rules: Vec<Option<Value>>,
+    /// the runner of the head's jobs (Platform 5.5; X-1410), by the id its `Queue` values name
+    pub jobs: Option<(i128, std::sync::Arc<fortis_runtime::jobs::Runner>)>,
+}
+
+/// A `Queue[T]` the host mints for a request or a run (Platform 5.5; X-1410): the runner's id and the job's index.
+pub fn queue_value(runner: i128, job: usize) -> Value {
+    Value::Obj(shared(Obj::new(Rc::from("Queue"), vec![(Rc::from("runner"), Value::Int(runner)), (Rc::from("job"), Value::Int(job as i128))])))
+}
+
+/// A run's `TaskContext` (Platform 5.5; LR 11.6): its ID, the job's name, the attempt, and a logger whose records carry
+/// `job` and `run`.
+pub fn task_context(run: &str, job: &str, attempt: u32) -> Value {
+    let log = Value::Obj(shared(Obj::new(Rc::from("Logger"), vec![(Rc::from("job"), Value::str(job)), (Rc::from("run"), Value::str(run))])));
+    Value::Obj(shared(Obj::new(
+        Rc::from("TaskContext"),
+        vec![(Rc::from("id"), Value::str(run)), (Rc::from("job"), Value::str(job)), (Rc::from("attempt"), Value::Int(attempt as i128)), (Rc::from("log"), log)],
+    )))
 }
 
 fn failure_code(v: &Value) -> String {
@@ -115,7 +150,7 @@ impl<'v, 'p> VmHandlers<'v, 'p> {
     /// given them.
     pub fn new(vm: &'v mut Vm<'p>, app: &'p HttpApp, state: Value, authenticator: Option<Value>, clock: Option<Value>) -> VmHandlers<'v, 'p> {
         let rules = vec![None; app.routes.len()];
-        VmHandlers { vm, app, state, authenticator, clock, rules }
+        VmHandlers { vm, app, state, authenticator, clock, rules, jobs: None }
     }
 
     /// The state and the authenticator, which the server owns while it serves, taken out once it has stopped so
@@ -125,7 +160,7 @@ impl<'v, 'p> VmHandlers<'v, 'p> {
     }
 
     fn constant(&mut self, e: &Expr) -> R<Value> {
-        let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: Default::default(), owned: Default::default(), ret_lent: true, live: vec![] };
+        let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: Default::default(), owned: Default::default(), ret_lent: true, live: vec![], held: Default::default() };
         self.vm.eval(&mut fr, e)
     }
 
@@ -183,6 +218,8 @@ impl<'v, 'p> VmHandlers<'v, 'p> {
     fn body(&mut self, route: usize, v: Value) -> R<Body> {
         let prog: &Program = self.vm.prog;
         if self.page(route) { return Ok(crate::web::body(&v, &self.app.name)); }
+        // a file answer (Platform 4.2, Downloads; X-1408)
+        if self.vm.prog.function(&self.app.routes[route].function).is_some_and(|f| fortis_mir::web::download(prog, &f.ret)) { return Ok(crate::web::download(&v)); }
         let v = v.deref();
         if !self.app.routes[route].responses.is_empty() {
             if let Value::Enum(e) = &v {
@@ -236,9 +273,16 @@ impl Handlers for VmHandlers<'_, '_> {
         self.vm.prog.function(&self.app.routes[route].function).is_some_and(|f| fortis_types::types::base_name(&f.ret).is_some_and(|n| matches!(n, "Page" | "Html") && self.vm.prog.type_def(n).is_some_and(|t| t.module == "fortis.web.ssr")))
     }
 
-    /// `authenticator.authenticate(Credentials(headers: ...), now)` (R19; X-929): the caller, or the code of the failure
-    /// it refused the request with. A handler's stop in it refuses the request as `runtime.defect`.
+    /// The caller `authenticate_scoped` finds (R19; X-929, X-1417).
     fn authenticate(&mut self, credentials: &[(String, String)]) -> Result<Value, String> {
+        self.authenticate_scoped(credentials).map(|(who, _)| who)
+    }
+
+    /// `authenticator.authenticateScoped(Credentials(headers: ...), now)` (R19; X-929, X-1417), the library's host
+    /// authentication step: the caller and the scopes its credential holds, or the code of the failure it refused the
+    /// request with; a session's caller holds no scopes. A handler's stop in it refuses the request as
+    /// `runtime.defect`.
+    fn authenticate_scoped(&mut self, credentials: &[(String, String)]) -> Result<(Value, Vec<String>), String> {
         #[cfg(feature = "data")]
         if self.session_config().is_some() {
             let json = fortis_runtime::sessions::caller().ok_or_else(|| "auth.missing".to_string())?;
@@ -255,11 +299,11 @@ impl Handlers for VmHandlers<'_, '_> {
             }
             let ty = ty.ok_or_else(|| "auth.missing".to_string())?;
             return match self.vm.decode_json_text(&ty, &json, false) {
-                Ok(v) if !v.is_failure() => Ok(v), _ => Err("auth.malformed".into()),
+                Ok(v) if !v.is_failure() => Ok((v, Vec::new())), _ => Err("auth.malformed".into()),
             };
         }
         let Some(authenticator) = self.authenticator.clone() else { return Err("auth.missing".into()) };
-        let Some(f) = self.method_of(&authenticator, "authenticate") else { return Err("auth.missing".into()) };
+        let Some(f) = self.method_of(&authenticator, "authenticateScoped") else { return Err("auth.missing".into()) };
         let now = self.now().map_err(|e| self.halted(e))?;
         let mut headers = crate::value::OrderedMap::default();
         for (k, v) in credentials {
@@ -268,9 +312,14 @@ impl Handlers for VmHandlers<'_, '_> {
         let request = Value::Obj(shared(Obj::new(Rc::from("Credentials"), vec![(Rc::from("headers"), Value::Map(shared(headers)))])));
         match self.invoke_on(&f, Some(authenticator), vec![("request".into(), request), ("now".into(), now)]) {
             Ok(v) if v.is_failure() => Err(failure_code(&v)),
-            Ok(v) => Ok(v),
+            Ok(v) => authenticated(&v).ok_or_else(|| "runtime.defect".to_string()),
             Err(e) => Err(self.halted(e)),
         }
+    }
+
+    fn decode_upload(&mut self, route: usize, param: usize, body: &fortis_runtime::multipart::FormBody) -> Result<Value, fortis_runtime::json::Invalid> {
+        let ty = &self.app.routes[route].params[param].ty;
+        crate::web::decode_upload(self.vm.prog, ty, body).map_err(|_| fortis_runtime::json::Invalid { code: "codec.invalid", detail: "form schema".into() })
     }
 
     fn decode(&mut self, route: usize, param: usize, json: &str, lenient: bool) -> Result<Value, fortis_runtime::json::Invalid> {
@@ -298,12 +347,16 @@ impl Handlers for VmHandlers<'_, '_> {
         matches!(self.vm.call(fi, vec![("self".into(), rule), ("who".into(), who.clone())], &[]), Ok(Value::Bool(true)))
     }
 
-    fn call(&mut self, route: usize, args: Vec<Arg<Value, Value>>, request_id: &str, template: &str) -> Result<Body, String> {
+    fn call(&mut self, route: usize, args: Vec<Arg<Value, Value>>, request_id: &str, template: &str) -> Result<Body, Failed> {
         let app = self.app;
         let r = &app.routes[route];
         let mut named = Vec::with_capacity(args.len());
         for (p, a) in r.params.iter().zip(args) {
             let v = match a {
+                Arg::Context if p.place == "queue" => match (&self.jobs, p.job) {
+                    (Some((id, _)), Some(job)) => queue_value(*id, job),
+                    _ => return Err("runtime.defect".into()),
+                },
                 Arg::Context => {
                     let ctx = request_context(request_id, template);
                     let logger = matches!(fortis_types::types::strip(&p.ty), fortis_types::types::Type::Named(n) if n.name == "Logger");
@@ -323,7 +376,22 @@ impl Handlers for VmHandlers<'_, '_> {
             named.push((p.name.clone(), v));
         }
         let mark = self.vm.held_guards.len();
-        let result = self.invoke(&r.function, r.on_state, named).and_then(|v| {
+        // each coerced parameter's coercion, in parameter order, before the handler's hooks and body, which then take
+        // the coerced values; its failure is the binding's, never the handler's (LR 8.5; Platform 4.1)
+        for (i, p) in r.params.iter().enumerate() {
+            let Some(c) = &p.coercion else { continue };
+            let v = std::mem::replace(&mut named[i].1, Value::Void);
+            match self.invoke(&c.function, false, vec![(p.name.clone(), v)]) {
+                Ok(v) if v.is_failure() => return Err(Failed::coerced(&p.name, failure_code(&v))),
+                Ok(v) => named[i].1 = v,
+                Err(Exit::Halt(Halt::Cancel)) => return Err("http.timeout".into()),
+                Err(e) => {
+                    self.vm.poison_guards(mark);
+                    return Err(self.halted(e).into());
+                }
+            }
+        }
+        let result = self.invoke(&r.entry(), r.on_state, named).and_then(|v| {
             if !matches!(v, Value::Future(_)) { return Ok(v); }
             let previous = self.vm.sched.take();
             let task = std::mem::replace(&mut self.vm.task, 0);
@@ -354,13 +422,74 @@ impl Handlers for VmHandlers<'_, '_> {
                     self.vm.emit_report(&v, "report");
                     let status = r.responses.iter().find(|(n, _)| n == variant).map_or(500, |(_, s)| *s);
                     Ok(fortis_runtime::dispatch::fallback_body(variant, status, &failure_code(&v), request_id))
-                } else { Err(failure_code(&v)) }
+                } else { Err(failure_code(&v).into()) }
             }
-            Ok(v) => self.body(route, v).map_err(|e| self.halted(e)),
+            Ok(v) => self.body(route, v).map_err(|e| self.halted(e).into()),
             Err(e) => {
                 // the stopped task never drops its guards (X-952)
                 self.vm.poison_guards(mark);
-                Err(self.halted(e))
+                Err(self.halted(e).into())
+            }
+        }
+    }
+
+    fn run_job(&mut self, job: usize, run: &fortis_runtime::jobs::Run) -> (Option<String>, bool) {
+        let app = self.app;
+        let j = &app.jobs[job];
+        let mut named = Vec::with_capacity(j.params.len());
+        for p in &j.params {
+            let v = match p.place.as_str() {
+                "payload" => match self.vm.decode_param(&p.ty, run.payload.as_deref().unwrap_or("null"), false) {
+                    Ok(Ok(v)) => v,
+                    _ => {
+                        fortis_runtime::output::line(fortis_runtime::output::Stream::Stderr, &format!("jobs: the payload of {} did not decode", j.name));
+                        return (Some(fortis_runtime::jobs::DEFECT.into()), true);
+                    }
+                },
+                "task" => task_context(&run.id, &j.name, run.attempt),
+                _ => match (&self.jobs, p.job) {
+                    (Some((id, _)), Some(k)) => queue_value(*id, k),
+                    _ => return (Some(fortis_runtime::jobs::DEFECT.into()), true),
+                },
+            };
+            named.push((p.name.clone(), v));
+        }
+        let mark = self.vm.held_guards.len();
+        let result = self.invoke(&j.function, j.on_state, named).and_then(|v| {
+            if !matches!(v, Value::Future(_)) { return Ok(v); }
+            // an async run's future is its task on the cooperative executor, as an async handler's is (X-1117)
+            let previous = self.vm.sched.take();
+            let task = std::mem::replace(&mut self.vm.task, 0);
+            let scheduler = self.vm.sched();
+            {
+                let mut st = scheduler.lock();
+                st.request_clock = Some(fortis_runtime::request_limits::TaskClock::new(fortis_runtime::request_limits::deadline()));
+                st.tasks[0].name = "job".into();
+            }
+            let mut result = self.vm.await_value(v);
+            if matches!(result, Ok(_) | Err(Exit::Halt(Halt::Cancel))) {
+                if let Err(e) = self.vm.drain_detached_tasks(false) {
+                    result = Err(e);
+                }
+            }
+            scheduler.shutdown();
+            self.vm.sched = previous;
+            self.vm.task = task;
+            result
+        });
+        match result {
+            Err(Exit::Halt(Halt::Cancel)) => (Some(fortis_runtime::jobs::TIMEOUT.into()), false),
+            Ok(v) if v.is_failure() => (Some(failure_code(&v)), false),
+            Ok(_) => (None, false),
+            Err(e) => {
+                self.vm.poison_guards(mark);
+                let why = match e {
+                    Exit::Halt(Halt::Defect(k)) => format!("defect: {k}"),
+                    Exit::Halt(Halt::Dynamic(m)) => format!("dynamic: {m}"),
+                    other => format!("{other:?}"),
+                };
+                fortis_runtime::output::line(fortis_runtime::output::Stream::Stderr, &format!("jobs: a run of {} stopped ({why})", j.name));
+                (Some(fortis_runtime::jobs::DEFECT.into()), true)
             }
         }
     }
@@ -396,11 +525,15 @@ fn clock_ns() -> i128 {
 pub fn logger_record(vm: &mut Vm, name: &str, vals: Vec<(String, Value)>) -> R<Value> {
     let level = name.rsplit('.').next().unwrap_or("info").to_string();
     let mut vals = vals.into_iter().map(|(k, v)| (k, v.deref()));
-    let (request, route) = match vals.next() {
+    // a request's logger names its ID and route; a run's (Platform 5.5) its job and run ID
+    let (request, route, job) = match vals.next() {
         Some((_, Value::Obj(o))) => {
             let o = o.borrow();
-            let field = |k: &str| o.fields.iter().find(|(f, _)| &**f == k).map(|(_, v)| crate::value::display(v)).unwrap_or_default();
-            (field("request"), field("route"))
+            let field = |k: &str| o.fields.iter().find(|(f, _)| &**f == k).map(|(_, v)| crate::value::display(v));
+            match field("job") {
+                Some(job) => (field("run").unwrap_or_default(), String::new(), Some(job)),
+                None => (field("request").unwrap_or_default(), field("route").unwrap_or_default(), None),
+            }
         }
         _ => return dynamic("a Logger call without its logger"),
     };
@@ -412,7 +545,10 @@ pub fn logger_record(vm: &mut Vm, name: &str, vals: Vec<(String, Value)>) -> R<V
     }
     let function = vm.stack.last().map(|n| n.split('#').next().unwrap_or("").to_string()).unwrap_or_else(|| "main".into());
     let refs: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let (json, text) = fortis_runtime::records::request_log(&level, &message, &function, &refs, &request, &route);
+    let (json, text) = match &job {
+        Some(job) => fortis_runtime::records::job_log(&level, &message, &function, &refs, job, Some(&request)),
+        None => fortis_runtime::records::request_log(&level, &message, &function, &refs, &request, &route),
+    };
     fortis_runtime::records::write(&json, &text);
     Ok(Value::Void)
 }
@@ -446,6 +582,10 @@ mod host {
 
     pub fn stop(_vm: &mut Vm, _id: i128) {}
 
+    pub fn jobs_intrinsic(_vm: &mut Vm, name: &str, _a: &[Value]) -> R<Value> {
+        intrinsic_refused(name)
+    }
+
     /// Without a host there is no turn to give.
     pub struct Outside;
 
@@ -472,10 +612,94 @@ mod host {
         out: Vec<String>,
     }
 
+    /// A started server's jobs (Platform 5.5; X-1410): its runner, and the program's way to ask the evaluator to run
+    /// them (`runJobs()`, `advance(by:)`).
+    type StartedJobs = Option<(Arc<fortis_runtime::jobs::Runner>, Arc<relay::Remote>)>;
+
     /// The servers `start` started, by the id their `RunningServer` value holds: destroying the value stops one.
-    fn running() -> &'static Mutex<HashMap<i128, (Running, std::thread::JoinHandle<Drained>)>> {
-        static R: OnceLock<Mutex<HashMap<i128, (Running, std::thread::JoinHandle<Drained>)>>> = OnceLock::new();
+    #[allow(clippy::type_complexity)]
+    fn running() -> &'static Mutex<HashMap<i128, (Running, std::thread::JoinHandle<Drained>, StartedJobs)>> {
+        static R: OnceLock<Mutex<HashMap<i128, (Running, std::thread::JoinHandle<Drained>, StartedJobs)>>> = OnceLock::new();
         R.get_or_init(Default::default)
+    }
+
+    /// The runners of the servers alive, by the id their `Queue` values name (X-1410).
+    pub fn runners() -> &'static Mutex<HashMap<i128, Arc<fortis_runtime::jobs::Runner>>> {
+        static R: OnceLock<Mutex<HashMap<i128, Arc<fortis_runtime::jobs::Runner>>>> = OnceLock::new();
+        R.get_or_init(Default::default)
+    }
+
+    /// The jobs of the application's head as the runner takes them.
+    fn job_specs(app: &HttpApp) -> Vec<fortis_runtime::jobs::Spec> {
+        app.jobs
+            .iter()
+            .map(|j| fortis_runtime::jobs::Spec {
+                name: j.name.clone(),
+                schedule: j.kind == "schedule",
+                attempts: j.attempts.max(1),
+                backoff_ns: j.backoff_ns as i128,
+                max_backoff_ns: j.max_backoff_ns as i128,
+                timeout_ns: j.timeout_ns.map(|t| t as i128),
+                concurrency: j.concurrency.max(1) as usize,
+                queue: j.queue as usize,
+                every_ns: j.every_ns.map(|e| e as i128),
+                cron: j.cron.clone(),
+            })
+            .collect()
+    }
+
+    /// `queue.enqueue(payload)` (X-1410): the payload's canonical wire text into its job's queue at once; fails
+    /// `job.full` or `job.stopping`.
+    pub fn enqueue(vm: &mut Vm, queue: &Value, payload: &Value) -> R<Value> {
+        let field = |k: &str| match queue.deref() {
+            Value::Obj(o) => o.borrow().fields.iter().find(|(f, _)| &**f == k).map(|(_, v)| v.clone()),
+            _ => None,
+        };
+        let (Some(Value::Int(id)), Some(Value::Int(job))) = (field("runner"), field("job")) else { return dynamic("Queue.enqueue of a queue the host did not mint") };
+        // the payload's JSON wire text (Platform 4.5), which the run decodes by its job's payload type
+        let text = crate::codec::to_json(vm.prog, &payload.deref())?;
+        let runner = runners().lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned();
+        Ok(match runner.map(|r| r.enqueue(job as usize, Some(text), fortis_runtime::tracing::capture())) {
+            Some(Ok(())) => Value::Void,
+            Some(Err(code)) => failure(code, vec![]),
+            None => failure(fortis_runtime::jobs::STOPPING, vec![]),
+        })
+    }
+
+    /// `server.runJobs()` (`by` None) and `server.advance(by:)` (X-1410): the evaluator of the started server runs what
+    /// is due, while the program gives up its turn; what ran, as the kit's `JobRun` values.
+    pub fn drive(vm: &mut Vm, server: &Value, by: Option<i128>) -> R<Value> {
+        let id = match server.deref() {
+            Value::Obj(o) => o.borrow().fields.iter().find(|(k, _)| &**k == "server").map(|(_, v)| v.clone()),
+            _ => None,
+        };
+        let Some(Value::Int(id)) = id else { return dynamic("runJobs of a non-server") };
+        let jobs = running().lock().unwrap_or_else(|e| e.into_inner()).get(&id).and_then(|(_, _, j)| j.clone());
+        let Some((runner, remote)) = jobs else { return Ok(Value::list(vec![])) };
+        let ran = {
+            let _outside = outside(vm);
+            remote.drive(runner, by)
+        };
+        match ran {
+            Ok(reports) => Ok(Value::list(reports.iter().map(|r| job_run(vm.prog, r)).collect())),
+            Err(code) => Ok(failure(code, vec![])),
+        }
+    }
+
+    /// A run's step as the kit's `JobRun`: the job's name, the attempt, its `JobOutcome` and the failure's code.
+    fn job_run(prog: &Program, r: &fortis_runtime::jobs::Report) -> Value {
+        let named = |n: &str| prog.types.iter().find(|t| t.name == n || t.name.rsplit("::").next() == Some(n)).map_or(Rc::from(n), |t| Rc::from(t.name.as_str()));
+        let variant = match r.outcome {
+            "succeeded" => "Succeeded",
+            "retrying" => "Retrying",
+            "failed" => "Failed",
+            _ => "Skipped",
+        };
+        let outcome = Value::Enum(Rc::new(crate::value::EnumVal { ty: named("JobOutcome"), variant: Rc::from(variant), fields: vec![] }));
+        Value::Obj(shared(Obj::new(
+            named("JobRun"),
+            vec![(Rc::from("job"), Value::str(&r.name)), (Rc::from("attempt"), Value::Int(r.attempt as i128)), (Rc::from("outcome"), outcome), (Rc::from("code"), r.code.as_deref().map_or(Value::Null, Value::str))],
+        )))
     }
 
     /// One evaluation at a time (Platform 2.3, LR 12.7; D-1153), as the interpreter's baton and native code's pump
@@ -681,7 +905,9 @@ mod host {
 
     pub fn stop(vm: &mut Vm, id: i128) {
         let entry = running().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-        if let Some((r, evaluator)) = entry {
+        if let Some((r, evaluator, jobs)) = entry {
+            // the program's way to the evaluator goes, so its questions end once the server has stopped (X-1410)
+            drop(jobs);
             let outside_while_it_stops = outside(vm);
             if let Ok(Stopped::Deadline(unfinished)) = r.stop() {
                 // the deadline passed with a request still running: no join and no turn taken back, since the handler
@@ -708,12 +934,30 @@ mod host {
         }
     }
 
+    pub fn jobs_intrinsic(vm: &mut Vm, name: &str, a: &[Value]) -> R<Value> {
+        let arg = |i: usize| a.get(i).cloned().unwrap_or(Value::Void);
+        match name {
+            "Queue.enqueue" => enqueue(vm, &arg(0), &arg(1)),
+            "RunningServer.runJobs" => drive(vm, &arg(0), None),
+            _ => match arg(1).deref() {
+                Value::Dur(ns) => drive(vm, &arg(0), Some(ns as i128)),
+                _ => dynamic("advance without a duration"),
+            },
+        }
+    }
+
     pub fn intrinsic(vm: &mut Vm, name: &str, a: &[Value]) -> R<Value> {
         if a.len() != 10 {
             return dynamic(format!("`{name}` takes the host's ten arguments"));
         }
         let prog: &Program = vm.prog;
-        let Some(app) = prog.http.as_ref() else { return dynamic("the program has no application head to serve") };
+        // the application whose `run` or `start` makes the call (D-2401)
+        let caller = vm.serving_from.take().map(|f| prog.functions[f].name.as_str()).unwrap_or("");
+        let held = match a[5].deref() {
+            Value::Obj(o) => Some(o.borrow().ty.to_string()),
+            _ => None,
+        };
+        let Some((which, app)) = prog.application_for(caller, held.as_deref()) else { return dynamic("the program has no application head to serve") };
         let port = a[2].as_int().unwrap_or(0);
         let deadline = match a[6].deref() {
             Value::Dur(ns) => Duration::from_nanos(ns.max(0) as u64),
@@ -738,10 +982,20 @@ mod host {
         settings.tls = given(&a[3]).and_then(|t| tls_id(&t)).and_then(fortis_runtime::tls::kept_config);
         let secure = settings.tls.is_some();
         settings.authenticator = authenticator.is_some();
+        // the files of the head's `files:` (Platform 4.2; X-1366), which the command read before the program started
+        if let Some(f) = &app.files {
+            let Some(read) = &f.local.read else { return dynamic(format!("`{name}`: the folder of `files:` was not read before the program started")) };
+            let file = |(path, digest, start, length): &(String, String, usize, usize)| fortis_runtime::files::File { path: path.clone(), digest: digest.clone(), start: *start, length: *length };
+            match fortis_runtime::files::Table::new(read.files.iter().map(file), fortis_runtime::files::Content::Shared(read.content.clone())) {
+                Ok(table) => settings.files = Some(Arc::new(table)),
+                Err(why) => return dynamic(format!("`{name}`: {why}")),
+            }
+        }
         let field = |v: &Value, name: &str| match v.deref() { Value::Obj(o) => o.borrow().fields.iter().find(|(k,_)| &**k == name).map(|(_,v)| v.deref()), _ => None };
         let duration = |v: Option<Value>| match v.and_then(|v| given(&v)) { Some(Value::Dur(n)) => Some(n.max(0) as u64), _ => None };
         if let Some(limits) = given(&a[7]) {
             settings.request_limits.body_bytes = field(&limits,"bodyBytes").and_then(|v| v.as_int()).map(|n| n as usize);
+            settings.request_limits.file_bytes = field(&limits,"fileBytes").and_then(|v| given(&v)).and_then(|v| v.as_int()).map(|n| n as usize);
             settings.request_limits.timeout_ns = duration(field(&limits,"timeout"));
             if let Some(r) = field(&limits,"rate").and_then(|v| given(&v)) {
                 settings.request_limits.rate = Some(fortis_runtime::request_limits::Rate { requests: field(&r,"requests").and_then(|v| v.as_int()).unwrap_or(1) as u32, per_ns: duration(field(&r,"per")).unwrap_or(1) });
@@ -753,9 +1007,34 @@ mod host {
         if let Err(code) = fortis_runtime::tracing::configure(&app.name) { return Ok(failure(code, vec![])); }
 
         let metrics: fortis_runtime::server::Metrics = Arc::new(fortis_runtime::metrics::registry());
+        // the head's jobs (Platform 5.5; X-1410): a started server's wait for its test, in job time from the clock's
+        // `now()`; a served one's run on the host's own workers, on the clock's time
+        let jobs = if app.jobs.is_empty() {
+            None
+        } else {
+            let now = match clock.clone().map(|c| crate::intrinsics::call(vm, "Clock.now", vec![c])) {
+                Some(Ok(Value::Time(ns))) => ns as i128,
+                _ => fortis_runtime::jobs::wall_ns(),
+            };
+            let runner = Arc::new(fortis_runtime::jobs::Runner::new(job_specs(app), now, name == "start", fortis_runtime::jobs::fresh_ids()).with_gauges(fortis_runtime::jobs::gauges_into(metrics.clone())));
+            static NEXT_RUNNER: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
+            let id = NEXT_RUNNER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as i128;
+            runners().lock().unwrap_or_else(|e| e.into_inner()).insert(id, runner.clone());
+            settings.jobs = Some(runner.clone());
+            Some((id, runner))
+        };
         if name == "serve" {
+            // while it serves, a handler's failure record is written when it is reported, as `start`'s evaluator writes
+            // it (D-1860)
+            let streaming = vm.stream_failures;
+            vm.stream_failures = streaming || (matches!(vm.host, crate::Host::Kept) && crate::streamed::enabled());
             let mut h = VmHandlers::new(vm, app, state, authenticator, clock);
-            let served = relay::serve_here(&mut h, routes(app), metrics, settings, relay::stderr_recorder());
+            h.jobs = jobs.clone();
+            let served = relay::serve_here(&mut h, routes(prog, app), metrics, settings, relay::stderr_recorder());
+            h.vm.stream_failures = streaming;
+            if let Some((id, _)) = &jobs {
+                runners().lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+            }
             let owned = h.take_owned();
             drop(h);
             return Ok(match served {
@@ -776,13 +1055,18 @@ mod host {
         // `start` (R13): a started server, on the address above; its handlers run on an evaluator thread of their own
         // with a VM over the same program, so the test's code goes on while the server answers
         settings.signals = false;
-        let (server, calls) = match relay::start_relay(routes(app), metrics, settings, relay::stderr_recorder()) {
+        let (server, calls, remote) = match relay::start_relay_with(routes(prog, app), metrics, settings, relay::stderr_recorder()) {
             Ok(x) => x,
             Err(_) => {
                 fortis_runtime::tracing::flush(Duration::ZERO);
+                if let Some((id, _)) = &jobs {
+                    runners().lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+                }
                 return Ok(failure(PORT_UNAVAILABLE, vec![("port", Value::Int(port))]));
             }
         };
+        let started_jobs: StartedJobs = jobs.as_ref().map(|(_, r)| (r.clone(), Arc::new(remote)));
+        let evaluator_jobs = jobs.clone();
         let program = Arc::new(prog.clone());
         let file = vm.file.clone();
         let decl_files = vm.decl_files.clone();
@@ -802,9 +1086,13 @@ mod host {
         let evaluator = std::thread::Builder::new().name("fortis-vm-host".into()).stack_size(crate::stack_for(&program).max(crate::RUN_STACK)).spawn(move || {
             let mut evm = Vm::new(&program, &file);
             evm.decl_files = decl_files;
+            // a handler's failure record is written when it is reported, also under the harness's kept host, which
+            // writes the rest when the program ends: a service's operator sees it while the service runs (D-1860)
+            evm.stream_failures = matches!(host, crate::Host::Kept) && crate::streamed::enabled();
             evm.host = host;
-            let app = program.http.as_ref().expect("the route table");
+            let app = program.applications().nth(which).expect("the route table");
             let mut h = VmHandlers::new(&mut evm, app, state, authenticator, clock);
+            h.jobs = evaluator_jobs.clone();
             let mut callers = relay::Callers::default();
             while let Ok(c) = calls.recv() {
                 let _question = Question::begin(&turn);
@@ -821,6 +1109,9 @@ mod host {
                 }
             }
             turns().lock().unwrap_or_else(|e| e.into_inner()).remove(&(Arc::as_ptr(&program) as usize));
+            if let Some((id, _)) = &evaluator_jobs {
+                runners().lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+            }
             evm.flush_failures();
             Drained { reports: std::mem::take(&mut evm.reports), failure_lines: std::mem::take(&mut evm.failure_lines), out: std::mem::take(&mut evm.out) }
         });
@@ -831,7 +1122,7 @@ mod host {
         static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as i128;
         let bound = server.port() as i128;
-        running().lock().unwrap_or_else(|e| e.into_inner()).insert(id, (server, evaluator));
+        running().lock().unwrap_or_else(|e| e.into_inner()).insert(id, (server, evaluator, started_jobs));
         Ok(Value::Obj(shared(Obj::new(Rc::from("RunningServer"), vec![(Rc::from("server"), Value::Int(id)), (Rc::from("port"), Value::Int(bound)), (Rc::from("tls"), Value::Bool(secure)), (Rc::from("hosts"), hosts)]))))
     }
 }
@@ -856,3 +1147,8 @@ pub fn stop_running(vm: &mut Vm, o: &Obj) {
 
 /// The VM's turn given up while it waits on a client request (D-1153).
 pub use host::outside;
+
+/// `Queue.enqueue`, `RunningServer.runJobs` and `RunningServer.advance` (Platform 5.5; X-1410).
+pub fn jobs_intrinsic(vm: &mut Vm, name: &str, a: &[Value]) -> R<Value> {
+    host::jobs_intrinsic(vm, name, a)
+}

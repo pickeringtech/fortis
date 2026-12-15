@@ -10,6 +10,7 @@ import tree
 from tree import name, children, tokens, find
 from lexer import Token
 from interpreter.values import Failure
+from interpreter.records import json_line
 from interpreter.records import shown_path
 
 RULES = json.loads((Path(__file__).resolve().parents[1] / 'reference/coverage.json').read_text(encoding='utf-8'))
@@ -24,12 +25,15 @@ class Report:
         self.modules = {}
         self.trial_keys = set()
 
-    def module(self, module, file, source_file=None):
-        return self.modules.setdefault(module, dict(file=file, source_file=source_file or file, lines={}, branches={}, failures={}))
+    def module(self, module, file, source_file=None, place=None):
+        m = self.modules.setdefault(module, dict(file=file, source_file=source_file or file, lines={}, branches={}, failures={}, place=None))
+        if place is not None and place[0]:
+            m['place'] = place       # (origins, source_lines) of an elaborated module (D-3016)
+        return m
 
     def merge(self, other):
         for key, value in other.modules.items():
-            dest = self.module(key, value['file'], value['source_file'])
+            dest = self.module(key, value['file'], value['source_file'], value.get('place'))
             for category in ('lines', 'branches', 'failures'):
                 for site, hit in value[category].items():
                     dest[category][site] = dest[category].get(site, False) or hit
@@ -40,13 +44,17 @@ class Report:
     def records(self):
         out = []
         total = {k: dict(hit=0, total=0) for k in ('lines', 'branches', 'failures')}
+        from elaboration import coverage_lines
         for key, m in sorted(self.modules.items()):
+            # an elaborated module's sites at the source's lines, without the code a kit generated (D-3016)
+            place = m.get('place') or (None, 0)
+            sites = dict(lines=coverage_lines(m['lines'], *place), branches=coverage_lines(m['branches'], *place), failures=m['failures'])
             r = dict(kind='coverage', module=key, file=m['file'], rule='PROG-TST-01',
-                     line_hits=[dict(line=k, hit=v) for k, v in sorted(m['lines'].items())],
-                     branch_hits=[dict(line=k[0], column=k[1], kind=k[2], outcome=k[3], hit=v) for k,v in sorted(m['branches'].items())],
+                     line_hits=[dict(line=k, hit=v) for k, v in sorted(sites['lines'].items())],
+                     branch_hits=[dict(line=k[0], column=k[1], kind=k[2], outcome=k[3], hit=v) for k,v in sorted(sites['branches'].items())],
                      failure_hits=[dict(function=k[0], failure=k[1], hit=v) for k,v in sorted(m['failures'].items())])
             for category in total:
-                r[category] = dict(hit=sum(m[category].values()), total=len(m[category]))
+                r[category] = dict(hit=sum(sites[category].values()), total=len(sites[category]))
                 for k in ('hit', 'total'): total[category][k] += r[category][k]
             out.append(r)
         out.append(dict(kind='coverage', module='total', file='', rule='PROG-TST-01', line_hits=[], branch_hits=[], failure_hits=[], **total))
@@ -81,7 +89,7 @@ def render(r):
 def finish(report, options, as_json):
     records = report.records()
     for r in records:
-        print(json.dumps(r, sort_keys=True) if as_json else render(r))
+        print(json_line(r) if as_json else render(r))
     if options.coverage_out:
         Path(options.coverage_out).write_text(report.lcov(), encoding='utf-8', newline='')
     total = records[-1]['lines']
@@ -98,8 +106,8 @@ def attach(it):
     def add_event(table, node, action):
         table.setdefault(id(node), []).append(action)
 
-    def index(module, file, root, scope, source_file=None):
-        m = report.module(module, file, source_file)
+    def index(module, file, root, scope, source_file=None, place=None):
+        m = report.module(module, file, source_file, place)
         def branch(node, kind, outcomes, event, test):
             ts = tokens(node) if not isinstance(node, Token) else [node]
             pos = ts[0]
@@ -179,9 +187,9 @@ def attach(it):
             package_dir = getattr(lm.package, 'directory', getattr(lm.package, 'dir', None))
             if package_dir and Path(lm.file).relative_to(package_dir).parts[0] == 'tests': continue
             label = key if lm.package is not None else Path(it.file).stem
-            index(label, shown_path(lm.file, package_dir), lm.tree, lm.scope, str(Path(lm.file).resolve()))
+            index(label, shown_path(lm.file, package_dir), lm.tree, lm.scope, str(Path(lm.file).resolve()), (getattr(lm, 'origins', None), getattr(lm, 'source_lines', 0)))
     else:
-        index(Path(it.file).stem, it.file, it.module, {}, getattr(it,'coverage_source_path',None))
+        index(Path(it.file).stem, it.file, it.module, {}, getattr(it,'coverage_source_path',None), (it.module_origins.get(it.module_key), getattr(it, 'module_source_lines', 0)))
 
     def reach(node):
         entry = line_nodes.get(id(node))

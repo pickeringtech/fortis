@@ -1,0 +1,14 @@
+// accept
+enum Door derive Hashable, Equatable {
+  Closed
+  Open
+}
+
+const scales: Map[String, Int] = ["GBP": 2, "JPY": 0]
+
+func doors(stock: Map[String, Int]) Map[Door, Int] {
+  let nested: Map[Int, Map[String, Int]] = [1: ["a": 1], 2: [:]]
+  return [Closed: stock.count(), Open: nested.count()]
+}
+
+func places(code: String) Int => scales.get(code) ?? 0

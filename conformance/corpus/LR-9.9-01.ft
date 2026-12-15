@@ -1,0 +1,4 @@
+// illustrative
+extend Type {
+  [export] [Contract …] [pure] [noalloc] [async] [try] [recovers] func name([editable | owned] self, params) Ret { … }
+}

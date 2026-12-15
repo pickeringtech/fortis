@@ -2,8 +2,8 @@
 tests/cases/http/client.json and the scripted server (scripted_server.py). fortis-runtime's client.rs runs the same
 table (compiler/crates/fortis-runtime/tests/client.rs), so the two send the same bytes and read every response alike.
 
-A row's input is one call: `client` gives its settings (`timeoutMs`, `maxBody`, `maxRedirects`, `trust` for the test
-authority, `trustText` for other PEM text, `loopback` for a test's `Network`, `base` for a running server's client on
+A row's input is one call: `client` gives its settings (`timeoutMs`, `maxBody`, `maxRedirects`, `idleTimeoutMs` and
+`maxConnections` (X-1420), `trust` for the test authority, `trustText` for other PEM text, `loopback` for a test's `Network`, `base` for a running server's client on
 the plain listener, `hosts` for the lists `allowHosts` narrowed its `Network` to, one after another), then `method`, `target`, `headers` (name and value pairs) and `body`. In `target`, `{http}`,
 `{https}`, `{wrongName}` and `{untrusted}` are the scripted listeners' URLs on 127.0.0.1, `{httpsLocalhost}` and
 `{httpLocalhost}` the same on `localhost`, `{other}` and `{otherLocalhost}` the second plain server by its two hosts,
@@ -62,7 +62,9 @@ def call(case_input: dict) -> dict:
         loopback=c.get("loopback", False),
         timeout_ns=c.get("timeoutMs", 30_000) * 1_000_000,
         max_body=c.get("maxBody", http_client.DEFAULT_MAX_BODY),
-        max_redirects=c.get("maxRedirects", http_client.DEFAULT_MAX_REDIRECTS))
+        max_redirects=c.get("maxRedirects", http_client.DEFAULT_MAX_REDIRECTS),
+        max_connections=c.get("maxConnections", http_client.DEFAULT_MAX_CONNECTIONS),
+        idle_timeout_ns=c.get("idleTimeoutMs", http_client.DEFAULT_IDLE_TIMEOUT_NS // 1_000_000) * 1_000_000)
     try:
         trust = []
         if c.get("trust"):
@@ -143,10 +145,12 @@ class Urls(unittest.TestCase):
 
     def test_r6_the_request_bytes(self):
         url = http_client.parse_url("http://h:8/p?q")
-        self.assertEqual(http_client.request_bytes("POST", url, [("X-A", "1")], b"{}"),
+        self.assertEqual(http_client.request_bytes("POST", url, [("X-A", "1")], b"{}", False),
                          b"POST /p?q HTTP/1.1\r\nHost: h:8\r\nX-A: 1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
-        self.assertEqual(http_client.request_bytes("GET", http_client.parse_url("https://h/"), [], b""),
+        self.assertEqual(http_client.request_bytes("GET", http_client.parse_url("https://h/"), [], b"", False),
                          b"GET / HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n")
+        self.assertEqual(http_client.request_bytes("GET", http_client.parse_url("https://h/"), [], b""),
+                         b"GET / HTTP/1.1\r\nHost: h\r\n\r\n")
 
 
 class Certificates(unittest.TestCase):

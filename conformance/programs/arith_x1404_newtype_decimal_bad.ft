@@ -1,0 +1,17 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-06-17
+// 6.9 (X-1404): a `Decimal` newtype's arithmetic is the checked `Decimal` operation, so outside a checked region it
+// is `E-TYP-040`, as `Decimal`'s is; its literal operands are `Decimal` literals; the unit table refuses a product of
+// two, and range patterns match only an integer representation.
+export type Money = Decimal derive Arithmetic
+
+pure func sum(a: Money, b: Money) Money => a + b                  // reject: E-TYP-040, not in a checked region
+pure try func twice(m: Money) Money => m * 2 or fail               // reject: E-TYP-040, write 2d
+pure try func square(m: Money) Money => m * m or fail              // reject: E-TYP-040, a product of two Money
+pure func negative(m: Money) Bool => m < 0                         // reject: E-TYP-040, write 0d
+pure func band(m: Money) String {
+  return match m {
+    0..10 => "small"                                               // reject: E-TYP-040, not an integer scrutinee
+    otherwise => "big"
+  }
+}

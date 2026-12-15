@@ -89,7 +89,9 @@
       "source": "import fortis.host { Console }\ninterface Bag {\n  func get(self) Int\n}\nclass Box {\n  value: Int\n}\nimplement Bag for Box {\n  func get(self) Int { return self.value }\n}\nclass Job {\n  work: fn once() Int\n}\nfunc pick(work: owned fn once() Int) fn once() Int { return move work }\nfunc attach(bag: owned dynamic Bag, work: owned fn once() Int) fn once() Int {\n  return fn once[move bag, move work]() Int {\n    let n = move work()\n    discard n\n    return bag.get()\n  }\n}\nfunc both(a: owned fn once() Int, b: owned fn once() Int) fn once() Int {\n  return fn once[move a, move b]() Int {\n    let x = move a()\n    discard x\n    return move b()\n  }\n}\nfunc made() fn once() Int {\n  let bag: dynamic Bag = Box(value: 3)\n  return fn once[move bag]() Int => bag.get()\n}\nasync func main(console: Console) {\n  scope tasks {\n    let t = tasks.launchBlocking(pick(fn once() Int => 1))\n    let n = await t\n    console.print(\"${n}\")\n  }\n}\n"
     },
     "expect": {
-      "codes": []
+      "codes": [
+        "E-INT-004"
+      ]
     }
   },
   {
@@ -98,7 +100,9 @@
       "source": "import fortis.host { Console }\ninterface Bag {\n  func get(self) Int\n}\nclass Box {\n  value: Int\n}\nimplement Bag for Box {\n  func get(self) Int { return self.value }\n}\nclass Job {\n  work: fn once() Int\n}\nfunc pick(work: owned fn once() Int) fn once() Int { return move work }\nfunc attach(bag: owned dynamic Bag, work: owned fn once() Int) fn once() Int {\n  return fn once[move bag, move work]() Int {\n    let n = move work()\n    discard n\n    return bag.get()\n  }\n}\nfunc both(a: owned fn once() Int, b: owned fn once() Int) fn once() Int {\n  return fn once[move a, move b]() Int {\n    let x = move a()\n    discard x\n    return move b()\n  }\n}\nfunc made() fn once() Int {\n  let bag: dynamic Bag = Box(value: 3)\n  return fn once[move bag]() Int => bag.get()\n}\nasync func main(console: Console) {\n  scope tasks {\n    let t = tasks.launchBlocking(pick(pick(fn once() Int => 1)))\n    let n = await t\n    console.print(\"${n}\")\n  }\n}\n"
     },
     "expect": {
-      "codes": []
+      "codes": [
+        "E-INT-004"
+      ]
     }
   },
   {
@@ -107,7 +111,9 @@
       "source": "import fortis.host { Console }\ninterface Bag {\n  func get(self) Int\n}\nclass Box {\n  value: Int\n}\nimplement Bag for Box {\n  func get(self) Int { return self.value }\n}\nclass Job {\n  work: fn once() Int\n}\nfunc pick(work: owned fn once() Int) fn once() Int { return move work }\nfunc attach(bag: owned dynamic Bag, work: owned fn once() Int) fn once() Int {\n  return fn once[move bag, move work]() Int {\n    let n = move work()\n    discard n\n    return bag.get()\n  }\n}\nfunc both(a: owned fn once() Int, b: owned fn once() Int) fn once() Int {\n  return fn once[move a, move b]() Int {\n    let x = move a()\n    discard x\n    return move b()\n  }\n}\nfunc made() fn once() Int {\n  let bag: dynamic Bag = Box(value: 3)\n  return fn once[move bag]() Int => bag.get()\n}\nasync func main(console: Console) {\n  scope tasks {\n    let t = tasks.launchBlocking(both(fn once() Int => 1, fn once() Int => 2))\n    let n = await t\n    console.print(\"${n}\")\n  }\n}\n"
     },
     "expect": {
-      "codes": []
+      "codes": [
+        "E-INT-004"
+      ]
     }
   },
   {
@@ -116,7 +122,9 @@
       "source": "import fortis.host { Console }\ninterface Bag {\n  func get(self) Int\n}\nclass Box {\n  value: Int\n}\nimplement Bag for Box {\n  func get(self) Int { return self.value }\n}\nclass Job {\n  work: fn once() Int\n}\nfunc pick(work: owned fn once() Int) fn once() Int { return move work }\nfunc attach(bag: owned dynamic Bag, work: owned fn once() Int) fn once() Int {\n  return fn once[move bag, move work]() Int {\n    let n = move work()\n    discard n\n    return bag.get()\n  }\n}\nfunc both(a: owned fn once() Int, b: owned fn once() Int) fn once() Int {\n  return fn once[move a, move b]() Int {\n    let x = move a()\n    discard x\n    return move b()\n  }\n}\nfunc made() fn once() Int {\n  let bag: dynamic Bag = Box(value: 3)\n  return fn once[move bag]() Int => bag.get()\n}\nasync func main(console: Console) {\n  scope tasks {\n    let c = Shared.create(AtomicInt.create(2))\n    let t = tasks.launchBlocking(both(pick(fn once() Int => 1), fn once[move c]() Int => c.load()))\n    let n = await t\n    console.print(\"${n}\")\n  }\n}\n"
     },
     "expect": {
-      "codes": []
+      "codes": [
+        "E-INT-004"
+      ]
     }
   },
   {

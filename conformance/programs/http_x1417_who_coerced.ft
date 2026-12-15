@@ -1,0 +1,24 @@
+// reject: E-TYP-186 (at the marked lines)
+// covers: LANG-08-05, PLAT-04-01
+// X-1417: an endpoint's caller is made by the authenticator's `identify:`, before `scopes:` and `auth:` judge it, so
+// `who` is never coerced, whether the coercion takes the caller or gives it.
+import fortis.http.server { PublicApi, get }
+import fortis.security { Identity }
+
+export class Caller implements Identity {
+  export account: Int
+}
+
+export class Principal {
+  export account: Int
+}
+
+export pure coercion func principal(caller: Caller) Principal => Principal(account: caller.account)
+
+export pure coercion func caller(account: Int) Caller => Caller(account)
+
+@get("/a", scopes: ["orders:read"])
+export PublicApi func a(who: Principal coerced by principal) Int => who.account   // reject: E-TYP-186: from the caller
+
+@get("/b", scopes: ["orders:read"])
+export PublicApi func b(who: Caller coerced by caller) Int => who.account   // reject: E-TYP-186: to the caller

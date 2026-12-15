@@ -38,7 +38,15 @@ import parallel  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CORPUS = ROOT / 'tests/cases/telemetry/otlp.ft'
+MAIL_CORPUS = ROOT / 'tests/cases/telemetry/mail.ft'
 FORTISC = ROOT / 'compiler/target/release/fortisc'
+
+
+def toolchain_version() -> str:
+    """compiler/Cargo.toml's workspace version: `fortis --version`, and the resource's `telemetry.sdk.version`."""
+    import tomllib
+    with open(ROOT / 'compiler' / 'Cargo.toml', 'rb') as f:
+        return tomllib.load(f)['workspace']['package']['version']
 INCOMING_TRACE = '1234567890abcdef1234567890abcdef'
 INCOMING_PARENT = '1234567890abcdef'
 TRACEPARENT = f'00-{INCOMING_TRACE}-{INCOMING_PARENT}-01'
@@ -46,7 +54,10 @@ BOUNDARY_TRACE, HTTP10_TRACE = '5' * 32, '4' * 32
 CANARIES = ('OTLP_PRIVATE_SQL_PARAMETER', 'OTLP_PRIVATE_PATH', 'OTLP_PRIVATE_QUERY',
             'OTLP_PRIVATE_HEADER', 'OTLP_PRIVATE_COOKIE', 'OTLP_PRIVATE_CAPTURE',
             'OTLP_PRIVATE_SECRET', 'OTLP_PRIVATE_INBOUND', 'OTLP_PRIVATE_ORPHAN')
-MODES = ('weave', 'names', 'off', 'on', 'policy', 'always_off', 'ratio_zero', 'down', 'slow', 'bad_protocol', 'permit-all', 'partial', 'endpoint_query', 'bad_utf8_header', 'bad_utf8_endpoint', 'bad_utf8_sampler')
+# what the `mail` mode's messages hold, none of which may reach the export (Platform 4.7, 6.6; X-1419)
+MAIL_CANARIES = ('OTLP_PRIVATE_RCPT', 'OTLP_PRIVATE_CC', 'OTLP_PRIVATE_SENDER', 'OTLP_PRIVATE_SUBJECT', 'OTLP_PRIVATE_BODY', 'refused@')
+MAIL_ATTRIBUTES = {'server.address', 'server.port', 'fortis.mail.recipients', 'fortis.mail.message_id', 'error.type'}
+MODES = ('weave', 'names', 'mail', 'off', 'on', 'policy', 'always_off', 'ratio_zero', 'down', 'slow', 'bad_protocol', 'permit-all', 'partial', 'endpoint_query', 'bad_utf8_header', 'bad_utf8_endpoint', 'bad_utf8_sampler')
 
 
 def privacy_problems(raw):
@@ -79,6 +90,7 @@ def span_problems(spans, policy=False):
             errors.append('parent and child have different trace IDs')
         allowed = ({'http.request.method', 'http.route', 'http.response.status_code', 'url.scheme',
                     'network.protocol.version', 'error.type'} if span.get('kind') == 2 else
+                   MAIL_ATTRIBUTES if span.get('kind') == 3 and span.get('name') == 'mail send' else
                    {'fortis.schema', 'error.type'} if span.get('kind') == 1 else
                    {'db.system.name', 'db.operation.name', 'db.collection.name'} if any(
                        a.get('key') == 'db.system.name' for a in span.get('attributes', [])) else
@@ -146,10 +158,79 @@ def raw_request(port, target, version, headers):
             response.close()
 
 
+class Relay:
+    """A loopback SMTP relay for the `mail` mode: it takes every message, and refuses for good any recipient whose
+    address starts `refused@`. Each session has a deadline, and the relay stops serving after ten minutes."""
+
+    def __init__(self):
+        import socket
+        self.sock = socket.socket()
+        self.sock.bind(('127.0.0.1', 0))
+        self.sock.listen(8)
+        self.sock.settimeout(0.1)
+        self.port = self.sock.getsockname()[1]
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self):
+        import socket
+        deadline = time.monotonic() + 600
+        while not self.stop.is_set() and time.monotonic() < deadline:
+            try:
+                conn, _ = self.sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            threading.Thread(target=self.session, args=(conn,), daemon=True).start()
+
+    @staticmethod
+    def session(conn):
+        conn.settimeout(10)
+        lines = conn.makefile('rb')
+
+        def say(text):
+            conn.sendall(text.encode('ascii') + b'\r\n')
+        try:
+            say('220 relay.test ESMTP')
+            while True:
+                line = lines.readline(1024)
+                if not line:
+                    return
+                verb = line.split(b' ', 1)[0].split(b':', 1)[0].strip().upper()
+                if verb == b'EHLO':
+                    say('250 relay.test')
+                elif verb in (b'MAIL', b'RSET'):
+                    say('250 2.1.0 ok')
+                elif verb == b'RCPT':
+                    say('550 5.1.1 no such user' if b'<refused@' in line else '250 2.1.5 ok')
+                elif verb == b'DATA':
+                    say('354 go ahead')
+                    while line and line != b'.\r\n':
+                        line = lines.readline(1100)
+                    say('250 2.0.0 queued')
+                elif verb == b'QUIT':
+                    say('221 2.0.0 bye')
+                    return
+                else:
+                    say('502 5.5.2 not here')
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+    def close(self):
+        self.stop.set()
+        self.thread.join(timeout=2)
+        self.sock.close()
+
+
 class Receiver:
     def __init__(self):
         self.batches, self.raw, self.outbound, self.errors, self.timings = [], [], [], [], []
         self.mode, self.metrics, self.port = 'off', '', None
+        self.relay = None                    # the `mail` mode's SMTP relay, started when that mode first needs it
         self.lock = threading.Lock()
         self.stop = threading.Event()
         receiver = self
@@ -214,6 +295,13 @@ class Receiver:
         self.stop.set()
         self.thread.join(timeout=2)
         self.server.server_close()
+        if self.relay is not None:
+            self.relay.close()
+
+    def relay_port(self):
+        if self.relay is None:
+            self.relay = Relay()
+        return self.relay.port
 
     def drive(self):
         for i in range(23):
@@ -314,6 +402,54 @@ def weave_problems(spans):
     return errors
 
 
+def mail_problems(spans, relay, code, output):
+    """X-1419 (Platform 6.6): a request's send is one CLIENT span `mail send`, child of the request's span; main's has
+    no parent; the relay's refusal of main's recipient sets status ERROR and `error.type` `mail.rejected`; each names
+    the relay's address and port, its recipients' count and its message ID, and nothing else."""
+    errors = []
+    if code or 'driven' not in output or 'mail.rejected' not in output:
+        errors.append(f'mail program exit {code}; last output: {output[-1500:]}')
+    by_id = {s.get('spanId'): s for s in spans}
+    sends = [s for s in spans if s.get('name') == 'mail send']
+    failed = [s for s in sends if s.get('status', {}).get('code') == 2]
+    sent = [s for s in sends if s.get('status', {}).get('code', 0) != 2]
+    if len(failed) != 1 or len(sent) != 1:
+        return errors + [f'{len(sent)} sent and {len(failed)} refused mail send spans, not one of each']
+    attrs = {}
+    for name, span, recipients in (('sent', sent[0], '2'), ('refused', failed[0], '1')):
+        a = attrs[name] = {x['key']: x['value'] for x in span.get('attributes', [])}
+        if span.get('kind') != 3:
+            errors.append(f'the {name} mail send span is not CLIENT')
+        if a.get('server.address') != {'stringValue': '127.0.0.1'} or a.get('server.port') != {'intValue': str(relay)}:
+            errors.append(f"the {name} mail send span does not name the relay's address and port")
+        if a.get('fortis.mail.recipients') != {'intValue': recipients}:
+            errors.append(f'the {name} mail send span does not count {recipients} recipients')
+        if not re.fullmatch(r'[0-9a-f]{32}@shop\.example', a.get('fortis.mail.message_id', {}).get('stringValue', '')):
+            errors.append(f'the {name} mail send span lacks its message ID')
+    parent = by_id.get(sent[0].get('parentSpanId'), {})
+    if parent.get('kind') != 2 or parent.get('name') != 'GET /send' or parent.get('traceId') != sent[0].get('traceId'):
+        errors.append("the request's mail send span is not the request span's child")
+    if failed[0].get('parentSpanId'):
+        errors.append("main's mail send span has a parent")
+    if 'error.type' in attrs['sent'] or attrs['refused'].get('error.type') != {'stringValue': 'mail.rejected'}:
+        errors.append('only the refused send is ERROR, with error.type mail.rejected')
+    return errors
+
+
+def mail_normalized(spans):
+    """The `mail` mode's spans, in a fixed order and with their ports and message IDs blanked, for comparing the
+    backends: every port is a loopback listener's, and a server mailer's message IDs are random."""
+    def status(span):
+        return span.get('status', {}).get('code', 0)
+    ordered = sorted(spans, key=lambda span: (span.get('name', ''), span.get('kind', 0), status(span)))
+    ports = {int(next(iter(a['value'].values()))) for span in spans for a in span.get('attributes', []) if a.get('key') == 'server.port'}
+    out = normalize(ordered, ports)
+    for item in out:
+        item['attributes'] = [dict(a, value={'stringValue': 'MESSAGE_ID'}) if a['key'] == 'fortis.mail.message_id' else a
+                              for a in item['attributes']]
+    return out
+
+
 def judge(backend, mode, command, receiver, root, log):
     receiver.mode = mode
     receiver.batches, receiver.raw, receiver.outbound, receiver.errors, receiver.timings = [], [], [], [], []
@@ -379,9 +515,20 @@ def judge(backend, mode, command, receiver, root, log):
             for key in ('service.instance.id', 'telemetry.sdk.version'):
                 if not values.get(key, {}).get('stringValue'):
                     errors.append('resource lacks ' + key)
+            # the toolchain's version, and the package's for a package's program, none for a single file (X-1412)
+            if values.get('telemetry.sdk.version') != {'stringValue': toolchain_version()}:
+                errors.append(f"telemetry.sdk.version is {values.get('telemetry.sdk.version')!r}, not the toolchain's {toolchain_version()}")
+            version = {'stringValue': '0.1.0'} if mode == 'names' else None
+            if values.get('service.version') != version:
+                errors.append(f"service.version is {values.get('service.version')!r}, not {version!r}")
     if mode == 'weave':
         errors += weave_problems(spans) + span_problems(spans, policy=True)
         return {'errors': errors, 'normalized': normalize(spans)}
+    if mode == 'mail':
+        errors += mail_problems(spans, receiver.relay_port(), code, output) + span_problems(spans)
+        raw = b''.join(receiver.raw)
+        errors += [f'export contains a message\'s {marker}' for marker in MAIL_CANARIES if marker.encode() in raw]
+        return {'errors': errors, 'normalized': mail_normalized(spans)}
     if mode == 'names':
         names = sorted(s.get('name') for s in spans if s.get('kind') == 1)
         expected = ['trace.names.app.First.visit', 'trace.names.app.Second.visit', 'trace.names.other.visit']
@@ -468,8 +615,13 @@ def judge(backend, mode, command, receiver, root, log):
                 errors.append('client propagated baggage')
         for span in spans:
             if span.get('kind') == 1 or any(a['key'] == 'db.system.name' for a in span.get('attributes', [])):
-                parent = by_id.get(span.get('parentSpanId'), {})
-                if parent.get('name') != 'GET /work/{name}':
+                parent, seen = by_id.get(span.get('parentSpanId'), {}), set()
+                # a readiness check's connection is a child of its REACHABLE span: the request span is above them
+                while parent.get('kind') == 3 and parent.get('parentSpanId') in by_id and parent['spanId'] not in seen:
+                    seen.add(parent['spanId'])
+                    parent = by_id[parent['parentSpanId']]
+                # a scrape evaluates the readiness checks for service_ready, which reach the database (X-1412)
+                if parent.get('name') not in ('GET /work/{name}', 'GET /metrics'):
                     errors.append('database or observed span is not a child of its request span')
         if not receiver.outbound or receiver.outbound[0].get('tracestate') != 'vendor=opaque,second=value':
             errors.append('accepted tracestate was not carried unchanged')
@@ -522,8 +674,27 @@ def ordinary_command(backend, source, build):
     return [str(executable)]
 
 
-def mode_command(backend, mode, ordinary, build):
-    """A mode's command: the corpus program's, or for `names` and `weave` their own program (natively, built)."""
+def mail_command(backend, receiver, build):
+    """The `mail` mode's command: its program, naming `receiver`'s SMTP relay (natively, built)."""
+    source = build / f'{backend}-mail' / 'mail.ft'
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text(MAIL_CORPUS.read_text(encoding='utf-8').replace('relay: Int<1..65535> = 2525', f'relay: Int<1..65535> = {receiver.relay_port()}'),
+                      encoding='utf-8', newline='')
+    if backend == 'interpreter':
+        return [*hostcmd.command(ROOT / 'bin/fortis'), 'run', '--format', 'json', str(source)]
+    if backend == 'vm':
+        return [str(FORTISC), 'vm', '--stdout', str(source)]
+    executable = build / 'mail'
+    code, output = run_command([str(FORTISC), 'build', '--out', str(executable), str(source)], os.environ.copy(), build / 'mail-build.log', BUILD_SECONDS)
+    if code:
+        raise RuntimeError(f'mail build exit {code}: {output[-1500:]}')
+    return [str(executable)]
+
+
+def mode_command(backend, mode, ordinary, build, receiver=None):
+    """A mode's command: the corpus program's, or for `names`, `weave` and `mail` their own program (natively, built)."""
+    if mode == 'mail':
+        return mail_command(backend, receiver, build)
     if mode not in ('names', 'weave'):
         return ordinary
     names = ROOT / ('tests/cases/telemetry/names' if mode == 'names' else 'tests/cases/telemetry/weave.ft')
@@ -547,7 +718,7 @@ def run_modes(backend, modes, receiver, source, build, show=None):
     ordinary = ordinary_command(backend, source, build)
     rows = {}
     for mode in modes:
-        command = mode_command(backend, mode, ordinary, build)
+        command = mode_command(backend, mode, ordinary, build, receiver)
         with tempfile.TemporaryDirectory(prefix='fortis-otlp-') as root:
             rows[mode] = judge(backend, mode, command, receiver, root, build / f'{backend}-{mode}.log')
         if show:
@@ -607,6 +778,9 @@ def main():
         comparisons = [rows['on']['normalized'] for rows in report['backends'].values() if 'on' in rows]
         if comparisons and any(item != comparisons[0] for item in comparisons[1:]):
             report['comparison_error'] = 'normalized exported spans differ between backends'
+        mailed = [rows['mail']['normalized'] for rows in report['backends'].values() if 'mail' in rows and 'normalized' in rows['mail']]
+        if mailed and any(item != mailed[0] for item in mailed[1:]):
+            report.setdefault('comparison_error', 'normalized exported mail spans differ between backends')
     finally:
         receiver.close()
     report['elapsed_seconds'] = time.monotonic() - started

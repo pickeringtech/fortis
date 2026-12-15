@@ -208,7 +208,9 @@
       "source": "async func size(s: owned String) Int => s.scalarCount()\nasync func probe() Int {\nlet s = String.from(\"abc\")\nscope tasks {\nlet f = size(move s)\nlet t = tasks.launchParallel(move f)\nreturn await t\n}\n}\n"
     },
     "expect": {
-      "codes": []
+      "codes": [
+        "E-INT-004"
+      ]
     }
   },
   {
@@ -314,7 +316,9 @@
       "source": "async func probe() Int {\nlet s = String.from(\"abc\")\nlet inner = fn[move s]() => s.scalarCount()\nscope tasks {\nlet t = tasks.launchBlocking(fn once[move inner]() => inner())\nreturn await t\n}\n}\n"
     },
     "expect": {
-      "codes": []
+      "codes": [
+        "E-INT-004"
+      ]
     }
   },
   {
@@ -323,7 +327,9 @@
       "source": "async func work() Int => 1\nfunc make() Future[Int] => work()\nasync func probe() Int {\nscope tasks {\nlet f = make()\nlet t = tasks.launchParallel(move f)\nreturn await t\n}\n}\n"
     },
     "expect": {
-      "codes": []
+      "codes": [
+        "E-INT-004"
+      ]
     }
   },
   {

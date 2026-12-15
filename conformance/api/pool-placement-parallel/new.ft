@@ -1,0 +1,71 @@
+// E-INT-004 at check time (LR 4.1, 12.5; X-1451): each `launchParallel` whose future native code runs on the
+// scheduler's thread is named, with the reason; the others run on the CPU worker pool and are not.
+import fortis.host { Clock }
+
+async func nap(clock: owned Clock) Int {
+  await clock.sleep(1ms)
+  return 1
+}
+
+async func guarded(lock: owned Shared[Mutex[Int]]) Int {
+  let g = await lock.lock() catch e {
+    report e
+    return 0
+  }
+  return g.get()
+}
+
+async func outer(lock: owned Shared[Mutex[Int]]) Int {
+  checkpoint()
+  return await guarded(move lock)
+}
+
+async func one() Int => 1
+
+async func nested() Int {
+  scope inner {
+    let t = inner.launch(one())
+    return await t
+  }
+}
+
+async func paired() Int {
+  let both = await join(one(), one())
+  return Int.wrappingAdd(both.0, both.1)
+}
+
+async func bound() Int {
+  let f = one()
+  return await f
+}
+
+async func counted(counter: owned Shared[AtomicInt]) Int {
+  discard counter.fetchAdd(1)
+  return counter.load()
+}
+
+async func summed(items: owned List[Int]) Int {
+  checkpoint()
+  return Int.wrappingAdd(await one(), items.count())
+}
+
+async func main(clock: Clock) {
+  let lock = Shared.create(Mutex.create(0))
+  let counter = Shared.create(AtomicInt.create(0))
+  scope tasks {
+    let a = tasks.launchParallel(nap(move clock)) // expect: E-INT-004
+    let b = tasks.launchParallel(outer(lock.retain())) // expect: E-INT-004
+    let c = tasks.launchParallel(nested()) // expect: E-INT-004
+    let d = tasks.launchParallel(paired()) // expect: E-INT-004
+    let e = tasks.launchParallel(bound()) // expect: E-INT-004
+    let f = tasks.launchParallel(counted(counter.retain())) // expect: E-INT-004
+    let g = tasks.launchParallel(summed(List.of(1, 2)))
+    discard await a
+    discard await b
+    discard await c
+    discard await d
+    discard await e
+    discard await f
+    discard await g
+  }
+}

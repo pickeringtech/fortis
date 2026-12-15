@@ -13,6 +13,6 @@
   {"name": "prog_dia_05_tab", "input": "\t", "expect": "\"\\t\""},
   {"name": "prog_dia_05_nul", "input": "\u0000", "expect": "\"\\u0000\""},
   {"name": "prog_dia_05_unicode", "input": "café λ 🦀", "expect": "\"café λ 🦀\""},
-  {"name": "prog_dia_05_array", "input": [1, "x", null], "expect": "[1, \"x\", null]"},
-  {"name": "prog_dia_05_object", "input": {"z": 2, "a": 1}, "expect": "{\"a\": 1, \"z\": 2}"}
+  {"name": "prog_dia_05_array", "input": [1, "x", null], "expect": "[1,\"x\",null]"},
+  {"name": "prog_dia_05_object", "input": {"z": 2, "a": 1}, "expect": "{\"a\":1,\"z\":2}"}
 ]

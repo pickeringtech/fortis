@@ -1,0 +1,554 @@
+[
+ {
+  "name": "d2610_count_in_optional",
+  "input": {
+   "source": "func size(xs: ListView[Int]) Int {\n  let mut o = if xs.isEmpty() {\n    give null\n  } else {\n    give xs.count()\n  }\n  o = -1\n  return o ?? 0\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "d2610_count_in_tuple",
+  "input": {
+   "source": "func pair(xs: ListView[Int]) Int {\n  let mut t = (xs.count(), 0)\n  t = (-1, 0)\n  return t.0\n}\n\nfunc half(xs: ListView[Int]) Int {\n  let mut t = (xs.count() / 2, 0)\n  t = (-1, 0)\n  return t.0\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "d2610_narrowed_in_tuple",
+  "input": {
+   "source": "func best(xs: ListView[Int], i: Int, j: Int) Int {\n  if i < xs.count() {\n    let mut t = (i, j)\n    t = (j, i)\n    return t.0\n  }\n  return 0\n}\n\nfunc percent(v: Int) Int {\n  if v < 0 || v > 100 {\n    return 0\n  }\n  let mut t = (v, 0)\n  t = (500, 0)\n  return t.0\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "d2610_wrap_stored",
+  "input": {
+   "source": "type Count = Int<0..>\n\nrecovers func counted(xs: ListView[Int]) Count {\n  let o = xs.count() as Count\n  return o or recover 0 as Count\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "p0_newtype_handled",
+  "input": {
+   "source": "type Pence = Int<0..>\n\ntry func pence(x: Int) Pence {\n  if x >= 0 {\n    return x as Pence or fail\n  }\n  return 0 as Pence\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-004",
+     "warning",
+     5
+    ]
+   ]
+  }
+ },
+ {
+  "name": "p0_newtype_total",
+  "input": {
+   "source": "type Pence = Int<0..>\n\nfunc pence(x: Int) Pence {\n  if x >= 0 {\n    return x as Pence\n  }\n  return 0 as Pence\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "p0_not_an_outcome",
+  "input": {
+   "source": "try func same(n: Int<0..10>) Int {\n  return n or fail\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-TYP-040",
+     "error",
+     2
+    ]
+   ]
+  }
+ },
+ {
+  "name": "p0_refine_arithmetic",
+  "input": {
+   "source": "try func percent(p: Int<0..9>) Int<0..100> {\n  return (p + 1) as Int<0..100> or fail\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-004",
+     "warning",
+     2
+    ]
+   ]
+  }
+ },
+ {
+  "name": "p0_refine_declared",
+  "input": {
+   "source": "try func percent(p: Int<0..9>) Int<0..100> {\n  return p as Int<0..100> or fail\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-TYP-040",
+     "error",
+     2
+    ],
+    [
+     "E-TYP-181",
+     "error",
+     2
+    ]
+   ]
+  }
+ },
+ {
+  "name": "p0_refine_narrowed",
+  "input": {
+   "source": "try func percent(x: Int) Int<0..100> {\n  if x >= 0 && x <= 10 {\n    return x as Int<0..100> or fail\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-004",
+     "warning",
+     3
+    ]
+   ]
+  }
+ },
+ {
+  "name": "p0_refine_unhandled",
+  "input": {
+   "source": "recovers func percent(x: Int) Int<0..100> {\n  if x >= 0 && x <= 10 {\n    let checked = x as Int<0..100>\n    return checked or recover 0\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-004",
+     "warning",
+     3
+    ]
+   ]
+  }
+ },
+ {
+  "name": "p0_region_or_fail",
+  "input": {
+   "source": "try func next(step: Int<0..10>) Int {\n  return step + 1 or fail\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-004",
+     "warning",
+     2
+    ]
+   ]
+  }
+ },
+ {
+  "name": "p0_region_outside_try",
+  "input": {
+   "source": "func next(step: Int<0..10>) Int {\n  return step + 1 or fail\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-ERR-001",
+     "error",
+     2
+    ],
+    [
+     "E-REF-004",
+     "warning",
+     2
+    ]
+   ]
+  }
+ },
+ {
+  "name": "p0_region_partial",
+  "input": {
+   "source": "try func next(step: Int<0..10>, b: Int) Int {\n  return step + 1 + b or fail\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "p0_region_recover_catch",
+  "input": {
+   "source": "recovers func next(step: Int<0..10>) Int {\n  return step + 1 or recover 0\n}\n\nrecovers func half(n: Int<0..10>) Int {\n  return n / 2 catch problem {\n    recover 0\n  }\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-004",
+     "warning",
+     2
+    ],
+    [
+     "E-REF-004",
+     "warning",
+     6
+    ]
+   ]
+  }
+ },
+ {
+  "name": "p0_region_sized",
+  "input": {
+   "source": "try func twice(a: Int32<0..10>) Int32 {\n  return a + a or fail\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-004",
+     "warning",
+     2
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r11_one_record",
+  "input": {
+   "source": "pure func step(i: Int<0..>) Int<0..> {\n  let j = i + 1\n  return j\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-002",
+     "error",
+     2
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r12_and_effects",
+  "input": {
+   "source": "export class Cell {\n  export v: Int<0..1>\n}\n\nfunc reset(c: editable Cell) Bool {\n  c.v = 0\n  return true\n}\n\nexport func f(c: editable Cell) Int {\n  if c.v != 1 {\n    return 0\n  }\n  if c.v == 0 && reset(editable c) {\n    return 0\n  }\n  return 10 / c.v\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-002",
+     "error",
+     17
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r12_catch_paths",
+  "input": {
+   "source": "try func parse(text: StringView) Int {\n  return 7\n}\n\nexport func bad(text: StringView) Int {\n  let mut d: Int<0..1> = 0\n  let n = parse(text) catch e {\n    report e\n    d = 1\n    recover 0\n  }\n  return 1 / d\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-002",
+     "error",
+     12
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r12_match_final",
+  "input": {
+   "source": "export func bad(v: Int?) Int {\n  let mut d: Int<0..1> = 0\n  match v {\n    null => {\n      d = 1\n    }\n    present(0) => {\n      d = 1\n    }\n  }\n  return 1 / d\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-MAT-001",
+     "error",
+     3
+    ],
+    [
+     "E-REF-002",
+     "error",
+     11
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r12_match_guard_effects",
+  "input": {
+   "source": "export class Cell {\n  export v: Int<0..1>\n}\n\nfunc reset(c: editable Cell) Bool {\n  c.v = 0\n  return false\n}\n\nexport func f(c: editable Cell, k: Int) Int {\n  if c.v != 1 {\n    return 0\n  }\n  return match k {\n    0 when reset(editable c) => 1\n    otherwise => 10 / c.v\n  }\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-002",
+     "error",
+     16
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r12_null_tests",
+  "input": {
+   "source": "pure func size(a: String?, b: String?) Int {\n  if a == null || b == null {\n    return a?.byteCount() ?? 0\n  }\n  return a?.byteCount() ?? 0\n}\n\npure func either(a: Int?) Int {\n  return match a {\n    present(v) => v\n    null => 0\n  }\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "r12_or_call",
+  "input": {
+   "source": "pure func check(n: Int) Bool => n >= 0\n\npure func noNarrow(n: Int) Int<0..100> {\n  if n == 1 || check(n) {\n    return n\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-001",
+     "error",
+     5
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r12_or_effects",
+  "input": {
+   "source": "export class Cell {\n  export v: Int<0..1>\n}\n\nfunc reset(c: editable Cell) Bool {\n  c.v = 0\n  return false\n}\n\nexport func f(c: editable Cell) Int {\n  if c.v == 0 || reset(editable c) {\n    return 0\n  }\n  return 10 / c.v\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-002",
+     "error",
+     14
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r12_or_false_branch",
+  "input": {
+   "source": "pure func percent(v: Int) Int<0..100> {\n  if v < 0 || v > 100 {\n    return 0\n  }\n  return v\n}\n\npure func hull(n: Int<0..100>) Int<1..2> {\n  if n == 1 || n == 2 {\n    return n\n  }\n  return 1\n}\n\npure func clipped(v: Int) Int<0..100> {\n  while v < 0 || v > 100 {\n    return 0\n  }\n  return v\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "r12_or_rhs",
+  "input": {
+   "source": "pure func above(x: Int) Bool {\n  return x > 100 || x + 1 > 0\n}\n\npure func below(x: Int) Bool {\n  return x < 0 || x + 1 > 0\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-002",
+     "error",
+     6
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r12_or_true_join",
+  "input": {
+   "source": "pure func small(v: Int<0..100>) Int<0..9> {\n  if v < 10 || v > 90 {\n    return v\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-001",
+     "error",
+     3
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r3_array_exact",
+  "input": {
+   "source": "pure func four(a: Array[Int, 4]) Int<4..4> {\n  return a.count()\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "r3_by_declaration",
+  "input": {
+   "source": "class Tally {\n  export func count(self) Int => -5\n}\n\npure func less(t: Tally) Int {\n  return t.count() - 1\n}\n\npure func shorter(t: Text) Int {\n  return t.byteCount() - 1\n}\n\nclass Text {\n  export func byteCount(self) Int => -5\n  export func scalarCount(self) Int => -5\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-002",
+     "error",
+     6
+    ],
+    [
+     "E-REF-002",
+     "error",
+     10
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r3_count_may_be_zero",
+  "input": {
+   "source": "pure func last(xs: ListView[Int]) Int<0..> {\n  return xs.count() - 1\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-001",
+     "error",
+     2
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r3_count_minus_one",
+  "input": {
+   "source": "pure func last(xs: ListView[Int]) Int {\n  return xs.count() - 1\n}\n\npure func measures(s: StringView, t: String, b: BytesView, raw: Bytes, m: Map[String, Int], st: Set[Int]) Int {\n  let n = s.scalarCount() - 1\n  let k = t.byteCount() - 1\n  let j = b.count() - b.byteCount()\n  let r = raw.byteCount() - 1\n  return m.count() - st.count()\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "r3_count_plus_one",
+  "input": {
+   "source": "pure func next(xs: ListView[Int]) Int {\n  return xs.count() + 1\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-002",
+     "error",
+     2
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r3_ring_guard",
+  "input": {
+   "source": "pure func ringAt(buf: ListView[Int], start: Int<0..1000>, k: Int<0..1000>) Int {\n  let n = buf.count()\n  if n == 0 {\n    return 0\n  }\n  return buf.get((start + k) % n) ?? 0\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "r5i_at_most_count",
+  "input": {
+   "source": "pure func next(xs: ListView[Int], i: Int) Int {\n  if i <= xs.count() {\n    return i + 1\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-002",
+     "error",
+     3
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r5i_below_count",
+  "input": {
+   "source": "pure func next(xs: ListView[Int], i: Int<0..>) Int {\n  if i < xs.count() {\n    return i + 1\n  }\n  return 0\n}\n\npure func merge(a: ListView[Int], b: ListView[Int]) List[Int] {\n  let mut out: List[Int] = List.default()\n  let mut i: Int<0..> = 0\n  let mut j: Int<0..> = 0\n  while i < a.count() && j < b.count() {\n    if a[i] <= b[j] {\n      out.push(a[i])\n      i = i + 1\n    } else {\n      out.push(b[j])\n      j = j + 1\n    }\n  }\n  while i < a.count() {\n    out.push(a[i])\n    i = i + 1\n  }\n  while j < b.count() {\n    out.push(b[j])\n    j = j + 1\n  }\n  return out\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "r5i_count_lower_bound",
+  "input": {
+   "source": "pure func atLeast(xs: ListView[Int], i: Int) Int<0..> {\n  if i >= xs.count() {\n    return i\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "r5i_greater_else",
+  "input": {
+   "source": "pure func at(xs: ListView[Int], i: Int<0..1000>) Int {\n  if i > xs.count() {\n    return 0\n  }\n  return xs[i]\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-002",
+     "error",
+     5
+    ]
+   ]
+  }
+ },
+ {
+  "name": "r5i_stale",
+  "input": {
+   "source": "export class Cell {\n  export v: Int<0..10>\n}\n\nfunc bump(c: editable Cell) Int<0..10> {\n  c.v = 10\n  return 5\n}\n\nexport func f(arr: Array[Int, 10], c: editable Cell) Int {\n  if c.v != 0 {\n    return 0\n  }\n  if c.v < bump(editable c) {\n    return arr[c.v]\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-002",
+     "error",
+     15
+    ]
+   ]
+  }
+ },
+ {
+  "name": "compound_assign_keeps_first_cut_of_value",
+  "input": {
+   "source": "export func g(n: Int<-10..10>) Int<0..3> {\n  let mut t = 5\n  if n > 3 || n < 0 {\n    return 0\n  }\n  t += n\n  let m: Int<0..3> = t\n  return m\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-001",
+     "error",
+     7
+    ],
+    [
+     "E-REF-001",
+     "error",
+     8
+    ]
+   ]
+  }
+ },
+ {
+  "name": "proved_region_keeps_its_closed_failures",
+  "input": {
+   "source": "pure try func f(a: Int<0..5>) Int fails NumericOverflow {\n  return a + 1 or fail\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-004",
+     "warning",
+     2
+    ]
+   ]
+  }
+ }
+]

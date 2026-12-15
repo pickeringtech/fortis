@@ -1,0 +1,4 @@
+// A specialisation of an imported specialisation: a chain of two, each base the one its own module imports.
+import exec.aspect.imported.base.mid { half }
+
+export aspect quarter(label: StringView) = half(label: label)

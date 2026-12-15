@@ -1,0 +1,160 @@
+[
+ {
+  "name": "a_kind_matches_without_an_import",
+  "input": {
+   "source": "pure func overflowed(f: Failure) Bool {\n  return match f {\n    is NumericOverflow => true\n    otherwise(_) => false\n  }\n}\n",
+   "why": "the prelude's kinds are prelude names (LR 4.3, 10.3; X-1401)"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_kind_binds_its_declared_field",
+  "input": {
+   "source": "pure func at(f: Failure) Int {\n  return match f {\n    is CollectionIndex(index: i) => i\n    otherwise(_) => -1\n  }\n}\n",
+   "why": "`collection.index` gives `index` at every raising operation"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "overflow_binds_no_operation",
+  "input": {
+   "source": "pure func at(f: Failure) String {\n  return match f {\n    is NumericOverflow(operation: op) => \"${op}\"\n    otherwise(_) => \"other\"\n  }\n}\n",
+   "why": "`numeric.overflow` gives `operation` or `detail` by operation, so its kind binds neither (Q3.4)"
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ],
+   "records": [
+    "E-NAM-001@3:24"
+   ],
+   "message": "NumericOverflow has no field `operation`"
+  }
+ },
+ {
+  "name": "a_shift_binds_no_bits",
+  "input": {
+   "source": "pure func at(f: Failure) String {\n  return match f {\n    is NumericShiftRange(bits: b) => \"${b}\"\n    otherwise(_) => \"other\"\n  }\n}\n",
+   "why": "a UInt64 shift's amount may not fit Int, so `numeric.shift_range`'s kind binds no `bits`"
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ],
+   "records": [
+    "E-NAM-001@3:26"
+   ],
+   "message": "NumericShiftRange has no field `bits`"
+  }
+ },
+ {
+  "name": "a_host_kind_is_imported",
+  "input": {
+   "source": "pure func missing(f: Failure) Bool {\n  return match f {\n    is FsNotFound => true\n    otherwise(_) => false\n  }\n}\n",
+   "why": "the host's kinds are fortis.host's names, imported like its capabilities"
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ],
+   "records": [
+    "E-NAM-001@3:8"
+   ],
+   "candidates": []
+  }
+ },
+ {
+  "name": "an_imported_host_kind_binds_its_field",
+  "input": {
+   "source": "import fortis.host { FsNotFound }\n\npure func missing(f: Failure) String {\n  return match f {\n    is FsNotFound(path: p) => \"${p}\"\n    otherwise(_) => \"\"\n  }\n}\n",
+   "why": "every FileSystem operation gives `path`"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_misspelt_kind_is_a_candidate",
+  "input": {
+   "source": "pure func overflowed(f: Failure) Bool {\n  return match f {\n    is NumericOverflw => true\n    otherwise(_) => false\n  }\n}\n",
+   "why": "a standard kind within two edits is named; the others are not listed, so other records keep their lists"
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ],
+   "candidates": [
+    "NumericOverflow"
+   ]
+  }
+ },
+ {
+  "name": "a_programs_errors_stay_the_candidates",
+  "input": {
+   "source": "error Missing {\n  code: \"store.missing\"\n}\n\npure func gone(f: Failure) Bool {\n  return match f {\n    is Mising => true\n    otherwise(_) => false\n  }\n}\n",
+   "why": "the candidates are the module's errors, as before the kinds"
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ],
+   "candidates": [
+    "Missing"
+   ]
+  }
+ },
+ {
+  "name": "a_program_constructs_a_kind",
+  "input": {
+   "source": "pure try func overflow() Int {\n  fail NumericOverflow()\n}\n\ntest \"a constructed kind\" {\n  expect overflow() fails NumericOverflow\n}\n",
+   "why": "Q3.2: a program may construct a core kind"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_kind_is_expected_in_a_test",
+  "input": {
+   "source": "type Positive = Int<1..>\n\ntest \"zero is not positive\" {\n  expect 0 as Positive fails RefinementOutOfRange\n}\n\ntest \"a checked operator fails\" {\n  expect 9223372036854775807 + 1 fails NumericOverflow\n}\n",
+   "why": "R3.4, R3.5"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_modules_own_error_shadows_the_kind",
+  "input": {
+   "source": "import fortis.prelude\n\nerror NumericOverflow {\n  code: \"app.overflow\"\n  payload { limit: Int }\n}\n\npure func which(f: Failure) Int {\n  return match f {\n    is NumericOverflow(limit: n) => n\n    is prelude.NumericOverflow => -1\n    otherwise(_) => 0\n  }\n}\n",
+   "why": "A7: the prelude is a fallback, and `prelude.NumericOverflow` names the library's"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_kind_is_a_failures_key",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get }\n\nexport class Shelf {\n  items: List[String]\n\n  @get(\"/items/{index}\", failures: { CollectionIndex: 404 })\n  export PublicApi try func item(self, index: Int<0..100>) String {\n    return copy self.items.at(index) or fail\n  }\n}\n",
+   "why": "R3.9: a core kind is a declared error, so a `failures:` key"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "the_duplicate_key_kind_is_declared",
+  "input": {
+   "source": "pure func duplicate(f: Failure) Bool {\n  return match f {\n    is CollectionDuplicateKey => true\n    otherwise(_) => false\n  }\n}\n",
+   "why": "a map's `add` fails `collection.duplicate_key` (X-1160), whose kind the prelude declares with the others"
+  },
+  "expect": {
+   "codes": []
+  }
+ }
+]

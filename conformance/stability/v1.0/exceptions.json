@@ -1,4 +1,120 @@
 {
  "about": "Changes the stability promise allows (LR 4.8): each names the problem's subject, the register ID that decided it and why.",
- "exceptions": []
+ "exceptions": [
+  {
+   "subject": "surface fortis.data.sqlite Sqlite",
+   "id": "the owner's decision of 10 December 2026 on D-1182",
+   "reason": "D-1182: a private field (`handle: Void`, which holds nothing) makes the class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction, and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.http.client Client",
+   "id": "the owner's decision of 10 December 2026 on D-1182, which the integrator applies to D-2330",
+   "reason": "D-2330: a private field (`handle: Void`, which holds nothing) makes the class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction, and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.http.client Response",
+   "id": "the owner's decision of 10 December 2026 on D-1182, which the integrator applies to D-2330; batch H's D-3114",
+   "reason": "D-3114: a private field (`handle: Void`, which holds nothing) makes the response factory-only, as D-2330 made the kit's other handles, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction (the interpreter stopped at it, the VM and native code refused the typed IR), and the exported fields are unchanged."
+  },
+  {
+   "subject": "surface fortis.http.server PublicProblem",
+   "id": "the owner's decision of 10 December 2026 on D-1182, which the integrator applies to D-2330",
+   "reason": "D-2330: a private field (`handle: Void`, which holds nothing) makes the class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction, and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.http.server Routes",
+   "id": "the owner's decision of 10 December 2026 on D-1182, which the integrator applies to D-2330",
+   "reason": "D-2330: a private field (`handle: Void`, which holds nothing) makes the class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction, and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.runtime Application",
+   "id": "the owner's decision of 10 December 2026 on D-1182, which the integrator applies to D-2330",
+   "reason": "D-2330: a private field (`handle: Void`, which holds nothing) makes the class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction, and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.runtime RunningServer",
+   "id": "the owner's decision of 10 December 2026 on D-1182, which the integrator applies to D-2330",
+   "reason": "D-2330: a private field (`handle: Void`, which holds nothing) makes the class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction, and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.runtime Tls",
+   "id": "the owner's decision of 10 December 2026 on D-1182, which the integrator applies to D-2330",
+   "reason": "D-2330: a private field (`handle: Void`, which holds nothing) makes the class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction, and the exported surface is unchanged."
+  },
+  {
+   "subject": "corpus PRG-exec_v08r8_duration_unit_defect",
+   "id": "X-1433",
+   "reason": "Duration.days, hours, minutes, seconds and milliseconds saturate at the largest Duration instead of stopping with the numeric.overflow defect (D-1684): a defect reports a bug (LR 10.8), so no correct program relied on it, and the program now prints the largest Duration and goes on."
+  },
+  {
+   "subject": "corpus PRG-e3_auth_forged_shared",
+   "id": "the integrator's decision of 10 December 2026 on D-2961, applying the owner's on D-1182",
+   "reason": "The program stays rejected; its code moves from E-EFF-010, given by a rule of the library's own that is removed (fieldless standard classes holding an authority), to E-NAM-004, the visibility rule's, since `Shared` is now a factory-only class with a private field (LR 4.4, 9.2)."
+  },
+  {
+   "subject": "surface fortis.data.postgres Postgres",
+   "id": "the owner's decision of 10 December 2026 on D-1182",
+   "reason": "D-1182: a private field (`handle: Void`, which holds nothing) makes the class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction, and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.http.server FailureMap",
+   "id": "the integrator's decision of 10 December 2026 on D-2330, applying the owner's on D-1182",
+   "reason": "D-2330, completed after Antigravity's review of 10 December: a private field (`handle: Void`, which holds nothing) makes the kit's class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction (the interpreter stopped at it, and the compiled backends refused the typed IR), and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.http.server HttpStatus",
+   "id": "the integrator's decision of 10 December 2026 on D-2330, applying the owner's on D-1182",
+   "reason": "D-2330, completed after Antigravity's review of 10 December: a private field (`handle: Void`, which holds nothing) makes the kit's class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction (the interpreter stopped at it, and the compiled backends refused the typed IR), and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.http.server LenientSet",
+   "id": "the integrator's decision of 10 December 2026 on D-2330, applying the owner's on D-1182",
+   "reason": "D-2330, completed after Antigravity's review of 10 December: a private field (`handle: Void`, which holds nothing) makes the kit's class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction (the interpreter stopped at it, and the compiled backends refused the typed IR), and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.http.server Router",
+   "id": "the integrator's decision of 10 December 2026 on D-2330, applying the owner's on D-1182",
+   "reason": "D-2330, completed after Antigravity's review of 10 December: a private field (`handle: Void`, which holds nothing) makes the kit's class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction (the interpreter stopped at it, and the compiled backends refused the typed IR), and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.security.sessions Sessions",
+   "id": "the integrator's decision of 10 December 2026 on D-2330, applying the owner's on D-1182",
+   "reason": "D-2330, completed after Antigravity's review of 10 December: a private field (`handle: Void`, which holds nothing) makes the kit's class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction (the interpreter stopped at it, and the compiled backends refused the typed IR), and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.web.components SafeHtml",
+   "id": "the integrator's decision of 10 December 2026 on D-2330, applying the owner's on D-1182",
+   "reason": "D-2330, completed after Antigravity's review of 10 December: a private field (`handle: Void`, which holds nothing) makes the kit's class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction (the interpreter stopped at it, and the compiled backends refused the typed IR), and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.web.ssr Body",
+   "id": "the integrator's decision of 10 December 2026 on D-2330, applying the owner's on D-1182",
+   "reason": "D-2330, completed after Antigravity's review of 10 December: a private field (`handle: Void`, which holds nothing) makes the kit's class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction (the interpreter stopped at it, and the compiled backends refused the typed IR), and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.web.ssr Flow",
+   "id": "the integrator's decision of 10 December 2026 on D-2330, applying the owner's on D-1182",
+   "reason": "D-2330, completed after Antigravity's review of 10 December: a private field (`handle: Void`, which holds nothing) makes the kit's class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction (the interpreter stopped at it, and the compiled backends refused the typed IR), and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.web.ssr Items",
+   "id": "the integrator's decision of 10 December 2026 on D-2330, applying the owner's on D-1182",
+   "reason": "D-2330, completed after Antigravity's review of 10 December: a private field (`handle: Void`, which holds nothing) makes the kit's class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction (the interpreter stopped at it, and the compiled backends refused the typed IR), and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.web.ssr Phrasing",
+   "id": "the integrator's decision of 10 December 2026 on D-2330, applying the owner's on D-1182",
+   "reason": "D-2330, completed after Antigravity's review of 10 December: a private field (`handle: Void`, which holds nothing) makes the kit's class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction (the interpreter stopped at it, and the compiled backends refused the typed IR), and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.web.ssr Rows",
+   "id": "the integrator's decision of 10 December 2026 on D-2330, applying the owner's on D-1182",
+   "reason": "D-2330, completed after Antigravity's review of 10 December: a private field (`handle: Void`, which holds nothing) makes the kit's class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction (the interpreter stopped at it, and the compiled backends refused the typed IR), and the exported surface is unchanged."
+  },
+  {
+   "subject": "surface fortis.web.ssr SafeHtml",
+   "id": "the integrator's decision of 10 December 2026 on D-2330, applying the owner's on D-1182",
+   "reason": "D-2330, completed after Antigravity's review of 10 December: a private field (`handle: Void`, which holds nothing) makes the kit's class factory-only, so the visibility rule (LR 4.4, 9.2) refuses its construction outside the kit; a soundness fix LR 4.8 allows, since no backend ever ran such a construction (the interpreter stopped at it, and the compiled backends refused the typed IR), and the exported surface is unchanged."
+  }
+ ]
 }

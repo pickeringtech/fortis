@@ -1,0 +1,9 @@
+import fortis.host { Console }
+import fortis.http.server { PublicApi, get }
+
+export class Shop {
+  export out: Console
+
+  @get("/n")
+  export PublicApi func n(self) Int => 1
+}

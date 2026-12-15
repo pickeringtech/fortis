@@ -150,7 +150,8 @@ test "the obligation comes back" {
 ```
 
 Standard operations that might drop an element are refused in the same way: `set` on a map or a list of outcomes, or a
-`Shared` of one. Keep linear values in a `List`, whose `push`, `pop` and consuming loop lose nothing.
+`Shared` of one. Keep linear values in a `List`, whose `push`, `pop` and consuming loop lose nothing, or in a `Map`
+or an `OrderedMap`, whose `replace` hands back the value it displaces for you to handle.
 
 *Read more:* [Linear containers](10-outcomes.md#linear-containers), [Linear types](06-types.md#linear-types), LR 10.7,
 LR 6.12.

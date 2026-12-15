@@ -1,0 +1,155 @@
+// accept
+// covers: PLAT-08-07, PLAT-04-01, LANG-14-04
+// tests: run
+// execute: 8 passed, 0 failed
+// X-1417: an API whose tokens come from an issuer, checked against the issuer's published keys. Each test starts an
+// issuer of its own on the test's loopback network (`fortis.security.testing`), finds it with `Issuer.create`, and
+// serves the application with the issuer's verifier: `scopes:` on an endpoint is checked before `auth:`, a token without
+// the scope is refused with 403 and the scope named, a token the issuer did not sign for this audience is 401, and a key
+// the issuer rotates to is found at the first token that names it.
+import fortis.config { Config }
+import fortis.host { Clock, Environment, FileSystem, Network, Path, Secret }
+import fortis.http.client { Client, Header }
+import fortis.http.server { PublicApi, get, operations, post }
+import fortis.security { Algorithm, ApiKeys, Authenticators, Authorisation, Claims, Identity }
+import fortis.security.issuers { Issuer }
+import fortis.security.testing { TestClaims, TestIssuer }
+
+export error BadSubject {
+  code: "orders.bad_subject"
+}
+
+export class Caller implements Identity {
+  export account: Int<1..>
+  export admin: Bool
+  export scopes: Int
+
+  export try func fromClaims(claims: Claims) Caller {
+    let subject = claims.subject() or fail BadSubject()
+    return Caller(account: subject as Int<1..> or fail, admin: claims.texts("roles").contains("admin"), scopes: claims.scopes().count())
+  }
+}
+
+export enum Staff implements Authorisation[Caller] {
+  Admin
+
+  export pure func grantedTo(self, who: Caller) Bool => who.admin
+}
+
+export class Book {
+  count: Int
+
+  @get("/orders", scopes: ["orders:read"])
+  export PublicApi func orders(self, who: Caller) Int => who.account
+
+  @post("/orders", status: 201, scopes: ["orders:write"])
+  export PublicApi func place(self, who: Caller) Int => who.account
+
+  @get("/admin", scopes: ["orders:read"], auth: Staff.Admin)
+  export PublicApi func admin(self, who: Caller) Int => self.count
+
+  @get("/scopes", scopes: ["orders:read"])
+  export PublicApi func scopes(self, who: Caller) Int => who.scopes
+}
+
+application Orders {
+  state: Book
+  caller: Caller
+  routes: [Book.orders, Book.place, Book.admin, Book.scopes, operations]
+}
+
+export class TestKeys {
+  export apiKey: Secret[String]
+}
+
+func bearer(token: StringView) List[Header] => [Header.of("Authorization", "Bearer ${token}")]
+
+test "a token with the endpoint's scope is accepted, one without it is refused naming the scope" (network: Network, clock: Clock) {
+  let local = TestIssuer.start(network, clock)
+  let issuer = Issuer.create(Client.create(network), url: local.url)
+  let server = Orders.start(network, clock, authenticate: issuer.verifier(audience: "orders", identify: Caller.fromClaims), state: Book(count: 3))
+  let reader = local.token(TestClaims.of(subject: "7", audience: "orders").scopes(["orders:read"]))
+  expect server.client().send("GET", "/orders", bearer(reader), "").status == 200
+  let refused = server.client().send("POST", "/orders", bearer(reader), "")
+  expect refused.status == 403
+  expect refused.header("www-authenticate") == "Bearer error=\"insufficient_scope\", scope=\"orders:write\""
+  let writer = local.token(TestClaims.of(subject: "7", audience: "orders").scopes(["orders:read", "orders:write"]))
+  expect server.client().send("POST", "/orders", bearer(writer), "").status == 201
+}
+
+test "no token, a token for another audience, an expired token and an unsigned one are 401" (network: Network, clock: Clock) {
+  let local = TestIssuer.start(network, clock)
+  let issuer = Issuer.create(Client.create(network), url: local.url)
+  let server = Orders.start(network, clock, authenticate: issuer.verifier(audience: "orders", identify: Caller.fromClaims), state: Book(count: 3))
+  let none = server.client().send("GET", "/orders", [], "")
+  expect none.status == 401
+  expect none.header("www-authenticate") == "Bearer"
+  let billing = local.token(TestClaims.of(subject: "7", audience: "billing").scopes(["orders:read"]))
+  expect server.client().send("GET", "/orders", bearer(billing), "").status == 401
+  let expired = local.token(TestClaims.of(subject: "7", audience: "orders").scopes(["orders:read"]).integer("exp", -3600))
+  expect server.client().send("GET", "/orders", bearer(expired), "").status == 401
+  expect server.client().send("GET", "/orders", bearer("eyJhbGciOiJub25lIn0.eyJzdWIiOiI3IiwiYXVkIjoib3JkZXJzIn0."), "").status == 401
+}
+
+test "the rule runs after the scope: a role from an array claim" (network: Network, clock: Clock) {
+  let local = TestIssuer.start(network, clock)
+  let issuer = Issuer.create(Client.create(network), url: local.url)
+  let server = Orders.start(network, clock, authenticate: issuer.verifier(audience: "orders", identify: Caller.fromClaims), state: Book(count: 3))
+  let admin = local.token(TestClaims.of(subject: "7", audience: "orders").scopes(["orders:read"]).texts("roles", ["staff", "admin"]))
+  expect server.client().send("GET", "/admin", bearer(admin), "").status == 200
+  let staff = local.token(TestClaims.of(subject: "7", audience: "orders").scopes(["orders:read"]).texts("roles", ["staff"]))
+  let refused = server.client().send("GET", "/admin", bearer(staff), "")
+  expect refused.status == 403
+  expect refused.header("www-authenticate") == null
+  let unscoped = local.token(TestClaims.of(subject: "7", audience: "orders").texts("roles", ["admin"]))
+  expect server.client().send("GET", "/admin", bearer(unscoped), "").header("www-authenticate") == "Bearer error=\"insufficient_scope\", scope=\"orders:read\""
+}
+
+test "a key the issuer rotates to is found at the first token that names it" (network: Network, clock: Clock) {
+  let local = TestIssuer.start(network, clock)
+  let issuer = Issuer.create(Client.create(network), url: local.url)
+  let server = Orders.start(network, clock, authenticate: issuer.verifier(audience: "orders", identify: Caller.fromClaims), state: Book(count: 3))
+  let first = local.token(TestClaims.of(subject: "7", audience: "orders").scopes(["orders:read"]))
+  expect server.client().send("GET", "/orders", bearer(first), "").status == 200
+  local.rotate()
+  let rotated = local.token(TestClaims.of(subject: "8", audience: "orders").scopes(["orders:read"]))
+  expect server.client().send("GET", "/orders", bearer(rotated), "").text() == "8"
+  expect server.client().send("GET", "/orders", bearer(first), "").text() == "7"
+}
+
+test "an API key holds the scopes it is given, beside the issuer's tokens" (network: Network, clock: Clock, environment: Environment, files: FileSystem) {
+  files.writeAll(Path.parse(".env") or fail, "APP__API_KEY=test-key-0123456789\n") or fail
+  let keys: TestKeys = Config.load(environment, files, []) or fail
+  let local = TestIssuer.start(network, clock)
+  let issuer = Issuer.create(Client.create(network), url: local.url)
+  let service = Caller(account: 1, admin: false, scopes: 0)
+  let both = Authenticators.of(issuer.verifier(audience: "orders", identify: Caller.fromClaims), ApiKeys.scoped("X-Api-Key", key: keys.apiKey, caller: move service, scopes: ["orders:read"]))
+  let server = Orders.start(network, clock, authenticate: move both, state: Book(count: 3))
+  let key = [Header.of("X-Api-Key", "test-key-0123456789")]
+  expect server.client().send("GET", "/orders", key, "").text() == "1"
+  expect server.client().send("POST", "/orders", key, "").status == 403
+}
+
+test "an issuer that cannot be found refuses the start" (network: Network, clock: Clock) {
+  let local = TestIssuer.start(network, clock)
+  expect Issuer.create(Client.create(network), url: "${local.url}/other") fails
+  expect Issuer.create(Client.create(network), url: "http://id.example") fails
+}
+
+test "a token's scopes are its scope and scp claims together" (network: Network, clock: Clock) {
+  let local = TestIssuer.start(network, clock)
+  let issuer = Issuer.create(Client.create(network), url: local.url)
+  let server = Orders.start(network, clock, authenticate: issuer.verifier(audience: "orders", identify: Caller.fromClaims), state: Book(count: 3))
+  let entra = local.token(TestClaims.of(subject: "7", audience: "orders").scopes(["orders:read", "orders:write"]).texts("scp", ["reports:read"]))
+  expect server.client().send("GET", "/scopes", bearer(entra), "").text() == "3"
+  let okta = local.token(TestClaims.of(subject: "7", audience: "orders").texts("scp", ["orders:read"]))
+  expect server.client().send("GET", "/scopes", bearer(okta), "").text() == "1"
+}
+
+test "an issuer that signs with EdDSA, for a verifier that allows it" (network: Network, clock: Clock) {
+  let local = TestIssuer.start(network, clock, algorithm: Algorithm.EdDSA)
+  let issuer = Issuer.create(Client.create(network), url: local.url)
+  let server = Orders.start(network, clock, authenticate: issuer.verifier(audience: "orders", identify: Caller.fromClaims, algorithms: [Algorithm.EdDSA]), state: Book(count: 3))
+  let token = local.token(TestClaims.of(subject: "9", audience: "orders").scopes(["orders:read"]))
+  expect server.client().send("GET", "/orders", bearer(token), "").text() == "9"
+}

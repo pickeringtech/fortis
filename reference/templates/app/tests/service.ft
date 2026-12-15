@@ -1,0 +1,120 @@
+// Each test starts the web app on a port of its own, with a database of its own, and acts as a browser does: it sends
+// back the cookies that the app sets, and the hidden CSRF field of each form.
+import fortis.config { Config }
+import fortis.host { Clock, Environment, FileSystem, Network, Path, Secret }
+import fortis.http.client { Header, Response }
+import fortis.runtime { RunningServer }
+import starter.service { Notes, NotesSite, cookieSessions, openSite }
+
+class TestKeys {
+  export sessionKey: Secret[String]
+}
+
+// A test's folder starts empty, so it writes the migration there, as migrations/ holds it, and a session key.
+try func started(network: Network, clock: Clock, environment: Environment, files: FileSystem) RunningServer {
+  files.writeAll(Path.parse("0001_notes_by_text.sql") or fail, "CREATE UNIQUE INDEX notes_by_text ON notes (text);\n") or fail
+  files.writeAll(Path.parse(".env") or fail, "APP__SESSION_KEY=0123456789abcdef0123456789abcdef\n") or fail
+  let keys: TestKeys = Config.load(environment, files, List.default()) or fail
+  let database = openSite(files, "notes.db", ".") or fail
+  let sessions = cookieSessions(database, keys.sessionKey)
+  return NotesSite.start(network, clock, authenticate: move sessions, state: Notes.create(move database)) or fail
+}
+
+// The cookie a response sets, as a browser sends it back: `NAME=VALUE`.
+pure func cookie(response: Response, name: StringView) String {
+  for header in response.headers {
+    if header.value.startsWith(name) {
+      for part in header.value.split(";") {
+        return copy part
+      }
+    }
+  }
+  return ""
+}
+
+pure func token(csrf: StringView) String => csrf.replace("__Host-fortis-csrf=", "")
+
+pure func form(cookies: StringView) List[Header] => List.of(Header.of("Cookie", cookies), Header.of("Content-Type", "application/x-www-form-urlencoded"))
+
+test "a person creates an account, adds a note and signs out" (network: Network, clock: Clock, environment: Environment, files: FileSystem) {
+  let server = started(network, clock, environment, files)
+  let client = server.client().withMaxRedirects(0)
+
+  let home = client.get("/")
+  expect home.status == 200
+  expect home.header("content-type") == "text/html; charset=utf-8"
+  expect home.body.contains("<h1>Notes</h1>")
+
+  let signUpForm = client.get("/signup")
+  let csrf = cookie(signUpForm, "__Host-fortis-csrf=")
+  expect signUpForm.body.contains("name=\"_csrf\" value=\"${token(csrf)}\"")
+  let account = "email=ada%40example.com&name=%3Cb%3EAda%3C%2Fb%3E&password=correct+horse+battery"
+  expect client.send("POST", "/signup", form(csrf), account).status == 403
+
+  let invalid = client.send("POST", "/signup", form(csrf), "email=a&name=%3Cb%3EAda%3C%2Fb%3E&password=never-shown-again&_csrf=${token(csrf)}")
+  expect invalid.status == 200
+  expect invalid.body.contains("Enter 3 to 254 characters")
+  expect invalid.body.contains("&lt;b&gt;Ada&lt;/b&gt;")
+  expect !invalid.body.contains("never-shown-again")
+
+  let signedUp = client.send("POST", "/signup", form(csrf), "${account}&_csrf=${token(csrf)}")
+  expect signedUp.status == 303
+  expect signedUp.header("location") == "/notes"
+  let session = cookie(signedUp, "__Host-fortis-session=")
+  expect session != ""
+
+  let notes = client.send("GET", "/notes", List.of(Header.of("Cookie", session)), "")
+  expect notes.status == 200
+  expect notes.body.contains("Signed in as &lt;b&gt;Ada&lt;/b&gt;.")
+  let csrf2 = cookie(notes, "__Host-fortis-csrf=")
+  let both = "${session}; ${csrf2}"
+
+  let empty = client.send("POST", "/notes", form(both), "text=&_csrf=${token(csrf2)}")
+  expect empty.status == 200
+  expect empty.body.contains("Enter 1 to 280 characters")
+  expect client.send("POST", "/notes", form(both), "text=Buy+milk&_csrf=${token(csrf2)}").status == 303
+  expect client.send("GET", "/notes", List.of(Header.of("Cookie", session)), "").body.contains("<li>Buy milk</li>")
+  let again = client.send("POST", "/notes", form(both), "text=Buy+milk&_csrf=${token(csrf2)}")
+  expect again.status == 200
+  expect again.body.contains("That note is there already.")
+
+  let out = client.send("POST", "/logout", form(both), "_csrf=${token(csrf2)}")
+  expect out.status == 303
+  expect out.header("location") == "/"
+  expect client.send("GET", "/notes", List.of(Header.of("Cookie", session)), "").status == 303
+}
+
+test "a page that needs a session sends the browser to sign in" (network: Network, clock: Clock, environment: Environment, files: FileSystem) {
+  let server = started(network, clock, environment, files)
+
+  let away = server.client().withMaxRedirects(0).get("/notes")
+  expect away.status == 303
+  expect away.header("location") == "/login?next=%2Fnotes"
+}
+
+test "a wrong password is answered as an unknown email is" (network: Network, clock: Clock, environment: Environment, files: FileSystem) {
+  let server = started(network, clock, environment, files)
+  let client = server.client().withMaxRedirects(0)
+  let csrf = cookie(client.get("/signup"), "__Host-fortis-csrf=")
+  expect client.send("POST", "/signup", form(csrf), "email=ada%40example.com&name=Ada&password=correct+horse+battery&_csrf=${token(csrf)}").status == 303
+
+  let wrong = client.send("POST", "/login", form(csrf), "email=ada%40example.com&password=wrong&_csrf=${token(csrf)}")
+  expect wrong.status == 200
+  expect wrong.body.contains("That email and password do not match.")
+  let nobody = client.send("POST", "/login", form(csrf), "email=nobody%40example.com&password=wrong&_csrf=${token(csrf)}")
+  expect nobody.body == wrong.body
+
+  let back = client.send("POST", "/login", form(csrf), "email=ada%40example.com&password=correct+horse+battery&_csrf=${token(csrf)}")
+  expect back.status == 303
+  expect back.header("location") == "/notes"
+
+  let taken = client.send("POST", "/signup", form(csrf), "email=ada%40example.com&name=Another&password=another+horse+battery&_csrf=${token(csrf)}")
+  expect taken.status == 200
+  expect taken.body.contains("That email already has an account.")
+}
+
+test "the app is ready while its database is" (network: Network, clock: Clock, environment: Environment, files: FileSystem) {
+  let server = started(network, clock, environment, files)
+
+  expect server.client().get("/ready").status == 200
+}

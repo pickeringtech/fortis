@@ -107,16 +107,28 @@
   {
     "name": "caller_matches",
     "input": {
-      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nclass Other implements Identity {}\nclass State {}\napplication Shop {\n state: State\n caller: User\n routes: [health]\n}\ntry func login(session: Session) { session.start(User()) or fail }\n"
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { RequestContext, Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nclass Other implements Identity {}\nclass State {}\napplication Shop {\n state: State\n caller: User\n routes: [health]\n}\ntry func login(request: RequestContext) { request.session.start(User()) or fail }\n"
     },
     "expect": {
       "codes": []
     }
   },
   {
+    "name": "start_without_authority",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { RequestContext, Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nclass Other implements Identity {}\nclass State {}\napplication Shop {\n state: State\n caller: User\n routes: [health]\n}\ntry func login(session: Session) { session.start(User()) or fail }\ntry func logout(session: Session) { session.end() or fail }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010",
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
     "name": "caller_wrong",
     "input": {
-      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nclass Other implements Identity {}\nclass State {}\napplication Shop {\n state: State\n caller: User\n routes: [health]\n}\ntry func login(session: Session) { session.start(Other()) or fail }\n"
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { RequestContext, Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nclass Other implements Identity {}\nclass State {}\napplication Shop {\n state: State\n caller: User\n routes: [health]\n}\ntry func login(request: RequestContext) { request.session.start(Other()) or fail }\n"
     },
     "expect": {
       "codes": [
@@ -127,7 +139,7 @@
   {
     "name": "caller_scalar",
     "input": {
-      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nclass Other implements Identity {}\nclass State {}\napplication Shop {\n state: State\n caller: User\n routes: [health]\n}\ntry func login(session: Session) { session.start(1) or fail }\n"
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { RequestContext, Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nclass Other implements Identity {}\nclass State {}\napplication Shop {\n state: State\n caller: User\n routes: [health]\n}\ntry func login(request: RequestContext) { request.session.start(1) or fail }\n"
     },
     "expect": {
       "codes": [
@@ -138,7 +150,7 @@
   {
     "name": "caller_missing",
     "input": {
-      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nclass State {}\napplication Shop { state: State\n routes: [health] }\ntry func login(session: Session) { session.start(User()) or fail }\n"
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { RequestContext, Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nclass State {}\napplication Shop { state: State\n routes: [health] }\ntry func login(request: RequestContext) { request.session.start(User()) or fail }\n"
     },
     "expect": {
       "codes": [
@@ -160,7 +172,7 @@
   {
     "name": "helper_wrong_caller",
     "input": {
-      "source": "import fortis.http.server { Session }\nimport sample.types { User }\nexport try func login(session: Session) { session.start(1) or fail }\n",
+      "source": "import fortis.http.server { RequestContext }\nimport sample.types { User }\nexport try func login(request: RequestContext) { request.session.start(1) or fail }\n",
       "module": "sample.helper",
       "modules": {
         "sample.types": "import fortis.security { Identity }\nexport class User derive Codec implements Identity {}\n",
@@ -176,7 +188,7 @@
   {
     "name": "helper_right_caller",
     "input": {
-      "source": "import fortis.http.server { Session }\nimport sample.types { User }\nexport try func login(session: Session) { session.start(User()) or fail }\n",
+      "source": "import fortis.http.server { RequestContext }\nimport sample.types { User }\nexport try func login(request: RequestContext) { request.session.start(User()) or fail }\n",
       "module": "sample.helper",
       "modules": {
         "sample.types": "import fortis.security { Identity }\nexport class User derive Codec implements Identity {}\n",
@@ -190,7 +202,7 @@
   {
     "name": "dependency_helper_wrong_caller",
     "input": {
-      "source": "import fortis.http.server { Session }\nexport try func login(session: Session) { session.start(1) or fail }\n",
+      "source": "import fortis.http.server { RequestContext }\nexport try func login(request: RequestContext) { request.session.start(1) or fail }\n",
       "module": "sample.helper",
       "modules": {
         "sample.other": "class Other {}\n"

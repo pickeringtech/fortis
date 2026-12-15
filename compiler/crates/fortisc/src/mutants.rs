@@ -92,8 +92,30 @@ fn link_or_copy(from: &Path, to: &Path) -> std::io::Result<()> {
     { if from.is_dir() { copy_dir(from, to) } else { std::fs::copy(from, to).map(|_| ()) } }
 }
 
-/// A private copy for one worker: the package's project.yaml, src/ and tests/ copied, every other entry of the
-/// package linked, and the package's siblings (its dependencies) linked beside it.
+/// The entries beside project.yaml, or the file, that hold a folder an application serves (`files:`, X-1366): copied, since a
+/// link is never served.
+fn served_folders<'a>(sources: impl Iterator<Item = &'a Path>) -> Vec<String> {
+    sources.filter_map(|p| fortis_di::application::served_folder(&String::from_utf8_lossy(&std::fs::read(p).ok()?))).collect()
+}
+
+/// Copy a served folder with its links as links, so a folder that cannot be served is refused in the copy too.
+fn copy_served(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)?.flatten() {
+        let (src, dst, kind) = (e.path(), to.join(e.file_name()), e.file_type()?);
+        if kind.is_dir() {
+            copy_served(&src, &dst)?;
+        } else if kind.is_symlink() {
+            link_or_copy(&std::fs::read_link(&src)?, &dst)?;
+        } else {
+            std::fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
+}
+
+/// A private copy for one worker: the package's project.yaml, src/, tests/ and the folder its application serves copied,
+/// every other entry of the package linked, and the package's siblings (its dependencies) linked beside it.
 fn workspace(tmp: &Path, i: usize, pkg: &Option<PathBuf>, target: &str) -> std::io::Result<PathBuf> {
     let w = tmp.join(format!("w{i}"));
     std::fs::create_dir_all(&w)?;
@@ -104,8 +126,17 @@ fn workspace(tmp: &Path, i: usize, pkg: &Option<PathBuf>, target: &str) -> std::
         if snapshots.is_dir() {
             copy_dir(&snapshots, &w.join("snapshots"))?;
         }
+        for e in served_folders(std::iter::once(Path::new(target))) {
+            let from = Path::new(target).parent().unwrap_or(Path::new(".")).join(&e);
+            if from.is_dir() {
+                copy_served(&from, &w.join(e))?;
+            }
+        }
         return Ok(w);
     };
+    let mut modules = Vec::new();
+    sources(&pkg.join("src"), pkg, &mut modules);
+    let served = served_folders(modules.iter().map(|(_, p)| p.as_path()));
     let name = pkg.file_name().unwrap();
     if let Some(parent) = pkg.parent() {
         for e in std::fs::read_dir(parent)?.flatten() {
@@ -122,6 +153,7 @@ fn workspace(tmp: &Path, i: usize, pkg: &Option<PathBuf>, target: &str) -> std::
             Some("project.yaml" | "src" | "tests") => {
                 if src.is_dir() { copy_dir(&src, &dst)? } else { std::fs::copy(&src, &dst).map(|_| ())? }
             }
+            Some(n) if src.is_dir() && served.iter().any(|s| s == n) => copy_served(&src, &dst)?,
             _ => link_or_copy(&src, &dst)?,
         }
     }
@@ -306,7 +338,7 @@ pub fn main(args: &[String], as_json: bool) -> ExitCode {
     let total = m::summary(&statuses);
     if as_json {
         for r in records.iter().chain(std::iter::once(&total)) {
-            println!("{}", r.to_line());
+            println!("{}", r.to_record_line());
         }
     } else {
         println!("{}", m::text(&records, &total));

@@ -19,7 +19,9 @@
 //!   records in the same order. `module_records(file)` are `fortisc check FILE`'s for one of its modules: the package
 //!   check's records for the module, or one of its two fallbacks (`module_check`, which `fortisc check FILE` calls
 //!   too; D-1742). With no buffers held and nothing changed on disk since `sync`, they are the very
-//!   records `fortisc check DIR` prints (tests: fortisc/tests/workspace.rs).
+//!   records `fortisc check DIR` prints (tests: fortisc/tests/workspace.rs). While the incremental database answers,
+//!   they are read from the package's records with no check of the module's own (`module_check_held`; D-2422), and
+//!   `formatting` gives what `fortis fmt FILE` reads of the package's check, with at most the module typed again.
 //! - `snapshot()` is the SHA-256 of the inputs it holds, each input's path and text, so a reply that carries it names
 //!   the state it describes.
 //!
@@ -52,6 +54,17 @@ use fortis_types::api::WarningOptions;
 use fortis_names::sha256::sha256;
 
 use crate::db::{normal, Db};
+
+/// What formatting a module reads of its package's check (`Workspace::formatting`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Formatting<R> {
+    /// the package resolver's records have an error, so no module is typed
+    Unresolved,
+    /// the check gives a record (an unused import's lint aside), so no stage that needs a check with none rewrites a module
+    Records,
+    /// the check gives none: what the caller read of the module's typer
+    Accepted(R),
+}
 
 /// One package directory, its inputs as last read from disk, and an editor's buffers over its modules.
 pub struct Workspace {
@@ -179,7 +192,9 @@ pub fn module_check(loaded: Result<PackageSet, ManifestError>, dir: &Path, file:
         Ok(mut ps) => {
             let named = ps.run();
             let mut mine = records_for_file(&named, Some(&want), &root);
-            if mine.is_empty() && named.iter().any(|r| r.code.starts_with("E-SYN")) {
+            // a warning, the lockfile's or the file's own, judges nothing: the file is checked as it is without one (D-2362)
+            let judged = mine.iter().any(|r| r.severity == "error");
+            if !judged && named.iter().any(|r| r.code.starts_with("E-SYN")) {
                 let manifest = rel(&dir.join("project.yaml"));
                 mine.push(Record::new(
                     "E-NAM-001",
@@ -190,12 +205,12 @@ pub fn module_check(loaded: Result<PackageSet, ManifestError>, dir: &Path, file:
                     1,
                     Json::obj([("name", Json::str("")), ("candidates", Json::strs(Vec::<String>::new()))]),
                 ));
-            } else if mine.is_empty() {
+            } else if !judged {
                 let records = match options {
                     Some(options) => fortis_types::check::check_package_set_linted(&ps, options),
                     None => fortis_types::check::check_package_set(&ps),
                 };
-                mine = records_for_file(&records, Some(&want), &root);
+                mine.extend(records_for_file(&records, Some(&want), &root));
             }
             mine
         }
@@ -674,6 +689,16 @@ impl Workspace {
     /// then the kits' records for the file named `shown` (as the command names the file it was given), then each
     /// warning once. For a file outside every package (`open(file)`), its `records`. Err for any other file.
     pub fn module_records(&self, file: &Path, shown: &str) -> Result<Vec<Record>, String> {
+        let package = (!self.standalone && matches!(self.db, Some(Db::Incremental(_)))).then(|| self.records());
+        self.module_records_with(package.as_deref(), file, shown)
+    }
+
+    /// `module_records`, with `package` the records `records` gave for the texts the workspace holds now, when the caller
+    /// has them: the language server checks the package, then each of its open modules (D-2422). While the incremental
+    /// database answers, a module's records are read from the package's and from what the same request's queries gave
+    /// beside them (`module_check_held`), with no check of its own; otherwise, and when `package` is None, the module
+    /// is checked as `fortisc check FILE` checks it (`module_check`).
+    pub fn module_records_with(&self, package: Option<&[Record]>, file: &Path, shown: &str) -> Result<Vec<Record>, String> {
         if self.standalone {
             return if normal(file) == normal(&self.dir) { Ok(self.records()) } else { Err(format!("{} is not the file this workspace checks", fortis_diag::paths::shown(file))) };
         }
@@ -683,6 +708,9 @@ impl Workspace {
         }
         let want = fortis_names::project::absolute_path(file);
         let root = fortis_names::library::repo_root();
+        if let Some(recs) = package.and_then(|package| self.module_check_held(package, &key, &want, &root)) {
+            return Ok(recs);
+        }
         let mut recs = fortis_names::project::with_test_modules(true, || {
             // fortisc's `lint_policy_applies`: the linted check when a manifest of the set configures lints, or when the
             // set does not load
@@ -707,6 +735,100 @@ impl Workspace {
         let mut seen = HashSet::new();
         recs.retain(|r| r.severity != "warning" || seen.insert(r.to_json_line()));
         Ok(recs)
+    }
+
+    /// `fortisc check FILE`'s records for the module at `key` (`want`, absolute; `root`, the toolchain checkout), read from
+    /// `package`, the package's records for the held texts, which the incremental database gave in a request whose
+    /// queries also gave `ModuleCheckParts` (D-2422). None when the database did not answer that request by its queries,
+    /// when a kit recorded a finding for a module (its records then stand in for the module's own), and when the module's
+    /// check would type the package that the package's check stopped before typing: those are `module_check`'s.
+    ///
+    /// It is `module_check` with no lint settings (an incremental package has none), followed by `module_records`' own
+    /// steps, case by case. The package's records are the package resolver's (`PackageSet::run`), then, unless one is an
+    /// error, every module's, then, unless one is an error, every module's unused-import lints, each moved by the kits'
+    /// origins once. So the records that name the module or a manifest are:
+    /// - when the resolver's records have an error: the resolver's records for the module, which the module's check
+    ///   gives alone when one is an error. When none is, and a module does not parse, it adds the record that the module
+    ///   is not name-checked; and when every module parses, it types the package, which is left to `module_check`;
+    /// - otherwise: the resolver's records and every module's for the module, as the module's check gives them, and the
+    ///   module's lints when nothing in the package is an error. The module's check gives its lints when none of its own
+    ///   records is an error, so they are added from the request's lints when the package has an error elsewhere.
+    fn module_check_held(&self, package: &[Record], key: &Path, want: &Path, root: &Path) -> Option<Vec<Record>> {
+        let Some(Db::Incremental(p)) = &self.db else { return None };
+        if !self.modules.contains(key) {
+            return None;
+        }
+        let parts = p.module_check_parts()?;
+        if parts.kit_findings {
+            return None;
+        }
+        let mut mine = records_for_file(package, Some(want), root);
+        let judged = mine.iter().any(|r| r.severity == "error");
+        if parts.resolver_failed {
+            if !judged {
+                if !package.iter().any(|r| r.code.starts_with("E-SYN")) {
+                    return None;
+                }
+                let mut r = Record::new(
+                    "E-NAM-001",
+                    fortis_names::resolve::NOT_NAME_CHECKED,
+                    "LANG-04-03",
+                    &rel(&self.dir.join("project.yaml")),
+                    1,
+                    1,
+                    Json::obj([("name", Json::str("")), ("candidates", Json::strs(Vec::<String>::new()))]),
+                );
+                if Path::new(&r.file).is_absolute() {
+                    r.file = rel(Path::new(&r.file));
+                }
+                mine.push(r);
+            }
+        } else if !judged && package.iter().any(|r| r.severity == "error") {
+            mine.extend(records_for_file(&parts.lints, Some(want), root));
+        }
+        let mut seen = HashSet::new();
+        mine.retain(|r| r.severity != "warning" || seen.insert(r.to_json_line()));
+        Some(mine)
+    }
+
+    /// What formatting the module at `file`, whose text is `src`, reads of its package's check (fortis-fmt's `Settled`;
+    /// D-2422), from the incremental database and with no check of the package: whether the package resolves, whether its
+    /// check has a record, and, when it has none, what `then` reads of the module's typer (after the final pass, with the
+    /// parse of `src` the module was typed over). The database answers only for the package as `fortis fmt FILE` reads
+    /// it: every input as it is on disk now, but `src` in place of the module's file, held by the workspace; and only for
+    /// a module that the kits do not elaborate, as that command checks the text as it is written. None otherwise, and
+    /// whenever the database could not give the package's records by its queries.
+    pub fn formatting<R>(&self, file: &Path, src: &str, then: impl for<'b> FnOnce(&fortis_types::typer::Typer<'b>, &fortis_syntax::Parsed) -> R) -> Option<Formatting<R>> {
+        let (false, Some(db @ Db::Incremental(p))) = (self.standalone, &self.db) else { return None };
+        let key = normal(file);
+        if !self.modules.contains(&key) || crate::db::kit_relevant(src) || self.held(&key).map(String::as_str) != Some(src) {
+            return None;
+        }
+        let f = db.module_of(&shown(&key))?;
+        if p.module_text(f) != src {
+            return None;
+        }
+        let now = Inputs::read(&self.dir);
+        if now.modules != self.modules || now.disk.keys().ne(self.disk.keys()) || now.disk.iter().any(|(k, t)| *k != key && self.held(k) != Some(t)) {
+            return None;
+        }
+        fortis_names::project::with_test_modules(true, || {
+            let package = self.records();
+            let parts = p.module_check_parts()?;
+            if parts.kit_findings {
+                return None;
+            }
+            if parts.resolver_failed {
+                return Some(Formatting::Unresolved);
+            }
+            // the package's records are the resolver's and every module's, then the lints, which formatting does not read
+            let lints: HashSet<String> = parts.lints.iter().map(Record::to_json_line).collect();
+            if !package.iter().all(|r| lints.contains(&r.to_json_line())) {
+                return Some(Formatting::Records);
+            }
+            let parsed = fortis_syntax::parse_module(src).ok()?;
+            p.type_module(f, &parsed, |ty| then(ty, &parsed)).map(Formatting::Accepted)
+        })
     }
 
     /// The snapshot of the inputs the workspace holds and of `extra` files an answer also read (D-1746): each extra
@@ -1277,6 +1399,68 @@ mod tests {
         assert_eq!(lines(&mine), lines(&disk));
         // a file of another package, or outside every package, is no module of this one
         assert!(ws.module_records(&s.0.parent().unwrap().join("x.ft"), "x.ft").is_err());
+    }
+
+    /// D-2422: after each of a series of edits, every module's records read from the database's answer for the package are
+    /// those of the module's own check (`fortisc check FILE`'s path, `module_check`), record for record; and they are read
+    /// so in every case but the one where the module's check types a package that the package's check does not.
+    #[test]
+    fn a_module_s_records_from_the_package_s_are_its_own_check_s() {
+        const MAIN: &str = "import shop.lib { double }\nimport shop.util { half }\n\nfunc main() {\n  let a = double(2)\n  let b = half(4)\n}\n";
+        const LIB: &str = "export func double(x: Int<0..100>) Int => x * 2\n\nexport func oops(n: Int) String => \"n\"\n";
+        const UTIL: &str = "import shop.lib { double }\n\nexport func half(x: Int<0..100>) Int => x / 2\n\nexport func twice(x: Int<0..10>) Int => double(x)\n";
+        let s = Scratch::new("held", &[("project.yaml", MANIFEST), ("src/main.ft", MAIN), ("src/lib.ft", LIB), ("src/util.ft", UTIL)]);
+        let mut ws = Workspace::open(&s.0).unwrap();
+        assert_eq!(ws.mode(), "incremental");
+        let files = ["src/main.ft", "src/lib.ft", "src/util.ft"].map(|f| s.0.join(f));
+        let (main, lib, util) = (&files[0], &files[1], &files[2]);
+        let typed_elsewhere = "export func double(x: Int<0..100>) Int => x * 2\n\nexport func oops(n: Int) String => n\n";
+        let unused = "import shop.lib { double, oops }\n\nexport func half(x: Int<0..100>) Int => x / 2\n\nexport func twice(x: Int<0..10>) Int => double(x)\n";
+        let edits: Vec<(&PathBuf, String, bool)> = vec![
+            // (file, its text, whether the database answers each module)
+            (lib, typed_elsewhere.to_string(), true),
+            (util, unused.to_string(), true),
+            (lib, LIB.to_string(), true),
+            (main, MAIN.replace("half(4)", "half(\"4\")"), true),
+            (main, MAIN.replace("double(2)", "missing(2)"), true),
+            (util, "export func half(x: Int) Int =>\n".to_string(), true),
+            (main, "import shop.lib { double }\nfunc main( {\n".to_string(), true),
+            (main, MAIN.to_string(), true),
+            (util, UTIL.to_string(), true),
+            (util, UTIL.replace("import shop.lib { double }", "import shop.gone { double }"), false),
+            (util, format!("{UTIL}\n// a comment\n"), true),
+        ];
+        let check = |ws: &Workspace, step: &str, answered: bool| {
+            let package = ws.records();
+            for f in &files {
+                let shown = f.display().to_string();
+                let own = ws.module_records_with(None, f, &shown).unwrap();
+                let held = ws.module_check_held(&package, &normal(f), &fortis_names::project::absolute_path(f), &fortis_names::library::repo_root());
+                match held {
+                    Some(held) => assert_eq!(lines(&held), lines(&own), "{step}: {}", f.display()),
+                    None => assert!(!answered, "{step}: the database does not answer {}", f.display()),
+                }
+                assert_eq!(lines(&ws.module_records(f, &shown).unwrap()), lines(&own), "{step}: {}", f.display());
+            }
+        };
+        let codes = |ws: &Workspace, f: &PathBuf| ws.module_records(f, &f.display().to_string()).unwrap().iter().map(|r| r.code.clone()).collect::<Vec<_>>();
+        check(&ws, "open", true);
+        for (i, (file, text, answered)) in edits.iter().enumerate() {
+            ws.set_text(file, text).unwrap();
+            check(&ws, &format!("edit {i}"), *answered);
+            match i {
+                // a module's unused import, while another module has a type error: the package's records have no lint, and
+                // the module's check gives it
+                1 => {
+                    assert!(!ws.records().iter().any(|r| r.code == "E-NAM-007"));
+                    assert!(codes(&ws, util).contains(&"E-NAM-007".to_string()));
+                }
+                2 => assert!(ws.records().iter().any(|r| r.code == "E-NAM-007")),
+                // a module that does not parse: each other module is not name-checked
+                5 => assert_eq!(codes(&ws, lib), vec!["E-NAM-001".to_string()]),
+                _ => {}
+            }
+        }
     }
 
     #[test]

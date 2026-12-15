@@ -1,0 +1,12 @@
+[language-server.fortis]
+command = "fortis"
+args = ["lsp"]
+
+[[language]]
+name = "fortis"
+scope = "source.fortis"
+file-types = ["ft"]
+roots = ["project.yaml"]
+comment-token = "//"
+indent = { tab-width = 2, unit = "  " }
+language-servers = ["fortis"]

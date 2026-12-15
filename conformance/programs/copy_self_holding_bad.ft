@@ -1,0 +1,25 @@
+// reject: E-OWN-002 (at the marked lines)
+// covers: LANG-06-07
+// D-2561 (X-1381, Q2.1): a type that reaches the same instantiation again through its own fields is not copyable
+// (6.11), whether it holds itself directly or through a generic type: a copy of one would be unbounded work that the
+// `copy` marker does not show. Both checkers judged it so before 6.11 said it.
+enum Tree {
+  Leaf
+  Node(left: Tree, right: Tree)
+}
+
+enum Nest[T] {
+  Empty
+  Cell(value: T, rest: Nest[T])
+}
+
+func again(t: Tree) Tree {
+  return copy t   // reject: E-OWN-002
+}
+
+func nested(n: Nest[Int]) Nest[Int] {
+  return copy n   // reject: E-OWN-002
+}
+
+func main() {
+}

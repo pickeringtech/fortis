@@ -1,6 +1,6 @@
 //! Storage boundaries, not local loan wrappers (7.7, X-605).
 use super::*;
-use crate::decls::{tok_of, named_of_decl};
+use crate::decls::{tok_end, tok_of, named_of_decl};
 
 impl<'a> Typer<'a> {
     fn stored_loan(&self, t: &Type, stored: bool, seen: &[(String, String)]) -> bool {
@@ -14,7 +14,7 @@ impl<'a> Typer<'a> {
                 || params.iter().chain(std::iter::once(ret.as_ref())).any(|t| self.stored_loan(t, false, seen)),
             Type::Named(n) => {
                 let d = self.decl_of(t);
-                let core = d.as_ref().map_or(false, |d| d.module == "fortis" || d.module.starts_with("fortis.") || d.module.starts_with("fortis@"));
+                let core = d.as_ref().map_or(false, |d| crate::decls::library_decl(d));
                 let view = core && (["StringView", "BytesView", "ListView", "ListCursor"].contains(&n.name.as_str()) || d.as_ref().unwrap().lifetime.is_some());
                 if stored && view { return true; }
                 let transient = core && (view || ["Outcome", "Future", "Task"].contains(&n.name.as_str()));
@@ -42,6 +42,53 @@ impl<'a> Typer<'a> {
             self.storage_failed = true;
             self.own_err("E-OWN-053", format!("{} stores a loan: storage requires owned values or a loan from static (7.7, X-605)", t.show()), tok, &t.show(), "stored loan", "LANG-07-06", "");
         }
+    }
+
+    /// `let rs = List.of({ name: "x" })` stores a loan in the list, the `StringView` a string literal is where nothing
+    /// else is expected (6.6), which E-OWN-053 refuses (7.7, X-605). Where the initialiser is built of literals alone,
+    /// the correction annotates the binding with `String` in place of each view, which the literals then convert to
+    /// (`let rs: List[{ name: String }] = ...`; D-2530). checker/typer.py's `owned_text_annotation`.
+    pub(super) fn owned_text_annotation(&mut self, nm: &Token, e: Option<N<'a>>, t: &Type, before: usize) {
+        let stored: Vec<usize> = (before..self.dc.records.len())
+            .filter(|&i| {
+                let r = &self.dc.records[i];
+                r.code == "E-OWN-053" && r.correction.is_none() && matches!(r.fields.get("conflict"), Some(Json::Str(c)) if c == "stored loan")
+            })
+            .collect();
+        if stored.is_empty() || !e.is_some_and(literals_only) {
+            return;
+        }
+        let Some(owned) = owned_text(strip(t)) else { return };
+        if owned == *strip(t) || self.stored_loan(&owned, false, &[]) {
+            return;
+        }
+        let at = tok_end(nm);
+        let fix = crate::decls::correction("annotate the binding", vec![crate::decls::edit(&self.dc.file, nm.line, at, at, &format!(": {}", owned.show()))]);
+        for i in stored {
+            self.dc.records[i].correction = Some(fix.clone());
+        }
+    }
+
+    /// An integer initialiser the interval rules cannot prove within its binding's refinement (E-REF-001, unproved),
+    /// in a `try` function: the correction is the checked conversion, `let k: Int<1..1> = r.n as Int<1..1> or fail`,
+    /// which fails `refinement.out_of_range` where the value is outside (6.13; D-2570). None outside a `try` function,
+    /// where `or fail` would not stand (D-1893), and none for a value proved outside, which would always fail.
+    /// checker/typer.py's `narrowing_correction`.
+    pub(super) fn narrowing_correction(&mut self, ann: N<'a>, e: N<'a>, want: &Type, before: usize) {
+        let mine: Vec<usize> = (before..self.dc.records.len()).filter(|&i| self.dc.records[i].code == "E-REF-001").collect();
+        let (ts, ats) = (e.tokens(), ann.tokens());
+        if mine.len() != 1 || self.dc.records[mine[0]].correction.is_some() || self.dc.records[mine[0]].status != "unproved" || !self.in_try {
+            return;
+        }
+        let ranged = matches!(strip(want), Type::Refined { kind, .. } if kind == "range") && self.is_int(strip(want));
+        let (Some(first), Some(last), Some(afirst), Some(alast)) = (ts.first(), ts.last(), ats.first(), ats.last()) else { return };
+        if !ranged || first.line != last.line || afirst.line != alast.line {
+            return;
+        }
+        let text = super::expr::spelled(&ts);
+        let operand = if super::expr::postfix_shape(C::N(e)).is_some() { text } else { format!("({text})") };
+        let fix = crate::decls::correction("convert with a check", vec![crate::decls::edit(&self.dc.file, first.line, first.col, tok_end(last), &format!("{operand} as {} or fail", super::expr::spelled(&ats)))]);
+        self.dc.records[mine[0]].correction = Some(fix);
     }
 
     fn bad_static_source(&self, have: &Type, want: &Type, tok: &Token, signatures_only: bool) -> bool {
@@ -166,5 +213,53 @@ impl<'a> Typer<'a> {
             for (_, t, _) in &sig.params { self.check_stored_type(t, at, false); }
             self.check_stored_type(&sig.ret, at, false);
         }
+    }
+}
+
+/// An expression built of literals alone: string, number and Boolean literals, tuple and record literals, and
+/// `List.of(...)` or `[...]` of them, so that an expected type reaches every literal in it (D-2530). checker/typer.py's
+/// `literals_only`.
+fn literals_only(e: N<'_>) -> bool {
+    let ts = e.tokens();
+    ts.iter().enumerate().all(|(i, tk)| {
+        let next = |k: usize| ts.get(i + k).map(|t| t.text.as_str());
+        match tk.kind {
+            Kind::Str | Kind::Raw | Kind::Int | Kind::Float | Kind::Dec | Kind::Dur | Kind::Punct => true,
+            Kind::Kw => tk.text == "true" || tk.text == "false",
+            Kind::Upper => (tk.text == "List" || tk.text == "Map") && next(1) == Some(".") && next(2) == Some("of"),
+            Kind::Lower => {
+                (tk.text == "of" && i > 0 && ts[i - 1].text == ".")
+                    || next(1) == Some(":")
+                    // a list or map literal's call names the standard type (X-1379, X-1415)
+                    || (tk.text == fortis_diag::STANDARD_ALIAS && matches!(next(2), Some("List") | Some("Map")))
+            }
+            _ => false,
+        }
+    })
+}
+
+/// `t` with `String` for each `StringView` and an integer literal's exact type widened to its base, for writing as a
+/// binding's annotation; None where `t` names a type that is not a core type (D-2530). checker/typer.py's
+/// `owned_text`.
+fn owned_text(t: &Type) -> Option<Type> {
+    match t {
+        Type::Tuple(items) => items.iter().map(owned_text).collect::<Option<Vec<_>>>().map(Type::Tuple),
+        Type::Record(fields) => fields.iter().map(|(k, v)| owned_text(v).map(|v| (k.clone(), v))).collect::<Option<Vec<_>>>().map(Type::Record),
+        Type::Optional(inner) => owned_text(inner).map(|i| Type::Optional(Box::new(i))),
+        Type::Refined { base, kind, .. } if kind == "exact" && base.package.is_empty() && is_int_type(&base.name) => Some(Type::Named(base.clone())),
+        Type::Named(n) if n.package.is_empty() && (n.origin.is_empty() || n.origin == "fortis.prelude") => {
+            if n.name == "StringView" && n.args.is_empty() {
+                return Some(string());
+            }
+            // a map literal's too (X-1415)
+            if ["List", "Map", "String", "Bool", "Float", "Decimal"].contains(&n.name.as_str()) || is_int_type(&n.name) {
+                let args = n.args.iter().map(owned_text).collect::<Option<Vec<_>>>()?;
+                let mut out = n.clone();
+                out.args = args;
+                return Some(Type::Named(out));
+            }
+            None
+        }
+        _ => None,
     }
 }

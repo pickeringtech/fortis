@@ -1,0 +1,33 @@
+// D-2650, open: an associated function (one without `self`) of a class whose field holds a closure of a plain function
+// type (`build: pure fn(StringView) C`), called through the type (`Rx[Int].make(…)`). Natively the class takes the
+// closure's type as a hidden parameter, which a call through the type cannot name: native code refuses the program by
+// name with E-INT-001 before generating Rust (it gave E-INT-002, rustc E0107 for a generic class and E0283 for a class
+// without type parameters). Both checkers accept it; the interpreter and the VM print `x 3|y 2`.
+// Workaround: make the value with its constructor where the closure is made (`Rx[Int](pattern: …, build: …)`), or
+// declare the field `dynamic` (`build: dynamic pure fn(StringView) C`), as `fortis.regex` does.
+// native-refusal: D-2650
+import fortis.host { Console }
+
+class Rx[C] {
+  export pattern: String
+  build: pure fn(StringView) C
+
+  func make(pattern: owned String, build: owned pure fn(StringView) C) Rx[C] => Rx[C](pattern: move pattern, build: move build)
+
+  func run(self, text: StringView) C => (self.build)(text)
+}
+
+class Counter {
+  export name: String
+  count: pure fn(StringView) Int
+
+  func named(name: owned String) Counter => Counter(name: move name, count: pure fn(t: StringView) Int => t.byteCount())
+
+  func run(self, text: StringView) Int => (self.count)(text)
+}
+
+func main(console: Console) {
+  let r = Rx[Int].make("x", pure fn(t: StringView) Int => t.scalarCount())
+  let c = Counter.named("y")
+  console.print("${r.pattern} ${r.run("abc")}|${c.name} ${c.run("ab")}")
+}

@@ -53,8 +53,8 @@ fn console_lines_and_records_are_written_in_program_order() {
 fn json_records_are_the_interpreter_s_lines_in_order() {
     let (_, lines) = run(INTERLEAVED, true);
     assert_eq!(lines.iter().map(|(s, _)| *s).collect::<Vec<_>>(), vec![Stream::Stderr, Stream::Stdout, Stream::Stderr, Stream::Stdout, Stream::Stderr]);
-    assert_eq!(lines[0].1, "{\"function\": \"main\", \"kind\": \"log\", \"level\": \"info\", \"message\": \"first\", \"rule\": \"LANG-13-04\"}");
-    assert!(lines[4].1.starts_with("{\"annotations\": [], \"cause\": [], \"code\": \"l.bad\""), "{}", lines[4].1);
+    assert_eq!(lines[0].1, "{\"function\":\"main\",\"kind\":\"log\",\"level\":\"info\",\"message\":\"first\",\"rule\":\"LANG-13-04\"}");
+    assert!(lines[4].1.starts_with("{\"annotations\":[],\"cause\":[],\"code\":\"l.bad\""), "{}", lines[4].1);
 }
 
 #[test]
@@ -119,8 +119,8 @@ fn a_record_that_ends_the_run_is_never_dropped_past_the_bound() {
     let (o, lines) = run(&failure, true);
     assert_eq!(o.exit_code, 1);
     assert_eq!(lines.len(), 1002);
-    assert!(lines[1000].1.contains("\"code\": \"late\"") && lines[1000].1.contains("\"reported_by\": \"main\""), "{:?}", lines[1000]);
-    assert_eq!(lines[1001], err("{\"bound\": 1000, \"dropped\": 201, \"kind\": \"buffer-overflow\", \"rule\": \"PROG-NFR-13\"}"));
+    assert!(lines[1000].1.contains("\"code\":\"late\"") && lines[1000].1.contains("\"reported_by\":\"main\""), "{:?}", lines[1000]);
+    assert_eq!(lines[1001], err("{\"bound\":1000,\"dropped\":201,\"kind\":\"buffer-overflow\",\"rule\":\"PROG-NFR-13\"}"));
 }
 
 /// A `report` statement's record is not the run's end: past the bound it counts as dropped, as before (D-1871 keeps

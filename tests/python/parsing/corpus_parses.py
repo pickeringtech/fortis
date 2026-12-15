@@ -11,7 +11,8 @@ The start rules are the tools' own: `module` for every file and, where that fail
 syntax runner wraps a statement example (run.py `judge`); `expr` for every interpolation hole (run.py `_judge_holes`, the typer's holes);
 `type` and `funcHead` for each line of an illustrative fixture (run.py); `place` and `lambda` for the fragments the
 typer builds (typer.py `check_interpolation` and `inferred_head`); and the generated parser's `module` (eval.py
-`library`, checker/heads.py, checker/models.py)."""
+`library`, checker/heads.py, checker/models.py). Each is the tree as written (`parse_written`): the parse that reads a
+list literal as its call (`list_literals`) is a parse of other tokens, cached as its own reading."""
 import os
 import tempfile
 import unittest
@@ -81,7 +82,7 @@ def compare(case, shard):
                 except lexer.LexError:
                     return False
                 before = dict(parser.STATS)
-                first = outcome(lambda: rec.parse(toks, start))
+                first = outcome(lambda: rec.parse_written(toks, start))
                 if parser.STATS["misses"] == before["misses"] + 1 or first[0] == "error":
                     fresh = first                     # the miss's own fresh parse, or a failure (never kept)
                 else:
@@ -91,13 +92,13 @@ def compare(case, shard):
                 for label in ("disk", "memo"):
                     if label == "disk":
                         parser._memo.clear()
-                    got = outcome(lambda: rec.parse(toks, start))
+                    got = outcome(lambda: rec.parse_written(toks, start))
                     same = got[0] == fresh[0] and (parser.same_tree(fresh[1], got[1]) if got[0] == "tree" else got[1] == fresh[1])
                     case.assertTrue(same, f"{path} read as {start}: the {label} parse differs from a fresh one")
                 if start == "module" and fresh[0] == "tree":
                     generated = outcome(lambda: FortisParser(toks).parse("module"))
                     for label in ("stored", "hit"):
-                        got = outcome(lambda: parser.generated_parse(FortisParser, toks, "module"))
+                        got = outcome(lambda: parser.generated_parse(FortisParser, toks, "module", written=True))
                         same = got[0] == generated[0] and (parser.same_tree(generated[1], got[1]) if got[0] == "tree" else got[1] == generated[1])
                         case.assertTrue(same, f"{path}: the generated parser's {label} parse differs from a fresh one")
                 return fresh[0] == "tree"

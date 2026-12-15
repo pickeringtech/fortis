@@ -1,0 +1,86 @@
+[
+ {
+  "name": "d3067_password_hash_payload",
+  "input": {
+   "source": "import fortis.host { Secret }\nimport fortis.security { PasswordHash }\n\nerror HashErr {\n  code: \"hash.err\"\n  payload { h: PasswordHash }\n  message: \"h=${h}\"\n}\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3067_secret_payload",
+  "input": {
+   "source": "import fortis.host { Secret }\nimport fortis.security { PasswordHash }\n\nerror SecretErr {\n  code: \"secret.err\"\n  payload { s: Secret[String] }\n}\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3067_secret_inside_a_payload_class",
+  "input": {
+   "source": "import fortis.host { Secret }\nimport fortis.security { PasswordHash }\n\nclass Login {\n  token: Secret[String]\n}\n\nerror LoginErr {\n  code: \"login.err\"\n  payload { login: Login? }\n}\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3067_ordinary_payload",
+  "input": {
+   "source": "error Missing {\n  code: \"missing\"\n  payload { name: String, count: Int }\n  message: \"${name} ${count}\"\n}\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3112_smtp_login_payload",
+  "input": {
+   "source": "import fortis.mail { SmtpLogin }\n\nerror Leak {\n  code: \"probe.leak\"\n  payload { login: SmtpLogin }\n  message: \"${login}\"\n}\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3112_smtp_settings_payload",
+  "input": {
+   "source": "import fortis.mail { Smtp }\n\nerror Leak {\n  code: \"probe.leak\"\n  payload { server: Smtp }\n}\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3112_authenticator_payload",
+  "input": {
+   "source": "import fortis.security { Authenticator }\n\nclass Who {\n  name: String\n}\n\nerror Leak {\n  code: \"probe.leak\"\n  payload { auth: Authenticator[Who] }\n}\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3112_library_value_payload",
+  "input": {
+   "source": "import fortis.http.client { Header }\n\nerror Fine {\n  code: \"probe.fine\"\n  payload { header: Header }\n}\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ }
+]

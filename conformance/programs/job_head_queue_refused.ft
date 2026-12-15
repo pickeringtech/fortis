@@ -1,0 +1,45 @@
+// reject: E-APP-005 (at the marked lines)
+// covers: PLAT-02-07, PLAT-05-06
+// Every Queue[T] a route or a job of the head takes names the payload of a job the head lists, no two listed jobs
+// share a payload, and a route takes no TaskContext (Platform 2.3, 5.5; X-1410).
+import fortis.host { Clock, Network }
+import fortis.http.server { PublicApi, get, post }
+import fortis.jobs { Queue, TaskContext, job, schedule }
+
+export class Receipt derive Codec {
+  export order: Int
+}
+
+export class Refund derive Codec {
+  export order: Int
+}
+
+export class Book {
+  count: Int
+
+  @post("/refunds")
+  export PublicApi try func refund(self, refunds: Queue[Refund]) {
+    refunds.enqueue(Refund(order: 1)) or fail
+  }
+
+  @get("/count")
+  export PublicApi func total(self, run: TaskContext) Int => self.count
+
+  @job
+  export func send(self, receipt: Receipt) {
+  }
+
+  @job
+  export func file(self, receipt: Receipt) {
+  }
+}
+
+application Orders {
+  state: Book
+  routes: [Book.refund, Book.total]       // reject: E-APP-005 — no listed job takes Refund, and a route takes a TaskContext
+  jobs: [Book.send, Book.file]            // reject: E-APP-005 — send and file both take Receipt
+}
+
+try func main(network: Network, clock: Clock) {
+  Orders.run(network, clock, state: Book(count: 0)) or fail
+}

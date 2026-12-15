@@ -1,0 +1,27 @@
+// reject: E-APP-002 (at the marked line)
+// covers: PLAT-02-07
+// A `jobs:` entry is a function or a method of the state's type carrying `@job` or `@schedule` (Platform 2.3, 5.5;
+// X-1410).
+import fortis.host { Clock, Network }
+import fortis.http.server { PublicApi, get }
+import fortis.jobs { schedule }
+
+export class Book {
+  count: Int
+
+  @get("/count")
+  export PublicApi func total(self) Int => self.count
+
+  export func tidy(self) {
+  }
+}
+
+application Orders {
+  state: Book
+  routes: [Book.total]
+  jobs: [Book.tidy]                       // reject: E-APP-002 — tidy carries no job aspect
+}
+
+try func main(network: Network, clock: Clock) {
+  Orders.run(network, clock, state: Book(count: 0)) or fail
+}

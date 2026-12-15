@@ -305,40 +305,59 @@ pub fn search_dir(dir: &Path) -> PathBuf {
     resolved.parent().map_or(resolved.clone(), Path::to_path_buf)
 }
 
-/// Validate the walked tree before excluding digest outputs; never hide a failed read.
+/// A package's file, opened for reading, and only a regular one (a link to one included): a pipe that another process puts in its
+/// place after the walk has looked at it is opened without waiting for its other end, seen here and refused, so no command
+/// hangs on it. conformance/tools/project.py's `open_regular`.
+pub fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true);
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "ios"))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NONBLOCK and O_NOCTTY, as fortis-runtime's confined opens name them; a regular file is read the same with them
+        open.custom_flags(if cfg!(any(target_os = "macos", target_os = "ios")) { 0x4 | 0x2_0000 } else { 0o4000 | 0o400 });
+    }
+    let file = open.open(path)?;
+    if file.metadata()?.is_file() { Ok(file) } else { Err(std::io::Error::other("not a regular file")) }
+}
+
+/// Validate the walked tree before excluding digest outputs; never hide a failed read. A refusal names the entry. A file of `src/`
+/// or `tests/` is read whole; of any other, whose size nothing bounds (a site's video, a sparse file), the first part (X-1366).
 pub fn package_files(dir: &Path) -> Result<Vec<PathBuf>, ManifestError> {
     use std::io::Read;
-    let unreadable = || ManifestError(format!("{}/project.yaml: cannot read package entry", shown(&dir)));
+    let named = |path: &Path| shown(path.strip_prefix(dir).unwrap_or(path));
+    let unreadable = |path: &Path| ManifestError(format!("{}/project.yaml: cannot read package entry{}", shown(&dir), if path == dir { String::new() } else { format!(" {}", named(path)) }));
     let mut out = vec![];
     let mut stack = vec![(dir.to_path_buf(), true)];
     while let Some((base, included)) = stack.pop() {
         let entries = match std::fs::read_dir(&base) {
             Ok(entries) => entries,
             Err(e) if base == dir && e.kind() == std::io::ErrorKind::NotFound && std::fs::symlink_metadata(&base).is_err() => continue,
-            Err(_) => return Err(unreadable()),
+            Err(_) => return Err(unreadable(&base)),
         };
-        let mut entries = entries.collect::<Result<Vec<_>, _>>().map_err(|_| unreadable())?;
+        let mut entries = entries.collect::<Result<Vec<_>, _>>().map_err(|_| unreadable(&base))?;
         entries.sort_by_key(|entry| entry.file_name());
         for entry in entries {
             let path = entry.path();
             let name = entry.file_name();
             if name.to_str().is_none() {
-                return Err(ManifestError(format!("{}/project.yaml: package file names must be UTF-8", shown(&dir))));
+                return Err(ManifestError(format!("{}/project.yaml: package file names must be UTF-8: {}", shown(&dir), named(&path))));
             }
             // Lock readability is E-NAM-020, judged by the lock reader.
             if base == dir && name == "fortis.lock" { continue; }
-            let metadata = std::fs::metadata(&path).map_err(|_| unreadable())?;
+            let metadata = std::fs::metadata(&path).map_err(|_| unreadable(&path))?;
             let keep = included && !(base == dir && (name == "fortis.lock" ||
                 (metadata.is_dir() && [".git", "build", "target"].iter().any(|n| name == *n))));
             if metadata.is_dir() {
-                if !entry.file_type().map_err(|_| unreadable())?.is_symlink() || (base == dir && (name == "src" || name == "tests")) {
+                if !entry.file_type().map_err(|_| unreadable(&path))?.is_symlink() || (base == dir && (name == "src" || name == "tests")) {
                     stack.push((path, keep));
                 }
             } else if keep {
-                if !metadata.is_file() { return Err(unreadable()); }
-                let mut file = std::fs::File::open(&path).map_err(|_| unreadable())?;
+                if !metadata.is_file() { return Err(unreadable(&path)); }
+                let mut file = open_regular(&path).map_err(|_| unreadable(&path))?;
                 let mut buffer = [0u8; 65536];
-                while file.read(&mut buffer).map_err(|_| unreadable())? != 0 {}
+                let source = path.strip_prefix(dir).is_ok_and(|p| p.starts_with("src") || p.starts_with("tests"));
+                while file.read(&mut buffer).map_err(|_| unreadable(&path))? != 0 && source {}
                 out.push(path);
             }
         }
@@ -827,6 +846,29 @@ pub struct Package {
 }
 
 impl Package {
+    /// The codes the errors of the package's modules declare, those of a module that does not parse, or that was not
+    /// read yet, included (10.3; X-1364; conformance/tools/error_codes.py's `package_codes`).
+    pub fn error_codes(&self) -> BTreeSet<String> {
+        let unread = |m: &Module| std::fs::read_to_string(&m.file).ok().and_then(|s| fortis_syntax::lex(&s).ok()).map(|t| fortis_syntax::error_codes::declared(&t)).unwrap_or_default();
+        self.modules.values().flat_map(|m| match (&m.error, &m.parsed) {
+            (Some(e), _) => e.codes.clone(),
+            (None, Some(_)) => fortis_syntax::error_codes::codes_of(&m.decls()),
+            (None, None) => unread(m),
+        }).collect()
+    }
+
+    /// The records of a module's text `src` judged on its own as `file` (`judge_module`), with the code suggested for an
+    /// error without one as the package suggests it: from the module's path, and none the package declares (10.3;
+    /// X-1364). `fmt` and `trace` read a module so, and refuse it with `check`'s records (X-1297).
+    pub fn suggest_code(&self, records: &mut [fortis_diag::Record], module: &str, file: &str, src: &str) {
+        use fortis_syntax::error_codes::{code_module, file_module, suggest_again, suggested};
+        let Err(fortis_syntax::ModuleError { unnamed: Some((name, _)), codes, .. }) = fortis_syntax::parse_module_located(src) else { return };
+        let alone = suggested(&file_module(file), &name, &codes);
+        let taken = self.error_codes().union(&codes).cloned().collect();
+        let module: Vec<String> = module.split('.').map(str::to_string).collect();
+        suggest_again(records, &alone, &suggested(&code_module(&module, &self.name), &name, &taken));
+    }
+
     pub fn load(dir: &Path) -> Result<Package, ManifestError> {
         Package::load_with(dir, &[])
     }

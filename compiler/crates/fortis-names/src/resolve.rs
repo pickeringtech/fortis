@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use fortis_diag::paths::{canonical, shown};
 use fortis_diag::{Json, Record};
+use fortis_syntax::error_codes;
 use fortis_syntax::view::N;
 
 use crate::project::{find_package_dir, ManifestError, Package};
@@ -75,6 +76,16 @@ pub fn rel(p: &Path) -> String {
 /// module is checked at all, names included (D-51.8): any syntax record, one after a parse that succeeds included
 /// (`E-SYN-004`, `E-SYN-014`). conformance/tools/resolve.py's `NOT_NAME_CHECKED` is this text (X-1298).
 pub const NOT_NAME_CHECKED: &str = "this module was not checked: another module of the package has a syntax error";
+
+/// The line of a manifest's `name` key, as both checkers find it for a record about the name (1 when there is none):
+/// the first top-level line, one that does not start with a blank, whose key, before its `:` and without blanks or
+/// quotes, is `name`: a nested `name:` under `features:` is not the package's (D-3065). conformance/tools/resolve.py
+/// `name_line`.
+pub fn name_line(text: &str) -> usize {
+    text.split('\n')
+        .position(|l| !l.starts_with(char::is_whitespace) && l.split_once(':').is_some_and(|(k, _)| k.trim().trim_matches(|c| c == '"' || c == '\'') == "name"))
+        .map_or(1, |i| i + 1)
+}
 
 fn nf(name: &str, cands: Vec<String>) -> Json {
     Json::obj([("name", Json::str(name)), ("candidates", Json::strs(cands))])
@@ -228,6 +239,29 @@ impl PackageSet {
         self.visible_packages(pkg).into_iter().find(|(n, _)| n == name).map(|(_, i)| i)
     }
 
+    /// The refusal of each package of the set named in the standard library's namespace, `fortis` or `fortis.…`
+    /// (LR 4.1; D-3021): that namespace is the toolchain's own, whose packages are never read from a folder. A
+    /// package named so was taken for the standard library (its types lost their identity, its body-less functions
+    /// their effects), and one named `fortis` put its modules in place of the library's (`src/host.ft` for
+    /// `fortis.host`). The record is `E-NAM-001` at the manifest's `name` line, and the check goes on, so that each
+    /// of the package's own findings is reported too. conformance/tools/resolve.py `namespace_records`.
+    pub fn namespace_records(&self) -> Vec<Record> {
+        let mut out = Vec::new();
+        for (_, p) in &self.packages {
+            if !crate::compat::is_standard(&p.name) {
+                continue;
+            }
+            let manifest = p.dir.join("project.yaml");
+            let line = name_line(&std::fs::read_to_string(&manifest).unwrap_or_default());
+            let rest = p.name.strip_prefix("fortis.").unwrap_or("");
+            let suggest = if rest.is_empty() { String::new() } else { format!(", such as `{rest}`") };
+            let message = format!("{}: package name `{}` is in the standard library's namespace: `fortis` and every `fortis.…` name belong to the toolchain's own packages (4.1); give the package a name of its own{suggest}", rel(&manifest), p.name);
+            let candidates = if rest.is_empty() { vec![] } else { vec![rest.to_string()] };
+            out.push(Record::new("E-NAM-001", fortis_syntax::characters::visible(&message), "LANG-04-10", &rel(&manifest), line, 1, nf(&p.name, candidates)));
+        }
+        out
+    }
+
     fn check_prefix_ambiguity(&mut self, pkg: usize) {
         let mut names: Vec<String> = self.visible_packages(pkg).into_iter().map(|(n, _)| n).collect();
         names.push("fortis".into());
@@ -292,6 +326,9 @@ impl PackageSet {
                 Some(p) => p,
             };
             let mut target_exports: Option<Vec<String>> = None;
+            // a listed name may name the module's exported extension methods (4.3, 9.9; X-1403): such a name binds nothing
+            // in the module's namespace, so it neither collides nor counts as bound twice
+            let mut target_extensions: std::collections::BTreeSet<String> = Default::default();
             let modname;
             if pkg_name == "fortis" {
                 if !crate::library::is_standard_module(&rest) {
@@ -329,6 +366,7 @@ impl PackageSet {
                 }
                 let t = target.unwrap();
                 target_exports = Some(t.decls().iter().filter(|d| d.exported && d.name.is_some()).map(|d| d.name.clone().unwrap()).collect());
+                target_extensions = t.decls().iter().filter(|d| d.kind == "extend").flat_map(|d| fortis_syntax::view::extension_names(d.node)).collect();
             }
             let names: Vec<String> = match &members {
                 None => vec![alias.clone().unwrap_or_else(|| path.last().unwrap().clone())],
@@ -338,12 +376,14 @@ impl PackageSet {
                         ex.sort();
                         ex.dedup();
                         for m in ms {
-                            if !exported.contains(m) {
+                            if !exported.contains(m) && !target_extensions.contains(m) {
                                 self.record("E-NAM-001", format!("{pkg_name}.{modname} exports no {m}"), "LANG-04-04", &file, line, col, nf(m, ex.clone()));
                             }
                         }
+                        ms.iter().filter(|m| exported.contains(m) || !target_extensions.contains(*m)).cloned().collect()
+                    } else {
+                        ms.clone()
                     }
-                    ms.clone()
                 }
             };
             for n in names {
@@ -431,8 +471,32 @@ impl PackageSet {
         r.entry.as_ref().map(|e| format!("{}.{e}", r.name))
     }
 
-    pub fn ignored_records(&self) -> Vec<Record> {
-        self.packages.iter().flat_map(|(_, p)| p.ignored.iter().map(|file| {
+    /// The warnings that follow the package resolver's records, with or without an error among them: the source files
+    /// every package ignores (4.2), then the codes of the root package's errors (10.3; X-1364). `run` and `build` read a
+    /// package without its tests, and give neither. The daemon gives them in the same place (fortis-query-db's
+    /// `Pkg::check`).
+    pub fn warning_records(&self) -> Vec<Record> {
+        let root = self.root();
+        let modules: Vec<_> = root.modules.iter().filter(|(_, m)| m.parsed.is_some() && root.include_tests).map(|(path, m)| (path.clone(), rel(&m.file), m.decls())).collect();
+        let mut records = self.ignored_records();
+        records.extend(error_codes::warnings(&modules, &root.name));
+        // and each escape of a string that 3.6 does not give (D-1911), module by module
+        for m in root.modules.values().filter(|_| root.include_tests) {
+            if let Some(parsed) = &m.parsed {
+                records.extend(fortis_syntax::escapes::warnings(&rel(&m.file), &parsed.toks));
+            }
+        }
+        records
+    }
+
+    /// The warning at each source file that nothing reads; one in the folder the package's application serves is published
+    /// (`files:`, Platform 2.3, X-1366), not ignored.
+    fn ignored_records(&self) -> Vec<Record> {
+        let served = |p: &crate::project::Package, file: &Path| {
+            let heads = p.modules.values().filter_map(|m| m.parsed.as_ref()).flat_map(|m| fortis_di::application::heads_of_tree(N::new(&m.root, &m.toks)));
+            heads.filter_map(|(h, _)| h.files).any(|f| file.starts_with(f.split('/').fold(p.dir.clone(), |d, n| d.join(n))))
+        };
+        self.packages.iter().flat_map(|(_, p)| p.ignored.iter().filter(|file| !served(p, file)).map(|file| {
             let name = shown(file.strip_prefix(&p.dir).unwrap_or(file));
             let mut r = Record::new("E-NAM-008", "ignored source file outside src/ and tests/", "LANG-04-02", &rel(file), 1, 1, nf(&name, vec!["src/".into(), "tests/".into()]));
             r.severity = "warning".into();
@@ -456,6 +520,11 @@ impl PackageSet {
                         records.push(Record::new("E-SYN-000", e.message.clone(), "LANG-03-02", &file, e.line, e.col, Json::obj([("expected_tokens", Json::strs(Vec::<String>::new())), ("found_token", Json::str(""))])));
                     }
                     fortis_syntax::check::name_records(&mut records, &file);
+                    if let Some((name, code)) = &e.unnamed {
+                        // a code suggested for an error without one is the package's to judge (10.3; X-1364)
+                        let module: Vec<String> = m.path.split('.').map(str::to_string).collect();
+                        error_codes::suggest_again(&mut records, code, &error_codes::suggested(&error_codes::code_module(&module, &p.name), name, &p.error_codes()));
+                    }
                     found.extend(records);
                 } else if let Some(parsed) = &m.parsed {
                     found.extend(fortis_syntax::check::module_records(&file, parsed, p.include_tests));
@@ -470,7 +539,7 @@ impl PackageSet {
         self.check_prefix_ambiguity(0);
         if !self.records.is_empty() {
             let mut records = self.records.clone();
-            records.extend(self.ignored_records());
+            records.extend(self.warning_records());
             return records;
         }
         for i in 0..self.packages.len() {
@@ -481,7 +550,7 @@ impl PackageSet {
         }
         self.check_entry();
         let mut records = self.records.clone();
-        records.extend(self.ignored_records());
+        records.extend(self.warning_records());
         records
     }
 

@@ -141,7 +141,9 @@ LABELLED = {"fieldDecl", "fieldList", "param", "lambdaParam", "injectDecl", "mod
 CONTEXTUAL = {"cleanupDecl": {"cleanup": "keyword"}, "convertDecl": {"convert": "keyword", "to": "keyword"}, "upperIdentList": {"convert": "keyword"},
               "examplesBlock": {"examples": "keyword"}, "headBlock": {"server": "keyword", "client": "keyword", "hybrid": "keyword"},
               "injectDecl": {"lazy": "keyword"}, "modelKey": {"key": "keyword"}, "errorDecl": {"payload": "label"}, "failureClause": {"fails": "effect"},
-              "expectStmt": {"fails": "effect", "matches": "keyword", "snapshot": "keyword"}, "origin": {"static": "own"}, "contractItem": {"capability": "keyword"}}
+              "expectStmt": {"fails": "effect", "matches": "keyword", "snapshot": "keyword"}, "origin": {"static": "own"}, "contractItem": {"capability": "keyword"},
+              "extendDecl": {"extend": "keyword"},
+              "modifiers": {"coercion": "effect"}, "coercedBy": {"coerced": "keyword", "by": "keyword"}}    # parameter coercions (LR 8.5, X-1413)
 
 
 class Roles:
@@ -305,7 +307,7 @@ class Roles:
 
     def on_pattern(self, kids, within):
         head = kids[0]
-        if is_token(head) and head.kind == "UPPER" and within in ("matchArm", "pattern", "patternField"):
+        if is_token(head) and head.kind == "UPPER" and within in ("matchArm", "pattern", "patternField", "ifStmt", "ifExpr", "whileStmt"):
             self.arm_names.append(head)
 
     def on_observationItem(self, kids, within):
@@ -374,7 +376,7 @@ def parsed(text, toks, starts=("module", "block")):
                 continue
             toks, shift = got[0], 1
         try:
-            tree = parser.generated_module_parse(toks, start)
+            tree = parser.generated_module_parse(toks, start, written=True)    # the text as written (X-1379)
         except Exception:  # noqa: BLE001  (the generated parser's own failure type, and a lexer's inside a head body)
             continue
         roles = Roles()
@@ -511,6 +513,15 @@ sql = scanned([
     ("function", r"\b\w+(?=\()"), ("number", NUMBER), ("name", r"\w+"), ("operator", r"[=<>!+*/%|-]+"), ("punctuation", r"[(),;.]")])
 
 
+# A `regex` block's pattern (LR 16.2): escapes and `\d`-style classes as constants, `[…]` as strings, repetition and
+# `|` as operators, anchors and a flag group as keywords, a named group's name as a label, the other parentheses as
+# punctuation; the pattern's own scalars have no class. editors/build.py's `regex` rules say the same.
+regex_ = scanned([
+    ("keyword", r"\(\?[a-z]+\)"), ("keyword", r"\\[AzbB]|[\^$]"), ("constant", r"\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]*\}?|.)"),
+    ("string", r"\[\^?\]?(?:\\.|[^\]\\\n`])*\]?"), (None, r"(?P<punctuation>\(\?<)(?P<label>[A-Za-z_]\w*)(?P<punctuation_1>>)"),
+    ("punctuation", r"\(\?:|[()]"), ("operator", r"(?:[+*?]|\{\d+(?:,\d*)?\})\??|\|")])
+
+
 def html_(text):
     """HTML, a fragment or a page: the tags, their attributes and values, comments and character references."""
     classes = [None] * len(text)
@@ -562,8 +573,8 @@ SH_WORDS = {"if", "then", "else", "elif", "fi", "for", "in", "do", "done", "whil
 # The programs whose first word says what they do, and those words. A code span in prose is a command only when it is one of these
 # programs with one of its words or an option: `fortis` alone, `fortis.host` and `fortisc 1.0.0` are names.
 PROGRAMS = {
-    "fortis": "build check diff dev effects elaborate explain fmt lock lsp mcp migrate package review run scaffold skill test trace view",
-    "fortisc": "build check daemon dev diff effects elaborate explain fmt lock lsp mcp migrate native review run syntax test trace view vm",
+    "fortis": "build check diff dev effects elaborate explain fmt lock lsp mcp migrate new package review run scaffold skill test trace view",
+    "fortisc": "build check daemon dev diff effects elaborate explain fmt lock lsp mcp migrate native new review run syntax test trace view vm",
     "cargo": "add bench build check clippy doc fetch fmt install metadata run test update vendor",
     "git": "add archive branch checkout clone commit diff fetch init log merge pull push show status switch tag worktree",
     "docker": "build buildx compose exec image images inspect login logs network ps pull push rm run stop tag volume",
@@ -710,7 +721,7 @@ def dockerfile(text):
     return classes
 
 
-LANGUAGES = {"json": json_, "toml": toml, "sql": sql, "html": html_, "yaml": yaml, "sh": sh, "dockerfile": dockerfile, "records": records,
+LANGUAGES = {"json": json_, "toml": toml, "sql": sql, "html": html_, "regex": regex_, "yaml": yaml, "sh": sh, "dockerfile": dockerfile, "records": records,
              "console": console, "output": output, "text": output}
 
 
@@ -778,7 +789,7 @@ def inline(text):
 def accepts(toks, start):
     """Whether the grammar's rule START reads the tokens, which end with a file's line end as the generated parser expects."""
     try:
-        parser.generated_module_parse(toks, start)
+        parser.generated_module_parse(toks, start, written=True)
         return True
     except Exception:  # noqa: BLE001  (the generated parser's own failure type)
         return False

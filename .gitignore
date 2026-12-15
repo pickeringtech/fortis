@@ -10,6 +10,8 @@ target/
 !/compiler/vendor/*/src/target/
 # the built website (website/publish.sh publishes it to the orphan branch `website`)
 website/dist/
+# the copy of it that the website's own server is built from (website/server, website/README.md)
+website/server/public/
 __pycache__/
 *.pyc
 *.pyo

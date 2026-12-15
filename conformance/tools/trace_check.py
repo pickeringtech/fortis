@@ -379,7 +379,7 @@ class Traced:
                 continue
             # read as `check` reads a module (the reference's judgement, bin/fortis `judged`; X-1297): one it refuses is
             # not traced, and its records are all the trace and its views give (D-2025)
-            tree, refused = judgement(rec, file, text)
+            tree, refused = judgement(rec, file, text, (path.split("."), package))
             if tree is None:
                 self.unparsed.append(file)
                 self.refused += refused
@@ -391,7 +391,11 @@ class Traced:
                 while start > 1 and comment_line(lines[start - 2]):
                     start -= 1
                 documented.update(range(start, d["start"]))
-                links = [(l, link_of(lines[l - 1])) for l in range(start, d["start"])]
+                # the comment lines between a declaration's aspects and its head belong to its run too (LANG-03-07;
+                # X-1411), as `fortis doc` reads it
+                between = [l for l in range(d["start"], d["line"]) if comment_line(lines[l - 1])]
+                documented.update(between)
+                links = [(l, link_of(lines[l - 1])) for l in [*range(start, d["start"]), *between]]
                 owner = f"{path}.{d['owner']}" if d["owner"] is not None else None
                 self.decls.append({**d, "module": path, "file": file, "doc_start": start, "owner": owner,
                                    "qualified": f"{owner or path}.{d['name']}", "links": [(l, k) for l, k in links if k]})
@@ -505,16 +509,26 @@ def implements_any(d):
 
 
 def line_of(value):
-    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+    """A record's line as `--format json` writes it: keys sorted, compact, each character as itself."""
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
-def judgement(rec, file, text):
+def judgement(rec, file, text, within):
     """A module as the reference's syntax runner judges it (bin/fortis `judged`; X-1297): (its tree, []) or (None, the
-    records that refuse it)."""
+    records that refuse it). `within` is its path and its package, whose codes an error without one is not given (10.3)."""
+    import error_codes
     import run  # noqa: E402  (the syntax runner keeps its records in module state)
     run.CURRENT_FILE[0] = file
     del run.RECORDS[:]
     ok, *_ = run.try_parse(rec, text, "module")
+    if not ok and run.RECORDS and run.RECORDS[0]["code"] == "E-SYN-000":
+        # judged again with its package's codes, which only a refused module needs read
+        del run.RECORDS[:]
+        run.CURRENT_PACKAGE[0] = (error_codes.code_module(within[0], within[1].name), error_codes.package_codes(within[1]))
+        try:
+            run.try_parse(rec, text, "module")
+        finally:
+            run.CURRENT_PACKAGE[0] = None
     if not ok and run.RECORDS:
         return None, list(run.RECORDS)
     try:

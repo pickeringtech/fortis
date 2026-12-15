@@ -1,0 +1,24 @@
+// execute: names name/email/phone|edges /a//b/|none abc|empty 1|squeezed 'a b c d'|literal a[$1\0]b[$1\0]|between -a-b-c-
+// requires: runtime
+// covers: LANG-16-02
+// X-1405: `split` gives the text between matches, empty pieces kept; `replace` puts its text in literally, `$1`
+// included (R8, R12); whitespace is LR 6.6's, so U+3000 and U+00A0 separate as `trim` and `Text.words` say.
+import fortis.host { Console }
+import fortis.regex { Regex }
+
+export pure func headerNames(line: StringView) List[String] => ```regex \s*,\s*```.split(line.trim())
+
+export pure func squeezed(text: StringView) String => ```regex \s+```.replace(text.trim(), new: " ")
+
+func main(console: Console) {
+  console.print("names ${String.join(headerNames(" name , email,phone "), "/")}")
+  let comma = ```regex ,```
+  console.print("edges ${String.join(comma.split(",a,,b,"), "/")}")
+  console.print("none ${String.join(comma.split("abc"), "/")}")
+  console.print("empty ${comma.split("").count()}")
+  console.print("squeezed '${squeezed("  a \t b　c  d ")}'")
+  let digit = ```regex (?<d>\d)```
+  console.print("literal ${digit.replace("a1b2", new: "[$1\\0]")}")
+  let xs = ```regex x*```
+  console.print("between ${xs.replace("abc", new: "-")}")
+}

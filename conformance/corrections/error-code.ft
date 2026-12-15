@@ -1,0 +1,7 @@
+// reject: E-SYN-000 (at the marked line)
+// Pinned for the corrections check: the correction writes the suggested code, from the module's name and the error's (LR
+// 10.3; X-1364), and lays the one-line declaration out.
+error TooMany { message: "too many" }      // reject: E-SYN-000
+
+func main() {
+}

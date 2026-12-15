@@ -21,6 +21,17 @@ def check(test, data, expect):
         test.assertEqual(got, expect)
     elif op == "claim":
         test.assertEqual(auth.claim(data["payload"], data["claim"], data["kind"]), expect)
+    elif op == "issued":
+        from interpreter import issuers
+        state, (keys, _) = issuers.key_set(200, None, data["keys"])
+        test.assertEqual(state, "ok")
+        status, value = auth.verify_issued(data["token"], lambda kid, alg: issuers.select(keys, kid, alg), data["issuer"],
+                                           data["audience"], data["algorithms"], data["now"])
+        test.assertEqual({status: value}, expect)
+    elif op == "texts":
+        test.assertEqual(auth.claim_texts(data["payload"], data["claim"]), expect)
+    elif op == "scopes":
+        test.assertEqual(auth.claim_scopes(data["payload"]), expect)
     elif op == "bearer":
         test.assertEqual(auth.bearer(data["header"]), expect)
     elif op == "same":

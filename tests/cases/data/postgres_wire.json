@@ -1,0 +1,3807 @@
+[
+ {
+  "name": "scram",
+  "input": {
+   "steps": [
+    [
+     "scram",
+     "pencil",
+     "good"
+    ],
+    [
+     "welcome"
+    ],
+    [
+     "statement",
+     [
+      "columns",
+      [
+       "n",
+       23
+      ]
+     ],
+     [
+      "row",
+      "1"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ]
+    ]
+   ],
+   "operation": "query",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "SELECT 1 AS n",
+   "params": []
+  },
+  "expect": {
+   "rows": [
+    "{\"n\":1}"
+   ],
+   "sent": [
+    "startup user=scram database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "p SASLInitialResponse SCRAM-SHA-256 n,,n=,r=<nonce>",
+    "p SASLResponse c=biws,r=<nonce>,p=<proof>",
+    "Q SET lock_timeout = '5s'",
+    "Parse SELECT 1 AS n []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "trust",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "ok": true,
+   "sent": [
+    "startup user=trust database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Q SET lock_timeout = '5s'",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "cleartext_over_tls",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     3
+    ],
+    [
+     "read"
+    ],
+    [
+     "welcome"
+    ]
+   ],
+   "operation": "open",
+   "password": "clear pass",
+   "tls": true,
+   "listener": "tls"
+  },
+  "expect": {
+   "ok": true,
+   "sent": [
+    "SSLRequest",
+    "startup user=cleartext_over_tls database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "p password clear pass",
+    "Q SET lock_timeout = '5s'",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "scram_over_tls",
+  "input": {
+   "steps": [
+    [
+     "scram",
+     "pencil",
+     "good"
+    ],
+    [
+     "welcome"
+    ],
+    [
+     "statement",
+     [
+      "columns",
+      [
+       "n",
+       23
+      ]
+     ],
+     [
+      "row",
+      "1"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ]
+    ]
+   ],
+   "operation": "query",
+   "password": "pencil",
+   "tls": true,
+   "listener": "tls",
+   "sql": "SELECT 1 AS n",
+   "params": []
+  },
+  "expect": {
+   "rows": [
+    "{\"n\":1}"
+   ],
+   "sent": [
+    "SSLRequest",
+    "startup user=scram_over_tls database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "p SASLInitialResponse SCRAM-SHA-256 n,,n=,r=<nonce>",
+    "p SASLResponse c=biws,r=<nonce>,p=<proof>",
+    "Q SET lock_timeout = '5s'",
+    "Parse SELECT 1 AS n []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "cleartext_without_tls",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     3
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "a cleartext password needs TLS"
+   ],
+   "sent": [
+    "startup user=cleartext_without_tls database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "declines_tls",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": true,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "the server does not offer TLS"
+   ]
+  }
+ },
+ {
+  "name": "md5",
+  "input": {
+   "steps": [
+    [
+     "md5"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "MD5 authentication is not supported"
+   ],
+   "sent": [
+    "startup user=md5 database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "kerberos",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     2
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "Kerberos authentication is not supported"
+   ]
+  }
+ },
+ {
+  "name": "gssapi",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     7
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "GSSAPI authentication is not supported"
+   ]
+  }
+ },
+ {
+  "name": "sspi",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     9
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "SSPI authentication is not supported"
+   ]
+  }
+ },
+ {
+  "name": "unknown_authentication",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     42
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "the server's authentication method is not supported"
+   ]
+  }
+ },
+ {
+  "name": "channel_binding_only",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     10,
+     "SCRAM-SHA-256-PLUS"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "SCRAM with channel binding is not supported"
+   ],
+   "sent": [
+    "startup user=channel_binding_only database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "other_sasl_mechanism",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     10,
+     "OAUTHBEARER"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "the server's authentication method is not supported"
+   ]
+  }
+ },
+ {
+  "name": "scram_and_plus_offered",
+  "input": {
+   "steps": [
+    [
+     "scram",
+     "pencil",
+     "good",
+     "SCRAM-SHA-256-PLUS",
+     "SCRAM-SHA-256"
+    ],
+    [
+     "welcome"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "ok": true,
+   "sent": [
+    "startup user=scram_and_plus_offered database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "p SASLInitialResponse SCRAM-SHA-256 n,,n=,r=<nonce>",
+    "p SASLResponse c=biws,r=<nonce>,p=<proof>",
+    "Q SET lock_timeout = '5s'",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "scram_wrong_password",
+  "input": {
+   "steps": [
+    [
+     "scram",
+     "pencil",
+     "good"
+    ],
+    [
+     "welcome"
+    ]
+   ],
+   "operation": "open",
+   "password": "wrong",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "database unavailable"
+   ],
+   "sent": [
+    "startup user=scram_wrong_password database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "p SASLInitialResponse SCRAM-SHA-256 n,,n=,r=<nonce>",
+    "p SASLResponse c=biws,r=<nonce>,p=<proof>"
+   ]
+  }
+ },
+ {
+  "name": "scram_bad_server_signature",
+  "input": {
+   "steps": [
+    [
+     "scram",
+     "pencil",
+     "bad_signature"
+    ],
+    [
+     "welcome"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "the server failed SCRAM authentication"
+   ]
+  }
+ },
+ {
+  "name": "scram_skipped_final",
+  "input": {
+   "steps": [
+    [
+     "scram",
+     "pencil",
+     "skip_final"
+    ],
+    [
+     "welcome"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "the server failed SCRAM authentication"
+   ]
+  }
+ },
+ {
+  "name": "scram_wrong_nonce",
+  "input": {
+   "steps": [
+    [
+     "scram",
+     "pencil",
+     "wrong_nonce"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "the server failed SCRAM authentication"
+   ],
+   "sent": [
+    "startup user=scram_wrong_nonce database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "p SASLInitialResponse SCRAM-SHA-256 n,,n=,r=<nonce>",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "scram_without_password",
+  "input": {
+   "steps": [
+    [
+     "scram",
+     "pencil",
+     "good"
+    ]
+   ],
+   "operation": "open",
+   "password": null,
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "the URL has no password"
+   ],
+   "sent": [
+    "startup user=scram_without_password database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "scram_ready_after_sasl",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     10,
+     "SCRAM-SHA-256"
+    ],
+    [
+     "read"
+    ],
+    [
+     "param",
+     "server_version",
+     "16"
+    ],
+    [
+     "ready",
+     "I"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ]
+  }
+ },
+ {
+  "name": "scram_ready_at_once_after_sasl",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     10,
+     "SCRAM-SHA-256"
+    ],
+    [
+     "read"
+    ],
+    [
+     "ready",
+     "I"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ],
+   "sent": [
+    "startup user=scram_ready_at_once_after_sasl database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "p SASLInitialResponse SCRAM-SHA-256 n,,n=,r=<nonce>",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "scram_ready_after_continue",
+  "input": {
+   "steps": [
+    [
+     "scram",
+     "pencil",
+     "skip_final"
+    ],
+    [
+     "ready",
+     "I"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ],
+   "sent": [
+    "startup user=scram_ready_after_continue database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "p SASLInitialResponse SCRAM-SHA-256 n,,n=,r=<nonce>",
+    "p SASLResponse c=biws,r=<nonce>,p=<proof>",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "scram_ready_after_final",
+  "input": {
+   "steps": [
+    [
+     "scram",
+     "pencil",
+     "good"
+    ],
+    [
+     "ready",
+     "I"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ],
+   "sent": [
+    "startup user=scram_ready_after_final database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "p SASLInitialResponse SCRAM-SHA-256 n,,n=,r=<nonce>",
+    "p SASLResponse c=biws,r=<nonce>,p=<proof>",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "ready_without_authentication",
+  "input": {
+   "steps": [
+    [
+     "param",
+     "server_version",
+     "17.2"
+    ],
+    [
+     "key"
+    ],
+    [
+     "ready",
+     "I"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ]
+  }
+ },
+ {
+  "name": "ready_at_once",
+  "input": {
+   "steps": [
+    [
+     "ready",
+     "I"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ],
+   "sent": [
+    "startup user=ready_at_once database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "scram_ok_after_sasl",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     10,
+     "SCRAM-SHA-256"
+    ],
+    [
+     "read"
+    ],
+    [
+     "welcome"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "the server failed SCRAM authentication"
+   ]
+  }
+ },
+ {
+  "name": "scram_final_before_continue",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     10,
+     "SCRAM-SHA-256"
+    ],
+    [
+     "read"
+    ],
+    [
+     "auth",
+     12,
+     "v=AAAA"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ]
+  }
+ },
+ {
+  "name": "scram_continue_twice",
+  "input": {
+   "steps": [
+    [
+     "scram",
+     "pencil",
+     "skip_final"
+    ],
+    [
+     "auth",
+     11,
+     "r=x"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ]
+  }
+ },
+ {
+  "name": "scram_continue_without_sasl",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     11,
+     "r=x"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ]
+  }
+ },
+ {
+  "name": "cleartext_during_scram",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     10,
+     "SCRAM-SHA-256"
+    ],
+    [
+     "read"
+    ],
+    [
+     "auth",
+     3
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": true,
+   "listener": "tls"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ],
+   "sent": [
+    "SSLRequest",
+    "startup user=cleartext_during_scram database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "p SASLInitialResponse SCRAM-SHA-256 n,,n=,r=<nonce>",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "authentication_after_ok",
+  "input": {
+   "steps": [
+    [
+     "ok"
+    ],
+    [
+     "ok"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ]
+  }
+ },
+ {
+  "name": "scram_too_few_iterations",
+  "input": {
+   "steps": [
+    [
+     "scram_iterations",
+     "pencil",
+     4095
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "the server failed SCRAM authentication"
+   ],
+   "sent": [
+    "startup user=scram_too_few_iterations database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "p SASLInitialResponse SCRAM-SHA-256 n,,n=,r=<nonce>",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "scram_too_many_iterations",
+  "input": {
+   "steps": [
+    [
+     "scram_iterations",
+     "pencil",
+     16777216
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "the server failed SCRAM authentication"
+   ],
+   "sent": [
+    "startup user=scram_too_many_iterations database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "p SASLInitialResponse SCRAM-SHA-256 n,,n=,r=<nonce>",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "scram_one_past_the_most_iterations",
+  "input": {
+   "steps": [
+    [
+     "scram_iterations",
+     "pencil",
+     600001
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "the server failed SCRAM authentication"
+   ]
+  }
+ },
+ {
+  "name": "scram_most_iterations",
+  "input": {
+   "steps": [
+    [
+     "scram_iterations",
+     "pencil",
+     600000
+    ],
+    [
+     "welcome"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "ok": true,
+   "sent": [
+    "startup user=scram_most_iterations database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "p SASLInitialResponse SCRAM-SHA-256 n,,n=,r=<nonce>",
+    "p SASLResponse c=biws,r=<nonce>,p=<proof>",
+    "Q SET lock_timeout = '5s'",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "cleartext_without_password",
+  "input": {
+   "steps": [
+    [
+     "auth",
+     3
+    ]
+   ],
+   "operation": "open",
+   "password": null,
+   "tls": true,
+   "listener": "tls"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "the URL has no password"
+   ]
+  }
+ },
+ {
+  "name": "old_server",
+  "input": {
+   "steps": [
+    [
+     "welcome_from",
+     "13.9"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "PostgreSQL 14 or later is needed"
+   ]
+  }
+ },
+ {
+  "name": "no_server_version",
+  "input": {
+   "steps": [
+    [
+     "ok"
+    ],
+    [
+     "key"
+    ],
+    [
+     "ready",
+     "I"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "PostgreSQL 14 or later is needed"
+   ]
+  }
+ },
+ {
+  "name": "future_server",
+  "input": {
+   "steps": [
+    [
+     "welcome_from",
+     "19beta1"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "authentication_error",
+  "input": {
+   "steps": [
+    [
+     "error",
+     "28P01"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "database unavailable"
+   ]
+  }
+ },
+ {
+  "name": "too_many_connections",
+  "input": {
+   "steps": [
+    [
+     "error",
+     "53300"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Busy",
+    "database is busy"
+   ]
+  }
+ },
+ {
+  "name": "lost_during_startup",
+  "input": {
+   "steps": [
+    [
+     "close"
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "failure": [
+    "Unavailable",
+    "database unavailable"
+   ]
+  }
+ },
+ {
+  "name": "notice_during_startup",
+  "input": {
+   "steps": [
+    [
+     "ok"
+    ],
+    [
+     "notice"
+    ],
+    [
+     "param",
+     "server_version",
+     "17.2"
+    ],
+    [
+     "key"
+    ],
+    [
+     "ready",
+     "I"
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "SET"
+     ]
+    ]
+   ],
+   "operation": "open",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "notice_during_statement",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "statement",
+     [
+      "notice"
+     ],
+     [
+      "columns",
+      [
+       "n",
+       23
+      ]
+     ],
+     [
+      "notice"
+     ],
+     [
+      "row",
+      "1"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ]
+    ]
+   ],
+   "operation": "query",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "SELECT 1 AS n",
+   "params": []
+  },
+  "expect": {
+   "rows": [
+    "{\"n\":1}"
+   ]
+  }
+ },
+ {
+  "name": "statement_error",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "statement",
+     [
+      "error",
+      "23505"
+     ]
+    ]
+   ],
+   "operation": "execute",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "INSERT INTO t VALUES (1)",
+   "params": []
+  },
+  "expect": {
+   "failure_at": "statement",
+   "failure": [
+    "Conflict",
+    "UNIQUE constraint failed"
+   ]
+  }
+ },
+ {
+  "name": "statement_error_then_usable",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "statement",
+     [
+      "error",
+      "22003"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "columns",
+      [
+       "n",
+       23
+      ]
+     ],
+     [
+      "row",
+      "1"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ]
+    ]
+   ],
+   "operation": "query_twice",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "SELECT 1 AS n",
+   "params": []
+  },
+  "expect": {
+   "failure_at": "statement",
+   "failure": [
+    "BadRow",
+    "value does not fit its column"
+   ],
+   "then": [
+    "{\"n\":1}"
+   ]
+  }
+ },
+ {
+  "name": "parameters_and_types",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "statement",
+     [
+      "columns",
+      [
+       "a",
+       20
+      ],
+      [
+       "b",
+       701
+      ],
+      [
+       "c",
+       16
+      ],
+      [
+       "d",
+       25
+      ],
+      [
+       "e",
+       20
+      ]
+     ],
+     [
+      "row",
+      "7",
+      "0",
+      "t",
+      "é",
+      null
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ]
+    ]
+   ],
+   "operation": "query",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "/*fortis.data {\"params\":[\"Int\",\"Float\",\"Bool\",\"String\",\"Int?\"],\"columns\":[\"Int\",\"Float\",\"Bool\",\"String\",\"Int?\"]}*/ SELECT $1 AS a, $2 AS b, $3 AS c, $4 AS d, $5 AS e",
+   "params": [
+    "7",
+    "-0.0",
+    "true",
+    "\"é\"",
+    "null"
+   ]
+  },
+  "expect": {
+   "rows": [
+    "{\"a\":7,\"b\":0.0,\"c\":true,\"d\":\"é\",\"e\":null}"
+   ],
+   "sent": [
+    "startup user=parameters_and_types database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Q SET lock_timeout = '5s'",
+    "Parse SELECT $1 AS a, $2 AS b, $3 AS c, $4 AS d, $5 AS e [20, 701, 16, 25, 20]",
+    "Bind [\"7\", \"0\", \"true\", \"é\", null]",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "affected_rows",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "statement",
+     [
+      "nodata"
+     ],
+     [
+      "complete",
+      "UPDATE 3"
+     ]
+    ]
+   ],
+   "operation": "execute",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "UPDATE t SET x = 1",
+   "params": []
+  },
+  "expect": {
+   "affected": 3
+  }
+ },
+ {
+  "name": "inserted_rows",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "statement",
+     [
+      "nodata"
+     ],
+     [
+      "complete",
+      "INSERT 0 2"
+     ]
+    ]
+   ],
+   "operation": "execute",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "INSERT INTO t VALUES (1), (2)",
+   "params": []
+  },
+  "expect": {
+   "affected": 2
+  }
+ },
+ {
+  "name": "transaction",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "BEGIN"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "nodata"
+     ],
+     [
+      "complete",
+      "INSERT 0 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "COMMIT"
+     ]
+    ]
+   ],
+   "operation": "transaction",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "INSERT INTO t VALUES (1)",
+   "params": []
+  },
+  "expect": {
+   "statement": {
+    "affected": 1
+   },
+   "commit": "ok",
+   "sent": [
+    "startup user=transaction database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Q SET lock_timeout = '5s'",
+    "Q BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse INSERT INTO t VALUES (1) []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Q COMMIT",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "failed_statement_in_transaction",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "BEGIN"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "error",
+      "23505"
+     ],
+     [
+      "status",
+      "E"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "ROLLBACK"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "COMMIT"
+     ]
+    ]
+   ],
+   "operation": "transaction",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "INSERT INTO t VALUES (1)",
+   "params": []
+  },
+  "expect": {
+   "statement": {
+    "failure": [
+     "Conflict",
+     "UNIQUE constraint failed"
+    ]
+   },
+   "commit": "ok",
+   "sent": [
+    "startup user=failed_statement_in_transaction database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Q SET lock_timeout = '5s'",
+    "Q BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse INSERT INTO t VALUES (1) []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Q ROLLBACK TO SAVEPOINT fortis; RELEASE SAVEPOINT fortis",
+    "Q COMMIT",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "serialisation_failure_at_commit",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "BEGIN"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "nodata"
+     ],
+     [
+      "complete",
+      "INSERT 0 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "query",
+     [
+      "error",
+      "40001"
+     ],
+     [
+      "status",
+      "E"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "ROLLBACK"
+     ]
+    ]
+   ],
+   "operation": "transaction",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "INSERT INTO t VALUES (1)",
+   "params": []
+  },
+  "expect": {
+   "statement": {
+    "affected": 1
+   },
+   "commit": [
+    "Busy",
+    "database is busy"
+   ]
+  }
+ },
+ {
+  "name": "server_ended_transaction",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "BEGIN"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "nodata"
+     ],
+     [
+      "complete",
+      "INSERT 0 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "I"
+     ]
+    ]
+   ],
+   "operation": "transaction",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "INSERT INTO t VALUES (1)",
+   "params": []
+  },
+  "expect": {
+   "statement": {
+    "affected": 1
+   },
+   "commit": [
+    "Unavailable",
+    "transaction aborted by PostgreSQL"
+   ]
+  }
+ },
+ {
+  "name": "lost_during_statement",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "close"
+    ]
+   ],
+   "operation": "query",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "SELECT 1 AS n",
+   "params": []
+  },
+  "expect": {
+   "failure_at": "statement",
+   "failure": [
+    "Unavailable",
+    "database unavailable"
+   ]
+  }
+ },
+ {
+  "name": "malformed_length",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "raw",
+     "5a00000003"
+    ]
+   ],
+   "operation": "query",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "SELECT 1 AS n",
+   "params": []
+  },
+  "expect": {
+   "failure_at": "statement",
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ]
+  }
+ },
+ {
+  "name": "oversized_message",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "raw",
+     "447fffffff"
+    ]
+   ],
+   "operation": "query",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "SELECT 1 AS n",
+   "params": []
+  },
+  "expect": {
+   "failure_at": "statement",
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ]
+  }
+ },
+ {
+  "name": "unknown_message",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "raw",
+     "7a00000004"
+    ]
+   ],
+   "operation": "query",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "SELECT 1 AS n",
+   "params": []
+  },
+  "expect": {
+   "failure_at": "statement",
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ]
+  }
+ },
+ {
+  "name": "row_without_description",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "read"
+    ],
+    [
+     "raw",
+     "440000000600005a0000000549"
+    ]
+   ],
+   "operation": "query",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "SELECT 1 AS n",
+   "params": []
+  },
+  "expect": {
+   "failure_at": "statement",
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ]
+  }
+ },
+ {
+  "name": "bad_ready_status",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SELECT 0"
+     ],
+     [
+      "status",
+      "Q"
+     ]
+    ]
+   ],
+   "operation": "query",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "SELECT 1 AS n",
+   "params": []
+  },
+  "expect": {
+   "failure_at": "statement",
+   "failure": [
+    "Unavailable",
+    "invalid PostgreSQL message"
+   ]
+  }
+ },
+ {
+  "name": "cancel_at_deadline",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "hang"
+    ],
+    [
+     "statement",
+     [
+      "columns",
+      [
+       "n",
+       23
+      ]
+     ],
+     [
+      "row",
+      "1"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ]
+    ]
+   ],
+   "operation": "query_twice",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "SELECT 1 AS n",
+   "params": [],
+   "deadline_ms": 300
+  },
+  "expect": {
+   "failure_at": "statement",
+   "failure": [
+    "Busy",
+    "request deadline passed"
+   ],
+   "then": [
+    "{\"n\":1}"
+   ],
+   "sent": [
+    "startup user=cancel_at_deadline database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Q SET lock_timeout = '5s'",
+    "Parse SELECT 1 AS n []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SELECT 1 AS n []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "cancel_over_tls",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "hang"
+    ],
+    [
+     "statement",
+     [
+      "columns",
+      [
+       "n",
+       23
+      ]
+     ],
+     [
+      "row",
+      "1"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ]
+    ]
+   ],
+   "operation": "query_twice",
+   "password": "pencil",
+   "tls": true,
+   "listener": "tls",
+   "sql": "SELECT 1 AS n",
+   "params": [],
+   "deadline_ms": 300
+  },
+  "expect": {
+   "failure_at": "statement",
+   "failure": [
+    "Busy",
+    "request deadline passed"
+   ],
+   "then": [
+    "{\"n\":1}"
+   ],
+   "sent": [
+    "SSLRequest",
+    "startup user=cancel_over_tls database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Q SET lock_timeout = '5s'",
+    "Parse SELECT 1 AS n []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SELECT 1 AS n []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "cancel_not_answered",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "hang_deaf"
+    ]
+   ],
+   "operation": "query",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "SELECT 1 AS n",
+   "params": [],
+   "deadline_ms": 300
+  },
+  "expect": {
+   "failure_at": "statement",
+   "failure": [
+    "Busy",
+    "request deadline passed"
+   ],
+   "sent": [
+    "startup user=cancel_not_answered database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Q SET lock_timeout = '5s'",
+    "Parse SELECT 1 AS n []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync"
+   ]
+  }
+ },
+ {
+  "name": "create_table_after_a_concurrent_creator_relation",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "statement",
+     [
+      "error",
+      "42P07"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "nodata"
+     ],
+     [
+      "complete",
+      "CREATE TABLE"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "BEGIN"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "oid",
+       25
+      ]
+     ],
+     [
+      "row",
+      "16385"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "nodata"
+     ],
+     [
+      "complete",
+      "CREATE TABLE"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "oid",
+       25
+      ]
+     ],
+     [
+      "row",
+      "16390"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "name",
+       19
+      ],
+      [
+       "type",
+       25
+      ],
+      [
+       "notnull",
+       16
+      ],
+      [
+       "default",
+       25
+      ],
+      [
+       "identity",
+       25
+      ],
+      [
+       "generated",
+       25
+      ],
+      [
+       "collation",
+       25
+      ]
+     ],
+     [
+      "row",
+      "id",
+      "bigint",
+      "t",
+      null,
+      "",
+      "",
+      null
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "kind",
+       25
+      ],
+      [
+       "definition",
+       25
+      ]
+     ],
+     [
+      "row",
+      "p",
+      "PRIMARY KEY (id)"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "name",
+       19
+      ],
+      [
+       "type",
+       25
+      ],
+      [
+       "notnull",
+       16
+      ],
+      [
+       "default",
+       25
+      ],
+      [
+       "identity",
+       25
+      ],
+      [
+       "generated",
+       25
+      ],
+      [
+       "collation",
+       25
+      ]
+     ],
+     [
+      "row",
+      "id",
+      "bigint",
+      "t",
+      null,
+      "",
+      "",
+      null
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "kind",
+       25
+      ],
+      [
+       "definition",
+       25
+      ]
+     ],
+     [
+      "row",
+      "p",
+      "PRIMARY KEY (id)"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "ROLLBACK"
+     ]
+    ]
+   ],
+   "operation": "execute",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint PRIMARY KEY)",
+   "params": []
+  },
+  "expect": {
+   "affected": 0
+  }
+ },
+ {
+  "name": "create_table_after_a_concurrent_creator_type_key",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "statement",
+     [
+      "error",
+      "23505"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "nodata"
+     ],
+     [
+      "complete",
+      "CREATE TABLE"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "BEGIN"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "oid",
+       25
+      ]
+     ],
+     [
+      "row",
+      "16385"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "nodata"
+     ],
+     [
+      "complete",
+      "CREATE TABLE"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "oid",
+       25
+      ]
+     ],
+     [
+      "row",
+      "16390"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "name",
+       19
+      ],
+      [
+       "type",
+       25
+      ],
+      [
+       "notnull",
+       16
+      ],
+      [
+       "default",
+       25
+      ],
+      [
+       "identity",
+       25
+      ],
+      [
+       "generated",
+       25
+      ],
+      [
+       "collation",
+       25
+      ]
+     ],
+     [
+      "row",
+      "id",
+      "bigint",
+      "t",
+      null,
+      "",
+      "",
+      null
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "kind",
+       25
+      ],
+      [
+       "definition",
+       25
+      ]
+     ],
+     [
+      "row",
+      "p",
+      "PRIMARY KEY (id)"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "name",
+       19
+      ],
+      [
+       "type",
+       25
+      ],
+      [
+       "notnull",
+       16
+      ],
+      [
+       "default",
+       25
+      ],
+      [
+       "identity",
+       25
+      ],
+      [
+       "generated",
+       25
+      ],
+      [
+       "collation",
+       25
+      ]
+     ],
+     [
+      "row",
+      "id",
+      "bigint",
+      "t",
+      null,
+      "",
+      "",
+      null
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "kind",
+       25
+      ],
+      [
+       "definition",
+       25
+      ]
+     ],
+     [
+      "row",
+      "p",
+      "PRIMARY KEY (id)"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "ROLLBACK"
+     ]
+    ]
+   ],
+   "operation": "execute",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint PRIMARY KEY)",
+   "params": []
+  },
+  "expect": {
+   "affected": 0
+  }
+ },
+ {
+  "name": "create_table_after_a_concurrent_creator_type",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "statement",
+     [
+      "error",
+      "42710"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "nodata"
+     ],
+     [
+      "complete",
+      "CREATE TABLE"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "BEGIN"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "oid",
+       25
+      ]
+     ],
+     [
+      "row",
+      "16385"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "nodata"
+     ],
+     [
+      "complete",
+      "CREATE TABLE"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "oid",
+       25
+      ]
+     ],
+     [
+      "row",
+      "16390"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "name",
+       19
+      ],
+      [
+       "type",
+       25
+      ],
+      [
+       "notnull",
+       16
+      ],
+      [
+       "default",
+       25
+      ],
+      [
+       "identity",
+       25
+      ],
+      [
+       "generated",
+       25
+      ],
+      [
+       "collation",
+       25
+      ]
+     ],
+     [
+      "row",
+      "id",
+      "bigint",
+      "t",
+      null,
+      "",
+      "",
+      null
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "kind",
+       25
+      ],
+      [
+       "definition",
+       25
+      ]
+     ],
+     [
+      "row",
+      "p",
+      "PRIMARY KEY (id)"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "name",
+       19
+      ],
+      [
+       "type",
+       25
+      ],
+      [
+       "notnull",
+       16
+      ],
+      [
+       "default",
+       25
+      ],
+      [
+       "identity",
+       25
+      ],
+      [
+       "generated",
+       25
+      ],
+      [
+       "collation",
+       25
+      ]
+     ],
+     [
+      "row",
+      "id",
+      "bigint",
+      "t",
+      null,
+      "",
+      "",
+      null
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "kind",
+       25
+      ],
+      [
+       "definition",
+       25
+      ]
+     ],
+     [
+      "row",
+      "p",
+      "PRIMARY KEY (id)"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "ROLLBACK"
+     ]
+    ]
+   ],
+   "operation": "execute",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint PRIMARY KEY)",
+   "params": []
+  },
+  "expect": {
+   "affected": 0,
+   "sent": [
+    "startup user=create_table_after_a_concurrent_creator_type database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Q SET lock_timeout = '5s'",
+    "Parse CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint PRIMARY KEY) []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint PRIMARY KEY) []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Q BEGIN",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse SELECT to_regclass($1)::oid::text AS oid [25]",
+    "Bind [\"\\\"items\\\"\"]",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse CREATE TEMPORARY TABLE \"items\" (\"id\" bigint PRIMARY KEY) []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse SELECT to_regclass($1)::oid::text AS oid [25]",
+    "Bind [\"pg_temp.\\\"items\\\"\"]",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS notnull, pg_get_expr(d.adbin, d.adrelid) AS default, a.attidentity::text AS identity, a.attgenerated::text AS generated, co.collname::text AS collation FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum LEFT JOIN pg_collation co ON co.oid = a.attcollation AND a.attcollation <> 0 WHERE a.attrelid = $1::oid AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum [25]",
+    "Bind [\"16390\"]",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse SELECT c.contype::text AS kind, pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c WHERE c.conrelid = $1::oid AND c.contype <> 'n' ORDER BY 1, 2 [25]",
+    "Bind [\"16390\"]",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS notnull, pg_get_expr(d.adbin, d.adrelid) AS default, a.attidentity::text AS identity, a.attgenerated::text AS generated, co.collname::text AS collation FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum LEFT JOIN pg_collation co ON co.oid = a.attcollation AND a.attcollation <> 0 WHERE a.attrelid = $1::oid AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum [25]",
+    "Bind [\"16385\"]",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse SELECT c.contype::text AS kind, pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c WHERE c.conrelid = $1::oid AND c.contype <> 'n' ORDER BY 1, 2 [25]",
+    "Bind [\"16385\"]",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Q ROLLBACK",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "create_table_in_a_transaction_after_a_concurrent_creator",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "BEGIN"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "error",
+      "42710"
+     ],
+     [
+      "status",
+      "E"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "ROLLBACK"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "nodata"
+     ],
+     [
+      "complete",
+      "CREATE TABLE"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "oid",
+       25
+      ]
+     ],
+     [
+      "row",
+      "16385"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "nodata"
+     ],
+     [
+      "complete",
+      "CREATE TABLE"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "oid",
+       25
+      ]
+     ],
+     [
+      "row",
+      "16390"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "name",
+       19
+      ],
+      [
+       "type",
+       25
+      ],
+      [
+       "notnull",
+       16
+      ],
+      [
+       "default",
+       25
+      ],
+      [
+       "identity",
+       25
+      ],
+      [
+       "generated",
+       25
+      ],
+      [
+       "collation",
+       25
+      ]
+     ],
+     [
+      "row",
+      "id",
+      "bigint",
+      "t",
+      null,
+      "",
+      "",
+      null
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "kind",
+       25
+      ],
+      [
+       "definition",
+       25
+      ]
+     ],
+     [
+      "row",
+      "p",
+      "PRIMARY KEY (id)"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "name",
+       19
+      ],
+      [
+       "type",
+       25
+      ],
+      [
+       "notnull",
+       16
+      ],
+      [
+       "default",
+       25
+      ],
+      [
+       "identity",
+       25
+      ],
+      [
+       "generated",
+       25
+      ],
+      [
+       "collation",
+       25
+      ]
+     ],
+     [
+      "row",
+      "id",
+      "bigint",
+      "t",
+      null,
+      "",
+      "",
+      null
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "complete",
+      "SAVEPOINT"
+     ],
+     [
+      "columns",
+      [
+       "kind",
+       25
+      ],
+      [
+       "definition",
+       25
+      ]
+     ],
+     [
+      "row",
+      "p",
+      "PRIMARY KEY (id)"
+     ],
+     [
+      "complete",
+      "SELECT 1"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "ROLLBACK"
+     ],
+     [
+      "complete",
+      "RELEASE"
+     ],
+     [
+      "status",
+      "T"
+     ]
+    ],
+    [
+     "query",
+     [
+      "complete",
+      "COMMIT"
+     ]
+    ]
+   ],
+   "operation": "transaction",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint PRIMARY KEY)",
+   "params": []
+  },
+  "expect": {
+   "statement": {
+    "affected": 0
+   },
+   "commit": "ok",
+   "sent": [
+    "startup user=create_table_in_a_transaction_after_a_concurrent_creator database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Q SET lock_timeout = '5s'",
+    "Q BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint PRIMARY KEY) []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Q ROLLBACK TO SAVEPOINT fortis; RELEASE SAVEPOINT fortis",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint PRIMARY KEY) []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Q SAVEPOINT fortis_compare",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse SELECT to_regclass($1)::oid::text AS oid [25]",
+    "Bind [\"\\\"items\\\"\"]",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse CREATE TEMPORARY TABLE \"items\" (\"id\" bigint PRIMARY KEY) []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse SELECT to_regclass($1)::oid::text AS oid [25]",
+    "Bind [\"pg_temp.\\\"items\\\"\"]",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS notnull, pg_get_expr(d.adbin, d.adrelid) AS default, a.attidentity::text AS identity, a.attgenerated::text AS generated, co.collname::text AS collation FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum LEFT JOIN pg_collation co ON co.oid = a.attcollation AND a.attcollation <> 0 WHERE a.attrelid = $1::oid AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum [25]",
+    "Bind [\"16390\"]",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse SELECT c.contype::text AS kind, pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c WHERE c.conrelid = $1::oid AND c.contype <> 'n' ORDER BY 1, 2 [25]",
+    "Bind [\"16390\"]",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS notnull, pg_get_expr(d.adbin, d.adrelid) AS default, a.attidentity::text AS identity, a.attgenerated::text AS generated, co.collname::text AS collation FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum LEFT JOIN pg_collation co ON co.oid = a.attcollation AND a.attcollation <> 0 WHERE a.attrelid = $1::oid AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum [25]",
+    "Bind [\"16385\"]",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Parse SELECT c.contype::text AS kind, pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c WHERE c.conrelid = $1::oid AND c.contype <> 'n' ORDER BY 1, 2 [25]",
+    "Bind [\"16385\"]",
+    "Describe P",
+    "Execute",
+    "Parse RELEASE SAVEPOINT fortis []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Q ROLLBACK TO SAVEPOINT fortis_compare; RELEASE SAVEPOINT fortis_compare",
+    "Q COMMIT",
+    "Terminate"
+   ]
+  }
+ },
+ {
+  "name": "create_table_beside_a_type_of_its_name",
+  "input": {
+   "steps": [
+    [
+     "welcome"
+    ],
+    [
+     "statement",
+     [
+      "error",
+      "42710"
+     ]
+    ],
+    [
+     "statement",
+     [
+      "error",
+      "42710"
+     ]
+    ]
+   ],
+   "operation": "execute",
+   "password": "pencil",
+   "tls": false,
+   "listener": "plain",
+   "sql": "CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint PRIMARY KEY)",
+   "params": []
+  },
+  "expect": {
+   "failure_at": "statement",
+   "failure": [
+    "Unavailable",
+    "database unavailable"
+   ],
+   "sent": [
+    "startup user=create_table_beside_a_type_of_its_name database=shop client_encoding=UTF8 application_name=fortis DateStyle=ISO TimeZone=UTC extra_float_digits=3",
+    "Q SET lock_timeout = '5s'",
+    "Parse CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint PRIMARY KEY) []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Parse CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint PRIMARY KEY) []",
+    "Bind []",
+    "Describe P",
+    "Execute",
+    "Sync",
+    "Terminate"
+   ]
+  }
+ }
+]

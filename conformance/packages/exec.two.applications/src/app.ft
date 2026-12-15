@@ -1,0 +1,41 @@
+// A program with several applications, two in modules of their own and one in the entry module (D-2401): each
+// application `main` starts answers its own routes and serves its own `files:`, on every backend, whichever module
+// declares it and in whatever order they start.
+import fortis.host { Console, Network }
+import fortis.http.client { Client, Header }
+import fortis.http.server { PublicApi, get }
+import exec.two.applications.admin { Admin, Desk }
+import exec.two.applications.shop { Shelf, Shop, release }
+
+export class Hall {
+  export doors: Int
+
+  @get("/doors")
+  export PublicApi func count(self) Int => self.doors
+}
+
+application Front {
+  state: Hall
+  routes: [Hall.count, release]
+}
+
+try func show(console: Console, name: StringView, client: Client, path: StringView) {
+  let r = client.send("GET", path, List.of(Header.of("X-Request-Id", "1")), "") or fail
+  console.print("${name} ${path} ${r.status} [${r.body.trim()}]")
+}
+
+try func main(network: Network, console: Console) {
+  let shop = Shop.start(network, state: Shelf(items: 7)) or fail
+  let front = Front.start(network, state: Hall(doors: 2)) or fail
+  let admin = Admin.start(network, state: Desk(staff: 4)) or fail
+  let paths: List[String] = List.of("/staff", "/items", "/items/2", "/doors", "/release", "/health", "/admin.txt", "/shop.txt")
+  for path in paths {
+    show(console, "admin", admin.client(), path) or fail
+  }
+  for path in paths {
+    show(console, "shop", shop.client(), path) or fail
+  }
+  for path in paths {
+    show(console, "front", front.client(), path) or fail
+  }
+}

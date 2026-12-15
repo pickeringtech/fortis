@@ -1,0 +1,7 @@
+// The errors this package exports, each with the stable `code` that callers, tests and logs match on. A package keeps
+// them here, in src/errors.ft, and a module that fails with one imports it.
+
+export error NoSuchNote {
+  code: "notes.no_such_note"
+  payload { id: Int }
+}

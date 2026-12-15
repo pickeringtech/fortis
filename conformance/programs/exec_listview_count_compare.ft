@@ -1,0 +1,25 @@
+// execute: false true|small big
+// requires: runtime
+// covers: LANG-06-16
+// A ListView's count as the left operand of `<` (6.7, D-3232): native code once lowered `xs.count()` to
+// `xs.len() as i64` without brackets, and rustc reads `as i64 < 2` as the start of generic arguments for `i64`, so the
+// build failed. A comparison in a returned expression, a binding and a condition must build and print the same on
+// every backend.
+import fortis.host { Console }
+
+func few(xs: ListView[Int]) Bool => xs.count() < 2
+
+func size(xs: ListView[Int]) String {
+  let small = xs.count() < 3
+  if xs.count() < 2 && small {
+    return "small"
+  }
+  return "big"
+}
+
+func main(console: Console) {
+  let xs: List[Int] = List.of(1, 2, 3)
+  let one: List[Int] = List.of(7)
+  console.print("${few(xs)} ${few(one)}")
+  console.print("${size(one)} ${size(xs)}")
+}

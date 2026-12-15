@@ -1,0 +1,13 @@
+// reject: E-NAM-001 (at the manifest's name)
+// LANG-04-10 (D-3021): a package named `fortis` put its `src/host.ft` in place of the library's `fortis.host`. Both
+// checkers accepted its `Console` as a capability of `main`, and `quiet` as `pure`; the interpreter then ran `quiet` with
+// the runtime's console, which printed, and the VM and native code found no `main`. The name is refused.
+import fortis.host { Console }
+
+pure func quiet(console: Console) {
+  console.print("pure, yet printed")
+}
+
+func main(console: Console) {
+  quiet(console)
+}

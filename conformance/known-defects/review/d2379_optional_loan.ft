@@ -1,0 +1,21 @@
+// D-2379's neighbour: an optional exclusive loan of a trivial class.
+// Both checkers accept it and the interpreter and the VM run it; native code refuses it by name with E-INT-001 (it gave E-INT-002). The outside review's follow-up, 10 December 2026.
+// native-refusal: D-2379
+import fortis.host { Console }
+trivial class Point {
+  export x: Int
+  func shift(editable self) {
+    self.x = Int.wrappingAdd(self.x, 1)
+  }
+}
+class Box {
+  p: Point
+  func point(editable self) (editable Point from self)? => editable self.p
+}
+func main(console: Console) {
+  let mut b = Box(p: Point(x: 1))
+  {
+    let q = b.point()
+  }
+  console.print("${b.p.x}")
+}

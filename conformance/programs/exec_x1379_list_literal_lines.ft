@@ -1,0 +1,26 @@
+// execute: ys 2|line 3|line 10|picked 7|count 2
+// requires: runtime
+// covers: LANG-03-02
+// X-1379: `[` is no leading continuation token (3.2), so a line that begins with `[` after a line that ends in an
+// operand (a name, a call's `)`) begins a new statement, a list literal; it never indexes the line above, which it
+// did not before literals either. Inside parentheses a newline ends nothing, so a `[` there after a line break is an
+// index, as it is on one line; a literal's own lines, and the call's lines it means, nest as an argument list does.
+import fortis.host { Console }
+
+func main(console: Console) {
+  let xs = [4, 5, 6]
+  let ys = move xs
+  [2].each(fn(x) => console.print("ys ${x}"))
+  let n = ys.count()
+  [n, 10].each(fn(x) => console.print("line ${x}"))
+  let arr: Array[Int, 3] = Array.filled(7)
+  let picked = (arr
+    [2])
+  console.print("picked ${picked}")
+  let rows = [
+    [1, 2]
+    ,
+    [3],
+  ]
+  console.print("count ${rows.count()}")
+}

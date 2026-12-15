@@ -1,0 +1,678 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "QuoteService",
+    "version": "0.7.0",
+    "x-fortis-package": "showcase.quotes"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "const": "ok"
+                }
+              }
+            }
+          }
+        },
+        "x-fortis-handler": "fortis.http.server.health"
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "metrics",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-fortis-handler": "fortis.http.server.metrics"
+      }
+    },
+    "/quotes/{kind}": {
+      "get": {
+        "operationId": "Quotes.both",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotePair"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: http.bad_query",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "http.bad_query"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests: http.rate_limited",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "http.rate_limited"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error: an undeclared failure's own code",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: http.timeout",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "http.timeout"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-fortis-handler": "showcase.quotes.service.Quotes.both",
+        "x-fortis-limits": {
+          "timeout": "2s"
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "operationId": "ready",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "const": "ready"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: http.not_ready",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "http.not_ready"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-fortis-handler": "fortis.http.server.ready"
+      }
+    },
+    "/requests": {
+      "get": {
+        "operationId": "Quotes.count",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/fortis.Int"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: http.bad_query",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "http.bad_query"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests: http.rate_limited",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "http.rate_limited"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error: an undeclared failure's own code",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: http.timeout",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "http.timeout"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-fortis-handler": "showcase.quotes.service.Quotes.count"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "const": "about:blank"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "parameter": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "requestId"
+        ],
+        "additionalProperties": false,
+        "x-fortis-type": "fortis.http.server.Problem"
+      },
+      "QuotePair": {
+        "type": "object",
+        "properties": {
+          "north": {
+            "type": "string"
+          },
+          "south": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "north",
+          "south"
+        ],
+        "additionalProperties": false,
+        "x-fortis-type": "showcase.quotes.service.QuotePair"
+      },
+      "fortis.Int": {
+        "oneOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "string",
+            "pattern": "^-?[0-9]{16,}$"
+          }
+        ],
+        "x-fortis-integer": {
+          "minimum": "-9223372036854775808",
+          "maximum": "9223372036854775807"
+        },
+        "x-fortis-type": "Int"
+      }
+    },
+    "responses": {
+      "host.400": {
+        "description": "Bad Request: http.bad_path, http.bad_request",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "http.bad_path",
+                    "http.bad_request"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "host.404": {
+        "description": "Not Found: http.not_found",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "http.not_found"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "host.405": {
+        "description": "Method Not Allowed: http.method_not_allowed",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "Allow": {
+            "$ref": "#/components/headers/Allow"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "http.method_not_allowed"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "host.408": {
+        "description": "Request Timeout: http.timeout",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "http.timeout"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "host.411": {
+        "description": "Length Required: http.length_required",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "http.length_required"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "host.413": {
+        "description": "Content Too Large: http.too_large",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "http.too_large"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "host.414": {
+        "description": "URI Too Long: http.uri_too_long",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "http.uri_too_long"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "host.431": {
+        "description": "Request Header Fields Too Large: http.headers_too_large",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "http.headers_too_large"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "host.503": {
+        "description": "Service Unavailable: http.overloaded, http.stopping",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "http.overloaded",
+                    "http.stopping"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "headers": {
+      "RequestId": {
+        "description": "the request's ID, echoed or drawn",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "RetryAfter": {
+        "description": "seconds to wait",
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "Location": {
+        "description": "where the answer redirects",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Allow": {
+        "description": "the methods the path allows",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "WwwAuthenticate": {
+        "description": "the challenge",
+        "schema": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "x-fortis-host-responses": [
+    "#/components/responses/host.400",
+    "#/components/responses/host.404",
+    "#/components/responses/host.405",
+    "#/components/responses/host.408",
+    "#/components/responses/host.411",
+    "#/components/responses/host.413",
+    "#/components/responses/host.414",
+    "#/components/responses/host.431",
+    "#/components/responses/host.503"
+  ]
+}

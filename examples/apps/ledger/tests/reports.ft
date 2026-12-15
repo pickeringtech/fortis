@@ -22,6 +22,7 @@ test "balances by account" {
     "  --------------------------------------------",
     "  total                                      0",
   )
+
   expect lines == expected
 }
 
@@ -48,6 +49,7 @@ test "balances by account tree" {
     "                                     20.00 USD",
     "    travel                            5.00 GBP",
   )
+
   expect lines == expected
 }
 
@@ -71,6 +73,7 @@ test "trial balance" {
     "                                     20.00 USD         20.00 USD",
     "  debits equal credits",
   )
+
   expect lines == expected
 }
 
@@ -89,6 +92,7 @@ test "income statement for a period" {
     "  --------------------------------------------",
     "  net income                      1,945.70 GBP",
   )
+
   expect lines == expected
 }
 
@@ -110,6 +114,7 @@ test "register of an account" {
     "  2026-02-03   Lunch abroad with a v~        -20.00 USD        -20.00 USD",
     "  2026-02-03   Lunch abroad with a v~         -5.00 GBP         95.00 GBP",
   )
+
   expect lines == expected
 }
 

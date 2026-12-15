@@ -224,7 +224,7 @@ def first_token(node) -> Optional[Token]:
 
 
 DECL_KINDS = {"constDecl": "const", "typeDecl": "type", "classDecl": "class", "enumDecl": "enum", "errorDecl": "error",
-              "interfaceDecl": "interface", "implementDecl": "implement", "mixinDecl": "mixin", "contractDecl": "contract",
+              "interfaceDecl": "interface", "implementDecl": "implement", "extendDecl": "extend", "mixinDecl": "mixin", "contractDecl": "contract",
               "aspectDecl": "aspect", "observationDecl": "observation", "funcDecl": "func", "testDecl": "test",
               "propertyDecl": "property", "headBlock": "head"}
 
@@ -246,8 +246,8 @@ def declarations(module_tree) -> List[dict]:
             ts = direct_tokens(head)
             idx = next(i for i, t in enumerate(ts) if t.text == "func")
             nm = ts[idx + 1]
-        elif kind == "implement":
-            nm = None
+        elif kind in ("implement", "extend"):
+            nm = None                 # an extension's members are extension names of its target, never module names (9.9)
         elif kind in ("test", "property"):
             nm = direct_tokens(inner)[1]
         elif kind == "head":
@@ -261,9 +261,9 @@ def declarations(module_tree) -> List[dict]:
         # Attachment has two fixed depths. Do not rescan every function body when
         # the checker asks for the module's declarations (including core modules).
         blocks = []
-        for member in children(inner) if kind in ("class", "enum") else []:
+        for member in children(inner) if kind in ("class", "enum", "extend") else []:
             if name(member) == "enumMember": member = child(member, "classMember")
-            if name(member) == "classMember": blocks.extend(c for c in children(member) if name(c) == "examplesBlock")
+            if name(member) in ("classMember", "extendMember"): blocks.extend(c for c in children(member) if name(c) == "examplesBlock")
         blocks.extend(c for c in children(decl) if name(c) == "examplesBlock")
         for examples in blocks:
             for test in children(examples):
@@ -271,6 +271,20 @@ def declarations(module_tree) -> List[dict]:
                     title = direct_tokens(test)[1]
                     out.append({"kind": DECL_KINDS[name(test)], "name": title.text, "exported": False,
                                 "node": test, "token": title, "aspects": []})
+    return out
+
+
+def extension_names(node) -> set:
+    """The names of an `extend` block's exported methods (LR 9.9; X-1403): what a braced import of its module may list."""
+    out = set()
+    for m in children(node):
+        if name(m) != "extendMember" or not any(isinstance(c, Token) and c.text == "export" for c in children(m)):
+            continue
+        head = child(m, "funcHead")
+        ts = direct_tokens(head) if head is not None else []
+        at = next((i for i, t in enumerate(ts) if t.text == "func"), None)
+        if at is not None and at + 1 < len(ts):
+            out.add(ts[at + 1].text)
     return out
 
 

@@ -1,0 +1,31 @@
+// accept
+import fortis.data { Database }
+import orders.domain { Order, OrderStore }
+
+model StoredOrder {
+  table: "orders"
+  key id: Int
+  pence: Int
+}
+
+export class DatabaseOrders implements OrderStore {
+  database: Database
+
+  export func create(database: owned Database) DatabaseOrders => DatabaseOrders(database: move database)
+
+  export try func save(self, order: Order) {
+    let mut db = self.database.connect() or fail
+    StoredOrder.createTable(editable db) or fail
+    discard StoredOrder.create(editable db, id: 1, pence: order.pence) or fail
+    let found = StoredOrder.find(db, 1) or fail
+    let stored = move found or fail MissingOrder()
+    if stored.pence != order.pence {
+      fail MissingOrder()
+    }
+    move stored.delete(editable db) or fail
+  }
+}
+
+error MissingOrder {
+  code: "orders.missing_order"
+}

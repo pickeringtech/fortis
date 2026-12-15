@@ -25,7 +25,8 @@ def run(argv, timeout):
 
 
 
-def expected_record(file, code='E-NAM-001', source=False):
+def expected_record(file, code='E-NAM-001', source=False, entry=''):
+    # a refused package entry is named (X-1366)
     # a record's file, and the manifest refusal's message that quotes it, use `/` on every host (D-2200)
     shown = file.relative_to(ROOT).as_posix() if file.is_relative_to(ROOT) else file.as_posix()
     lock = code == 'E-NAM-020'
@@ -35,7 +36,7 @@ def expected_record(file, code='E-NAM-001', source=False):
             'rule': 'PROG-ARC-04' if lock else 'LANG-04-01' if source else 'LANG-04-10',
             'message': ('the lockfile cannot be read: cannot read fortis.lock' if lock else
                         'cannot read source: not a regular file' if source else
-                        f'{shown}: cannot read package entry'),
+                        f'{shown}: cannot read package entry' + (f' {entry}' if entry else '')),
             'fields': {'name': 'fortis.lock' if lock else '', 'candidates': []}}
 
 
@@ -163,7 +164,9 @@ def main():
                             if command == 'native':
                                 argv += ['--tests']
                             out = run(argv, 30)
-                            assert_refusal(out, expected_record(owner / 'project.yaml'))
+                            # the manifest is read before the walk, which names what it refuses
+                            named = '' if kind.startswith('manifest_') else 'src/bad.ft'
+                            assert_refusal(out, expected_record(owner / 'project.yaml', entry=named))
                             assert not (case / 'program').exists()
                             assert not (root / 'fortis.lock').exists()
                             passed += 1

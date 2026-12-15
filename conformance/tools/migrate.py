@@ -527,8 +527,9 @@ def render(record):
 
 
 def json_line(record):
-    """A line the command prints, as JSON: its record, as every record is written (`fortisc migrate` writes the same)."""
-    return json.dumps(record, sort_keys=True, ensure_ascii=False)
+    """A line the command prints, as JSON: its record, as every record is written, compact (`fortisc migrate` writes the
+    same)."""
+    return diagnostics.record_json(record)
 
 
 def migrate(directory, check, backends, reference=True, out=print, emit=None):
@@ -623,7 +624,7 @@ def main(argv, as_json=None, reference=True, refusal=None, fmt=None):
     # a supplied path whose lexical normalisation names another existing directory is refused (4.1, X-1116)
     record = refusal(directory) if refusal and directory is not None else None
     if record:
-        print(json.dumps(record, sort_keys=True) if as_json else diagnostics.render_text(dict(record, fields=dict(sorted(record["fields"].items())))))
+        print(diagnostics.record_json(record, ascii=True) if as_json else diagnostics.render_text(dict(record, fields=dict(sorted(record["fields"].items())))))
         return 1
     if not os.path.exists(FORTISC):
         sys.stderr.write("fortis migrate: build the production tools first: run `make`, or cargo build --release --manifest-path compiler/Cargo.toml\n")
@@ -637,7 +638,7 @@ def main(argv, as_json=None, reference=True, refusal=None, fmt=None):
         return 2
     except project.ManifestError as error:
         record = resolve.manifest_record(error, os.path.join(project.absolute_path(shown_name(directory)), "project.yaml"))
-        print(json.dumps(record, sort_keys=True) if as_json else diagnostics.render_text(dict(record, fields=dict(sorted(record["fields"].items())))))
+        print(diagnostics.record_json(record, ascii=True) if as_json else diagnostics.render_text(dict(record, fields=dict(sorted(record["fields"].items())))))
         return 1
 
 

@@ -77,12 +77,13 @@ def files():
 
 
 def parse(rec, src):
-    """(tree, column shift of line 1): a module, or a fragment parsed as a block."""
+    """(tree, column shift of line 1): a module, or a fragment parsed as a block, each as written, as `fortis view` reads
+    it: a list literal and an `if let` stay as written (X-1379, X-1414)."""
     try:
-        return rec.parse(lexer.lex(src), "module"), 0
+        return rec.parse_written(lexer.lex(src), "module"), 0
     except Exception:  # noqa: BLE001
         try:
-            return rec.parse(lexer.lex("{ " + src + "\n}\n"), "block"), 2
+            return rec.parse_written(lexer.lex("{ " + src + "\n}\n"), "block"), 2
         except Exception:  # noqa: BLE001
             return None, 0
 
@@ -319,7 +320,7 @@ def main(argv):
 # ---- the review section (v0.9 R5, R6) ----
 
 REVIEW = os.path.join(ROOT, "conformance", "review")
-GROUPS = ["authority", "effects", "failures", "architecture", "claims", "refinements", "visibility", "api"]
+GROUPS = ["authority", "effects", "failures", "architecture", "claims", "coercions", "refinements", "visibility", "api"]
 # Where each marker word is a marker, by the grammar rule that holds it directly, and its class (PROG-PRD-04):
 # `copy`, `alias` and `move` are routine; `editable` and `trusted` exceptional. A member name that is a keyword, a
 # kit's head body and `cleanup(editable self)` are not markers (fortis_view::review::markers).
@@ -600,9 +601,18 @@ def review_main(argv):
     paths = files()
     r = hostcmd.run_batches([FORTISC, "view", "--review", "--json"], paths, capture_output=True, text=True, encoding="utf-8", cwd=ROOT,
                             timeout=600)
-    got = {}
+    got, coerced, malformed = {}, 0, []
     for rec_ in map(json.loads, r.stdout.splitlines()):
-        for col, n, cls in rec_["markers"]:
+        for marker in rec_["markers"]:
+            # an argument a coercion converts (D-3002) is the checker's to find, not the grammar's: it carries the
+            # coercion's name, and the reference classification has no such marker
+            if len(marker) == 4 and marker[2] == "coerced" and isinstance(marker[3], str) and marker[3]:
+                coerced += 1
+                continue
+            if len(marker) != 3:
+                malformed.append((rec_["path"], rec_["line"], marker))
+                continue
+            col, n, cls = marker
             got.setdefault(rec_["path"], set()).add((rec_["line"], col, n, cls))
     import parallel
     # the gate's share of the cores (FORTIS_JOBS), else at most eight
@@ -610,9 +620,10 @@ def review_main(argv):
     differ = [p for p, m in want.items() if m is not None and got.get(p, set()) != m]
     unparsed = sorted(p for p, m in want.items() if m is None)
     marker_count = sum(len(m) for m in want.values() if m)
-    ok = not differ
+    ok = not differ and not malformed
     problems += not ok
     print(f"{'PASS' if ok else 'FAIL'} markers: {marker_count} over {len(paths) - len(unparsed)} files agree with the reference classification"
+          + f", and {coerced} coerced arguments name their coercion" + (f"; malformed markers {malformed[:3]}" if malformed else "")
           + ("" if ok else f"; differ in {differ[:3]}: view {sorted(got.get(differ[0], set()) - want[differ[0]])[:3]} reference {sorted(want[differ[0]] - got.get(differ[0], set()))[:3]}"))
     report["markers"] = {"files": len(paths), "unparsed": len(unparsed), "markers": marker_count, "differ": differ[:20]}
     sample = os.path.join(REVIEW, "markers")

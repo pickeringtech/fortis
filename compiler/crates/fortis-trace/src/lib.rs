@@ -144,57 +144,9 @@ pub fn spec_items(text: &str) -> Vec<Item> {
     out
 }
 
-/// One link line: `implements` or `verifies`, its column, and every word after it with its column (X-1208).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Link {
-    pub verb: &'static str,
-    pub column: usize,
-    pub words: Vec<(String, usize)>,
-}
-
-/// The link a raw source line holds, or None (tests/cases/trace/links.json). Columns count Unicode scalars from 1.
-pub fn link_of(line: &str) -> Option<Link> {
-    let chars: Vec<char> = line.chars().collect();
-    let space = |c: char| c == ' ' || c == '\t';
-    let mut i = chars.iter().take_while(|c| space(**c)).count();
-    if chars.get(i) != Some(&'/') || chars.get(i + 1) != Some(&'/') {
-        return None;
-    }
-    i += 2;
-    while chars.get(i).is_some_and(|c| space(*c)) {
-        i += 1;
-    }
-    let start = i;
-    while chars.get(i).is_some_and(|c| !space(*c)) {
-        i += 1;
-    }
-    let verb: String = chars[start..i].iter().collect();
-    let verb = match verb.as_str() {
-        "implements" => "implements",
-        "verifies" => "verifies",
-        _ => return None,
-    };
-    if !chars.get(i).is_some_and(|c| space(*c)) {
-        return None;
-    }
-    let mut words = Vec::new();
-    while i < chars.len() {
-        if space(chars[i]) || chars[i] == ',' {
-            i += 1;
-            continue;
-        }
-        let at = i;
-        while i < chars.len() && !space(chars[i]) && chars[i] != ',' {
-            i += 1;
-        }
-        words.push((chars[at..i].iter().collect::<String>(), at + 1));
-    }
-    let first = words.first()?;
-    if !(first.0.starts_with(|c: char| c.is_ascii_uppercase()) && first.0.contains('-')) {
-        return None;
-    }
-    Some(Link { verb, column: start + 1, words })
-}
+/// One link line and its reader: the documentation run's, which `fortis doc`, `fortis view` and the language server
+/// read too (LANG-03-07; X-1411). tests/cases/trace/links.json holds its cases.
+pub use fortis_view::doc::{link_of, Link};
 
 /// The first line of the aspects written above a method's head on `head_line` (`aspectUse NL` before a class member,
 /// each `@name` with its arguments, which may run over lines), or `head_line` when it has none: a documentation run
@@ -473,8 +425,9 @@ impl Traced {
             // a module is read as `check` reads it (fortis-syntax's `judge_module`; X-1226, X-1297): one the judgement
             // refuses is not traced, and the trace fails with the judgement's records, as `fortis check` does (D-2025)
             let parsed = text.as_deref().and_then(|s| {
-                let o = fortis_syntax::check::judge_module(&file, s);
+                let mut o = fortis_syntax::check::judge_module(&file, s);
                 if !o.ok {
+                    package.suggest_code(&mut o.records, path, &file, s);
                     t.refused.extend(o.records);
                     return None;
                 }
@@ -500,7 +453,11 @@ impl Traced {
                     doc_start -= 1;
                 }
                 documented.extend(doc_start..d.start_line);
-                let links = (doc_start..d.start_line).filter_map(|l| link_of(lines[l - 1]).map(|k| (l, k))).collect();
+                // the comment lines between a declaration's aspects and its head belong to its run too (LANG-03-07;
+                // X-1411): `fortis doc` reads the same run (fortis_view::doc)
+                let between: Vec<usize> = (d.start_line..d.line).filter(|l| lines.get(l - 1).is_some_and(|t| comment_line(t))).collect();
+                documented.extend(between.iter().copied());
+                let links = (doc_start..d.start_line).chain(between).filter_map(|l| link_of(lines[l - 1]).map(|k| (l, k))).collect();
                 let owner = d.member_of.as_ref().map(|o| format!("{path}.{o}"));
                 let qualified = match &owner {
                     Some(o) => format!("{o}.{}", d.name),

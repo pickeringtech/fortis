@@ -1,0 +1,21 @@
+ReceiptService (truth.receipts 0.1.0) at http://127.0.0.1:8080: up, ready                   12:06:44
+  port 8080: the configuration's initialiser; APP__PORT is not set here
+  now: the last 4 s, every 2 s; since start: since 12:05:40, when this process began counting
+
+REQUESTS                         now    5xx      p50      p95 | since start    5xx      p50      p95
+  POST  /receipts              0.5/s  50.0%   250 ms   475 ms |           4  25.0%   200 ms   450 ms
+  /health, /ready and /metrics: 0.2/s now, 2 since start (--all lists them)
+
+FAILURES                                                  now | since start
+  /receipts  mail.deferred                              0.2/s |           1
+
+READINESS  ready: every readiness check passes (service_ready 1)
+
+OUTGOING MAIL                    now    ref      p50      p95 | since start    ref      p50      p95
+  smtp.shop.example            0.5/s  50.0%   300 ms   480 ms |           4  25.0%   233 ms   473 ms
+  ref: the share of messages the server refused, for good (rejected) or for now (deferred).
+
+TRACING  off: the service exports no spans (set OTEL_EXPORTER_OTLP_ENDPOINT where it runs)
+
+Every series is in this folder's definition.
+p50 and p95 are estimated from the histogram's buckets, as the dashboard estimates them.

@@ -9,6 +9,8 @@
 //! - **Symbols**: the full text of the declarations with a given name (`Name` or `Type.member`).
 //! - **Queries**: structural questions text search cannot answer, each defined on the parse tree (`QUERIES`).
 
+pub mod doc;
+pub mod model;
 pub mod review;
 
 use fortis_diag::paths::{canonical, shown};
@@ -24,10 +26,11 @@ pub struct Source {
 }
 
 pub fn parse(src: &str) -> Option<Source> {
-    if let Ok(p) = fortis_syntax::parse_module(src) {
+    // the text as written: a list literal is shown as its brackets, not as the call it means (X-1379)
+    if let Ok(p) = fortis_syntax::parse_written(src) {
         return Some(Source { parsed: p, shift: 0 });
     }
-    fortis_syntax::parse_from(&format!("{{ {src}\n}}\n"), "block").ok().map(|p| Source { parsed: p, shift: 2 })
+    fortis_syntax::parse_written_from(&format!("{{ {src}\n}}\n"), "block").ok().map(|p| Source { parsed: p, shift: 2 })
 }
 
 fn pos(t: &Token, shift: usize) -> (usize, usize) {
@@ -305,6 +308,47 @@ pub fn declarations(text: &str, src: &Source) -> Vec<Decl> {
     for d in root.child_nodes("declaration") {
         let exported = d.direct_tokens().iter().any(|t| t.text == "export");
         let aspects: Vec<String> = d.child_nodes("aspectUse").iter().map(|a| join_tokens(&a.tokens())).collect();
+        if let Some(ext) = d.child_node("extendDecl") {
+            // an `extend` block (LR 9.9; X-1403), named by its target's base type as an `implement` block is named by its
+            // type (`Int` for `extend Int<1..9999>`), and its members, each an extension method of the target read as
+            // `Target.name` (`Int.isLeapYear`), so the language server's outline puts them under the block (D-2621)
+            let target_node = ext.child_node("type");
+            let base = target_node.and_then(|t| t.tokens().into_iter().find(|x| x.kind == Kind::Upper));
+            let target = base.map(|t| t.text.clone()).unwrap_or_default();
+            if let Some(b) = base {
+                let (line, col) = pos(b, src.shift);
+                let (first, last) = line_span(d);
+                let head: Vec<&Token> = ext.tokens().into_iter().take_while(|t| t.text != "{" && !matches!(t.kind, Kind::Nl | Kind::Newline)).collect();
+                out.push(Decl { kind: "extend".into(), name: target.clone(), line, col, exported: false, modifiers: vec![], contracts: vec![], aspects: vec![], doc: doc_above(&lines, first), examples: String::new(), head: join_tokens(&head), member_of: None, start_line: first, end_line: last });
+            }
+            for member in ext.child_nodes("extendMember") {
+                let Some(h) = member.child_node("funcHead") else { continue };
+                let Some(t) = head_name(h) else { continue };
+                let mods = head_modifiers(h);
+                let contracts: Vec<String> = mods.iter().filter(|m| m.chars().next().map_or(false, |c| c.is_uppercase())).cloned().collect();
+                let modifiers: Vec<String> = mods.into_iter().filter(|m| !m.chars().next().map_or(false, |c| c.is_uppercase())).collect();
+                let (ml, mc) = pos(t, src.shift);
+                let (first, last) = line_span(member);
+                let head_toks: Vec<&Token> = h.tokens().into_iter().filter(|t| !matches!(t.kind, Kind::Nl | Kind::Newline)).collect();
+                out.push(Decl {
+                    kind: "extension".into(),
+                    name: t.text.clone(),
+                    line: ml,
+                    col: mc,
+                    exported: member.direct_tokens().iter().any(|t| t.text == "export"),
+                    modifiers,
+                    contracts,
+                    aspects: vec![],
+                    doc: doc_above(&lines, first),
+                    examples: member.child_node("examplesBlock").map_or(String::new(), |e| join_tokens(&e.tokens())),
+                    head: join_tokens(&head_toks),
+                    member_of: Some(target.clone()),
+                    start_line: first,
+                    end_line: last,
+                });
+            }
+            continue;
+        }
         let body = d.kids().into_iter().filter_map(|c| c.node()).find(|n| DECL_RULES.iter().any(|(r, _)| *r == n.name()));
         let Some(body) = body else { continue };
         let kind = DECL_RULES.iter().find(|(r, _)| *r == body.name()).map(|(_, k)| *k).unwrap_or("declaration");
@@ -613,6 +657,23 @@ mod tests {
         ]);
     }
 
+    /// X-1403 (LR 9.9): an `extend` block is named by its target's base type, and its members are extension methods,
+    /// each read as `Target.name` (D-2621).
+    #[test]
+    fn extension_methods_are_named_by_their_target() {
+        let src = "extend Int<1..9999> {\n  // Whether the year is a leap year.\n  export pure func isLeapYear(self) Bool => self % 4 == 0\n}\nextend ListView[String] {\n  func first(self) Int => 0\n}\n";
+        let s = parse(src).unwrap();
+        let got: Vec<(String, String, Option<String>, bool)> = declarations(src, &s).into_iter().map(|d| (d.kind, d.name, d.member_of, d.exported)).collect();
+        assert_eq!(got, vec![
+            ("extend".into(), "Int".into(), None, false),
+            ("extension".into(), "isLeapYear".into(), Some("Int".into()), true),
+            ("extend".into(), "ListView".into(), None, false),
+            ("extension".into(), "first".into(), Some("ListView".into()), false),
+        ]);
+        assert_eq!(declarations(src, &s)[0].head, "extend Int<1..9999>");
+        assert_eq!(declarations(src, &s)[1].doc, "Whether the year is a leap year.");
+    }
+
     #[test]
     fn declarations_carry_heads_and_aspects() {
         let s = parse(SRC).unwrap();
@@ -681,6 +742,8 @@ pub fn failure_sets(text: &str, src: &Source, file: &str, package: Option<&std::
         }
         (out, fallible)
     }
+    // the source is checked as every check reads it: each list literal as the call it means (X-1379)
+    let checked = fortis_syntax::lists::read(src.parsed.clone(), if src.shift == 0 { "module" } else { "block" });
     let path = std::path::Path::new(file);
     let core = canonical(path).ok().and_then(|p| {
         // the root compared canonical, as the path is: a toolchain root named through `..` or a link read a core
@@ -701,7 +764,7 @@ pub fn failure_sets(text: &str, src: &Source, file: &str, package: Option<&std::
         // The core package permits structural API results. Use its package identity, as the library gate does.
         let libs = fortis_names::Libraries { libs: vec![fortis_names::Library::new()] };
         let session = fortis_types::decls::Session::new(&libs);
-        let tree = fortis_syntax::view::N::new(&src.parsed.root, &src.parsed.toks);
+        let tree = fortis_syntax::view::N::new(&checked.root, &checked.toks);
         let mut dc = fortis_types::decls::DeclChecker::new(&session, 0, file, &module, "fortis");
         dc.load(tree, false);
         dc.check();
@@ -711,7 +774,7 @@ pub fn failure_sets(text: &str, src: &Source, file: &str, package: Option<&std::
         (ty.dc.records, out)
     } else {
         let unit = package.map_or(Unit::Alone(file), |dir| Unit::Package { dir, file: path });
-        let (records, values) = check::check_unit_with(&src.parsed, text, unit, collect);
+        let (records, values) = check::check_unit_with(&checked, text, unit, collect);
         (records, values.unwrap_or_default())
     };
     if records.iter().any(|r| r.severity == "error") {
@@ -720,4 +783,55 @@ pub fn failure_sets(text: &str, src: &Source, file: &str, package: Option<&std::
         }
     }
     out
+}
+
+/// The review view's markers for a module's arguments that a coercion converts (LR 8.5; D-3002), as the checker binds
+/// each call: one `coerced` marker over the argument's text on its first line, whose word is the coercion's name as the
+/// parameter writes it, and, for a coerced parameter the call leaves to its default, one over the callee's name. The
+/// module is checked as `failure_sets` checks it, in its package when it is one's; a module that does not check still
+/// gives the arguments its calls bound.
+pub fn coercion_markers(text: &str, src: &Source, file: &str, package: Option<&std::path::Path>) -> Vec<review::Marker> {
+    use fortis_types::check::{self, Unit};
+    if !may_coerce(text, package) {
+        return vec![];
+    }
+    let checked = fortis_syntax::lists::read(src.parsed.clone(), if src.shift == 0 { "module" } else { "block" });
+    let path = std::path::Path::new(file);
+    let unit = package.map_or(Unit::Alone(file), |dir| Unit::Package { dir, file: path });
+    let (_, args) = check::check_unit_with(&checked, text, unit, |ty| ty.coerced_args.clone());
+    let mut out: Vec<review::Marker> = args
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(line, col, len, name)| {
+            let column = if line == 1 { col.saturating_sub(src.shift) } else { col };
+            review::Marker { line, column, len, word: name, class: review::MarkerClass::Coerced }
+        })
+        .collect();
+    out.sort_by_key(|m| (m.line, m.column));
+    out
+}
+
+/// Whether a module can call a function with a coerced parameter: its own text, or in a package a module of the package
+/// or of a package it depends on, writes `coerced`. The standard library declares no coercion, so a module that reaches
+/// none has no coerced argument, and the view does not check it for one. A package's answer is kept for the process,
+/// which a view of many files asks once per package.
+fn may_coerce(text: &str, package: Option<&std::path::Path>) -> bool {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    if text.contains("coerced") {
+        return true;
+    }
+    let Some(dir) = package else { return false };
+    static SEEN: OnceLock<Mutex<HashMap<std::path::PathBuf, bool>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(Default::default);
+    if let Some(known) = seen.lock().unwrap_or_else(|e| e.into_inner()).get(dir) {
+        return *known;
+    }
+    let search = fortis_names::project::search_dir(dir);
+    let answer = match fortis_names::resolve::PackageSet::load(dir, &search) {
+        Ok(ps) => ps.packages.iter().flat_map(|(_, p)| p.modules.values()).any(|m| std::fs::read_to_string(&m.file).map_or(true, |t| t.contains("coerced"))),
+        Err(_) => true, // the check says why the package does not load
+    };
+    seen.lock().unwrap_or_else(|e| e.into_inner()).insert(dir.to_path_buf(), answer);
+    answer
 }

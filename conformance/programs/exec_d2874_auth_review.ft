@@ -1,0 +1,51 @@
+// accept
+// covers: PLAT-08-07, LANG-14-04
+// tests: run
+// execute: 3 passed, 0 failed
+// After stream AUTH's review (Antigravity), on every backend alike: a test's issuer signs with RS256 or EdDSA and
+// refuses any other algorithm `auth.algorithm` (D-2874); the test kit's members may be taken as values inside a test
+// (D-3077); and a service whose head names no caller checks scopes for the kit's `Anonymous` caller (D-2875).
+import fortis.config { Config }
+import fortis.host { Clock, Environment, FileSystem, Network, Path, Secret }
+import fortis.http.client { Header }
+import fortis.http.server { PublicApi, get }
+import fortis.security { Algorithm, Anonymous, Bearer }
+import fortis.security.testing { TestClaims, TestIssuer }
+
+class Keys {
+  export token: Secret[String]
+}
+
+export class Service {
+  count: Int
+
+  @get("/a", scopes: ["orders:read"])
+  export PublicApi func a(self) Int => self.count
+}
+
+application App {
+  state: Service
+  routes: [Service.a]
+}
+
+test "a test issuer signs with RS256 or EdDSA alone" (network: Network, clock: Clock) {
+  expect TestIssuer.start(network, clock, algorithm: Algorithm.ES256) fails
+  expect TestIssuer.start(network, clock, algorithm: Algorithm.HS256) fails
+  let ed = TestIssuer.start(network, clock, algorithm: Algorithm.EdDSA)
+  expect ed.token(TestClaims.of("alice", "orders")).startsWith("eyJ")
+}
+
+test "the test kit's members are values in a test" (network: Network, clock: Clock) {
+  let start = TestIssuer.start
+  let make = TestClaims.of
+  let local = start(network, clock, Algorithm.RS256)
+  expect local.token(make("alice", "orders")).startsWith("eyJ")
+}
+
+test "scopes without a caller" (network: Network, clock: Clock, environment: Environment, files: FileSystem) {
+  files.writeAll(Path.parse(".env") or fail, "APP__TOKEN=secret-bearer-token\n") or fail
+  let keys: Keys = Config.load(environment, files, []) or fail
+  let server = App.start(network, clock, authenticate: Bearer.scoped(key: keys.token, caller: Anonymous(), scopes: ["orders:read"]), state: Service(count: 1))
+  expect server.client().get("/a").status == 401
+  expect server.client().send("GET", "/a", [Header.of("Authorization", "Bearer secret-bearer-token")], "").status == 200
+}

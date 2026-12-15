@@ -308,5 +308,10 @@
     "name": "lr13_observation_without_required",
     "input": "observation OrderPlaced {\n    large :Bool\n}\n",
     "expect": "observation OrderPlaced {\n  large: Bool\n}\n"
+  },
+  {
+    "name": "lr3_8_regex_block_margin",
+    "input": "func f() {\n      let r = ```regex\n          [a-z]+(?<n>\\d{2})  \\s*$\n          ```\n   discard ```regex  ^[A-Z]{1,10}${x}$ ``` \n}\n",
+    "expect": "func f() {\n  let r = ```regex\n  [a-z]+(?<n>\\d{2})  \\s*$\n  ```\n  discard ```regex  ^[A-Z]{1,10}${x}$ ```\n}\n"
   }
 ]

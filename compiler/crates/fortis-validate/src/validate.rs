@@ -1,10 +1,10 @@
 //! The checks. Each walks the typed IR and reports violations under its registry id; none consults the checker:
 //! the validator re-establishes every frontend-checked property from the IR alone (PROG-CMP-07).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use fortis_mir::model::*;
-use fortis_types::types::{core_name, strip, Type};
+use fortis_types::types::{core_name, strip, NamedT, Type, COPYABLE_CONTAINERS, INSTANTIATION_BUDGET, NOT_COPYABLE, SELF_HOLDING_COPYABLE};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Violation {
@@ -16,14 +16,40 @@ pub struct Violation {
 
 const HOST_IO: &[&str] = &["Console.print", "Network.resolve", "Clock.sleep", "Environment.get", "Process.run", "RawSql.execute"];
 const NONDET: &[&str] = &["Random.below", "Clock.now", "Clock.elapsedSince"];
+/// An empty `List`, `Map` or `Set` (`default()`) is no growth: it allocates nothing until its first element, as the
+/// library states and both checkers' effect facts hold (C.3; D-3010).
 const GROWTH: &[&str] = &[
-    "List.of", "List.push", "List.default", "Map.default", "Map.set", "Set.default", "Set.add", "String.from", "Builder.create", "Builder.append", "Builder.appendLine", "Builder.appendScalar",
+    "List.of", "List.push", "Map.of", "Map.set", "Map.add", "Map.replace", "Set.of", "Set.add", "Set.replace", "String.from", "Builder.create", "Builder.append", "Builder.appendLine", "Builder.appendScalar",
     "Builder.finish", "Text.words", "Text.upper", "Text.lower", "Text.nfc", "Text.nfd", "List.iterate", "Array.filled",
 ];
 
 /// The inline task storage, in bytes, that the v1 runtime host declares for a scope (Appendix C.3): none, so a
 /// cooperative launch always boxes its future (SP-04-async, X-125).
 const HOST_INLINE_TASK_STORAGE: usize = 0;
+
+/// A named type's type arguments, a refinement's base's included.
+fn type_args(t: &Type) -> Vec<Type> {
+    match strip(t) {
+        Type::Named(n) => n.args.clone(),
+        Type::Refined { base, .. } => base.args.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// `t` with each type parameter `args` names replaced by its argument: a declaration's field type read at one
+/// instantiation (6.11; X-1381).
+fn put_args(t: &Type, args: &HashMap<String, Type>) -> Type {
+    match t {
+        Type::TypeParam(p) => args.get(p).cloned().unwrap_or_else(|| t.clone()),
+        Type::Named(n) if n.args.is_empty() && args.contains_key(&n.name) => args[&n.name].clone(),
+        Type::Named(n) => Type::Named(NamedT { args: n.args.iter().map(|a| put_args(a, args)).collect(), ..n.clone() }),
+        Type::Refined { base, lo, hi, kind } => Type::Refined { base: NamedT { args: base.args.iter().map(|a| put_args(a, args)).collect(), ..base.clone() }, lo: *lo, hi: *hi, kind: kind.clone() },
+        Type::Optional(i) => Type::Optional(Box::new(put_args(i, args))),
+        Type::Tuple(ts) => Type::Tuple(ts.iter().map(|x| put_args(x, args)).collect()),
+        Type::Record(fs) => Type::Record(fs.iter().map(|(k, x)| (k.clone(), put_args(x, args))).collect()),
+        _ => t.clone(),
+    }
+}
 
 pub fn type_name(t: &Type) -> Option<&str> {
     match strip(t) {
@@ -143,16 +169,56 @@ impl<'p> Ctx<'p> {
         r
     }
 
+    /// `copy` is permitted (6.11): a declared type by its declaration's judgement at copyable type arguments, and a
+    /// generic one at its own arguments too, its fields, payloads or representation judged with them put in, as the
+    /// checkers judge an instantiation (X-1381, D-2556). A type that reaches the same instantiation again through its
+    /// fields, or a chain longer than the instantiation budget, is not copyable (6.11, 6.10).
     fn copyable(&self, t: &Type) -> bool {
+        self.copyable_seen(t, &mut Vec::new())
+    }
+
+    fn copyable_seen(&self, t: &Type, seen: &mut Vec<String>) -> bool {
         match strip(t) {
             Type::Named(_) | Type::Refined { .. } => {
                 let n = type_name(t).unwrap_or("");
                 if matches!(n, "Shared" | "Weak" | "Mutex" | "Failure" | "Task" | "Must" | "File") {
                     return false;
                 }
-                self.types.get(n).map_or(true, |d| d.copyable || d.trivial)
+                let Some(d) = self.types.get(n).copied() else {
+                    // a core type: the "not copyable" list, and a container by its elements (6.11)
+                    if NOT_COPYABLE.contains(&n) {
+                        return false;
+                    }
+                    return !COPYABLE_CONTAINERS.contains(&n) || type_args(t).iter().filter(|a| !matches!(a, Type::Named(x) if x.name.starts_with('#'))).all(|a| self.copyable_seen(a, seen));
+                };
+                if d.trivial {
+                    return true;
+                }
+                if !d.copyable_at_arguments {
+                    return false;
+                }
+                if d.type_params.is_empty() {
+                    return true;
+                }
+                let key = format!("{:?}", strip(t));
+                if seen.contains(&key) {
+                    return SELF_HOLDING_COPYABLE;
+                }
+                if seen.len() >= INSTANTIATION_BUDGET {
+                    return false;
+                }
+                let args: HashMap<String, Type> = d.type_params.iter().cloned().zip(type_args(t)).collect();
+                seen.push(key);
+                let r = match &d.kind {
+                    TypeKind::Class { fields } => fields.iter().all(|f| self.copyable_seen(&put_args(&f.ty, &args), seen)),
+                    TypeKind::Enum { variants } => variants.iter().all(|v| v.fields.iter().all(|(_, ft)| self.copyable_seen(&put_args(ft, &args), seen))),
+                    TypeKind::Newtype { repr } => self.copyable_seen(&put_args(repr, &args), seen),
+                    _ => true,
+                };
+                seen.pop();
+                r
             }
-            Type::Optional(i) => self.copyable(i),
+            Type::Optional(i) => self.copyable_seen(i, seen),
             _ => true,
         }
     }
@@ -701,7 +767,9 @@ fn stmt(ctx: &mut Ctx, w: &mut Walk, s: &Stmt) {
 
 fn match_arms(ctx: &mut Ctx, w: &mut Walk, scrutinee: &Expr, arms: &[Arm], value: bool) {
     let f = w.f;
-    let moving = matches!(scrutinee.kind, ExprKind::Place(_, Use::Move)) || !matches!(scrutinee.kind, ExprKind::Place(..));
+    // a match over `move p`, over `copy p` (a duplicate of its own, which its bindings own as a fresh value's do: 7.5,
+    // 9.8; D-2571, D-2811, D-2816) or over a fresh value owns what it binds
+    let moving = matches!(scrutinee.kind, ExprKind::Place(_, Use::Move | Use::Copy)) || !matches!(scrutinee.kind, ExprKind::Place(..));
     for a in arms {
         pattern_check(ctx, f, &a.pattern, &scrutinee.ty, scrutinee.line);
         for l in &a.locals {
@@ -1027,6 +1095,194 @@ fn future_has(ctx: &Ctx, value: &Expr, effect: &str) -> bool {
     }
 }
 
+/// What a value holds of an authority, for C1.capability (11.6): nothing, all of it, or some of its parts (a field or a
+/// tuple element by name, each with what it holds). A collection holds what its elements hold, joined.
+#[derive(Clone, Debug, PartialEq)]
+enum Held {
+    No,
+    Whole,
+    Parts(BTreeMap<String, Held>),
+}
+
+impl Held {
+    fn any(&self) -> bool {
+        !matches!(self, Held::No)
+    }
+    fn join(self, other: Held) -> Held {
+        match (self, other) {
+            (Held::No, x) | (x, Held::No) => x,
+            (Held::Whole, _) | (_, Held::Whole) => Held::Whole,
+            (Held::Parts(mut a), Held::Parts(b)) => {
+                for (k, v) in b {
+                    let cur = a.remove(&k).unwrap_or(Held::No);
+                    a.insert(k, cur.join(v));
+                }
+                Held::Parts(a)
+            }
+        }
+    }
+    fn part(&self, key: &str) -> Held {
+        match self {
+            Held::Whole => Held::Whole,
+            Held::Parts(m) => m.get(key).cloned().unwrap_or(Held::No),
+            Held::No => Held::No,
+        }
+    }
+    fn parts(items: impl Iterator<Item = (String, Held)>) -> Held {
+        let m: BTreeMap<String, Held> = items.filter(|(_, h)| h.any()).collect();
+        if m.is_empty() { Held::No } else { Held::Parts(m) }
+    }
+}
+
+/// Whether a value of this type may hold an authority (11.6), so that a parameter, `self` or a capture of it supplies
+/// one: an authority or a handle obtained through one, or a type that may contain one (a `Shared[Console]`, a class
+/// with such a field, a type parameter, a `dynamic` value, a library type this walk does not know). Numbers, text,
+/// bytes, times, failures and their collections hold none, so a value built from them holds no authority.
+fn may_hold(t: &Type, types: &HashMap<&str, &TypeDef>, seen: &mut Vec<String>) -> bool {
+    const PLAIN: &[&str] = &["Int", "Int64", "Int32", "Int16", "Int8", "UInt", "UInt64", "UInt32", "UInt16", "UInt8", "Byte", "Bool", "Float",
+        "Float32", "Decimal", "Duration", "Timestamp", "String", "StringView", "Bytes", "BytesView", "Scalar", "Void", "Never", "Failure", "Report"];
+    const CONTAINERS: &[&str] = &["List", "Map", "Set", "OrderedMap", "Array", "FixedList", "FixedMap", "VariantMap", "ListView", "Outcome",
+        "Shared", "Weak", "Mutex"];
+    match t {
+        Type::Loan { inner, .. } | Type::Optional(inner) => may_hold(inner, types, seen),
+        Type::Tuple(ts) => ts.iter().any(|x| may_hold(x, types, seen)),
+        Type::Record(fs) => fs.iter().any(|(_, x)| may_hold(x, types, seen)),
+        Type::Fn { ret, .. } => may_hold(ret, types, seen),
+        Type::TypeParam(_) | Type::Dynamic(_) | Type::Unknown(_) => true,
+        Type::Refined { base, .. } => !PLAIN.contains(&base.name.as_str()) || base.args.iter().any(|x| may_hold(x, types, seen)),
+        Type::Named(n) => {
+            let name = n.name.as_str();
+            if fortis_types::effects::AUTHORITIES.contains(&name) {
+                return true;
+            }
+            if PLAIN.contains(&name) {
+                return false;
+            }
+            if n.args.iter().any(|x| may_hold(x, types, seen)) {
+                return true;
+            }
+            match types.get(name).filter(|d| is_user_module(&d.module)) {
+                Some(d) => {
+                    if seen.iter().any(|s| s == name) {
+                        return false;
+                    }
+                    seen.push(name.to_string());
+                    let found = match &d.kind {
+                        TypeKind::Class { fields } => fields.iter().any(|x| may_hold(&x.ty, types, seen)),
+                        TypeKind::Enum { variants } => variants.iter().any(|v| v.fields.iter().any(|(_, x)| may_hold(x, types, seen))),
+                        TypeKind::Newtype { repr } => may_hold(repr, types, seen),
+                        TypeKind::Error { .. } | TypeKind::Observation { .. } => false,
+                        TypeKind::Interface { .. } | TypeKind::Mixin { .. } => true,
+                    };
+                    seen.pop();
+                    found
+                }
+                // a standard container holds what its arguments hold; any other library type may be a handle
+                None => !CONTAINERS.contains(&name),
+            }
+        }
+    }
+}
+
+/// What an expression's value holds, given what each local holds.
+fn holds(e: &Expr, held: &[Held]) -> Held {
+    let local = |l: LocalId| held.get(l as usize).cloned().unwrap_or(Held::No);
+    let all = |es: &mut dyn Iterator<Item = &Expr>| es.fold(Held::No, |acc, x| acc.join(holds(x, held)));
+    let any_whole = |h: Held| if h.any() { Held::Whole } else { Held::No };
+    match &e.kind {
+        ExprKind::Place(p, _) => place_held(local(p.local), &p.proj),
+        ExprKind::Field(a, f) | ExprKind::OptField(a, f) => holds(a, held).part(f),
+        ExprKind::TupleField(a, i) => holds(a, held).part(&i.to_string()),
+        ExprKind::OrFail(a) | ExprKind::Present(a) | ExprKind::Success(a) | ExprKind::Index(a, _) | ExprKind::Temp { value: a, .. }
+        | ExprKind::ToDynamic { value: a, .. } | ExprKind::Await(a) => holds(a, held),
+        ExprKind::Coalesce(a, b) | ExprKind::OrRecover(a, b) => holds(a, held).join(holds(b, held)),
+        ExprKind::Catch { value, handler, .. } => holds(value, held).join(given(handler, held)),
+        ExprKind::If { then, els, .. } => given(then, held).join(given(els, held)),
+        ExprKind::Block(b) => given(b, held),
+        ExprKind::Match { arms, .. } => arms.iter().fold(Held::No, |acc, a| acc.join(match &a.body {
+            ArmBody::Expr(x) => holds(x, held),
+            ArmBody::Block(b) => given(b, held),
+        })),
+        // an intrinsic's result holds what its arguments do: a receiver's handle (`fs.subtree(p)`), or an element
+        // (`List.of(Holder(out: out.retain()))`, `hs.get(0)`); `Host.capabilities` makes them (D-2970)
+        ExprKind::Call { callee: Callee::Intrinsic(n), args } => {
+            if n == "Host.capabilities" { Held::Whole } else { all(&mut args.iter().map(|a| &a.value)) }
+        }
+        // a value a function, a method or a function value makes from a value holding an authority may hold it
+        // anywhere (D-397): `let d = make(console, "x")`
+        ExprKind::Call { callee: Callee::Func(_) | Callee::Virtual { .. }, args } => any_whole(all(&mut args.iter().map(|a| &a.value))),
+        ExprKind::Call { callee: Callee::Value(head), args } => any_whole(holds(head, held).join(all(&mut args.iter().map(|a| &a.value)))),
+        ExprKind::Closure { captures, .. } => any_whole(all(&mut captures.iter())),
+        // a class, a variant, a record or a tuple built in place holds, in each part, what that part's value holds
+        // (D-2970): `Holder(label: copy label, out: out.retain())` holds the authority in `out` only
+        ExprKind::Construct { fields, .. } | ExprKind::Variant { fields, .. } | ExprKind::Record(fields) => {
+            Held::parts(fields.iter().map(|(k, v)| (k.clone(), holds(v, held))))
+        }
+        ExprKind::Tuple(items) => Held::parts(items.iter().enumerate().map(|(i, v)| (i.to_string(), holds(v, held)))),
+        _ => Held::No,
+    }
+}
+
+/// What a place holds: its local's, then each projection's part (an index reads an element: the collection's own).
+fn place_held(h: Held, proj: &[Proj]) -> Held {
+    proj.iter().fold(h, |h, p| match p {
+        Proj::Field(f) => h.part(f),
+        Proj::Tuple(i) => h.part(&i.to_string()),
+        Proj::Index(_) | Proj::IndexLocal(_) => h,
+    })
+}
+
+/// What a stored value makes its local hold when it is stored through a projection: nested parts down that path.
+fn nested(proj: &[Proj], h: Held) -> Held {
+    if !h.any() {
+        return Held::No;
+    }
+    proj.iter().rev().fold(h, |h, p| match p {
+        Proj::Field(f) => Held::Parts(BTreeMap::from([(f.clone(), h)])),
+        Proj::Tuple(i) => Held::Parts(BTreeMap::from([(i.to_string(), h)])),
+        Proj::Index(_) | Proj::IndexLocal(_) => h,
+    })
+}
+
+/// What the `give`s and `recover`s of a value block give, at any depth of its own statements.
+fn given(b: &Block, held: &[Held]) -> Held {
+    let mut out = Held::No;
+    for s in &b.stmts {
+        let h = match &s.kind {
+            StmtKind::Give(v) | StmtKind::Recover(v) => holds(v, held),
+            StmtKind::If { then, els, .. } => given(then, held).join(els.as_ref().map_or(Held::No, |e| given(e, held))),
+            StmtKind::Block(b) | StmtKind::Scope { body: b, .. } | StmtKind::Loop { body: b, .. } | StmtKind::For { body: b, .. } => given(b, held),
+            StmtKind::Match { arms, .. } => arms.iter().fold(Held::No, |acc, a| acc.join(match &a.body {
+                ArmBody::Block(b) => given(b, held),
+                ArmBody::Expr(x) => holds(x, held),
+            })),
+            _ => Held::No,
+        };
+        out = out.join(h);
+    }
+    out
+}
+
+/// The locals a pattern binds, each with the part of the matched value it binds.
+fn bind(p: &Pattern, h: Held, out: &mut Vec<(LocalId, Held)>) {
+    if !h.any() {
+        return;
+    }
+    match p {
+        Pattern::Bind(l) | Pattern::Otherwise(Some(l)) => out.push((*l, h)),
+        Pattern::Is { fields, bind: b, .. } => {
+            if let Some(l) = b {
+                out.push((*l, h.clone()));
+            }
+            fields.iter().for_each(|(k, f)| bind(f, h.part(k), out));
+        }
+        Pattern::Present(i) | Pattern::Success(i) | Pattern::Failure(i) => bind(i, h, out),
+        Pattern::Variant { fields, .. } | Pattern::Class { fields, .. } | Pattern::Record(fields) => fields.iter().for_each(|(k, f)| bind(f, h.part(k), out)),
+        Pattern::Tuple(items) => items.iter().enumerate().for_each(|(i, f)| bind(f, h.part(&i.to_string()), out)),
+        _ => {}
+    }
+}
+
 /// C1.effects and C1.capability: effects the IR shows (I/O through host intrinsics or callees, nondeterminism,
 /// failure) are in the declared summary; a pure function has no I/O, mutation or nondeterminism; I/O needs an
 /// authority parameter.
@@ -1036,32 +1292,65 @@ fn effects(ctx: &mut Ctx, f: &Function, body: &Block) {
     // a host call whose receiver does not come from an authority: a parameter, `self`, a capture, or main's own
     let mut direct_io: Option<u32> = None;
     let funcs = &ctx.funcs;
-    // locals that hold an authority or a value obtained through one (a File, a subtree, a frozen clock)
-    let mut derived: HashSet<LocalId> = f.locals.iter().enumerate().filter(|(_, l)| matches!(l.kind, LocalKind::Param | LocalKind::SelfParam | LocalKind::Capture)).map(|(i, _)| i as LocalId).collect();
-    fn through(e: &Expr, derived: &HashSet<LocalId>) -> bool {
-        match &e.kind {
-            ExprKind::Place(p, _) => derived.contains(&p.local),
-            ExprKind::OrFail(a) | ExprKind::OrRecover(a, _) | ExprKind::Catch { value: a, .. } | ExprKind::Present(a) | ExprKind::Field(a, _) => through(a, derived),
-            ExprKind::Call { callee: Callee::Intrinsic(n), args } => n == "Host.capabilities" || args.first().map_or(false, |a| through(&a.value, derived)),
-            // a value a function call makes from a derived value is derived through it (D-397): the local of
-            // `let d = make(console, "x")` holds the retained authority as a parameter's value does, and I/O
-            // through its capability field is I/O through an authority (11.6)
-            ExprKind::Call { callee: Callee::Func(_), args } => args.iter().any(|a| through(&a.value, derived)),
-            _ => false,
-        }
-    }
-    for _ in 0..2 {
-        walk_block(body, &mut |n| {
-            if let Node::Stmt(s) = n {
-                if let StmtKind::Let { local, init } = &s.kind {
-                    if through(init, &derived) {
-                        derived.insert(*local);
+    // what each local holds of an authority (11.6): a parameter, `self` or a capture whose type may hold one holds all
+    // of it; a value built or obtained from one holds what it was given, part by part, so a class built from an
+    // authority and a string holds the authority in its field and nothing in the other (D-2970; the outside review's
+    // follow-up: a value built from a string parameter beside a handle no parameter supplied launders nothing)
+    let types = &ctx.types;
+    let mut held: Vec<Held> = f.locals.iter().map(|l| {
+        let seeded = matches!(l.kind, LocalKind::Param | LocalKind::SelfParam | LocalKind::Capture) && may_hold(&l.ty, types, &mut Vec::new());
+        if seeded { Held::Whole } else { Held::No }
+    }).collect();
+    // repeated until nothing more is held: the lattice is finite (a value's parts are its program's constructions)
+    for _ in 0..(f.locals.len() + 16) {
+        let before = held.clone();
+        let mut more: Vec<(LocalId, Held)> = Vec::new();
+        walk_block(body, &mut |n| match n {
+            Node::Stmt(s) => match &s.kind {
+                StmtKind::Let { local, init } => more.push((*local, holds(init, &held))),
+                StmtKind::LetPattern { pattern, init } => bind(pattern, holds(init, &held), &mut more),
+                StmtKind::Assign { place, value, .. } => more.push((place.local, nested(&place.proj, holds(value, &held)))),
+                StmtKind::For { binding: Some(b), source: ForSource::Items(items), .. } => more.push((*b, holds(items, &held))),
+                StmtKind::Match { scrutinee, arms } => {
+                    let h = holds(scrutinee, &held);
+                    arms.iter().for_each(|a| bind(&a.pattern, h.clone(), &mut more));
+                }
+                _ => {}
+            },
+            Node::Expr(e) => match &e.kind {
+                ExprKind::Match { scrutinee, arms } => {
+                    let h = holds(scrutinee, &held);
+                    arms.iter().for_each(|a| bind(&a.pattern, h.clone(), &mut more));
+                }
+                // a call that changes a place it is given may store the other arguments there: an intrinsic as an
+                // element (`hs.push(h)`), a function or a method anywhere in it (`store.add(h)`)
+                ExprKind::Call { callee, args } => {
+                    let given = args.iter().filter(|a| !matches!(&a.value.kind, ExprKind::Place(_, Use::Editable))).fold(Held::No, |acc, a| acc.join(holds(&a.value, &held)));
+                    if given.any() {
+                        let stored = if matches!(callee, Callee::Intrinsic(_)) { given } else { Held::Whole };
+                        for (i, a) in args.iter().enumerate() {
+                            if let ExprKind::Place(p, u) = &a.value.kind {
+                                if *u == Use::Editable || (i == 0 && matches!(callee, Callee::Intrinsic(_))) {
+                                    more.push((p.local, nested(&p.proj, stored.clone())));
+                                }
+                            }
+                        }
                     }
                 }
-            }
+                _ => {}
+            },
+            _ => {}
         });
+        for (l, h) in more {
+            if let Some(slot) = held.get_mut(l as usize) {
+                *slot = std::mem::replace(slot, Held::No).join(h);
+            }
+        }
+        if held == before {
+            break;
+        }
     }
-    let from_authority = |e: &Expr| -> bool { through(e, &derived) };
+    let from_authority = |e: &Expr| -> bool { holds(e, &held).any() };
     walk_block(body, &mut |n| match n {
         Node::Expr(e) => match &e.kind {
             ExprKind::Call { callee: Callee::Intrinsic(name), args } => {
@@ -1504,6 +1793,22 @@ impl Obs<'_> {
     }
 }
 
+/// Each local a pattern binds.
+fn pattern_locals(p: &Pattern, out: &mut impl FnMut(LocalId)) {
+    match p {
+        Pattern::Bind(l) => out(*l),
+        Pattern::Otherwise(b) => b.iter().for_each(|l| out(*l)),
+        Pattern::Is { fields, bind, .. } => {
+            bind.iter().for_each(|l| out(*l));
+            fields.iter().for_each(|(_, x)| pattern_locals(x, out));
+        }
+        Pattern::Present(x) | Pattern::Success(x) | Pattern::Failure(x) => pattern_locals(x, out),
+        Pattern::Variant { fields, .. } | Pattern::Class { fields, .. } | Pattern::Record(fields) => fields.iter().for_each(|(_, x)| pattern_locals(x, out)),
+        Pattern::Tuple(ps) => ps.iter().for_each(|x| pattern_locals(x, out)),
+        Pattern::Wildcard | Pattern::Literal(_) | Pattern::Null | Pattern::Range { .. } => {}
+    }
+}
+
 /// C1.move: a whole local moved on some path is not used again until it is reassigned.
 fn use_after_move(ctx: &mut Ctx, f: &Function, body: &Block) {
     let mut problems: Vec<(u32, String)> = Vec::new();
@@ -1642,8 +1947,13 @@ fn use_after_move(ctx: &mut Ctx, f: &Function, body: &Block) {
                 moved.remove(local);
                 false
             }
-            StmtKind::LetPattern { init, .. } => {
+            StmtKind::LetPattern { pattern, init } => {
                 ex(init, moved, f, problems);
+                // the pattern's bindings are initialised afresh, as a plain `let`'s local is: in a loop, a binding
+                // moved in one iteration is a new value in the next (D-2581)
+                pattern_locals(pattern, &mut |l| {
+                    moved.remove(&l);
+                });
                 false
             }
             StmtKind::Assign { place, value, .. } => {
@@ -1653,9 +1963,15 @@ fn use_after_move(ctx: &mut Ctx, f: &Function, body: &Block) {
                 }
                 false
             }
-            StmtKind::Compound { value, .. } | StmtKind::Expr(value) | StmtKind::Discard(value) | StmtKind::Capture { value, .. } => {
+            StmtKind::Compound { value, .. } | StmtKind::Capture { value, .. } => {
                 ex(value, moved, f, problems);
                 false
+            }
+            StmtKind::Expr(value) | StmtKind::Discard(value) => {
+                ex(value, moved, f, problems);
+                // a `fail` written as an expression, or any expression of type Never, leaves the block as a `fail`
+                // statement does, so what it moved reaches nothing after it (D-3205; `Stmt::terminates`)
+                s.terminates()
             }
             StmtKind::Report { value, .. } => {
                 ex(value, moved, f, problems);
@@ -1789,8 +2105,9 @@ fn noalloc(ctx: &mut Ctx, f: &Function, body: &Block) {
                     if GROWTH.contains(&name.as_str()) {
                         found.push(("C3.growth", e.line, format!("`{name}` grows a List, String or Map")));
                     }
-                    if name == "Shared.create" {
-                        found.push(("C3.shared-create", e.line, "`Shared.create` allocates".into()));
+                    // a Mutex is the same Rc-shared cell as a Shared handle (C.2): making one allocates (D-3010)
+                    if name == "Shared.create" || name == "Mutex.create" {
+                        found.push(("C3.shared-create", e.line, format!("`{name}` allocates")));
                     }
                 }
                 ExprKind::Call { callee: Callee::Func(name), .. } => {
@@ -2194,7 +2511,7 @@ fn async_rows(ctx: &mut Ctx, f: &Function, body: &Block) {
 /// Whether an expression allocates (the C.3 list).
 fn allocates(c: &Ctx, e: &Expr) -> bool {
     match &e.kind {
-        ExprKind::Call { callee: Callee::Intrinsic(name), .. } => GROWTH.contains(&name.as_str()) || name == "Shared.create",
+        ExprKind::Call { callee: Callee::Intrinsic(name), .. } => GROWTH.contains(&name.as_str()) || name == "Shared.create" || name == "Mutex.create",
         ExprKind::Call { callee: Callee::Func(name), .. } => c.funcs.get(name.as_str()).map_or(false, |g| g.effects.has("alloc")),
         ExprKind::Interpolate(_) => true,
         ExprKind::ToDynamic { borrowed: false, .. } => true,

@@ -1,0 +1,24 @@
+// illustrative
+import fortis.jobs { Queue, TaskContext, job, schedule }
+
+export class OrderBook {
+  @post("/orders", status: 201, auth: OrderAccess.Write, failures: { JobFull: 503 })
+  export PublicApi try func placeOrder(self, who: Caller, receipts: Queue[SendReceipt], order: NewOrder) Order {
+    ...
+    receipts.enqueue(SendReceipt(order: placed.id, account: who.account)) or fail
+    return placed
+  }
+
+  @job(retry: { attempts: 5, backoff: 2s })
+  export try func sendReceipt(self, receipt: SendReceipt, run: TaskContext) { ... }
+
+  @schedule(cron: "0 3 * * *")
+  export try func purge(self) { ... }
+}
+
+export application Orders {
+  state: OrderBook
+  caller: Caller
+  routes: [OrderBook.placeOrder, operations]
+  jobs: [OrderBook.sendReceipt, OrderBook.purge]
+}

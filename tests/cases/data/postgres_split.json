@@ -1,0 +1,553 @@
+[
+ {
+  "name": "one",
+  "input": "CREATE TABLE a (x int)",
+  "expect": [
+   "CREATE TABLE a (x int)"
+  ]
+ },
+ {
+  "name": "two",
+  "input": "CREATE TABLE a (x int);\nCREATE INDEX a_x ON a (x);\n",
+  "expect": [
+   "CREATE TABLE a (x int)",
+   "CREATE INDEX a_x ON a (x)"
+  ]
+ },
+ {
+  "name": "empty",
+  "input": "  \n-- nothing\n/* at all */ ;; ",
+  "expect": []
+ },
+ {
+  "name": "comments_kept_inside",
+  "input": "-- why\nCREATE TABLE a (x int) -- trailing\n;",
+  "expect": [
+   "-- why\nCREATE TABLE a (x int) -- trailing"
+  ]
+ },
+ {
+  "name": "semicolon_in_string",
+  "input": "INSERT INTO a VALUES ('x;y');",
+  "expect": [
+   "INSERT INTO a VALUES ('x;y')"
+  ]
+ },
+ {
+  "name": "doubled_quote",
+  "input": "INSERT INTO a VALUES ('it''s;');",
+  "expect": [
+   "INSERT INTO a VALUES ('it''s;')"
+  ]
+ },
+ {
+  "name": "escape_string",
+  "input": "INSERT INTO a VALUES (E'a\\';b');",
+  "expect": [
+   "INSERT INTO a VALUES (E'a\\';b')"
+  ]
+ },
+ {
+  "name": "standard_string_backslash",
+  "input": "INSERT INTO a VALUES ('a\\');SELECT 1",
+  "expect": [
+   "INSERT INTO a VALUES ('a\\')",
+   "SELECT 1"
+  ]
+ },
+ {
+  "name": "unicode_string",
+  "input": "INSERT INTO a VALUES (U&'d\\0061t;');",
+  "expect": {
+   "refused": "migration 0001: U& is not allowed"
+  }
+ },
+ {
+  "name": "bit_and_hex",
+  "input": "SELECT B'01;', X'1F;';",
+  "expect": [
+   "SELECT B'01;', X'1F;'"
+  ]
+ },
+ {
+  "name": "quoted_identifier",
+  "input": "CREATE TABLE \"a;b\" (\"x\"\"y\" int);",
+  "expect": [
+   "CREATE TABLE \"a;b\" (\"x\"\"y\" int)"
+  ]
+ },
+ {
+  "name": "dollar_quote",
+  "input": "CREATE FUNCTION f() RETURNS int AS $$ SELECT 1; $$ LANGUAGE sql;",
+  "expect": [
+   "CREATE FUNCTION f() RETURNS int AS $$ SELECT 1; $$ LANGUAGE sql"
+  ]
+ },
+ {
+  "name": "tagged_dollar_quote",
+  "input": "CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $body$ BEGIN PERFORM 1; END $body$;",
+  "expect": [
+   "CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $body$ BEGIN PERFORM 1; END $body$"
+  ]
+ },
+ {
+  "name": "nested_dollar_tags",
+  "input": "CREATE FUNCTION f() RETURNS text LANGUAGE sql AS $a$ SELECT $b$;$b$; $a$;",
+  "expect": [
+   "CREATE FUNCTION f() RETURNS text LANGUAGE sql AS $a$ SELECT $b$;$b$; $a$"
+  ]
+ },
+ {
+  "name": "positional_parameter_is_no_quote",
+  "input": "PREPARE_NOT x; SELECT $1;",
+  "expect": [
+   "PREPARE_NOT x",
+   "SELECT $1"
+  ]
+ },
+ {
+  "name": "nested_comment",
+  "input": "/* a /* b; */ c; */ SELECT 1;",
+  "expect": [
+   "/* a /* b; */ c; */ SELECT 1"
+  ]
+ },
+ {
+  "name": "semicolon_in_parentheses",
+  "input": "CREATE RULE r AS ON INSERT TO a DO ALSO (SELECT 1; SELECT 2);",
+  "expect": [
+   "CREATE RULE r AS ON INSERT TO a DO ALSO (SELECT 1; SELECT 2)"
+  ]
+ },
+ {
+  "name": "begin_atomic",
+  "input": "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 2; END;\nSELECT 3;",
+  "expect": [
+   "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 2; END",
+   "SELECT 3"
+  ]
+ },
+ {
+  "name": "case_end",
+  "input": "SELECT CASE WHEN true THEN 1 END; SELECT 2;",
+  "expect": [
+   "SELECT CASE WHEN true THEN 1 END",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "set_local",
+  "input": "SET LOCAL search_path = public; CREATE TABLE a (x int);",
+  "expect": [
+   "SET LOCAL search_path = public",
+   "CREATE TABLE a (x int)"
+  ]
+ },
+ {
+  "name": "set_constraints",
+  "input": "SET CONSTRAINTS ALL DEFERRED;",
+  "expect": [
+   "SET CONSTRAINTS ALL DEFERRED"
+  ]
+ },
+ {
+  "name": "identifier_with_dollar",
+  "input": "CREATE TABLE a$b (x int);",
+  "expect": [
+   "CREATE TABLE a$b (x int)"
+  ]
+ },
+ {
+  "name": "last_statement_without_semicolon",
+  "input": "SELECT 1;\nSELECT 2",
+  "expect": [
+   "SELECT 1",
+   "SELECT 2"
+  ]
+ },
+ {
+  "name": "begin",
+  "input": "BEGIN;\nCREATE TABLE a (x int);\nCOMMIT;",
+  "expect": {
+   "refused": "migration 0001: BEGIN is not allowed"
+  }
+ },
+ {
+  "name": "begin_lower_case",
+  "input": "begin transaction; select 1;",
+  "expect": {
+   "refused": "migration 0001: BEGIN is not allowed"
+  }
+ },
+ {
+  "name": "start_transaction",
+  "input": "START TRANSACTION;",
+  "expect": {
+   "refused": "migration 0001: START is not allowed"
+  }
+ },
+ {
+  "name": "commit_after_statement",
+  "input": "CREATE TABLE a (x int); COMMIT;",
+  "expect": {
+   "refused": "migration 0001: COMMIT is not allowed"
+  }
+ },
+ {
+  "name": "end",
+  "input": "END;",
+  "expect": {
+   "refused": "migration 0001: END is not allowed"
+  }
+ },
+ {
+  "name": "rollback",
+  "input": "ROLLBACK;",
+  "expect": {
+   "refused": "migration 0001: ROLLBACK is not allowed"
+  }
+ },
+ {
+  "name": "abort",
+  "input": "ABORT;",
+  "expect": {
+   "refused": "migration 0001: ABORT is not allowed"
+  }
+ },
+ {
+  "name": "savepoint",
+  "input": "SAVEPOINT s;",
+  "expect": {
+   "refused": "migration 0001: SAVEPOINT is not allowed"
+  }
+ },
+ {
+  "name": "release",
+  "input": "RELEASE SAVEPOINT s;",
+  "expect": {
+   "refused": "migration 0001: RELEASE is not allowed"
+  }
+ },
+ {
+  "name": "prepare_transaction",
+  "input": "PREPARE TRANSACTION 'x';",
+  "expect": {
+   "refused": "migration 0001: PREPARE TRANSACTION is not allowed"
+  }
+ },
+ {
+  "name": "commit_prepared",
+  "input": "COMMIT PREPARED 'x';",
+  "expect": {
+   "refused": "migration 0001: COMMIT PREPARED is not allowed"
+  }
+ },
+ {
+  "name": "rollback_prepared",
+  "input": "ROLLBACK PREPARED 'x';",
+  "expect": {
+   "refused": "migration 0001: ROLLBACK PREPARED is not allowed"
+  }
+ },
+ {
+  "name": "prepare",
+  "input": "PREPARE q AS SELECT 1;",
+  "expect": {
+   "refused": "migration 0001: PREPARE is not allowed"
+  }
+ },
+ {
+  "name": "deallocate",
+  "input": "DEALLOCATE q;",
+  "expect": {
+   "refused": "migration 0001: DEALLOCATE is not allowed"
+  }
+ },
+ {
+  "name": "set",
+  "input": "SET search_path = evil;",
+  "expect": {
+   "refused": "migration 0001: SET is not allowed"
+  }
+ },
+ {
+  "name": "set_session",
+  "input": "SET SESSION statement_timeout = 0;",
+  "expect": {
+   "refused": "migration 0001: SET is not allowed"
+  }
+ },
+ {
+  "name": "reset",
+  "input": "RESET ALL;",
+  "expect": {
+   "refused": "migration 0001: RESET is not allowed"
+  }
+ },
+ {
+  "name": "discard",
+  "input": "DISCARD ALL;",
+  "expect": {
+   "refused": "migration 0001: DISCARD is not allowed"
+  }
+ },
+ {
+  "name": "copy",
+  "input": "COPY a FROM STDIN;",
+  "expect": {
+   "refused": "migration 0001: COPY is not allowed"
+  }
+ },
+ {
+  "name": "listen",
+  "input": "LISTEN channel;",
+  "expect": {
+   "refused": "migration 0001: LISTEN is not allowed"
+  }
+ },
+ {
+  "name": "unlisten",
+  "input": "UNLISTEN *;",
+  "expect": {
+   "refused": "migration 0001: UNLISTEN is not allowed"
+  }
+ },
+ {
+  "name": "after_comment",
+  "input": "/* first */ -- then\n COMMIT;",
+  "expect": {
+   "refused": "migration 0001: COMMIT is not allowed"
+  }
+ },
+ {
+  "name": "in_parentheses_first_word",
+  "input": "(COMMIT);",
+  "expect": {
+   "refused": "migration 0001: COMMIT is not allowed"
+  }
+ },
+ {
+  "name": "ledger_named",
+  "input": "DROP TABLE fortis_migrations;",
+  "expect": {
+   "refused": "migration 0001: names a kit table"
+  }
+ },
+ {
+  "name": "ledger_named_upper_case",
+  "input": "DELETE FROM \"FORTIS_MIGRATIONS\";",
+  "expect": {
+   "refused": "migration 0001: names a kit table"
+  }
+ },
+ {
+  "name": "sessions_named_in_string",
+  "input": "CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE 'DROP TABLE fortis_sessions'; END $$;",
+  "expect": {
+   "refused": "migration 0001: names a kit table"
+  }
+ },
+ {
+  "name": "kit_table_in_comment_is_allowed",
+  "input": "-- fortis_migrations is the ledger\n/* fortis_sessions */ SELECT 1;",
+  "expect": [
+   "-- fortis_migrations is the ledger\n/* fortis_sessions */ SELECT 1"
+  ]
+ },
+ {
+  "name": "openid_flows_named",
+  "input": "DELETE FROM fortis_openid_flows;",
+  "expect": {
+   "refused": "migration 0001: names a kit table"
+  }
+ },
+ {
+  "name": "openid_flows_quoted_upper_case",
+  "input": "DROP TABLE \"FORTIS_OPENID_FLOWS\";",
+  "expect": {
+   "refused": "migration 0001: names a kit table"
+  }
+ },
+ {
+  "name": "openid_flows_in_a_body",
+  "input": "CREATE FUNCTION f() RETURNS void LANGUAGE sql AS $$ DELETE FROM public.fortis_openid_flows $$;",
+  "expect": {
+   "refused": "migration 0001: names a kit table"
+  }
+ },
+ {
+  "name": "do_block",
+  "input": "DO $$ BEGIN CREATE TABLE a (x int); END $$;",
+  "expect": {
+   "refused": "migration 0001: DO is not allowed"
+  }
+ },
+ {
+  "name": "do_block_lower_case",
+  "input": "do $$ begin perform 1; end $$;",
+  "expect": {
+   "refused": "migration 0001: DO is not allowed"
+  }
+ },
+ {
+  "name": "do_block_building_a_name",
+  "input": "DO $$ BEGIN EXECUTE 'DROP TABLE fortis_' || 'sessions'; END $$;",
+  "expect": {
+   "refused": "migration 0001: DO is not allowed"
+  }
+ },
+ {
+  "name": "do_block_after_a_statement",
+  "input": "CREATE TABLE a (x int);\nDO LANGUAGE plpgsql $$ BEGIN PERFORM 1; END $$;",
+  "expect": {
+   "refused": "migration 0001: DO is not allowed"
+  }
+ },
+ {
+  "name": "rule_action_do_is_not_a_do_block",
+  "input": "CREATE RULE r AS ON DELETE TO a DO INSTEAD NOTHING;",
+  "expect": [
+   "CREATE RULE r AS ON DELETE TO a DO INSTEAD NOTHING"
+  ]
+ },
+ {
+  "name": "unicode_identifier_hides_a_kit_table",
+  "input": "DROP TABLE U&\"fortis_\\0073essions\";",
+  "expect": {
+   "refused": "migration 0001: U& is not allowed"
+  }
+ },
+ {
+  "name": "unicode_identifier_lower_case",
+  "input": "drop table u&\"fortis_\\0073essions\";",
+  "expect": {
+   "refused": "migration 0001: U& is not allowed"
+  }
+ },
+ {
+  "name": "unicode_identifier_with_uescape",
+  "input": "DROP TABLE U&\"fortis_!0073essions\" UESCAPE '!';",
+  "expect": {
+   "refused": "migration 0001: U& is not allowed"
+  }
+ },
+ {
+  "name": "unicode_identifier_in_a_body",
+  "input": "CREATE FUNCTION f() RETURNS void LANGUAGE sql AS $$ DELETE FROM U&\"fortis_\\0073essions\" $$;",
+  "expect": {
+   "refused": "migration 0001: U& is not allowed"
+  }
+ },
+ {
+  "name": "unicode_identifier_in_a_string_body",
+  "input": "CREATE FUNCTION f() RETURNS void LANGUAGE sql AS 'DELETE FROM U&\"fortis_\\0073essions\"';",
+  "expect": {
+   "refused": "migration 0001: U& is not allowed"
+  }
+ },
+ {
+  "name": "unicode_in_a_comment_is_allowed",
+  "input": "-- U&\"x\" in a comment\nSELECT 1;",
+  "expect": [
+   "-- U&\"x\" in a comment\nSELECT 1"
+  ]
+ },
+ {
+  "name": "escape_string_hex_hides_a_kit_table",
+  "input": "CREATE FUNCTION f() RETURNS void LANGUAGE sql AS E'DELETE FROM fortis_\\x73essions';",
+  "expect": {
+   "refused": "migration 0001: names a kit table"
+  }
+ },
+ {
+  "name": "escape_string_octal_hides_a_kit_table",
+  "input": "CREATE FUNCTION f() RETURNS void LANGUAGE sql AS E'DELETE FROM fortis_\\163essions';",
+  "expect": {
+   "refused": "migration 0001: names a kit table"
+  }
+ },
+ {
+  "name": "escape_string_octal_past_a_byte",
+  "input": "CREATE FUNCTION f() RETURNS void LANGUAGE sql AS E'DELETE FROM fortis_\\563essions';",
+  "expect": {
+   "refused": "migration 0001: names a kit table"
+  }
+ },
+ {
+  "name": "escape_string_code_point_hides_a_kit_table",
+  "input": "CREATE FUNCTION f() RETURNS void LANGUAGE sql AS e'DELETE FROM fortis_\\u0073essions';",
+  "expect": {
+   "refused": "migration 0001: names a kit table"
+  }
+ },
+ {
+  "name": "escape_string_long_code_point",
+  "input": "CREATE FUNCTION f() RETURNS void LANGUAGE sql AS E'DELETE FROM fortis_\\U00000073essions';",
+  "expect": {
+   "refused": "migration 0001: names a kit table"
+  }
+ },
+ {
+  "name": "escape_string_plain_letter",
+  "input": "CREATE FUNCTION f() RETURNS void LANGUAGE sql AS E'DELETE FROM fortis_\\sessions';",
+  "expect": {
+   "refused": "migration 0001: names a kit table"
+  }
+ },
+ {
+  "name": "escape_string_quote_doubled",
+  "input": "CREATE FUNCTION f() RETURNS void LANGUAGE sql AS E'DELETE FROM \"fortis_''sessions\"';",
+  "expect": [
+   "CREATE FUNCTION f() RETURNS void LANGUAGE sql AS E'DELETE FROM \"fortis_''sessions\"'"
+  ]
+ },
+ {
+  "name": "escape_string_harmless_escapes",
+  "input": "INSERT INTO a VALUES (E'line\\nnext\\x41\\101\\u00e9\\xff');",
+  "expect": [
+   "INSERT INTO a VALUES (E'line\\nnext\\x41\\101\\u00e9\\xff')"
+  ]
+ },
+ {
+  "name": "unterminated_string",
+  "input": "SELECT 'abc;",
+  "expect": {
+   "refused": "migration 0001: unterminated quote or comment"
+  }
+ },
+ {
+  "name": "unterminated_comment",
+  "input": "SELECT 1; /* open",
+  "expect": {
+   "refused": "migration 0001: unterminated quote or comment"
+  }
+ },
+ {
+  "name": "unterminated_dollar",
+  "input": "DO $$ BEGIN;",
+  "expect": {
+   "refused": "migration 0001: unterminated quote or comment"
+  }
+ },
+ {
+  "name": "unterminated_identifier",
+  "input": "SELECT \"abc",
+  "expect": {
+   "refused": "migration 0001: unterminated quote or comment"
+  }
+ },
+ {
+  "name": "keyword_inside_string_is_allowed",
+  "input": "INSERT INTO a VALUES ('BEGIN; COMMIT');",
+  "expect": [
+   "INSERT INTO a VALUES ('BEGIN; COMMIT')"
+  ]
+ },
+ {
+  "name": "begin_as_later_word_joins",
+  "input": "CREATE TABLE a (begin int); COMMIT;",
+  "expect": [
+   "CREATE TABLE a (begin int); COMMIT;"
+  ]
+ }
+]

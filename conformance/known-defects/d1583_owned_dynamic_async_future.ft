@@ -2,6 +2,7 @@
 // requires: runtime
 // covers: LANG-12-03, LANG-12-04
 // D-1583: native build limitation, not a lost owned-result failure.
+// native-refusal: D-1583
 import fortis.host { Console, Clock }
 error Bad {
   code: "probe.bad"

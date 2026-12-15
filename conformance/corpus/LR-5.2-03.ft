@@ -1,0 +1,9 @@
+// accept
+func greeting(names: Map[String, String], id: String) String {
+  if let present(name) = names.get(id) {
+    return "hello ${name}"
+  } else if let present(guest) = names.get("guest") {
+    return "hello ${guest}, our guest"
+  }
+  return "hello"
+}

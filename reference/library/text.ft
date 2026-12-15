@@ -1,6 +1,8 @@
 // Signature module for `fortis.text` (Language Reference 6.6). `Builder` and `Scalar` are also
 // reachable through the prelude so that interpolation and `Displayable` can name them.
 export class Builder {
+  // private (4.4), so only the library makes one (9.2; D-2961); a `Void` holds nothing
+  handle: Void
   export trusted pure func create() Builder
   export trusted func append(editable self, text: StringView)
   export trusted func appendLine(editable self, text: StringView)
@@ -8,15 +10,20 @@ export class Builder {
   export trusted pure func finish(self) String
 }
 export class Scalar {
+  // private (4.4): a value is written as a literal or made by the library (9.2; D-2961); a `Void` holds nothing
+  handle: Void
   export trusted pure func of(text: StringView) Scalar
   export trusted pure func digitValue(s: Scalar) Int<0..9>?
   export trusted pure func hexValue(s: Scalar) Int<0..15>?
 }
 export trusted pure func graphemes(text: StringView) Int
 export class Text {
+  // private (4.4), so only the library makes one (9.2; D-2961); a `Void` holds nothing
+  handle: Void
   export trusted pure func words(text: StringView) List[String]
-  export trusted pure func upper(text: StringView) String
-  export trusted pure func lower(text: StringView) String
-  export trusted pure func nfc(text: StringView) String
-  export trusted pure func nfd(text: StringView) String
+  export trusted coercion func upper(text: StringView) String
+  export trusted coercion func lower(text: StringView) String
+  export trusted coercion func nfc(text: StringView) String
+  export trusted coercion func nfd(text: StringView) String
+  export trusted noalloc coercion func trim(text: StringView) StringView from text
 }

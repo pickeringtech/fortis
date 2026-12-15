@@ -1,0 +1,70 @@
+// reject: E-REF-001 (at the marked lines)
+// covers: LANG-06-02
+// 3.5, 6.3, 6.10 (Appendix B; D-2570, D-3052): an integer literal inside an optional is an `Int` wherever a type
+// holds it for later values: a `let mut` binding, a type parameter it fixes, and a join of branches, which takes the
+// hull of the present values, and of parts that differ otherwise. A read that needs the first literal's value is no
+// longer proved by its type. Each refusal is a program edition 1 accepted, which read a later value as the first
+// literal's.
+func written() Int {
+  let mut r = { n: present(1) }
+  let x = present(200)
+  r.n = move x
+  return match r.n {
+    present(n) => {
+      let k: Int<1..1> = n                      // reject: E-REF-001 — `r.n` was written
+      give k
+    }
+    null => 0
+  }
+}
+
+func joined(c: Bool) Int {
+  let t = if c { give present(1) } else { give present(200) }
+  return match t {
+    present(n) => {
+      let k: Int<1..1> = n                      // reject: E-REF-001 — the branches join to Int<1..200>?
+      give k
+    }
+    null => 0
+  }
+}
+
+func listed() Int {
+  let mut rs = List.of(present({ n: 1 }))
+  rs.push(present({ n: 200 }))
+  let mut last = 0
+  for r in rs {
+    match r {
+      present(rec) => {
+        let k: Int<1..1> = rec.n                // reject: E-REF-001 — an element's n is an Int
+        last = k
+      }
+      null => {}
+    }
+  }
+  return last
+}
+
+func siblings(c: Bool, x: Int?) Int {
+  let r = if c { give { n: 1, m: x } } else { give { n: 200, m: null } }
+  let k: Int<1..1> = r.n                        // reject: E-REF-001 — the parts join by the hull
+  return k
+}
+
+func views(c: Bool, s: StringView) Int {
+  let r = if c { give (1, s) } else { give (200, "bb") }
+  let k: Int<1..1> = r.0                        // reject: E-REF-001 — the parts join by the hull
+  return k
+}
+
+func reassigned() Int {
+  let mut p = present((1, 2))
+  p = present((200, 3))
+  return match p {
+    present(t) => {
+      let k: Int<1..1> = t.0                    // reject: E-REF-001 — `p` was written
+      give k
+    }
+    null => 0
+  }
+}

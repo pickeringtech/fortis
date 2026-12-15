@@ -410,6 +410,19 @@ def render(nodes, values):
 EXPANSIONS = {}
 
 
+def expansion_file(file):
+    """A module's identity for its blocks' expansions: the file itself, whether the checker names it from the checkout
+    (a module with models, checker.decls.root_relative) or the interpreter's link from where the command runs (D-2660)."""
+    from pathlib import Path
+    given = Path(file)
+    path = given.resolve()
+    if not given.is_absolute() and not path.is_file():
+        rooted = Path(__file__).resolve().parents[1] / given
+        if rooted.is_file():
+            path = rooted.resolve()
+    return str(path)
+
+
 def type_label(typer, typ):
     from checker.types import LoanT, Refined, OptionalT, Named
     from checker.literals import concrete
@@ -466,10 +479,6 @@ def _check_block(typer, node, token, env, expected):
     block = lexer.scan_block(token.text, line=token.line, col=token.col)
     def record(code, message, line, col):
         typer.rec(code, message, 'LANG-16-01', lexer.Token('BLOCK', token.text, line, col), {'binding': block.tag, 'context': 'html block'})
-    imported = getattr(typer.dc, 'html_binding', False)
-    if block.tag != 'html' or not imported:
-        record('E-EMB-001', f'block tag `{block.tag}` names no imported binding; import fortis.web.ssr for html', token.line, token.col)
-        return Unknown('unbound block')
     types, expressions = [], []
     before = len(typer.records)
     for k, (source, line, col) in enumerate(block.holes):
@@ -553,7 +562,7 @@ def _check_block(typer, node, token, env, expected):
             # generated private-member permission nor the kit's naming scope.
             original = copy.deepcopy(originals[old.text])
             kids[:] = [lexer.Token('PUNCT', '(', old.line, old.col), original, lexer.Token('PUNCT', ')', old.line, old.col)]
-    EXPANSIONS[(os.path.abspath(typer.dc.file), token.line, token.col, token.text)] = expansion
+    EXPANSIONS[(expansion_file(typer.dc.file), token.line, token.col, token.text)] = expansion
     typer.eff.add('alloc', 'proved', token)
     return result
 
@@ -568,7 +577,13 @@ def apply_expansions(mtree, file):
         kids = node[1]
         for i, child in enumerate(kids):
             if isinstance(child, lexer.Token) and child.kind == 'BLOCK':
-                expansion = EXPANSIONS.get((os.path.abspath(file), child.line, child.col, child.text))
+                expansion = EXPANSIONS.get((expansion_file(file), child.line, child.col, child.text))
+                if expansion is None:
+                    # the checker named a module with models from the checkout, and the run from where it starts:
+                    # the same file, so the same name and the same block at the same place (D-2660)
+                    found = [v for (f, line, col, text), v in EXPANSIONS.items() if (line, col, text) == (child.line, child.col, child.text)
+                             and os.path.basename(f) == os.path.basename(file)]
+                    expansion = found[0] if len(found) == 1 else None
                 if expansion is not None:
                     # The BLOCK is a primaryExpr's child; grouping preserves its
                     # original relationship to following calls/member suffixes.
@@ -582,6 +597,7 @@ def apply_expansions(mtree, file):
 _CORE_CACHE = {}
 
 def checked_core(library, function, declarations, category, body):
+    import bindings
     import copy
     import lexer
     import tree
@@ -595,9 +611,10 @@ def checked_core(library, function, declarations, category, body):
     module = library.rec.parse(lexer.lex(source), 'module')
     def mark(node):
         for token in tree.tokens(node):
-            token._html_generated = True
+            origin = None
             if token.kind == 'UPPER':
-                token._html_origin = 'fortis.web.ssr' if token.text in CATEGORIES | {'Html', 'SafeUrl'} else ('fortis.http.server' if token.text == 'CsrfToken' else 'fortis.prelude')
+                origin = 'fortis.web.ssr' if token.text in CATEGORIES | {'Html', 'SafeUrl'} else ('fortis.http.server' if token.text == 'CsrfToken' else 'fortis.prelude')
+            bindings.mark(token, 'html', origin)
     mark(module)
     dc = DeclChecker(library, '<html core>', 'htmlGenerated')
     dc.load(module)

@@ -1,0 +1,52 @@
+// execute: copy 9 original 1|at 7 list 1|text abc! abc|row 3 rows 2|got 1
+// requires: runtime
+// records: ordered
+// reports: log:message=ticket 1 closed|log:message=ticket 1 closed
+// covers: LANG-06-07
+// D-2980 (LR 6.11): `List.at` hands back a copy of the element, never the element itself, on the interpreter, the VM
+// and native code alike. A function that takes the list as a read parameter changes only its copy; a copy of a
+// `String` or of an inner list is a copy; and a class with a `cleanup` runs it once for the copy and once for the
+// element. The interpreter and the VM used to hand back the element itself (`copy 9 original 9`, one cleanup).
+import fortis.host { Console }
+
+class Counter {
+  n: Int
+}
+
+class Ticket {
+  id: Int
+  cleanup(editable self) {
+    log.info("ticket ${self.id} closed")
+  }
+}
+
+try func bump(xs: List[Counter]) Int {
+  let mut c = xs.at(0) or fail
+  c.n = 9
+  return c.n
+}
+
+recovers func main(console: Console) {
+  let xs = List.of(Counter(n: 1))
+  let v = bump(xs) or recover 0
+  let shown = match xs.get(0) {
+    present(first) => first.n
+    null => -1
+  }
+  console.print("copy ${v} original ${shown}")
+  let ys = List.of(Counter(n: 1))
+  let mut d = ys.at(0) or recover Counter(n: 0)
+  d.n = 7
+  console.print("at ${d.n} list ${ys.get(0)?.n ?? -1}")
+  let words: List[String] = List.of("abc")
+  let mut w = words.at(0) or recover ""
+  w = "${w}!"
+  console.print("text ${w} ${words.get(0) ?? ""}")
+  let rows = List.of(List.of(1, 2))
+  let mut r = rows.at(0) or recover List.default()
+  r.push(3)
+  console.print("row ${r.count()} rows ${rows.get(0)?.count() ?? -1}")
+  let tickets = List.of(Ticket(id: 1))
+  let t = tickets.at(0) or recover Ticket(id: 0)
+  console.print("got ${t.id}")
+}

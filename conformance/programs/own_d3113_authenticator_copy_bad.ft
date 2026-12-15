@@ -1,0 +1,15 @@
+// reject: E-OWN-002 (at the marked lines)
+// covers: LANG-07-01
+// D-3113: an `Authenticator` holds its caller and the closure that identifies one from a token's claims, which no backend
+// copies: its signature module now names that field, so the structural rule of 6.11 judges it not copyable. Both
+// checkers accepted `copy` of one, and the VM and native code refused the typed IR.
+import fortis.security { Authenticator }
+
+class Who {
+  export name: String
+}
+
+func twin(auth: Authenticator[Who]) Authenticator[Who] => copy auth      // reject: E-OWN-002 — not Copyable
+
+func main() {
+}

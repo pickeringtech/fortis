@@ -25,7 +25,7 @@
         "network.not_allowed",
         "network.unreachable"
       ],
-      "allocation": "the result text; the failure value with its `host` field when the host is not localhost or not in the list",
+      "allocation": "the result text; the failure value with its `host` field when the host has no permitted address or is not in the list; a helper thread for a lookup, which ends when the system's resolver answers",
       "cancellation": "not a cancellation point: the operation completes; a cancellation of the task is observed at its next await (12.4)"
     },
     "allowHosts": {
@@ -50,6 +50,6 @@
     "fixture": "conformance/programs/exec_host_violations.ft",
     "refused_by": "native",
     "expect": "network.unreachable",
-    "clause": "offline: only localhost resolves"
+    "clause": "a host that is no host (here, one with a port) is unreachable, without a lookup"
   }
 }

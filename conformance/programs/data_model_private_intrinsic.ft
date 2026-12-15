@@ -8,5 +8,5 @@ export model Item {
 }
 
 try func bypass(db: fortisDataKit.Db, params: ListView[String]) List[String] {
-  return fortisDataKit.query(db, "SELECT 1", params) or fail
+  return fortisDataKit.query(db, "SELECT 1", "SELECT 1", params) or fail
 }

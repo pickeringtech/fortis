@@ -45,19 +45,25 @@ Tup = Tuple[str, ...]
 #     tries a return type before none, so a body `{` is a body unless it parses as a record type (X-345);
 #     a lambda likewise tries its written result type before an untyped Void block (X-580);
 #     a match pattern tries the range pattern first, so a parenthesised range bound `(1)..9` is not read
-#     as the tuple pattern `(1)` and a const bound is not read as a binding, a literal or a variant (X-517).
+#     as the tuple pattern `(1)` and a const bound is not read as a binding, a literal or a variant (X-517);
+#     the value of `or fail` is read if it parses and left out if not, so in `if ready() or fail { outer: loop { } }`
+#     the `{` opens the body: three tokens look like the record `{ outer: value }`, and `loop` starts no value (D-2313);
+#     a head entry's `[` is the head's own list before a constant list literal (X-1379).
 POLICIES = {
     ("*", "option"): "P2", ("*", "repetition"): "P2",
     ("statement", "alternative"): "P3", ("forStmt", "alternative"): "P3", ("letStmt", "alternative"): "P3",
     ("postfix", "alternative"): "P3", ("primaryExpr", "alternative"): "P3", ("type", "alternative"): "P3",
     ("namedType", "alternative"): "P3", ("matchArm", "alternative"): "P3", ("mixinMember", "alternative"): "P3",
     ("funcSignature", "alternative"): "P3", ("lambda", "alternative"): "P3", ("pattern", "alternative"): "P3",
+    ("headEntry", "alternative"): "P3",
 }
 # The P3 choices whose earlier alternative can end inside a longer one: `move place` is also the start of the
 # expression `move place(...)`, and a conditional statement that of an `if` expression. There an alternative parses only
 # when the next token may follow the choice, so `let (a, b) = move p()`, `for x in move p.items() { }` (D-1843) and
 # `if c { give f() } else { give g() } or fail` (D-2312) go on to the expression (LR 3.2).
 FOLLOWED = ("letStmt", "forStmt", "statement")
+# The options that are tried (P3) where the others are greedy (P2): a rule, and the rule that is its optional part.
+TRIED = (("outcomeExpr", "coalesceExpr"),)
 
 
 class Generator:
@@ -70,6 +76,7 @@ class Generator:
         self.follow: Dict[str, Set[Tup]] = {}
         self.conflicts: List[dict] = []
         self.decisions = 0
+        self.computed = None
 
     # ---- terminal classes -------------------------------------------------------------
     @staticmethod
@@ -137,6 +144,13 @@ class Generator:
             return out
         raise AssertionError(node)
 
+    def compute(self, start: str):
+        """The FIRST and FOLLOW sets for this k and start, which both emitted parsers are made from."""
+        if self.computed != (self.k, start):
+            self.compute_first()
+            self.compute_follow(start)
+            self.computed = (self.k, start)
+
     def compute_first(self):
         self.first = {r: set() for r in self.rules if not self.is_terminal_rule(r)}
         changed = True
@@ -188,7 +202,7 @@ class Generator:
         return out
 
     # ---- decisions ----------------------------------------------------------------------
-    def decide(self, rule: str, sets: List[Set[Tup]], where: str) -> Tuple[List[Set[Tup]], bool]:
+    def decide(self, rule: str, sets: List[Set[Tup]], where: str, tried: bool = False) -> Tuple[List[Set[Tup]], bool]:
         """Branch lookahead sets; conflict when two branches share a k-prefix. A conflict covered by a
         documented policy (POLICIES) is recorded as resolved; any other is an undocumented conflict."""
         self.decisions += 1
@@ -198,7 +212,7 @@ class Generator:
                 shared = sets[i] & sets[j]
                 if shared:
                     conflict = True
-                    policy = POLICIES.get((rule, where)) or (POLICIES.get(("*", where)) if where in ("option", "repetition") else None)
+                    policy = "P3" if tried else POLICIES.get((rule, where)) or (POLICIES.get(("*", where)) if where in ("option", "repetition") else None)
                     self.conflicts.append({"rule": rule, "where": where, "branches": [i, j], "shared": sorted(" ".join(s) for s in shared)[:6],
                                            "policy": policy})
         return sets, conflict
@@ -209,8 +223,7 @@ class Generator:
         self.tables: List[Set[Tup]] = []
         self.conflicts = []
         self.decisions = 0
-        self.compute_first()
-        self.compute_follow(start)
+        self.compute(start)
         body_lines = []
         for r, body in self.rules.items():
             if self.is_terminal_rule(r):
@@ -278,7 +291,9 @@ class Parser:
         self.toks = toks
         self.pos = 0
         self.fallbacks = 0          # undocumented conflicts resolved by backtracking (must be 0)
-        self.ordered = 0            # documented ordered-choice resolutions (policy P3)
+        self.ordered = 0            # documented ordered-choice resolutions (policy P3), each place of the source once
+        self.trying = 0             # how many alternatives being read have another to go back to
+        self.known = {{}}             # (choice, position) -> the nodes it gave there and where it ended, or None (D-2284)
         self.stack = []
         self.furthest = 0
         self.expected = set()
@@ -334,31 +349,51 @@ class Parser:
     def choose(self, tries, exclusive, documented=False, after=None):
         """Ordered choice over (table, thunk) pairs; exclusive=True means the tables are disjoint (LL(k)). With `after`,
         the tokens that may follow the choice, an alternative that stops before any other token has not parsed, and the
-        next one is tried (D-1843); the last is taken as it is, and the end of a fragment ends any of them."""
-        cands = [(i, th) for i, (tb, th) in enumerate(tries) if matches(tb, self.toks, self.pos)]
+        next one is tried (D-1843); the last is taken as it is, and the end of a fragment ends any of them.
+
+        What a choice gives depends on its position alone, so what it gave inside an alternative that may be given up is
+        remembered, and the next alternative does not read the same text again (D-2284). Without that a text nested n deep
+        is read 2 to the n times. A failure met again adds nothing to `furthest` and `expected`, which its first reading
+        recorded."""
+        place = (id(tries[0][0]), self.pos)      # each choice has tables of its own
+        if not exclusive and place in self.known:
+            if self.known[place] is None:
+                raise ParseError(self.tok(), ())
+            nodes, self.pos = self.known[place]
+            self.stack[-1][1].extend(nodes)          # whole nodes, which nothing changes, from an alternative given up
+            return
+        cands = [th for tb, th in tries if matches(tb, self.toks, self.pos)]
         if not cands:
             self.fail({{list(tb)[0] if isinstance(tb, dict) and tb else "?" for tb, _ in tries}})
         if exclusive or len(cands) == 1:
-            return cands[0][1]()
+            cands[0]()
+            return
         if documented:
             self.ordered += 1
         else:
             self.fallbacks += 1
-        save, depth = self.pos, len(self.stack)
-        kept = len(self.stack[-1][1]) if self.stack else 0
-        last = None
-        for n, (i, th) in enumerate(cands):
+        save, depth, trying = self.pos, len(self.stack), self.trying
+        kept = len(self.stack[-1][1])
+        failed = None
+        for n, th in enumerate(cands):
+            last = n == len(cands) - 1
+            self.trying = trying + (not last)
             try:
-                out = th()
-                if after is None or n == len(cands) - 1 or self.tok().kind == "EOF" or matches(after, self.toks, self.pos):
-                    return out
+                th()
+                if after is None or last or self.tok().kind == "EOF" or matches(after, self.toks, self.pos):
+                    self.trying = trying
+                    if trying:
+                        self.known[place] = self.stack[-1][1][kept:], self.pos
+                    return
             except ParseError as e:
-                last = e
+                failed = e
+            self.trying = trying
             self.pos = save
             del self.stack[depth:]               # rules that raised left their nodes on the stack
-            if self.stack:
-                del self.stack[-1][1][kept:]
-        raise last
+            del self.stack[-1][1][kept:]
+        if trying:
+            self.known[place] = None
+        raise failed
 
     def parse(self, start="module"):
         node = [start, []]
@@ -403,6 +438,10 @@ class FortisParser(Parser):
         """The single tokens that may follow: each tail's first."""
         return {t[:1] for t in tails}
 
+    def tried(self, option: Opt) -> bool:
+        """Whether this option of the rule is tried, where its part and what follows it start alike (TRIED)."""
+        return isinstance(option.body, Ref) and (self.rule_name, option.body.name) in TRIED
+
     def table(self, s: Set[Tup]) -> str:
         self.tables.append(s)
         return f"T{len(self.tables) - 1}"
@@ -430,10 +469,20 @@ class FortisParser(Parser):
                 self.gen(item, tl)
         elif isinstance(node, Opt):
             enter = self.firstk(node.body, tails)
-            sets, conflict = self.decide(self.rule_name, [enter, set(tails)], "option")
-            self.line(f"if matches({self.table(enter)}, self.toks, self.pos):{'' if not conflict else '  # conflict: greedy (documented policy P2)'}")
+            sets, conflict = self.decide(self.rule_name, [enter, set(tails)], "option", self.tried(node))
+            tried = conflict and self.tried(node)
+            entered = self.table(enter)
+            self.line(f"if matches({entered}, self.toks, self.pos):{'  # conflict: greedy (documented policy P2)' if conflict and not tried else ''}")
             self.indent += 1
-            self.gen(node.body, tails)
+            if tried:                      # an ordered choice of the body and of nothing (policy P3)
+                left_out = self.table(set(tails))
+                self.line(f"def _opt{left_out[1:]}():")
+                self.indent += 1
+                self.gen(node.body, tails)
+                self.indent -= 1
+                self.line(f"self.choose([({entered}, _opt{left_out[1:]}), ({left_out}, lambda: None)], False, True)")
+            else:
+                self.gen(node.body, tails)
             self.indent -= 1
         elif isinstance(node, Rep):
             again = self.firstk(node.body, self.firstk(node, tails))
@@ -472,8 +521,7 @@ class FortisParser(Parser):
         self.tables = []
         self.conflicts = []
         self.decisions = 0
-        self.compute_first()
-        self.compute_follow(start)
+        self.compute(start)
         self.rust_methods: List[Tuple[str, List[str]]] = []
         self.alt_counter = 0
         rule_names = [r for r in self.rules if not self.is_terminal_rule(r)]
@@ -566,6 +614,14 @@ class FortisParser(Parser):
     def rline(self, s: str):
         self.cur.append("    " * self.indent + s)
 
+    def rust_branch(self, name: str, node, tails: Set[Tup]):
+        """A method of its own for one branch of an ordered choice."""
+        saved_cur, saved_indent = self.cur, self.indent
+        self.cur, self.indent = [], 2
+        self.gen_rust(node, tails)
+        self.rust_methods.append((name, self.cur + ["        Ok(())"]))
+        self.cur, self.indent = saved_cur, saved_indent
+
     def gen_rust(self, node, tails: Set[Tup]):
         if isinstance(node, Lit):
             self.rline(f"self.lit({json.dumps(node.text)})?;")
@@ -589,10 +645,17 @@ class FortisParser(Parser):
                 self.gen_rust(item, tl)
         elif isinstance(node, Opt):
             enter = self.firstk(node.body, tails)
-            self.decide(self.rule_name, [enter, set(tails)], "option")
-            self.rline(f"if self.matches({self.table(enter)[1:]}) {{")
+            _, conflict = self.decide(self.rule_name, [enter, set(tails)], "option", self.tried(node))
+            entered = self.table(enter)[1:]
+            self.rline(f"if self.matches({entered}) {{")
             self.indent += 1
-            self.gen_rust(node.body, tails)
+            if conflict and self.tried(node):          # an ordered choice of the body and of nothing (policy P3)
+                left_out = self.table(set(tails))[1:]
+                self.rust_branch(f"opt{left_out}", node.body, tails)
+                self.rust_branch(f"opt{left_out}_out", Seq(()), tails)
+                self.rline(f"self.choose(&[({entered}, Self::opt{left_out} as AltFn<'a>), ({left_out}, Self::opt{left_out}_out as AltFn<'a>)], false, true, None)?;")
+            else:
+                self.gen_rust(node.body, tails)
             self.indent -= 1
             self.rline("}")
         elif isinstance(node, Rep):
@@ -614,11 +677,7 @@ class FortisParser(Parser):
             for i, o in enumerate(node.options):
                 fn = f"alt{n}_{i}"
                 names.append((self.table(sets[i]), fn))
-                saved_cur, saved_indent = self.cur, self.indent
-                self.cur, self.indent = [], 2
-                self.gen_rust(o, tails)
-                self.rust_methods.append((fn, self.cur + ["        Ok(())"]))
-                self.cur, self.indent = saved_cur, saved_indent
+                self.rust_branch(fn, o, tails)
             documented = bool(conflict and POLICIES.get((self.rule_name, "alternative")))
             branches = ", ".join(f"({t[1:]}, Self::{fn} as AltFn<'a>)" for t, fn in names)
             after = f"Some({self.table(self.next_tokens(tails))[1:]})" if documented and self.rule_name in FOLLOWED else "None"
@@ -664,7 +723,8 @@ def main(argv):
     if "--rust" in argv:
         rust_out = argv[argv.index("--rust") + 1]
         g.k = k
-        open(rust_out, "w", encoding="utf-8", newline="").write(g.emit_rust(start))
+        src = g.emit_rust(start)
+        open(rust_out, "w", encoding="utf-8", newline="").write(src)
         print(f"emitted {shown(rust_out)} (Rust) with k={k}")
     json.dump(report, open(os.path.join(os.path.dirname(out), "lookahead.json"), "w", encoding="utf-8", newline=""), indent=1)
     print(f"emitted {shown(out)} with k={k} ({report['runs'][k - 1]['conflicts']} conflicts, {report['runs'][k - 1]['undocumented']} undocumented)")

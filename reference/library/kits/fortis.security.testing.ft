@@ -1,0 +1,52 @@
+// Kit module `fortis.security.testing` (LR 14; Platform 8.2; X-1417, for review): an OpenID Connect issuer of a test's
+// own, on its loopback network and with keys of its own, so that a test signs the tokens its service checks, and a key
+// rotation runs, without the internet on every backend. Test code only: a call of one of its members outside a `test`
+// or `property` body, or a function of a package's test module, is `E-TYP-120`, and no program's build holds it.
+import fortis.host { Clock, Network }
+import fortis.http.client { Client, Response }
+import fortis.security { Algorithm }
+
+/// The claims a test issuer signs: a subject, an audience, and any text, flag, integer or array claims. Each method
+/// gives these claims with one more, or with that claim's value replaced.
+export class TestClaims {
+  claims: String
+
+  /// Claims naming `subject` (`sub`), for `audience` (`aud`) when one is given.
+  export trusted pure func of(subject: StringView, audience: StringView? = null) TestClaims
+  /// These claims with the text claim `name`.
+  export trusted pure func text(self, name: StringView, value: StringView) TestClaims
+  /// These claims with the flag claim `name`.
+  export trusted pure func flag(self, name: StringView, value: Bool) TestClaims
+  /// These claims with the integer claim `name`.
+  export trusted pure func integer(self, name: StringView, value: Int) TestClaims
+  /// These claims with the array claim `name` of `values` (`roles`, `groups`).
+  export trusted pure func texts(self, name: StringView, values: List[String]) TestClaims
+  /// These claims with `email` and `email_verified`.
+  export trusted pure func email(self, address: StringView, verified: Bool) TestClaims
+  /// These claims with `scope`, the scopes joined by spaces (RFC 8693 4.2).
+  export trusted pure func scopes(self, values: List[String]) TestClaims
+}
+
+/// An OpenID Connect issuer on the test's loopback network (`http://127.0.0.1:PORT`), serving its discovery document and
+/// its key set, and signing with keys of its own.
+export class TestIssuer {
+  export url: String<scalars: 1..255>
+  handle: String
+
+  /// Starts one on a port the system picks; it stops when it is destroyed, at the end of the test at the latest. Its
+  /// tokens' `iat` and `exp` come from `clock`. RS256 signs with the first of the kit's two fixed test keys, EdDSA
+  /// with a key made for this issuer; it signs with no other algorithm. Fails `auth.algorithm` for any other, and
+  /// `network.unreachable` when it cannot listen.
+  export trusted try func start(network: Network, clock: Clock, algorithm: Algorithm = Algorithm.RS256) TestIssuer
+  /// A token for `claims`, signed with the current key: `iss` is this issuer, `iat` now and `exp` now plus `validFor`,
+  /// unless `claims` names them itself.
+  export trusted func token(self, claims: TestClaims, validFor: Duration = 1h) String
+  /// Signs with the next key from now on; the earlier key stays published.
+  export trusted func rotate(self)
+  /// Plays a browser through a sign-in (X-1418): `GET start` through `client`, following no redirect; the issuer's
+  /// approval as `user`, its ID token holding `user`'s claims; and the return to the application with the cookies it
+  /// set. The application's last response.
+  export trusted try func signIn(self, client: Client, start: StringView, user: TestClaims) Response
+  /// The same, with the person declining at the issuer (`error=access_denied`).
+  export trusted try func declineSignIn(self, client: Client, start: StringView) Response
+}

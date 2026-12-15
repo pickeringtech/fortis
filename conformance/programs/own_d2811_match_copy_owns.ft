@@ -1,0 +1,34 @@
+// accept
+// covers: LANG-07-05, LANG-09-06
+// D-2811: `match copy p` matches an independent duplicate of `p` (7.5), so its bindings own their values as a match of
+// a fresh value's do (9.8), and `if let present(x) = copy p` too: each moves its binding out, and `p` is untouched.
+class Amount {
+  export minor: Int
+}
+
+func keep(a: owned Amount) Int => a.minor
+
+func local(x: Amount?) Int {
+  match copy x {
+    present(a) => {
+      return keep(move a)
+    }
+    null => {
+      return 0
+    }
+  }
+}
+
+func written(x: Amount?) Int {
+  if let present(a) = copy x {
+    return keep(move a)
+  }
+  return 0
+}
+
+test "a copy's binding is owned" {
+  let a: Amount? = Amount(minor: 5)
+  expect local(a) == 5
+  expect written(a) == 5
+  expect written(null) == 0
+}

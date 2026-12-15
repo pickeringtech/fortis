@@ -61,7 +61,8 @@ impl<'t, 'a> Builder<'t, 'a> {
                         continue;
                     }
                     if let Some(ce) = self.aspect_param_default(&d, pn) {
-                        let v = self.const_expr(ce)?;
+                        // the default names the declarations of the aspect's module, wherever it is applied (11.8; D-2359)
+                        let v = self.default_value(ce, pt, false)?;
                         bound.push((pn.clone(), pt.clone(), v));
                     }
                 }
@@ -73,7 +74,9 @@ impl<'t, 'a> Builder<'t, 'a> {
                         let mut modes = std::collections::BTreeMap::new();
                         let mut aliases = Vec::new();
                         if target.name.contains("method ") {
-                            for p in &target.params {
+                            // a hook sees its method's `self`, and the other parameters only through `needs`: a name
+                            // it writes that a parameter also has is its aspect module's (11.8; D-2368)
+                            for p in target.params.iter().filter(|p| p.name == "self") {
                                 if bound.iter().any(|(n, _, _)| n == &p.name) { continue; }
                                 needs.push((p.name.clone(), target.locals[p.local as usize].ty.clone(), p.local));
                                 modes.insert(p.name.clone(), if p.mode == Mode::Editable { Mode::Editable } else { Mode::Read });
@@ -116,12 +119,17 @@ impl<'t, 'a> Builder<'t, 'a> {
                             let v = if toks.len() == 1 && toks[0].kind == Kind::Lower && bound.iter().any(|b| b.0 == toks[0].text) {
                                 bound.iter().find(|b| b.0 == toks[0].text).unwrap().2.clone()
                             } else {
-                                self.const_expr(e)?
+                                // written beside the specialisation, so in its module, as a default is (D-2359)
+                                self.in_home(e, |b| b.const_expr(e))?
                             };
                             next.push((lbl, v));
                         }
                         given = next;
-                        d = self.ty.dc.table.get(bname).cloned().ok_or_else(|| BuildError { line, message: format!("base aspect `{bname}` is not declared") })?;
+                        // the aspect that the checker took for the base (`resolve_aspect`), whose `needs` it has bound: the one
+                        // declared beside the specialisation or imported there, never this module's of the same name
+                        // (D-2359, D-2371).
+                        let base = info.base_decl.borrow().clone().or_else(|| self.ty.dc.table.get(bname).cloned());
+                        d = base.ok_or_else(|| BuildError { line, message: format!("base aspect `{bname}` is not declared") })?;
                     }
                 }
             }
@@ -166,11 +174,7 @@ impl<'t, 'a> Builder<'t, 'a> {
             fb.params.push(Param { local: l, name: en.clone(), mode: if kind == "after" { Mode::Read } else { Mode::Owned }, default: None });
         }
         self.fbs.push(fb);
-        let aliases = self.ty.aliases.clone();
-        let home = self.ty.dc.body_context(&a.decl);
-        self.ty.aliases.extend(fortis_types::typer::Typer::body_aliases(&home));
         let body = self.in_home(blk, |builder| builder.block(blk));
-        self.ty.aliases = aliases;
         let fb = self.fbs.pop().unwrap();
         let body = body?;
         // a hook's effects are part of every target's summary (11.8): it carries the target's

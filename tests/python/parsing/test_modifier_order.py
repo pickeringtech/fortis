@@ -39,7 +39,8 @@ class ModifierOrder(unittest.TestCase):
         self.assertTrue(ok, run.RECORDS)
 
     def test_the_order_is_the_formatter_s(self):
-        self.assertEqual(list(parser.MODIFIER_ORDER), ["trusted", "pure", "noalloc", "async", "try", "recovers"])
+        # `coercion` is last, directly before `func` (LR 8.5, X-1413)
+        self.assertEqual(list(parser.MODIFIER_ORDER), ["trusted", "pure", "noalloc", "async", "try", "recovers", "coercion"])
 
 
 table_tests(ModifierOrder, "parser/modifier_order.json", check)

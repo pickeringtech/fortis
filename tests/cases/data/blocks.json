@@ -1,0 +1,5105 @@
+[
+ {
+  "name": "s1_latest_orders",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE owner = ",
+    " ORDER BY id DESC LIMIT ",
+    ""
+   ],
+   "holes": [
+    "AccountId",
+    "Int<0..>"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT * FROM orders WHERE owner = ? ORDER BY id DESC LIMIT ?"
+  }
+ },
+ {
+  "name": "s2_count_scalar",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT COUNT(*) FROM orders WHERE owner = ",
+    ""
+   ],
+   "holes": [
+    "AccountId"
+   ],
+   "expected": "Query[Int<0..>]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"Int\"],\"scalar\":true}*/ SELECT COUNT(*) FROM orders WHERE owner = ?"
+  }
+ },
+ {
+  "name": "s3_totals_grouped",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT product, SUM(quantity) AS total\nFROM orders\nGROUP BY product\nORDER BY product"
+   ],
+   "holes": [],
+   "expected": "Query[ProductTotal]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\",\"Int\"],\"fields\":{\"product\":\"product\",\"total\":\"total\"}}*/ SELECT product, SUM(quantity) AS total\nFROM orders\nGROUP BY product\nORDER BY product"
+  }
+ },
+ {
+  "name": "s4_join_aliases",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT o.id, a.name AS customer, o.quantity\nFROM orders AS o JOIN accounts AS a ON a.id = o.owner\nORDER BY o.id"
+   ],
+   "holes": [],
+   "expected": "Query[OrderLine]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"customer\":\"customer\",\"quantity\":\"quantity\"}}*/ SELECT o.id, a.name AS customer, o.quantity\nFROM orders AS o JOIN accounts AS a ON a.id = o.owner\nORDER BY o.id"
+  }
+ },
+ {
+  "name": "s5_like_concat",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE email LIKE '%@' || ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"Int\",\"String\",\"String\",\"String?\"],\"fields\":{\"id\":\"id\",\"email\":\"email\",\"name\":\"name\",\"closed_on\":\"closedOn\"}}*/ SELECT * FROM accounts WHERE email LIKE '%@' || ?"
+  }
+ },
+ {
+  "name": "s6_compare_refined",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE quantity >= ",
+    " ORDER BY id"
+   ],
+   "holes": [
+    "Int<1..20>"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT * FROM orders WHERE quantity >= ? ORDER BY id"
+  }
+ },
+ {
+  "name": "s7_is_null",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE closed_on IS NULL ORDER BY id"
+   ],
+   "holes": [],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"String\",\"String\",\"String?\"],\"fields\":{\"id\":\"id\",\"email\":\"email\",\"name\":\"name\",\"closed_on\":\"closedOn\"}}*/ SELECT * FROM accounts WHERE closed_on IS NULL ORDER BY id"
+  }
+ },
+ {
+  "name": "s11_limit_offset",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE owner = ",
+    " ORDER BY id LIMIT ",
+    " OFFSET ",
+    ""
+   ],
+   "holes": [
+    "AccountId",
+    "Int<1..100>",
+    "Int<0..100000>"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\",\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT * FROM orders WHERE owner = ? ORDER BY id LIMIT ? OFFSET ?"
+  }
+ },
+ {
+  "name": "s12_distinct_newtype_scalar",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT DISTINCT owner FROM orders WHERE product = ",
+    " ORDER BY owner"
+   ],
+   "holes": [
+    "Product"
+   ],
+   "expected": "Query[AccountId]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"Int\"],\"scalar\":true}*/ SELECT DISTINCT owner FROM orders WHERE product = ? ORDER BY owner"
+  }
+ },
+ {
+  "name": "s13_two_keys",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE stock < ",
+    " ORDER BY stock, name"
+   ],
+   "holes": [
+    "Int<0..>"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"String\",\"Int\",\"String?\"],\"fields\":{\"name\":\"name\",\"stock\":\"stock\",\"sku\":\"sku\"}}*/ SELECT * FROM items WHERE stock < ? ORDER BY stock, name"
+  }
+ },
+ {
+  "name": "table_star_qualified",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT o.* FROM orders AS o JOIN accounts AS a ON a.id = o.owner WHERE a.email = ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT o.* FROM orders AS o JOIN accounts AS a ON a.id = o.owner WHERE a.email = ?"
+  }
+ },
+ {
+  "name": "alias_without_as",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT o.id, a.name customer, o.quantity FROM orders o JOIN accounts a ON a.id = o.owner"
+   ],
+   "holes": [],
+   "expected": "Query[OrderLine]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"customer\":\"customer\",\"quantity\":\"quantity\"}}*/ SELECT o.id, a.name customer, o.quantity FROM orders o JOIN accounts a ON a.id = o.owner"
+  }
+ },
+ {
+  "name": "inner_join_keyword",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT o.id, a.name AS customer, o.quantity FROM orders AS o INNER JOIN accounts AS a ON o.owner = a.id"
+   ],
+   "holes": [],
+   "expected": "Query[OrderLine]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"customer\":\"customer\",\"quantity\":\"quantity\"}}*/ SELECT o.id, a.name AS customer, o.quantity FROM orders AS o INNER JOIN accounts AS a ON o.owner = a.id"
+  }
+ },
+ {
+  "name": "left_join_nullable",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT a.email, o.product FROM accounts AS a LEFT JOIN orders AS o ON o.owner = a.id"
+   ],
+   "holes": [],
+   "expected": "Query[Purchase]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\",\"String?\"],\"fields\":{\"email\":\"email\",\"product\":\"product\"}}*/ SELECT a.email, o.product FROM accounts AS a LEFT JOIN orders AS o ON o.owner = a.id"
+  }
+ },
+ {
+  "name": "left_join_into_optional",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT a.email, i.name AS closed_on FROM accounts AS a LEFT OUTER JOIN items AS i ON i.name = a.name"
+   ],
+   "holes": [],
+   "expected": "Query[Opening]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\",\"String?\"],\"fields\":{\"email\":\"email\",\"closed_on\":\"closedOn\"}}*/ SELECT a.email, i.name AS closed_on FROM accounts AS a LEFT OUTER JOIN items AS i ON i.name = a.name"
+  }
+ },
+ {
+  "name": "left_join_into_required",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT a.email, i.name AS closed_on FROM accounts AS a LEFT JOIN items AS i ON i.name = a.name"
+   ],
+   "holes": [],
+   "expected": "Query[Closing]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 26,
+   "message": "column `closed_on` may be NULL; field `closedOn` of Closing is not optional",
+   "fields": {
+    "field": "closedOn",
+    "column": "closed_on",
+    "expected": "String",
+    "found": "String<scalars: 1..40>?"
+   }
+  }
+ },
+ {
+  "name": "keywords_any_case",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "select * from Orders where OWNER = ",
+    " order by ID desc"
+   ],
+   "holes": [
+    "AccountId"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ select * from Orders where OWNER = ? order by ID desc"
+  }
+ },
+ {
+  "name": "quoted_names",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT \"email\", \"closed_on\" FROM \"accounts\" WHERE \"name\" = ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Opening]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"String\",\"String?\"],\"fields\":{\"email\":\"email\",\"closed_on\":\"closedOn\"}}*/ SELECT \"email\", \"closed_on\" FROM \"accounts\" WHERE \"name\" = ?"
+  }
+ },
+ {
+  "name": "comments_kept",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "-- the open accounts\nSELECT * FROM accounts /* not closed */ WHERE closed_on IS NULL"
+   ],
+   "holes": [],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"String\",\"String\",\"String?\"],\"fields\":{\"id\":\"id\",\"email\":\"email\",\"name\":\"name\",\"closed_on\":\"closedOn\"}}*/ -- the open accounts\nSELECT * FROM accounts /* not closed */ WHERE closed_on IS NULL"
+  }
+ },
+ {
+  "name": "enum_literal_variant",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE product = 'Tea' AND quantity > 2"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT * FROM orders WHERE product = 'Tea' AND quantity > 2"
+  }
+ },
+ {
+  "name": "enum_in_list",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE product IN ('Tea', 'Cocoa') ORDER BY id"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT * FROM orders WHERE product IN ('Tea', 'Cocoa') ORDER BY id"
+  }
+ },
+ {
+  "name": "in_holes",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE owner IN (",
+    ", ",
+    ", ",
+    ")"
+   ],
+   "holes": [
+    "AccountId",
+    "AccountId",
+    "AccountId"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\",\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT * FROM orders WHERE owner IN (?, ?, ?)"
+  }
+ },
+ {
+  "name": "not_in_literals",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE stock NOT IN (0, 1)"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\",\"Int\",\"String?\"],\"fields\":{\"name\":\"name\",\"stock\":\"stock\",\"sku\":\"sku\"}}*/ SELECT * FROM items WHERE stock NOT IN (0, 1)"
+  }
+ },
+ {
+  "name": "between_holes",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE quantity BETWEEN ",
+    " AND ",
+    ""
+   ],
+   "holes": [
+    "Int<1..20>",
+    "Int"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT * FROM orders WHERE quantity BETWEEN ? AND ?"
+  }
+ },
+ {
+  "name": "not_between",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE stock NOT BETWEEN 10 AND 20"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\",\"Int\",\"String?\"],\"fields\":{\"name\":\"name\",\"stock\":\"stock\",\"sku\":\"sku\"}}*/ SELECT * FROM items WHERE stock NOT BETWEEN 10 AND 20"
+  }
+ },
+ {
+  "name": "not_like",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE name NOT LIKE ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"Int\",\"String\",\"String\",\"String?\"],\"fields\":{\"id\":\"id\",\"email\":\"email\",\"name\":\"name\",\"closed_on\":\"closedOn\"}}*/ SELECT * FROM accounts WHERE name NOT LIKE ?"
+  }
+ },
+ {
+  "name": "is_not_hole_optional",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE closed_on IS NOT ",
+    ""
+   ],
+   "holes": [
+    "String?"
+   ],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String?\"],\"columns\":[\"Int\",\"String\",\"String\",\"String?\"],\"fields\":{\"id\":\"id\",\"email\":\"email\",\"name\":\"name\",\"closed_on\":\"closedOn\"}}*/ SELECT * FROM accounts WHERE closed_on IS NOT ?"
+  }
+ },
+ {
+  "name": "is_hole_required",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE closed_on IS ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"Int\",\"String\",\"String\",\"String?\"],\"fields\":{\"id\":\"id\",\"email\":\"email\",\"name\":\"name\",\"closed_on\":\"closedOn\"}}*/ SELECT * FROM accounts WHERE closed_on IS ?"
+  }
+ },
+ {
+  "name": "bool_column_literal",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM readings WHERE valid = TRUE AND NOT (value < 0.5)"
+   ],
+   "holes": [],
+   "expected": "Query[Reading]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"String\",\"Float\",\"Bool\",\"Int\",\"String?\"],\"fields\":{\"id\":\"id\",\"sensor\":\"sensor\",\"value\":\"value\",\"valid\":\"valid\",\"level\":\"level\",\"note\":\"note\"}}*/ SELECT * FROM readings WHERE valid = TRUE AND NOT (value < 0.5)"
+  }
+ },
+ {
+  "name": "bool_column_bare",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM readings WHERE valid OR note IS NOT NULL"
+   ],
+   "holes": [],
+   "expected": "Query[Reading]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"String\",\"Float\",\"Bool\",\"Int\",\"String?\"],\"fields\":{\"id\":\"id\",\"sensor\":\"sensor\",\"value\":\"value\",\"valid\":\"valid\",\"level\":\"level\",\"note\":\"note\"}}*/ SELECT * FROM readings WHERE valid OR note IS NOT NULL"
+  }
+ },
+ {
+  "name": "float_hole_int_column",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE quantity < ",
+    ""
+   ],
+   "holes": [
+    "Float"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Float\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT * FROM orders WHERE quantity < ?"
+  }
+ },
+ {
+  "name": "sized_integer_compare",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM readings WHERE level >= ",
+    ""
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "Query[Reading]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\",\"Float\",\"Bool\",\"Int\",\"String?\"],\"fields\":{\"id\":\"id\",\"sensor\":\"sensor\",\"value\":\"value\",\"valid\":\"valid\",\"level\":\"level\",\"note\":\"note\"}}*/ SELECT * FROM readings WHERE level >= ?"
+  }
+ },
+ {
+  "name": "string_view_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE email = ",
+    ""
+   ],
+   "holes": [
+    "StringView"
+   ],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"Int\",\"String\",\"String\",\"String?\"],\"fields\":{\"id\":\"id\",\"email\":\"email\",\"name\":\"name\",\"closed_on\":\"closedOn\"}}*/ SELECT * FROM accounts WHERE email = ?"
+  }
+ },
+ {
+  "name": "newtype_string_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE sku = ",
+    ""
+   ],
+   "holes": [
+    "Sku"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"String\",\"Int\",\"String?\"],\"fields\":{\"name\":\"name\",\"stock\":\"stock\",\"sku\":\"sku\"}}*/ SELECT * FROM items WHERE sku = ?"
+  }
+ },
+ {
+  "name": "group_having",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT product, COUNT(*) AS total FROM orders GROUP BY product HAVING COUNT(*) > ",
+    " ORDER BY total DESC"
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "Query[ProductTotal]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"String\",\"Int\"],\"fields\":{\"product\":\"product\",\"total\":\"total\"}}*/ SELECT product, COUNT(*) AS total FROM orders GROUP BY product HAVING COUNT(*) > ? ORDER BY total DESC"
+  }
+ },
+ {
+  "name": "group_two_keys",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT owner, product, MAX(quantity) AS most FROM orders GROUP BY owner, product"
+   ],
+   "holes": [],
+   "expected": "Query[Most]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"String\",\"Int\"],\"fields\":{\"owner\":\"owner\",\"product\":\"product\",\"most\":\"most\"}}*/ SELECT owner, product, MAX(quantity) AS most FROM orders GROUP BY owner, product"
+  }
+ },
+ {
+  "name": "count_distinct",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT COUNT(DISTINCT owner) FROM orders"
+   ],
+   "holes": [],
+   "expected": "Query[Int<0..>]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\"],\"scalar\":true}*/ SELECT COUNT(DISTINCT owner) FROM orders"
+  }
+ },
+ {
+  "name": "summary_row",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT COUNT(*) AS count, AVG(value) AS average FROM readings"
+   ],
+   "holes": [],
+   "expected": "Query[Summary]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"Float?\"],\"fields\":{\"count\":\"count\",\"average\":\"average\"}}*/ SELECT COUNT(*) AS count, AVG(value) AS average FROM readings"
+  }
+ },
+ {
+  "name": "avg_grouped_not_null",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT COUNT(*) AS count, AVG(value) AS average FROM readings GROUP BY sensor"
+   ],
+   "holes": [],
+   "expected": "Query[Summary]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"Float\"],\"fields\":{\"count\":\"count\",\"average\":\"average\"}}*/ SELECT COUNT(*) AS count, AVG(value) AS average FROM readings GROUP BY sensor"
+  }
+ },
+ {
+  "name": "total_never_null",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT TOTAL(value) FROM readings"
+   ],
+   "holes": [],
+   "expected": "Query[Float]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Float\"],\"scalar\":true}*/ SELECT TOTAL(value) FROM readings"
+  }
+ },
+ {
+  "name": "sum_without_group_nullable",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT SUM(quantity) FROM orders"
+   ],
+   "holes": [],
+   "expected": "Query[Int?]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int?\"],\"scalar\":true}*/ SELECT SUM(quantity) FROM orders"
+  }
+ },
+ {
+  "name": "min_keeps_newtype",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT MIN(owner) FROM orders"
+   ],
+   "holes": [],
+   "expected": "Query[AccountId?]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int?\"],\"scalar\":true}*/ SELECT MIN(owner) FROM orders"
+  }
+ },
+ {
+  "name": "max_keeps_enum_grouped",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT MAX(product) AS product, owner FROM orders GROUP BY owner"
+   ],
+   "holes": [],
+   "expected": "Query[Latest]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\",\"Int\"],\"fields\":{\"product\":\"product\",\"owner\":\"owner\"}}*/ SELECT MAX(product) AS product, owner FROM orders GROUP BY owner"
+  }
+ },
+ {
+  "name": "order_by_alias",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT product, SUM(quantity) AS total FROM orders GROUP BY product ORDER BY total DESC, product"
+   ],
+   "holes": [],
+   "expected": "Query[ProductTotal]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\",\"Int\"],\"fields\":{\"product\":\"product\",\"total\":\"total\"}}*/ SELECT product, SUM(quantity) AS total FROM orders GROUP BY product ORDER BY total DESC, product"
+  }
+ },
+ {
+  "name": "order_nulls_last",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts ORDER BY closed_on DESC NULLS LAST, id"
+   ],
+   "holes": [],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"String\",\"String\",\"String?\"],\"fields\":{\"id\":\"id\",\"email\":\"email\",\"name\":\"name\",\"closed_on\":\"closedOn\"}}*/ SELECT * FROM accounts ORDER BY closed_on DESC NULLS LAST, id"
+  }
+ },
+ {
+  "name": "limit_literals",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders ORDER BY id LIMIT 10 OFFSET 20"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT * FROM orders ORDER BY id LIMIT 10 OFFSET 20"
+  }
+ },
+ {
+  "name": "case_searched",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT name, CASE WHEN stock = 0 THEN 'out' WHEN stock < ",
+    " THEN 'low' ELSE 'ok' END AS level FROM items"
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "Query[Level]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"String\",\"String\"],\"fields\":{\"name\":\"name\",\"level\":\"level\"}}*/ SELECT name, CASE WHEN stock = 0 THEN 'out' WHEN stock < ? THEN 'low' ELSE 'ok' END AS level FROM items"
+  }
+ },
+ {
+  "name": "case_simple_enum",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT id, CASE product WHEN 'Tea' THEN 1 WHEN 'Coffee' THEN 2 ELSE 3 END AS quantity, 'x' AS customer FROM orders"
+   ],
+   "holes": [],
+   "expected": "Query[OrderLine]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"Int\",\"String\"],\"fields\":{\"id\":\"id\",\"quantity\":\"quantity\",\"customer\":\"customer\"}}*/ SELECT id, CASE product WHEN 'Tea' THEN 1 WHEN 'Coffee' THEN 2 ELSE 3 END AS quantity, 'x' AS customer FROM orders"
+  }
+ },
+ {
+  "name": "case_no_else_nullable",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT CASE WHEN stock > 0 THEN stock END FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Int<0..>?]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int?\"],\"scalar\":true}*/ SELECT CASE WHEN stock > 0 THEN stock END FROM items"
+  }
+ },
+ {
+  "name": "case_into_refined",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT CASE WHEN quantity > 10 THEN 20 ELSE quantity END FROM orders"
+   ],
+   "holes": [],
+   "expected": "Query[Int<1..20>]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\"],\"scalar\":true}*/ SELECT CASE WHEN quantity > 10 THEN 20 ELSE quantity END FROM orders"
+  }
+ },
+ {
+  "name": "cast_integer",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT CAST(value AS INTEGER) FROM readings"
+   ],
+   "holes": [],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\"],\"scalar\":true}*/ SELECT CAST(value AS INTEGER) FROM readings"
+  }
+ },
+ {
+  "name": "cast_real_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM readings WHERE value > CAST(",
+    " AS REAL)"
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "Query[Reading]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\",\"Float\",\"Bool\",\"Int\",\"String?\"],\"fields\":{\"id\":\"id\",\"sensor\":\"sensor\",\"value\":\"value\",\"valid\":\"valid\",\"level\":\"level\",\"note\":\"note\"}}*/ SELECT * FROM readings WHERE value > CAST(? AS REAL)"
+  }
+ },
+ {
+  "name": "cast_text_enum",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT CAST(product AS TEXT) FROM orders"
+   ],
+   "holes": [],
+   "expected": "Query[String]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\"],\"scalar\":true}*/ SELECT CAST(product AS TEXT) FROM orders"
+  }
+ },
+ {
+  "name": "coalesce_not_null",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT COALESCE(closed_on, ",
+    ") FROM accounts"
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[String]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"String\"],\"scalar\":true}*/ SELECT COALESCE(closed_on, ?) FROM accounts"
+  }
+ },
+ {
+  "name": "coalesce_all_nullable",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT COALESCE(closed_on, note) FROM accounts JOIN readings ON readings.sensor = accounts.name"
+   ],
+   "holes": [],
+   "expected": "Query[String?]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String?\"],\"scalar\":true}*/ SELECT COALESCE(closed_on, note) FROM accounts JOIN readings ON readings.sensor = accounts.name"
+  }
+ },
+ {
+  "name": "min_two_arguments",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT MIN(stock, ",
+    ") FROM items"
+   ],
+   "holes": [
+    "Int<0..100>"
+   ],
+   "expected": "Query[Int<0..>]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"Int\"],\"scalar\":true}*/ SELECT MIN(stock, ?) FROM items"
+  }
+ },
+ {
+  "name": "text_functions",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT LOWER(email) AS email, UPPER(TRIM(name)) AS closed_on FROM accounts"
+   ],
+   "holes": [],
+   "expected": "Query[Opening]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\",\"String\"],\"fields\":{\"email\":\"email\",\"closed_on\":\"closedOn\"}}*/ SELECT LOWER(email) AS email, UPPER(TRIM(name)) AS closed_on FROM accounts"
+  }
+ },
+ {
+  "name": "length_function",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT LENGTH(name) FROM accounts"
+   ],
+   "holes": [],
+   "expected": "Query[Int<0..>]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\"],\"scalar\":true}*/ SELECT LENGTH(name) FROM accounts"
+  }
+ },
+ {
+  "name": "abs_function",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT ABS(value) FROM readings"
+   ],
+   "holes": [],
+   "expected": "Query[Float]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Float\"],\"scalar\":true}*/ SELECT ABS(value) FROM readings"
+  }
+ },
+ {
+  "name": "arithmetic_plain_int",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT stock * 2 + 1 FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\"],\"scalar\":true}*/ SELECT stock * 2 + 1 FROM items"
+  }
+ },
+ {
+  "name": "arithmetic_float",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT value * 1.5 FROM readings"
+   ],
+   "holes": [],
+   "expected": "Query[Float]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Float\"],\"scalar\":true}*/ SELECT value * 1.5 FROM readings"
+  }
+ },
+ {
+  "name": "division_nullable",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT stock / ",
+    " FROM items"
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "Query[Int?]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"Int?\"],\"scalar\":true}*/ SELECT stock / ? FROM items"
+  }
+ },
+ {
+  "name": "division_by_nonzero_literal",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT stock / 2 FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\"],\"scalar\":true}*/ SELECT stock / 2 FROM items"
+  }
+ },
+ {
+  "name": "division_by_refined_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT stock % ",
+    " FROM items"
+   ],
+   "holes": [
+    "Int<1..>"
+   ],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"Int\"],\"scalar\":true}*/ SELECT stock % ? FROM items"
+  }
+ },
+ {
+  "name": "concat_texts",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT name || ' <' || email || '>' FROM accounts"
+   ],
+   "holes": [],
+   "expected": "Query[String]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\"],\"scalar\":true}*/ SELECT name || ' <' || email || '>' FROM accounts"
+  }
+ },
+ {
+  "name": "concat_enum_text",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT product || ",
+    " FROM orders"
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[String]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"String\"],\"scalar\":true}*/ SELECT product || ? FROM orders"
+  }
+ },
+ {
+  "name": "negative_literal_compare",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM readings WHERE value > -1.5 AND level <> -3"
+   ],
+   "holes": [],
+   "expected": "Query[Reading]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"String\",\"Float\",\"Bool\",\"Int\",\"String?\"],\"fields\":{\"id\":\"id\",\"sensor\":\"sensor\",\"value\":\"value\",\"valid\":\"valid\",\"level\":\"level\",\"note\":\"note\"}}*/ SELECT * FROM readings WHERE value > -1.5 AND level <> -3"
+  }
+ },
+ {
+  "name": "scalar_enum_row",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT product FROM orders WHERE id = ",
+    ""
+   ],
+   "holes": [
+    "OrderId"
+   ],
+   "expected": "Query[Product]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"String\"],\"scalar\":true}*/ SELECT product FROM orders WHERE id = ?"
+  }
+ },
+ {
+  "name": "scalar_optional_row",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT closed_on FROM accounts"
+   ],
+   "holes": [],
+   "expected": "Query[String?]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String?\"],\"scalar\":true}*/ SELECT closed_on FROM accounts"
+  }
+ },
+ {
+  "name": "class_row_initialiser",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT name, stock FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Stock]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\",\"Int\"],\"fields\":{\"name\":\"name\",\"stock\":\"stock\"}}*/ SELECT name, stock FROM items"
+  }
+ },
+ {
+  "name": "label_by_field_name",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT email, closed_on AS closedOn FROM accounts"
+   ],
+   "holes": [],
+   "expected": "Query[Opening]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\",\"String?\"],\"fields\":{\"email\":\"email\",\"closedOn\":\"closedOn\"}}*/ SELECT email, closed_on AS closedOn FROM accounts"
+  }
+ },
+ {
+  "name": "label_case_insensitive",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT EMAIL, Closed_On FROM accounts"
+   ],
+   "holes": [],
+   "expected": "Query[Opening]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\",\"String?\"],\"fields\":{\"email\":\"email\",\"closed_on\":\"closedOn\"}}*/ SELECT EMAIL, Closed_On FROM accounts"
+  }
+ },
+ {
+  "name": "model_row_partial_default",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT id, sensor, value, level, note FROM readings"
+   ],
+   "holes": [],
+   "expected": "Query[Reading]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"String\",\"Float\",\"Int\",\"String?\"],\"fields\":{\"id\":\"id\",\"sensor\":\"sensor\",\"value\":\"value\",\"level\":\"level\",\"note\":\"note\"}}*/ SELECT id, sensor, value, level, note FROM readings"
+  }
+ },
+ {
+  "name": "parenthesised",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE (quantity > ",
+    " OR quantity < ",
+    ") AND (owner = ",
+    ")"
+   ],
+   "holes": [
+    "Int",
+    "Int",
+    "AccountId"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\",\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT * FROM orders WHERE (quantity > ? OR quantity < ?) AND (owner = ?)"
+  }
+ },
+ {
+  "name": "multiline_margin",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT *\n  FROM orders\n  WHERE owner = ",
+    "\n  ORDER BY id"
+   ],
+   "holes": [
+    "AccountId"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT *\n  FROM orders\n  WHERE owner = ?\n  ORDER BY id"
+  }
+ },
+ {
+  "name": "double_equals_and_ne",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE quantity == 3 OR quantity != ",
+    ""
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT * FROM orders WHERE quantity == 3 OR quantity != ?"
+  }
+ },
+ {
+  "name": "unary_plus_minus",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT -stock FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\"],\"scalar\":true}*/ SELECT -stock FROM items"
+  }
+ },
+ {
+  "name": "hole_in_case_result",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT CASE WHEN closed_on IS NULL THEN ",
+    " ELSE closed_on END FROM accounts"
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[String?]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"String?\"],\"scalar\":true}*/ SELECT CASE WHEN closed_on IS NULL THEN ? ELSE closed_on END FROM accounts"
+  }
+ },
+ {
+  "name": "hole_in_coalesce_not_null",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT COALESCE(closed_on, ",
+    ") AS closed_on, email FROM accounts"
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Closing]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"String\",\"String\"],\"fields\":{\"closed_on\":\"closedOn\",\"email\":\"email\"}}*/ SELECT COALESCE(closed_on, ?) AS closed_on, email FROM accounts"
+  }
+ },
+ {
+  "name": "big_integer_reads_as_real",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM readings WHERE value > 99999999999999999999"
+   ],
+   "holes": [],
+   "expected": "Query[Reading]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\",\"String\",\"Float\",\"Bool\",\"Int\",\"String?\"],\"fields\":{\"id\":\"id\",\"sensor\":\"sensor\",\"value\":\"value\",\"valid\":\"valid\",\"level\":\"level\",\"note\":\"note\"}}*/ SELECT * FROM readings WHERE value > 99999999999999999999"
+  }
+ },
+ {
+  "name": "hex_integer_literal",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE stock = 0x10"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"String\",\"Int\",\"String?\"],\"fields\":{\"name\":\"name\",\"stock\":\"stock\",\"sku\":\"sku\"}}*/ SELECT * FROM items WHERE stock = 0x10"
+  }
+ },
+ {
+  "name": "exponent_literal_message",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE name = 1e3"
+   ],
+   "holes": [],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 36,
+   "message": "`1e3` compared with column `name` of type String<scalars: 1..80>",
+   "fields": {
+    "expected": "String<scalars: 1..80>",
+    "found": "Float"
+   }
+  }
+ },
+ {
+  "name": "unicode_text_kept",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE name = 'Zoë 😀' AND email = ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"Int\",\"String\",\"String\",\"String?\"],\"fields\":{\"id\":\"id\",\"email\":\"email\",\"name\":\"name\",\"closed_on\":\"closedOn\"}}*/ SELECT * FROM accounts WHERE name = 'Zoë 😀' AND email = ?"
+  }
+ },
+ {
+  "name": "offset_after_astral",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE name = '😀' AND emial = 'x'"
+   ],
+   "holes": [],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "code": "E-NAM-001",
+   "offset": 44,
+   "message": "no column `emial` in `accounts`; did you mean `email`?",
+   "fields": {
+    "name": "emial",
+    "candidates": [
+     "email"
+    ]
+   }
+  }
+ },
+ {
+  "name": "hole_offset_after_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE owner = ",
+    " AND quantity = ",
+    ""
+   ],
+   "holes": [
+    "AccountId",
+    "String"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 52,
+   "message": "hole of type String compared with column `quantity` of type Int<1..20>",
+   "fields": {
+    "expected": "Int<1..20>",
+    "found": "String"
+   }
+  }
+ },
+ {
+  "name": "coalesce_literal_outside_newtype",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT COALESCE(MIN(owner), 0) FROM orders"
+   ],
+   "holes": [],
+   "expected": "Query[AccountId]"
+  },
+  "expect": {
+   "code": "E-REF-001",
+   "offset": 28,
+   "message": "`0` is not within AccountId",
+   "fields": {
+    "required_range": "AccountId",
+    "proved_interval": "[0, 0]",
+    "widening_point": ""
+   },
+   "status": "violated"
+  }
+ },
+ {
+  "name": "coalesce_literal_within_newtype",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT COALESCE(MIN(owner), 1) FROM orders"
+   ],
+   "holes": [],
+   "expected": "Query[AccountId]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Int\"],\"scalar\":true}*/ SELECT COALESCE(MIN(owner), 1) FROM orders"
+  }
+ },
+ {
+  "name": "case_real_literal_beside_integer",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT CASE WHEN stock > 0 THEN stock ELSE 0.5 END FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 43,
+   "message": "the results of `CASE` have different types: Int<0..> and Float",
+   "fields": {
+    "expected": "Int<0..>",
+    "found": "Float"
+   }
+  }
+ },
+ {
+  "name": "coalesce_float_with_integer_literal",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT COALESCE(MAX(value), 0) FROM readings"
+   ],
+   "holes": [],
+   "expected": "Query[Float]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[\"Float\"],\"scalar\":true}*/ SELECT COALESCE(MAX(value), 0) FROM readings"
+  }
+ },
+ {
+  "name": "coalesce_view_beside_string",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT COALESCE(closed_on, ",
+    ") FROM accounts"
+   ],
+   "holes": [
+    "StringView"
+   ],
+   "expected": "Query[String]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"String\"],\"scalar\":true}*/ SELECT COALESCE(closed_on, ?) FROM accounts"
+  }
+ },
+ {
+  "name": "case_view_beside_string",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT CASE WHEN closed_on IS NULL THEN ",
+    " ELSE name END FROM accounts"
+   ],
+   "holes": [
+    "StringView"
+   ],
+   "expected": "Query[String]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"String\"],\"scalar\":true}*/ SELECT CASE WHEN closed_on IS NULL THEN ? ELSE name END FROM accounts"
+  }
+ },
+ {
+  "name": "s8_update_computed",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE items SET stock = stock - ",
+    " WHERE name = ",
+    " AND stock >= ",
+    ""
+   ],
+   "holes": [
+    "Int<1..20>",
+    "String<scalars: 1..40>",
+    "Int<1..20>"
+   ]
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\",\"String\",\"Int\"],\"columns\":[]}*/ UPDATE items SET stock = stock - ? WHERE name = ? AND stock >= ?"
+  }
+ },
+ {
+  "name": "s9_delete",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "DELETE FROM orders WHERE owner = ",
+    " AND product = ",
+    ""
+   ],
+   "holes": [
+    "AccountId",
+    "Product"
+   ]
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\",\"String\"],\"columns\":[]}*/ DELETE FROM orders WHERE owner = ? AND product = ?"
+  }
+ },
+ {
+  "name": "s10_insert_returning_key",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO orders (owner, product, quantity) VALUES (",
+    ", ",
+    ", ",
+    ") RETURNING id"
+   ],
+   "holes": [
+    "AccountId",
+    "Product",
+    "Int<1..20>"
+   ],
+   "expected": "ChangeReturning[OrderId]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\",\"String\",\"Int\"],\"columns\":[\"Int\"],\"scalar\":true}*/ INSERT INTO orders (owner, product, quantity) VALUES (?, ?, ?) RETURNING id"
+  }
+ },
+ {
+  "name": "insert_change_annotated",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stock) VALUES (",
+    ", 0)"
+   ],
+   "holes": [
+    "String<scalars: 1..40>"
+   ],
+   "expected": "Change"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[]}*/ INSERT INTO items (name, stock) VALUES (?, 0)"
+  }
+ },
+ {
+  "name": "insert_rows",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stock, sku) VALUES ('tea', 5, NULL), ('cocoa', ",
+    ", ",
+    ")"
+   ],
+   "holes": [
+    "Int<0..10>",
+    "Sku?"
+   ]
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\",\"String?\"],\"columns\":[]}*/ INSERT INTO items (name, stock, sku) VALUES ('tea', 5, NULL), ('cocoa', ?, ?)"
+  }
+ },
+ {
+  "name": "insert_default_left_out",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO readings (sensor, value, level) VALUES (",
+    ", ",
+    ", ",
+    ")"
+   ],
+   "holes": [
+    "String",
+    "Float",
+    "Int32"
+   ]
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\",\"Float\",\"Int\"],\"columns\":[]}*/ INSERT INTO readings (sensor, value, level) VALUES (?, ?, ?)"
+  }
+ },
+ {
+  "name": "insert_int_literal_float",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO readings (sensor, value, level, valid) VALUES ('a', 1, 2, FALSE)"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[]}*/ INSERT INTO readings (sensor, value, level, valid) VALUES ('a', 1, 2, FALSE)"
+  }
+ },
+ {
+  "name": "insert_enum_literal",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO orders (owner, product, quantity) VALUES (",
+    ", 'Cocoa', 3)"
+   ],
+   "holes": [
+    "AccountId"
+   ]
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[]}*/ INSERT INTO orders (owner, product, quantity) VALUES (?, 'Cocoa', 3)"
+  }
+ },
+ {
+  "name": "insert_returning_star",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO accounts (email, name) VALUES (",
+    ", ",
+    ") RETURNING *"
+   ],
+   "holes": [
+    "String<scalars: 3..254>",
+    "String<scalars: 1..80>"
+   ],
+   "expected": "ChangeReturning[Account]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\",\"String\"],\"columns\":[\"Int\",\"String\",\"String\",\"String?\"],\"fields\":{\"id\":\"id\",\"email\":\"email\",\"name\":\"name\",\"closed_on\":\"closedOn\"}}*/ INSERT INTO accounts (email, name) VALUES (?, ?) RETURNING *"
+  }
+ },
+ {
+  "name": "insert_explicit_key",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO accounts (id, email, name) VALUES (",
+    ", 'a@b.c', 'Ann')"
+   ],
+   "holes": [
+    "AccountId"
+   ]
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[]}*/ INSERT INTO accounts (id, email, name) VALUES (?, 'a@b.c', 'Ann')"
+  }
+ },
+ {
+  "name": "update_set_null",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE accounts SET closed_on = NULL WHERE id = ",
+    ""
+   ],
+   "holes": [
+    "AccountId"
+   ]
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[]}*/ UPDATE accounts SET closed_on = NULL WHERE id = ?"
+  }
+ },
+ {
+  "name": "update_set_optional_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE accounts SET closed_on = ",
+    ", name = ",
+    " WHERE id = ",
+    ""
+   ],
+   "holes": [
+    "String?",
+    "String<scalars: 1..80>",
+    "AccountId"
+   ]
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String?\",\"String\",\"Int\"],\"columns\":[]}*/ UPDATE accounts SET closed_on = ?, name = ? WHERE id = ?"
+  }
+ },
+ {
+  "name": "update_returning_class",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE items SET stock = stock + ",
+    " WHERE name = ",
+    " RETURNING name, stock"
+   ],
+   "holes": [
+    "Int<1..1000>",
+    "String"
+   ],
+   "expected": "ChangeReturning[Stock]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\",\"String\"],\"columns\":[\"String\",\"Int\"],\"fields\":{\"name\":\"name\",\"stock\":\"stock\"}}*/ UPDATE items SET stock = stock + ? WHERE name = ? RETURNING name, stock"
+  }
+ },
+ {
+  "name": "update_without_where",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE items SET stock = 0"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[]}*/ UPDATE items SET stock = 0"
+  }
+ },
+ {
+  "name": "delete_returning_scalar",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "DELETE FROM orders WHERE quantity < ",
+    " RETURNING id"
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "ChangeReturning[OrderId]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"Int\"],\"scalar\":true}*/ DELETE FROM orders WHERE quantity < ? RETURNING id"
+  }
+ },
+ {
+  "name": "delete_all",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "DELETE FROM orders"
+   ],
+   "holes": [],
+   "expected": "Change"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[]}*/ DELETE FROM orders"
+  }
+ },
+ {
+  "name": "update_computed_from_text",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE accounts SET name = UPPER(name) WHERE id = ",
+    ""
+   ],
+   "holes": [
+    "AccountId"
+   ]
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[]}*/ UPDATE accounts SET name = UPPER(name) WHERE id = ?"
+  }
+ },
+ {
+  "name": "real_literal_into_integer",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE items SET stock = 1.5"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 25,
+   "message": "`1.5` does not fit column `stock` of type Int<0..>",
+   "fields": {
+    "column": "stock",
+    "expected": "Int<0..>",
+    "found": "Float"
+   }
+  }
+ },
+ {
+  "name": "negative_literal_into_refined",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE items SET stock = -2"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-REF-001",
+   "offset": 25,
+   "message": "`-2` is not within column `stock`'s Int<0..>",
+   "fields": {
+    "required_range": "Int<0..>",
+    "proved_interval": "[-2, -2]",
+    "widening_point": ""
+   },
+   "status": "violated"
+  }
+ },
+ {
+  "name": "s17_raw_upsert",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stock) VALUES (",
+    ", ",
+    ")\nON CONFLICT (name) DO UPDATE SET stock = stock + excluded.stock"
+   ],
+   "holes": [
+    "String<scalars: 1..40>",
+    "Int<1..1000>"
+   ],
+   "expected": "RawChange"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\",\"Int\"],\"columns\":[],\"raw\":true}*/ INSERT INTO items (name, stock) VALUES (?, ?)\nON CONFLICT (name) DO UPDATE SET stock = stock + excluded.stock"
+  }
+ },
+ {
+  "name": "raw_query_model",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "WITH low AS (SELECT * FROM items WHERE stock < ",
+    ") SELECT * FROM low"
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "RawQuery[Item]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[],\"fields\":{\"name\":\"name\",\"stock\":\"stock\",\"sku\":\"sku\"},\"hints\":{\"name\":\"String\",\"stock\":\"Int\",\"sku\":\"String?\"},\"raw\":true}*/ WITH low AS (SELECT * FROM items WHERE stock < ?) SELECT * FROM low"
+  }
+ },
+ {
+  "name": "raw_query_scalar",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT json_extract(note, '$.a') FROM readings WHERE id = ",
+    ""
+   ],
+   "holes": [
+    "ReadingId"
+   ],
+   "expected": "RawQuery[String?]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"Int\"],\"columns\":[\"String?\"],\"scalar\":true,\"raw\":true}*/ SELECT json_extract(note, '$.a') FROM readings WHERE id = ?"
+  }
+ },
+ {
+  "name": "raw_query_class",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT name, stock FROM items UNION SELECT login, 0 FROM users"
+   ],
+   "holes": [],
+   "expected": "RawQuery[Stock]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[],\"columns\":[],\"fields\":{\"name\":\"name\",\"stock\":\"stock\",\"note\":\"note\"},\"hints\":{\"name\":\"String\",\"stock\":\"Int\",\"note\":\"String\"},\"raw\":true}*/ SELECT name, stock FROM items UNION SELECT login, 0 FROM users"
+  }
+ },
+ {
+  "name": "raw_password_column",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT password FROM users WHERE login = ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "RawQuery[String]"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"sqlite\",\"params\":[\"String\"],\"columns\":[\"String\"],\"scalar\":true,\"raw\":true}*/ SELECT password FROM users WHERE login = ?"
+  }
+ },
+ {
+  "name": "raw_row_with_password",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM users WHERE login = ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "RawQuery[User]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": null,
+   "message": "field `password` of User holds a PasswordHash: read and write it through its model",
+   "fields": {
+    "field": "password",
+    "expected": "User"
+   }
+  }
+ },
+ {
+  "name": "raw_refuses_pragma",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "PRAGMA foreign_keys = OFF"
+   ],
+   "holes": [],
+   "expected": "RawChange"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 0,
+   "message": "`PRAGMA` cannot run in a block: the data kit manages connections, transactions and the database's settings",
+   "fields": {
+    "construct": "PRAGMA"
+   }
+  }
+ },
+ {
+  "name": "raw_refuses_attach",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "ATTACH DATABASE 'other.db' AS other"
+   ],
+   "holes": [],
+   "expected": "RawChange"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 0,
+   "message": "`ATTACH` cannot run in a block: the data kit manages connections, transactions and the database's settings",
+   "fields": {
+    "construct": "ATTACH"
+   }
+  }
+ },
+ {
+  "name": "raw_refuses_transaction",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "BEGIN IMMEDIATE"
+   ],
+   "holes": [],
+   "expected": "RawChange"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 0,
+   "message": "`BEGIN` cannot run in a block: the data kit manages connections, transactions and the database's settings",
+   "fields": {
+    "construct": "BEGIN"
+   }
+  }
+ },
+ {
+  "name": "raw_refuses_vacuum",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "vacuum"
+   ],
+   "holes": [],
+   "expected": "RawChange"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 0,
+   "message": "`VACUUM` cannot run in a block: the data kit manages connections, transactions and the database's settings",
+   "fields": {
+    "construct": "VACUUM"
+   }
+  }
+ },
+ {
+  "name": "raw_refuses_semicolon",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "DELETE FROM items; DELETE FROM orders"
+   ],
+   "holes": [],
+   "expected": "RawChange"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 17,
+   "message": "a block holds one statement, with no `;`",
+   "fields": {
+    "construct": ";"
+   }
+  }
+ },
+ {
+  "name": "raw_refuses_parameter",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "DELETE FROM items WHERE name = :name"
+   ],
+   "holes": [],
+   "expected": "RawChange"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 31,
+   "message": "a parameter written by hand (`:name`): write `${value}`",
+   "fields": {
+    "construct": "parameter"
+   }
+  }
+ },
+ {
+  "name": "raw_hole_in_string",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "DELETE FROM items WHERE name = '",
+    "'"
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "RawChange"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 32,
+   "message": "a hole cannot stand inside a string literal",
+   "fields": {}
+  }
+ },
+ {
+  "name": "raw_hole_as_table",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "DELETE FROM ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "RawChange"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 12,
+   "message": "a hole cannot stand where a name or keyword must",
+   "fields": {}
+  }
+ },
+ {
+  "name": "raw_hole_type",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "DELETE FROM items WHERE name IN (",
+    ")"
+   ],
+   "holes": [
+    "List[String]"
+   ],
+   "expected": "RawChange"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 33,
+   "message": "a hole of type List[String]: a block hole takes an integer type, Float, Bool, String or StringView, a refinement or newtype of one, a payload-free enum, or one optional layer of these",
+   "fields": {
+    "found": "List[String]"
+   }
+  }
+ },
+ {
+  "name": "raw_row_type_refused",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items"
+   ],
+   "holes": [],
+   "expected": "RawQuery[List[Int]]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": null,
+   "message": "a row type is a model, a class that derives Codec, or one column type; found List[Int]",
+   "fields": {
+    "expected": "a model, a class that derives Codec, or a column type",
+    "found": "List[Int]"
+   }
+  }
+ },
+ {
+  "name": "raw_empty",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "  -- nothing\n"
+   ],
+   "holes": [],
+   "expected": "RawChange"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 13,
+   "message": "a block needs one statement",
+   "fields": {
+    "construct": "empty"
+   }
+  }
+ },
+ {
+  "name": "refuse_subquery",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE owner IN (SELECT id FROM accounts)"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 37,
+   "message": "a subquery is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "a subquery"
+   }
+  }
+ },
+ {
+  "name": "refuse_with",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "WITH big AS (SELECT * FROM orders) SELECT * FROM big"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 0,
+   "message": "`WITH` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "WITH"
+   }
+  }
+ },
+ {
+  "name": "refuse_window",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS n FROM orders"
+   ],
+   "holes": [],
+   "expected": "Query[Unused]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 11,
+   "message": "the function `ROW_NUMBER` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "the function ROW_NUMBER"
+   }
+  }
+ },
+ {
+  "name": "refuse_over_after_aggregate",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT SUM(quantity) OVER (PARTITION BY owner) FROM orders"
+   ],
+   "holes": [],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 21,
+   "message": "a window function is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "a window function"
+   }
+  }
+ },
+ {
+  "name": "refuse_union",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT id FROM orders UNION SELECT id FROM accounts"
+   ],
+   "holes": [],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 22,
+   "message": "`UNION` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "UNION"
+   }
+  }
+ },
+ {
+  "name": "refuse_except",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT owner FROM orders EXCEPT SELECT id FROM accounts"
+   ],
+   "holes": [],
+   "expected": "Query[AccountId]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 25,
+   "message": "`EXCEPT` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "EXCEPT"
+   }
+  }
+ },
+ {
+  "name": "refuse_insert_select",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stock) SELECT name, 0 FROM accounts"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 32,
+   "message": "`INSERT … SELECT` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "INSERT … SELECT"
+   }
+  }
+ },
+ {
+  "name": "refuse_on_conflict",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stock) VALUES (",
+    ", 1) ON CONFLICT DO NOTHING"
+   ],
+   "holes": [
+    "String<scalars: 1..40>"
+   ]
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 46,
+   "message": "`ON CONFLICT` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "ON CONFLICT"
+   }
+  }
+ },
+ {
+  "name": "refuse_replace",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "REPLACE INTO items (name, stock) VALUES ('a', 1)"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 0,
+   "message": "`REPLACE` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "REPLACE"
+   }
+  }
+ },
+ {
+  "name": "refuse_or_replace",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT OR REPLACE INTO items (name, stock) VALUES ('a', 1)"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 7,
+   "message": "`OR REPLACE` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "OR REPLACE"
+   }
+  }
+ },
+ {
+  "name": "refuse_comma_join",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders, accounts"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 20,
+   "message": "another join form is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "another join form"
+   }
+  }
+ },
+ {
+  "name": "refuse_natural_join",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders NATURAL JOIN accounts"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 21,
+   "message": "another join form is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "another join form"
+   }
+  }
+ },
+ {
+  "name": "refuse_right_join",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT o.* FROM orders AS o RIGHT JOIN accounts AS a ON a.id = o.owner"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 28,
+   "message": "another join form is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "another join form"
+   }
+  }
+ },
+ {
+  "name": "refuse_using",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders JOIN accounts USING (id)"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 35,
+   "message": "another join form is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "another join form"
+   }
+  }
+ },
+ {
+  "name": "refuse_collate",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts ORDER BY name COLLATE NOCASE"
+   ],
+   "holes": [],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 37,
+   "message": "`COLLATE` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "COLLATE"
+   }
+  }
+ },
+ {
+  "name": "refuse_glob",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE name GLOB 'A*'"
+   ],
+   "holes": [],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 34,
+   "message": "`GLOB` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "GLOB"
+   }
+  }
+ },
+ {
+  "name": "refuse_escape",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE name LIKE '%!%%' ESCAPE '!'"
+   ],
+   "holes": [],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 46,
+   "message": "`ESCAPE` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "ESCAPE"
+   }
+  }
+ },
+ {
+  "name": "refuse_json_operator",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT note -> '$.a' FROM readings"
+   ],
+   "holes": [],
+   "expected": "Query[String]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 12,
+   "message": "a JSON operator is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "a JSON operator"
+   }
+  }
+ },
+ {
+  "name": "refuse_other_function",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE substr(name, 1, 1) = 'A'"
+   ],
+   "holes": [],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 29,
+   "message": "the function `SUBSTR` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "the function SUBSTR"
+   }
+  }
+ },
+ {
+  "name": "refuse_default_values",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO readings DEFAULT VALUES"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 21,
+   "message": "`DEFAULT VALUES` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "DEFAULT VALUES"
+   }
+  }
+ },
+ {
+  "name": "refuse_semicolon",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "DELETE FROM orders WHERE id = ",
+    ";"
+   ],
+   "holes": [
+    "OrderId"
+   ]
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 31,
+   "message": "a block holds one statement, with no `;`",
+   "fields": {
+    "construct": ";"
+   }
+  }
+ },
+ {
+  "name": "refuse_other_statement",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "CREATE TABLE extra (id INTEGER)"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 0,
+   "message": "`CREATE` is outside the sqlite binding, which takes one SELECT, INSERT, UPDATE or DELETE: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "CREATE"
+   }
+  }
+ },
+ {
+  "name": "refuse_pragma_checked",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "PRAGMA table_info(items)"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 0,
+   "message": "`PRAGMA` cannot run in a block: the data kit manages connections, transactions and the database's settings",
+   "fields": {
+    "construct": "PRAGMA"
+   }
+  }
+ },
+ {
+  "name": "refuse_question_parameter",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE name = ?"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 33,
+   "message": "a parameter written by hand (`?`): write `${value}`",
+   "fields": {
+    "construct": "parameter"
+   }
+  }
+ },
+ {
+  "name": "refuse_numbered_parameter",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE name = ?1"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 33,
+   "message": "a parameter written by hand (`?1`): write `${value}`",
+   "fields": {
+    "construct": "parameter"
+   }
+  }
+ },
+ {
+  "name": "refuse_named_parameter",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE name = @name"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 33,
+   "message": "a parameter written by hand (`@name`): write `${value}`",
+   "fields": {
+    "construct": "parameter"
+   }
+  }
+ },
+ {
+  "name": "refuse_dollar_parameter",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE name = $name"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 33,
+   "message": "a parameter written by hand (`$name`): write `${value}`",
+   "fields": {
+    "construct": "parameter"
+   }
+  }
+ },
+ {
+  "name": "refuse_backtick_name",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM `items`"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 14,
+   "message": "a name in backticks or brackets is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "a name in backticks or brackets"
+   }
+  }
+ },
+ {
+  "name": "refuse_bracket_name",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT [name] FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[String]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 7,
+   "message": "a name in backticks or brackets is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "a name in backticks or brackets"
+   }
+  }
+ },
+ {
+  "name": "refuse_quoted_name_string",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE name = \"Ann\""
+   ],
+   "holes": [],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 36,
+   "message": "the double-quoted name `\"Ann\"` names nothing (SQLite would read it as a string): write a string in single quotes",
+   "fields": {
+    "construct": "a double-quoted name that names nothing"
+   }
+  }
+ },
+ {
+  "name": "refuse_blob",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE name = X'41'"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 33,
+   "message": "a blob literal is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "a blob literal"
+   }
+  }
+ },
+ {
+  "name": "refuse_current_time",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE accounts SET closed_on = CURRENT_TIMESTAMP"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 32,
+   "message": "`CURRENT_TIMESTAMP` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "CURRENT_TIMESTAMP"
+   }
+  }
+ },
+ {
+  "name": "refuse_bitwise",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT stock & 1 FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 13,
+   "message": "the bitwise operator `&` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "the bitwise operator &"
+   }
+  }
+ },
+ {
+  "name": "refuse_order_position",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items ORDER BY 1"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 29,
+   "message": "a column position in `ORDER BY`: name the column",
+   "fields": {
+    "construct": "position"
+   }
+  }
+ },
+ {
+  "name": "refuse_limit_comma",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items LIMIT 5, 10"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 27,
+   "message": "`LIMIT offset, count` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "LIMIT offset, count"
+   }
+  }
+ },
+ {
+  "name": "refuse_having_alone",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT COUNT(*) FROM items HAVING COUNT(*) > 1"
+   ],
+   "holes": [],
+   "expected": "Query[Int<0..>]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 27,
+   "message": "`HAVING` needs `GROUP BY`",
+   "fields": {
+    "construct": "HAVING"
+   }
+  }
+ },
+ {
+  "name": "refuse_unlabelled_computed",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT name, stock + 1 FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Stock]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 13,
+   "message": "a computed result column needs a label: write `AS name`",
+   "fields": {
+    "construct": "unlabelled column"
+   }
+  }
+ },
+ {
+  "name": "refuse_ungrouped_column",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT product, owner, SUM(quantity) AS total FROM orders GROUP BY product"
+   ],
+   "holes": [],
+   "expected": "Query[Unused]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 16,
+   "message": "column `owner` stands outside an aggregate and outside `GROUP BY`: group by it, or aggregate it",
+   "fields": {
+    "construct": "ungrouped column"
+   }
+  }
+ },
+ {
+  "name": "refuse_bare_column_beside_aggregate",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT name, MAX(stock) AS stock FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Stock]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 7,
+   "message": "column `name` stands outside an aggregate and outside `GROUP BY`: group by it, or aggregate it",
+   "fields": {
+    "construct": "ungrouped column"
+   }
+  }
+ },
+ {
+  "name": "refuse_aggregate_in_where",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE COUNT(*) > 1"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 26,
+   "message": "an aggregate (`COUNT`) in `WHERE`: aggregates stand in the result columns, `HAVING` and `ORDER BY`",
+   "fields": {
+    "construct": "aggregate"
+   }
+  }
+ },
+ {
+  "name": "refuse_nested_aggregate",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT MAX(COUNT(*)) FROM orders GROUP BY owner"
+   ],
+   "holes": [],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 11,
+   "message": "an aggregate (`COUNT`) inside another",
+   "fields": {
+    "construct": "aggregate"
+   }
+  }
+ },
+ {
+  "name": "refuse_cast_blob",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT CAST(name AS BLOB) FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[String]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 20,
+   "message": "`CAST` to `BLOB` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "CAST to BLOB"
+   }
+  }
+ },
+ {
+  "name": "refuse_values_count",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stock) VALUES ('a')"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 40,
+   "message": "`VALUES` gives 1 value for 2 columns",
+   "fields": {
+    "construct": "VALUES"
+   }
+  }
+ },
+ {
+  "name": "refuse_column_twice",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stock, name) VALUES ('a', 1, 'b')"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 32,
+   "message": "column `name` is named twice",
+   "fields": {
+    "construct": "a column named twice"
+   }
+  }
+ },
+ {
+  "name": "refuse_unclosed_string",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE name = 'tea"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 33,
+   "message": "string literal is not closed",
+   "fields": {
+    "construct": "string"
+   }
+  }
+ },
+ {
+  "name": "refuse_unclosed_comment",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items /* note"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 20,
+   "message": "a comment is not closed",
+   "fields": {
+    "construct": "comment"
+   }
+  }
+ },
+ {
+  "name": "refuse_empty",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "   "
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 3,
+   "message": "a block needs one statement",
+   "fields": {
+    "construct": "empty"
+   }
+  }
+ },
+ {
+  "name": "refuse_missing_from",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT 1 AS one"
+   ],
+   "holes": [],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 15,
+   "message": "expected `FROM`, found the end of the statement",
+   "fields": {
+    "construct": ""
+   }
+  }
+ },
+ {
+  "name": "refuse_trailing_tokens",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE stock > 0 stock"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 36,
+   "message": "expected the end of the statement, found `stock`",
+   "fields": {
+    "construct": "stock"
+   }
+  }
+ },
+ {
+  "name": "refuse_insert_without_columns",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items VALUES ('a', 1, NULL)"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 18,
+   "message": "`INSERT` names its columns: `INSERT INTO items (column, …) VALUES (…)`",
+   "fields": {
+    "construct": "columns"
+   }
+  }
+ },
+ {
+  "name": "refuse_update_from",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE items SET stock = 0 FROM orders"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 27,
+   "message": "`UPDATE … FROM` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "UPDATE … FROM"
+   }
+  }
+ },
+ {
+  "name": "refuse_delete_limit",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "DELETE FROM items WHERE stock = 0 LIMIT 1"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 34,
+   "message": "`LIMIT` in `DELETE` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "LIMIT in DELETE"
+   }
+  }
+ },
+ {
+  "name": "refuse_duplicate_table",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items JOIN items ON stock > 0"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 25,
+   "message": "two tables in this statement are named `items`: give one an alias",
+   "fields": {
+    "construct": "duplicate table"
+   }
+  }
+ },
+ {
+  "name": "refuse_sum_distinct",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT SUM(DISTINCT stock) FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Int?]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 11,
+   "message": "`DISTINCT` in `SUM` is outside the sqlite binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "DISTINCT in SUM"
+   }
+  }
+ },
+ {
+  "name": "hole_in_string",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE email LIKE '%",
+    "'"
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 42,
+   "message": "a hole cannot stand inside a string literal",
+   "fields": {}
+  }
+ },
+ {
+  "name": "hole_in_comment",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items -- ",
+    "\nWHERE stock > 0"
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 23,
+   "message": "a hole cannot stand inside a comment",
+   "fields": {}
+  }
+ },
+ {
+  "name": "hole_in_quoted_name",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT \"",
+    "\" FROM items"
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[String]"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 8,
+   "message": "a hole cannot stand inside a quoted name",
+   "fields": {}
+  }
+ },
+ {
+  "name": "hole_as_table",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 14,
+   "message": "a hole cannot stand where a name or keyword must",
+   "fields": {}
+  }
+ },
+ {
+  "name": "hole_as_column_qualifier",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE items.",
+    " = 1"
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 32,
+   "message": "a hole cannot stand where a name or keyword must",
+   "fields": {}
+  }
+ },
+ {
+  "name": "hole_joined_to_name",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE stock",
+    " = 1"
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 31,
+   "message": "a hole cannot form part of a name or a number",
+   "fields": {}
+  }
+ },
+ {
+  "name": "hole_as_result_column",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT ",
+    " FROM items"
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 7,
+   "message": "a hole needs a typed context: compare it with a column, or `CAST(${x} AS INTEGER)`",
+   "fields": {}
+  }
+ },
+ {
+  "name": "hole_bare_where",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE ",
+    ""
+   ],
+   "holes": [
+    "Bool"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 26,
+   "message": "a hole needs a typed context: compare it with a column, or `CAST(${x} AS INTEGER)`",
+   "fields": {}
+  }
+ },
+ {
+  "name": "hole_equals_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE ",
+    " = ",
+    ""
+   ],
+   "holes": [
+    "Int",
+    "Int"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 26,
+   "message": "a hole needs a typed context: compare it with a column, or `CAST(${x} AS INTEGER)`",
+   "fields": {}
+  }
+ },
+ {
+  "name": "hole_in_order_by",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items ORDER BY ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 29,
+   "message": "a hole needs a typed context: compare it with a column, or `CAST(${x} AS INTEGER)`",
+   "fields": {}
+  }
+ },
+ {
+  "name": "hole_in_count",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT COUNT(",
+    ") FROM items"
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "Query[Int<0..>]"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 13,
+   "message": "a hole needs a typed context: compare it with a column, or `CAST(${x} AS INTEGER)`",
+   "fields": {}
+  }
+ },
+ {
+  "name": "hole_plus_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE stock = ",
+    " + ",
+    ""
+   ],
+   "holes": [
+    "Int",
+    "Int"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 34,
+   "message": "a hole needs a typed context: compare it with a column, or `CAST(${x} AS INTEGER)`",
+   "fields": {}
+  }
+ },
+ {
+  "name": "hole_is_null",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE ",
+    " IS NULL"
+   ],
+   "holes": [
+    "Int?"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-003",
+   "offset": 26,
+   "message": "a hole needs a typed context: compare it with a column, or `CAST(${x} AS INTEGER)`",
+   "fields": {}
+  }
+ },
+ {
+  "name": "hole_type_list",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE name = ",
+    ""
+   ],
+   "holes": [
+    "List[String]"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 33,
+   "message": "a hole of type List[String]: a block hole takes an integer type, Float, Bool, String or StringView, a refinement or newtype of one, a payload-free enum, or one optional layer of these",
+   "fields": {
+    "found": "List[String]"
+   }
+  }
+ },
+ {
+  "name": "hole_type_class",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE stock = ",
+    ""
+   ],
+   "holes": [
+    "Money"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 34,
+   "message": "a hole of type Money: a block hole takes an integer type, Float, Bool, String or StringView, a refinement or newtype of one, a payload-free enum, or one optional layer of these",
+   "fields": {
+    "found": "Money"
+   }
+  }
+ },
+ {
+  "name": "hole_type_two_optionals",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE stock IS ",
+    ""
+   ],
+   "holes": [
+    "Int??"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 35,
+   "message": "a hole of type Int??: a block hole takes an integer type, Float, Bool, String or StringView, a refinement or newtype of one, a payload-free enum, or one optional layer of these",
+   "fields": {
+    "found": "Int??"
+   }
+  }
+ },
+ {
+  "name": "hole_type_null",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE accounts SET closed_on = ",
+    ""
+   ],
+   "holes": [
+    "Never?"
+   ]
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 32,
+   "message": "a hole of type Never?: a block hole takes an integer type, Float, Bool, String or StringView, a refinement or newtype of one, a payload-free enum, or one optional layer of these",
+   "fields": {
+    "found": "Never?"
+   }
+  }
+ },
+ {
+  "name": "s15_newtypes_differ",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE owner = ",
+    ""
+   ],
+   "holes": [
+    "OrderId"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 35,
+   "message": "hole of type OrderId compared with column `owner` of type AccountId",
+   "fields": {
+    "expected": "AccountId",
+    "found": "OrderId"
+   }
+  }
+ },
+ {
+  "name": "s16_optional_hole_equals",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE closed_on = ",
+    ""
+   ],
+   "holes": [
+    "String?"
+   ],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 41,
+   "message": "a NULL is never equal: compare an optional value with IS",
+   "fields": {
+    "expected": "String",
+    "found": "String?"
+   }
+  }
+ },
+ {
+  "name": "s16_nullable_into_required",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT email, closed_on FROM accounts"
+   ],
+   "holes": [],
+   "expected": "Query[Closing]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 14,
+   "message": "column `closed_on` may be NULL; field `closedOn` of Closing is not optional",
+   "fields": {
+    "field": "closedOn",
+    "column": "closed_on",
+    "expected": "String",
+    "found": "String?"
+   }
+  }
+ },
+ {
+  "name": "enum_compared_with_string_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE product = ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 37,
+   "message": "hole of type String compared with column `product` of type Product",
+   "fields": {
+    "expected": "Product",
+    "found": "String"
+   }
+  }
+ },
+ {
+  "name": "enum_literal_not_variant",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE product = 'Juice'"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 37,
+   "message": "`'Juice'` is not a variant of Product (Tea, Coffee, Cocoa)",
+   "fields": {
+    "expected": "Product",
+    "found": "'Juice'"
+   }
+  }
+ },
+ {
+  "name": "enum_compared_with_integer",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE product = 1"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 37,
+   "message": "`1` compared with column `product` of type Product",
+   "fields": {
+    "expected": "Product",
+    "found": "Int"
+   }
+  }
+ },
+ {
+  "name": "text_compared_with_integer",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE name = 5"
+   ],
+   "holes": [],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 36,
+   "message": "`5` compared with column `name` of type String<scalars: 1..80>",
+   "fields": {
+    "expected": "String<scalars: 1..80>",
+    "found": "Int"
+   }
+  }
+ },
+ {
+  "name": "bool_compared_with_integer",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM readings WHERE valid = 1"
+   ],
+   "holes": [],
+   "expected": "Query[Reading]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 37,
+   "message": "`1` compared with column `valid` of type Bool",
+   "fields": {
+    "expected": "Bool",
+    "found": "Int"
+   }
+  }
+ },
+ {
+  "name": "newtype_compared_with_int_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE owner = ",
+    ""
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 35,
+   "message": "hole of type Int compared with column `owner` of type AccountId",
+   "fields": {
+    "expected": "AccountId",
+    "found": "Int"
+   }
+  }
+ },
+ {
+  "name": "columns_of_two_newtypes",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT o.* FROM orders AS o JOIN accounts AS a ON a.id = o.id"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 57,
+   "message": "column `a.id` of type AccountId compared with column `o.id` of type OrderId",
+   "fields": {
+    "expected": "AccountId",
+    "found": "OrderId"
+   }
+  }
+ },
+ {
+  "name": "text_plus_one",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT name + 1 AS n FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 7,
+   "message": "`+` takes numbers; found column `name` of type String<scalars: 1..40>",
+   "fields": {
+    "expected": "Int",
+    "found": "String<scalars: 1..40>"
+   }
+  }
+ },
+ {
+  "name": "concat_integer",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT stock || 'x' FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[String]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 7,
+   "message": "`||` takes text; found column `stock` of type Int<0..>",
+   "fields": {
+    "expected": "String",
+    "found": "Int<0..>"
+   }
+  }
+ },
+ {
+  "name": "not_of_integer",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE NOT stock"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 30,
+   "message": "`NOT` takes a Bool; found column `stock` of type Int<0..>",
+   "fields": {
+    "expected": "Bool",
+    "found": "Int<0..>"
+   }
+  }
+ },
+ {
+  "name": "where_integer",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE 1"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 26,
+   "message": "`WHERE` takes a Bool; found `1` of type Int",
+   "fields": {
+    "expected": "Bool",
+    "found": "Int"
+   }
+  }
+ },
+ {
+  "name": "sum_of_text",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT SUM(name) FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Int?]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 11,
+   "message": "`SUM` takes a number; found column `name` of type String<scalars: 1..40>",
+   "fields": {
+    "expected": "Int",
+    "found": "String<scalars: 1..40>"
+   }
+  }
+ },
+ {
+  "name": "length_of_integer",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT LENGTH(stock) FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Int<0..>]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 14,
+   "message": "`LENGTH` takes text; found column `stock` of type Int<0..>",
+   "fields": {
+    "expected": "String",
+    "found": "Int<0..>"
+   }
+  }
+ },
+ {
+  "name": "null_equals",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE closed_on = NULL"
+   ],
+   "holes": [],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 41,
+   "message": "a NULL is never equal: write `IS NULL`",
+   "fields": {
+    "expected": "String",
+    "found": "NULL"
+   }
+  }
+ },
+ {
+  "name": "null_result_column",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT NULL AS closed_on, email FROM accounts"
+   ],
+   "holes": [],
+   "expected": "Query[Opening]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 7,
+   "message": "`NULL` needs a typed context: it may stand only where an optional value may",
+   "fields": {
+    "found": "NULL"
+   }
+  }
+ },
+ {
+  "name": "null_into_required",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stock) VALUES ('a', NULL)"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 45,
+   "message": "`NULL` into column `stock`, which is not optional",
+   "fields": {
+    "column": "stock",
+    "expected": "Int<0..>",
+    "found": "NULL"
+   }
+  }
+ },
+ {
+  "name": "optional_hole_into_required",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE items SET stock = ",
+    " WHERE name = 'a'"
+   ],
+   "holes": [
+    "Int?"
+   ]
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 25,
+   "message": "hole of type Int? may be null; column `stock` is Int<0..>",
+   "fields": {
+    "column": "stock",
+    "expected": "Int<0..>",
+    "found": "Int?"
+   }
+  }
+ },
+ {
+  "name": "hole_wrong_type_into_column",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stock) VALUES (",
+    ", 1)"
+   ],
+   "holes": [
+    "Int"
+   ]
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 40,
+   "message": "hole of type Int does not fit column `name` of type String<scalars: 1..40>",
+   "fields": {
+    "column": "name",
+    "expected": "String<scalars: 1..40>",
+    "found": "Int"
+   }
+  }
+ },
+ {
+  "name": "newtype_hole_into_plain",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE items SET stock = ",
+    ""
+   ],
+   "holes": [
+    "AccountId"
+   ]
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 25,
+   "message": "hole of type AccountId does not fit column `stock` of type Int<0..>",
+   "fields": {
+    "column": "stock",
+    "expected": "Int<0..>",
+    "found": "AccountId"
+   }
+  }
+ },
+ {
+  "name": "insert_leaves_out_required",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO accounts (email) VALUES (",
+    ")"
+   ],
+   "holes": [
+    "String<scalars: 3..254>"
+   ]
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 12,
+   "message": "`INSERT` into `accounts` leaves out `name`, which is not optional, has no default and is not a generated key",
+   "fields": {
+    "column": "name"
+   }
+  }
+ },
+ {
+  "name": "password_selected",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT login, password FROM users"
+   ],
+   "holes": [],
+   "expected": "Query[Unused]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 14,
+   "message": "column `password` holds a PasswordHash: read and write it through its model",
+   "fields": {
+    "column": "password"
+   }
+  }
+ },
+ {
+  "name": "password_by_star",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM users WHERE login = ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[User]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 7,
+   "message": "column `password` holds a PasswordHash: read and write it through its model",
+   "fields": {
+    "column": "password"
+   }
+  }
+ },
+ {
+  "name": "password_in_where",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT login FROM users WHERE password = ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[String]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 30,
+   "message": "column `password` holds a PasswordHash: read and write it through its model",
+   "fields": {
+    "column": "password"
+   }
+  }
+ },
+ {
+  "name": "password_written",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE users SET password = ",
+    " WHERE id = ",
+    ""
+   ],
+   "holes": [
+    "String",
+    "UserId"
+   ]
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 17,
+   "message": "column `password` holds a PasswordHash: read and write it through its model",
+   "fields": {
+    "column": "password"
+   }
+  }
+ },
+ {
+  "name": "row_label_no_field",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT name, stock, sku FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Stock]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 20,
+   "message": "column `sku` matches no field of Stock",
+   "fields": {
+    "column": "sku",
+    "expected": "Stock"
+   }
+  }
+ },
+ {
+  "name": "row_field_missing",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT email FROM accounts"
+   ],
+   "holes": [],
+   "expected": "Query[Opening]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": null,
+   "message": "field `closedOn` of Opening has no column: select `closed_on`, or give the field an initialiser",
+   "fields": {
+    "field": "closedOn",
+    "expected": "Opening"
+   }
+  }
+ },
+ {
+  "name": "row_duplicate_label",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT o.id, a.id FROM orders AS o JOIN accounts AS a ON a.id = o.owner"
+   ],
+   "holes": [],
+   "expected": "Query[OrderLine]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 13,
+   "message": "two result columns are labelled `id`: give one an alias with `AS`",
+   "fields": {
+    "column": "id"
+   }
+  }
+ },
+ {
+  "name": "row_type_mismatch",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT owner AS id, name AS customer, quantity FROM orders JOIN accounts ON accounts.id = orders.owner"
+   ],
+   "holes": [],
+   "expected": "Query[OrderLine]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 16,
+   "message": "column `id` of type AccountId does not fit field `id` of OrderLine, of type OrderId",
+   "fields": {
+    "field": "id",
+    "column": "id",
+    "expected": "OrderId",
+    "found": "AccountId"
+   }
+  }
+ },
+ {
+  "name": "row_refinement_unproved",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT SUM(quantity) FROM orders GROUP BY owner"
+   ],
+   "holes": [],
+   "expected": "Query[Int<0..>]"
+  },
+  "expect": {
+   "code": "E-REF-001",
+   "offset": 7,
+   "message": "the result column of type Int is not proved within the row type Int<0..>, of type Int<0..>: declare it `Int`, or narrow the column",
+   "fields": {
+    "required_range": "Int<0..>",
+    "proved_interval": "[-9223372036854775808, 9223372036854775807]",
+    "widening_point": ""
+   },
+   "status": "unproved"
+  }
+ },
+ {
+  "name": "row_refinement_negated",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT -stock AS stock, name FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Stock]"
+  },
+  "expect": {
+   "code": "E-REF-001",
+   "offset": 17,
+   "message": "column `stock` of type Int is not proved within field `stock` of Stock, of type Int<0..>: declare it `Int`, or narrow the column",
+   "fields": {
+    "required_range": "Int<0..>",
+    "proved_interval": "[-9223372036854775808, 9223372036854775807]",
+    "widening_point": ""
+   },
+   "status": "unproved"
+  }
+ },
+ {
+  "name": "scalar_row_nullable",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT closed_on FROM accounts"
+   ],
+   "holes": [],
+   "expected": "Query[String]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 7,
+   "message": "column `closed_on` may be NULL; the row type String is not optional",
+   "fields": {
+    "column": "closed_on",
+    "expected": "String",
+    "found": "String?"
+   }
+  }
+ },
+ {
+  "name": "scalar_row_two_columns",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT id, owner FROM orders"
+   ],
+   "holes": [],
+   "expected": "Query[OrderId]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 11,
+   "message": "a row of OrderId takes one result column; this statement has 2",
+   "fields": {
+    "expected": "OrderId",
+    "found": "2 columns"
+   }
+  }
+ },
+ {
+  "name": "row_type_other",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[List[Int]]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": null,
+   "message": "a row type is a model, a class that derives Codec, or one column type; found List[Int]",
+   "fields": {
+    "expected": "a model, a class that derives Codec, or a column type",
+    "found": "List[Int]"
+   }
+  }
+ },
+ {
+  "name": "select_without_expected",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": null,
+   "message": "a SELECT block needs its row type: annotate the binding, `let rows: Query[Row] = …`",
+   "fields": {
+    "expected": "Query[R]"
+   }
+  }
+ },
+ {
+  "name": "select_expected_change",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items"
+   ],
+   "holes": [],
+   "expected": "Change"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": null,
+   "message": "a SELECT block is Query[R], not Change",
+   "fields": {
+    "expected": "Query[R]",
+    "found": "Change"
+   }
+  }
+ },
+ {
+  "name": "insert_expected_query",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stock) VALUES ('a', 1)"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": null,
+   "message": "an INSERT block is Change, not Query[Item]",
+   "fields": {
+    "expected": "Change",
+    "found": "Query[Item]"
+   }
+  }
+ },
+ {
+  "name": "returning_without_expected",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "DELETE FROM items WHERE stock = 0 RETURNING name"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": null,
+   "message": "a block with RETURNING needs its row type: annotate the binding, `let rows: ChangeReturning[Row] = …`",
+   "fields": {
+    "expected": "ChangeReturning[R]"
+   }
+  }
+ },
+ {
+  "name": "expected_other_type",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items"
+   ],
+   "holes": [],
+   "expected": "Int"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": null,
+   "message": "a SELECT block is Query[R], not Int",
+   "fields": {
+    "expected": "Query[R]",
+    "found": "Int"
+   }
+  }
+ },
+ {
+  "name": "case_results_differ",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT CASE WHEN stock > 0 THEN name ELSE stock END AS name, stock FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Stock]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 42,
+   "message": "the results of `CASE` have different types: String<scalars: 1..40> and Int<0..>",
+   "fields": {
+    "expected": "String<scalars: 1..40>",
+    "found": "Int<0..>"
+   }
+  }
+ },
+ {
+  "name": "float_hole_beside_int",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT stock + ",
+    " AS stock, name FROM items"
+   ],
+   "holes": [
+    "Float"
+   ],
+   "expected": "Query[Stock]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 15,
+   "message": "`+` takes numbers: an integer type, or Float beside a Float; found hole of type Float",
+   "fields": {
+    "expected": "Int",
+    "found": "Float"
+   }
+  }
+ },
+ {
+  "name": "limit_text_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items LIMIT ",
+    ""
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 26,
+   "message": "`LIMIT` and `OFFSET` take Int<0..>; found hole of type String",
+   "fields": {
+    "expected": "Int<0..>",
+    "found": "String"
+   }
+  }
+ },
+ {
+  "name": "limit_optional_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items LIMIT ",
+    ""
+   ],
+   "holes": [
+    "Int<0..>?"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 26,
+   "message": "`LIMIT` and `OFFSET` take Int<0..>; found hole of type Int<0..>?",
+   "fields": {
+    "expected": "Int<0..>",
+    "found": "Int<0..>?"
+   }
+  }
+ },
+ {
+  "name": "abs_of_text_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE stock = ABS(",
+    ")"
+   ],
+   "holes": [
+    "String"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 38,
+   "message": "`ABS` takes a number; found hole of type String",
+   "fields": {
+    "expected": "Int",
+    "found": "String"
+   }
+  }
+ },
+ {
+  "name": "cast_integer_of_text",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT CAST(name AS INTEGER) FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Int]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 12,
+   "message": "`CAST(… AS INTEGER)` takes a number; found column `name` of type String<scalars: 1..40>",
+   "fields": {
+    "expected": "Int",
+    "found": "String<scalars: 1..40>"
+   }
+  }
+ },
+ {
+  "name": "like_optional_hole",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM accounts WHERE name LIKE ",
+    ""
+   ],
+   "holes": [
+    "String?"
+   ],
+   "expected": "Query[Account]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 39,
+   "message": "a NULL never matches: compare an optional value with IS",
+   "fields": {
+    "expected": "String",
+    "found": "String?"
+   }
+  }
+ },
+ {
+  "name": "like_integer_column",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items WHERE stock LIKE '1%'"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 26,
+   "message": "`LIKE` takes text; found column `stock` of type Int<0..>",
+   "fields": {
+    "expected": "String",
+    "found": "Int<0..>"
+   }
+  }
+ },
+ {
+  "name": "between_newtype_int",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE owner BETWEEN 1 AND ",
+    ""
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 47,
+   "message": "hole of type Int compared with column `owner` of type AccountId",
+   "fields": {
+    "expected": "AccountId",
+    "found": "Int"
+   }
+  }
+ },
+ {
+  "name": "s14_misspelt_column",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE quantitty >= ",
+    ""
+   ],
+   "holes": [
+    "Int<1..20>"
+   ],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-NAM-001",
+   "offset": 27,
+   "message": "no column `quantitty` in `orders`; did you mean `quantity`?",
+   "fields": {
+    "name": "quantitty",
+    "candidates": [
+     "quantity"
+    ]
+   }
+  }
+ },
+ {
+  "name": "unknown_table",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM ordrs WHERE id = 1"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-NAM-001",
+   "offset": 14,
+   "message": "no model this module sees has table `ordrs`; did you mean `orders`?",
+   "fields": {
+    "name": "ordrs",
+    "candidates": [
+     "orders"
+    ]
+   }
+  }
+ },
+ {
+  "name": "table_name_keyword",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM order"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 14,
+   "message": "expected a table, found `order`",
+   "fields": {
+    "construct": "order"
+   }
+  }
+ },
+ {
+  "name": "unknown_table_far",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM invoices"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-NAM-001",
+   "offset": 14,
+   "message": "no model this module sees has table `invoices`; import the model that declares it",
+   "fields": {
+    "name": "invoices",
+    "candidates": []
+   }
+  }
+ },
+ {
+  "name": "ambiguous_column",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders JOIN accounts ON owner = id"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-NAM-001",
+   "offset": 46,
+   "message": "column `id` is in more than one table: qualify it as `orders.id` or `accounts.id`",
+   "fields": {
+    "name": "id",
+    "candidates": [
+     "orders.id",
+     "accounts.id"
+    ]
+   }
+  }
+ },
+ {
+  "name": "unknown_qualifier",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT x.id FROM orders AS o"
+   ],
+   "holes": [],
+   "expected": "Query[OrderId]"
+  },
+  "expect": {
+   "code": "E-NAM-001",
+   "offset": 7,
+   "message": "no table or alias `x` in this statement",
+   "fields": {
+    "name": "x",
+    "candidates": [
+     "o"
+    ]
+   }
+  }
+ },
+ {
+  "name": "aliased_table_by_name",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT orders.id FROM orders AS o"
+   ],
+   "holes": [],
+   "expected": "Query[OrderId]"
+  },
+  "expect": {
+   "code": "E-NAM-001",
+   "offset": 7,
+   "message": "no table or alias `orders` in this statement",
+   "fields": {
+    "name": "orders",
+    "candidates": []
+   }
+  }
+ },
+ {
+  "name": "unknown_star_qualifier",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT b.* FROM orders AS o"
+   ],
+   "holes": [],
+   "expected": "Query[Order]"
+  },
+  "expect": {
+   "code": "E-NAM-001",
+   "offset": 7,
+   "message": "no table or alias `b` in this statement",
+   "fields": {
+    "name": "b",
+    "candidates": [
+     "o"
+    ]
+   }
+  }
+ },
+ {
+  "name": "column_in_values",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stock) VALUES (name, 1)"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-NAM-001",
+   "offset": 40,
+   "message": "no column `name` in this clause, which sees no table",
+   "fields": {
+    "name": "name",
+    "candidates": []
+   }
+  }
+ },
+ {
+  "name": "unknown_insert_column",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stok) VALUES ('a', 1)"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-NAM-001",
+   "offset": 25,
+   "message": "no column `stok` in `items`; did you mean `stock`?",
+   "fields": {
+    "name": "stok",
+    "candidates": [
+     "stock"
+    ]
+   }
+  }
+ },
+ {
+  "name": "unknown_set_column",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE items SET stocks = 1"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-NAM-001",
+   "offset": 17,
+   "message": "no column `stocks` in `items`; did you mean `stock`?",
+   "fields": {
+    "name": "stocks",
+    "candidates": [
+     "stock"
+    ]
+   }
+  }
+ },
+ {
+  "name": "unknown_order_column",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items ORDER BY quantity"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-NAM-001",
+   "offset": 29,
+   "message": "no column `quantity` in `items`",
+   "fields": {
+    "name": "quantity",
+    "candidates": []
+   }
+  }
+ },
+ {
+  "name": "field_name_not_column",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT closedOn FROM accounts"
+   ],
+   "holes": [],
+   "expected": "Query[String?]"
+  },
+  "expect": {
+   "code": "E-NAM-001",
+   "offset": 7,
+   "message": "no column `closedOn` in `accounts`; did you mean `closed_on`?",
+   "fields": {
+    "name": "closedOn",
+    "candidates": [
+     "closed_on"
+    ]
+   }
+  }
+ },
+ {
+  "name": "hole_into_refined_text",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stock) VALUES (",
+    ", 1)"
+   ],
+   "holes": [
+    "String"
+   ]
+  },
+  "expect": {
+   "code": "E-REF-001",
+   "offset": 40,
+   "message": "hole of type String is not proved within column `name`'s String<scalars: 1..40>: narrow it first, `value as String<scalars: 1..40> or fail`",
+   "fields": {
+    "required_range": "String<scalars: 1..40>",
+    "proved_interval": "[0, ?]",
+    "widening_point": ""
+   },
+   "status": "unproved"
+  }
+ },
+ {
+  "name": "hole_into_refined_integer",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE items SET stock = ",
+    " WHERE name = 'a'"
+   ],
+   "holes": [
+    "Int"
+   ]
+  },
+  "expect": {
+   "code": "E-REF-001",
+   "offset": 25,
+   "message": "hole of type Int is not proved within column `stock`'s Int<0..>: narrow it first, `value as Int<0..> or fail`",
+   "fields": {
+    "required_range": "Int<0..>",
+    "proved_interval": "[-9223372036854775808, 9223372036854775807]",
+    "widening_point": ""
+   },
+   "status": "unproved"
+  }
+ },
+ {
+  "name": "hole_violates_refinement",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE items SET stock = ",
+    " WHERE name = 'a'"
+   ],
+   "holes": [
+    "Int<-5..-1>"
+   ]
+  },
+  "expect": {
+   "code": "E-REF-001",
+   "offset": 25,
+   "message": "hole of type Int<-5..-1> is not proved within column `stock`'s Int<0..>: narrow it first, `value as Int<0..> or fail`",
+   "fields": {
+    "required_range": "Int<0..>",
+    "proved_interval": "[-5, -1]",
+    "widening_point": ""
+   },
+   "status": "violated"
+  }
+ },
+ {
+  "name": "literal_outside_refinement",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO orders (owner, product, quantity) VALUES (",
+    ", 'Tea', 21)"
+   ],
+   "holes": [
+    "AccountId"
+   ]
+  },
+  "expect": {
+   "code": "E-REF-001",
+   "offset": 64,
+   "message": "`21` is not within column `quantity`'s Int<1..20>",
+   "fields": {
+    "required_range": "Int<1..20>",
+    "proved_interval": "[21, 21]",
+    "widening_point": ""
+   },
+   "status": "violated"
+  }
+ },
+ {
+  "name": "literal_text_too_long",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "INSERT INTO items (name, stock) VALUES ('', 1)"
+   ],
+   "holes": []
+  },
+  "expect": {
+   "code": "E-REF-001",
+   "offset": 40,
+   "message": "`''` is not within column `name`'s String<scalars: 1..40>",
+   "fields": {
+    "required_range": "String<scalars: 1..40>",
+    "proved_interval": "[0, 0]",
+    "widening_point": ""
+   },
+   "status": "violated"
+  }
+ },
+ {
+  "name": "limit_hole_unproved",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items LIMIT ",
+    ""
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-REF-001",
+   "offset": 26,
+   "message": "hole of type Int is not proved within Int<0..>: narrow it first, `n as Int<0..> or fail`",
+   "fields": {
+    "required_range": "Int<0..>",
+    "proved_interval": "[-9223372036854775808, 9223372036854775807]",
+    "widening_point": ""
+   },
+   "status": "unproved"
+  }
+ },
+ {
+  "name": "limit_negative_literal",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM items LIMIT -1"
+   ],
+   "holes": [],
+   "expected": "Query[Item]"
+  },
+  "expect": {
+   "code": "E-REF-001",
+   "offset": 26,
+   "message": "`-1` is not within Int<0..>",
+   "fields": {
+    "required_range": "Int<0..>",
+    "proved_interval": "[-1, -1]",
+    "widening_point": ""
+   },
+   "status": "violated"
+  }
+ },
+ {
+  "name": "column_into_refined_field",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT name, stock - 1 AS stock FROM items"
+   ],
+   "holes": [],
+   "expected": "Query[Stock]"
+  },
+  "expect": {
+   "code": "E-REF-001",
+   "offset": 26,
+   "message": "column `stock` of type Int is not proved within field `stock` of Stock, of type Int<0..>: declare it `Int`, or narrow the column",
+   "fields": {
+    "required_range": "Int<0..>",
+    "proved_interval": "[-9223372036854775808, 9223372036854775807]",
+    "widening_point": ""
+   },
+   "status": "unproved"
+  }
+ },
+ {
+  "name": "set_assigns_key",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "UPDATE orders SET id = ",
+    " WHERE id = 1"
+   ],
+   "holes": [
+    "OrderId"
+   ]
+  },
+  "expect": {
+   "code": "E-DATA-007",
+   "offset": 18,
+   "message": "`SET` assigns the key `id` of model Order: a model key is fixed when its row is made",
+   "fields": {
+    "model": "Order",
+    "entry": "id",
+    "candidates": []
+   }
+  }
+ },
+ {
+  "name": "postgres_placeholders",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT * FROM orders WHERE owner = ",
+    " AND quantity > ",
+    " ORDER BY id"
+   ],
+   "holes": [
+    "AccountId",
+    "Int"
+   ],
+   "expected": "Query[Order]",
+   "dialect": "postgres"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"postgres\",\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Int\"],\"fields\":{\"id\":\"id\",\"owner\":\"owner\",\"product\":\"product\",\"quantity\":\"quantity\"}}*/ SELECT * FROM orders WHERE owner = $1 AND quantity > $2 ORDER BY id"
+  }
+ },
+ {
+  "name": "postgres_division_not_nullable",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT stock / ",
+    " FROM items"
+   ],
+   "holes": [
+    "Int"
+   ],
+   "expected": "Query[Int]",
+   "dialect": "postgres"
+  },
+  "expect": {
+   "statement": "/*fortis.data {\"dialect\":\"postgres\",\"params\":[\"Int\"],\"columns\":[\"Int\"],\"scalar\":true}*/ SELECT stock / $1 FROM items"
+  }
+ },
+ {
+  "name": "postgres_refuses_total",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT TOTAL(value) FROM readings"
+   ],
+   "holes": [],
+   "expected": "Query[Float]",
+   "dialect": "postgres"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 7,
+   "message": "the function `TOTAL` is outside the postgres binding: write it as a raw block (`RawQuery[R]` or `RawChange`), which runs with `RawSql`",
+   "fields": {
+    "construct": "the function TOTAL"
+   }
+  }
+ },
+ {
+  "name": "postgres_refuses_integer_sum",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SELECT product, SUM(quantity) AS total FROM orders GROUP BY product"
+   ],
+   "holes": [],
+   "expected": "Query[ProductTotal]",
+   "dialect": "postgres"
+  },
+  "expect": {
+   "code": "E-EMB-004",
+   "offset": 16,
+   "message": "`SUM` of Int<1..20> gives numeric on postgres, which no Fortis column type holds",
+   "fields": {
+    "expected": "Int",
+    "found": "numeric"
+   }
+  }
+ },
+ {
+  "name": "postgres_raw_refuses_set",
+  "input": {
+   "schema": "shop",
+   "segments": [
+    "SET search_path TO other"
+   ],
+   "holes": [],
+   "expected": "RawChange",
+   "dialect": "postgres"
+  },
+  "expect": {
+   "code": "E-EMB-002",
+   "offset": 0,
+   "message": "`SET` cannot run in a block: the data kit manages connections, transactions and the database's settings",
+   "fields": {
+    "construct": "SET"
+   }
+  }
+ }
+]

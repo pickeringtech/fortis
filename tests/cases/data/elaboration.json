@@ -137,7 +137,7 @@
   {
     "name": "private_query_top_level",
     "input": {
-      "source": "import fortis.data { Db, Connection }\nimport fortis.data as data\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func leak(db: Db, params: ListView[String]) List[String] => data.query(db, \"SELECT 1\", params) or fail\n"
+      "source": "import fortis.data { Db, Connection }\nimport fortis.data as data\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func leak(db: Db, params: ListView[String]) List[String] => data.query(db, \"SELECT 1\", \"SELECT 1\", params) or fail\n"
     },
     "expect": {
       "codes": [
@@ -148,7 +148,7 @@
   {
     "name": "private_execute_top_level",
     "input": {
-      "source": "import fortis.data { Db, Connection }\nimport fortis.data as data\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func leak(db: editable Db, params: ListView[String]) Int => data.execute(editable db, \"DELETE FROM items\", params) or fail\n"
+      "source": "import fortis.data { Db, Connection }\nimport fortis.data as data\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func leak(db: editable Db, params: ListView[String]) Int => data.execute(editable db, \"DELETE FROM items\", \"DELETE FROM items\", params) or fail\n"
     },
     "expect": {
       "codes": [
@@ -159,7 +159,7 @@
   {
     "name": "private_query_copied_method",
     "input": {
-      "source": "import fortis.data { Db, Connection }\nimport fortis.data as data\nexport model Item {\n  table: \"items\"\n  key id: Int\n  export try func leak(self, db: Db, params: ListView[String]) List[String] {\n    return data.query(db, \"SELECT 1\", params) or fail\n  }\n}\n"
+      "source": "import fortis.data { Db, Connection }\nimport fortis.data as data\nexport model Item {\n  table: \"items\"\n  key id: Int\n  export try func leak(self, db: Db, params: ListView[String]) List[String] {\n    return data.query(db, \"SELECT 1\", \"SELECT 1\", params) or fail\n  }\n}\n"
     },
     "expect": {
       "codes": [
@@ -170,7 +170,7 @@
   {
     "name": "private_query_generated_alias",
     "input": {
-      "source": "import fortis.data { Db, Connection }\nimport fortis.data as fortisDataKit\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func leak(db: Db, params: ListView[String]) List[String] => fortisDataKit.query(db, \"SELECT 1\", params) or fail\n"
+      "source": "import fortis.data { Db, Connection }\nimport fortis.data as fortisDataKit\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func leak(db: Db, params: ListView[String]) List[String] => fortisDataKit.query(db, \"SELECT 1\", \"SELECT 1\", params) or fail\n"
     },
     "expect": {
       "codes": [
@@ -181,7 +181,7 @@
   {
     "name": "private_query_no_model",
     "input": {
-      "source": "import fortis.data as fortisDataKit\ntry func leak(db: fortisDataKit.Db, params: ListView[String]) List[String] => fortisDataKit.query(db, \"SELECT 1\", params) or fail\n"
+      "source": "import fortis.data as fortisDataKit\ntry func leak(db: fortisDataKit.Db, params: ListView[String]) List[String] => fortisDataKit.query(db, \"SELECT 1\", \"SELECT 1\", params) or fail\n"
     },
     "expect": {
       "codes": [
@@ -2447,7 +2447,7 @@
     "expect": {
       "codes": [
         "E-DATA-007",
-        "E-NAM-001"
+        "E-TYP-040"
       ]
     }
   },

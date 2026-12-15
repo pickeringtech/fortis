@@ -79,7 +79,9 @@ def main(argv):
             continue
         records = next(checked)
         judged = check.CODES | set(check.PARTIAL)
-        mine = [r for r in records if r["code"] in judged or r["code"].startswith("E-INT")]
+        # an internal record that is a warning (E-INT-004: pool work native code keeps on the scheduler's thread; X-1451)
+        # judges nothing: the program is accepted, and the frontend step compares it between the checkers
+        mine = [r for r in records if r["code"] in judged or (r["code"].startswith("E-INT") and r.get("severity", "error") == "error")]
         codes = sorted({r["code"] for r in mine})
         expected_codes = [c for c in sr.get("codes", []) if c in judged]
         marked = [(m["line"], m["code"]) for m in sr.get("marked_lines", []) if m["code"] in judged]

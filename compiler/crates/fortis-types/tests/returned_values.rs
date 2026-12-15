@@ -32,5 +32,31 @@ fortis_testkit::case_tests!("types/returned_values.json", check;
     return_trivial_loan_from_a_second_origin_refused,
     return_trivial_loan_of_a_local_as_a_loan_refused,
     return_marked_place_refused,
-    return_closure_holding_a_loan_refused
+    return_closure_holding_a_loan_refused,
+    // a `let mut` view assigned a view holds its loan for the rest of its block (D-3070)
+    view_assigned_from_a_parameter,
+    view_assigned_twice,
+    view_assigned_in_a_loop,
+    view_assigned_from_a_local_of_its_block,
+    view_assigned_from_a_deeper_local_refused,
+    view_assigned_from_a_local_returned_refused,
+    view_assigned_owner_moved_refused,
+    view_assigned_from_a_second_parameter_refused,
+    // a view holds every loan any path gave it: after a join, from each branch that gives it one, and through a view
+    // drawn from it (D-3100)
+    view_assigned_in_both_branches,
+    view_assigned_second_parameter_in_the_first_branch_refused,
+    view_assigned_local_in_the_first_branch_refused,
+    view_assigned_in_an_else_if_chain,
+    view_assigned_second_parameter_in_an_else_if_refused,
+    view_assigned_in_match_arms,
+    view_assigned_local_in_a_match_arm_refused,
+    view_assigned_before_and_in_a_loop,
+    view_assigned_second_parameter_before_a_loop_refused,
+    view_given_by_both_branches,
+    view_given_second_parameter_by_the_second_branch_refused,
+    view_early_return_of_the_origin_accepted,
+    view_drawn_from_a_view_of_the_origin,
+    view_drawn_from_a_view_of_a_local_refused,
+    view_drawn_from_a_view_of_a_local_returned_refused
 );

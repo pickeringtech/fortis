@@ -1,0 +1,81 @@
+// execute: 1 passed, 0 failed
+// requires: postgres
+// tests: run
+// covers: PLAT-08-04
+// Cookie sessions on a PostgreSQL Database: the session store's PostgreSQL statements start a session at sign-in,
+// load it for the next request and end it at sign-out, as on SQLite (Platform 8.2; X-1407).
+import fortis.config { Config }
+import fortis.data.postgres { Postgres }
+import fortis.host { Clock, Environment, FileSystem, Network, Path, Secret }
+import fortis.http.client { Header, Response }
+import fortis.http.server { PublicApi, RequestContext, get, post }
+import fortis.security { Authenticator, Identity }
+import fortis.security.sessions { Sessions }
+import fortis.web.ssr { Flow, Html, Page }
+
+class Caller derive Codec implements Identity {
+  export name: String
+}
+
+class Keys {
+  export sessionKey: Secret[String]
+  export databaseUrl: Secret[String]
+}
+
+@get("/")
+PublicApi func home() Html[Flow] => ```html <p>Home</p>```
+
+@post("/login")
+PublicApi try func login(request: RequestContext) Page {
+  request.session.start(Caller(name: "Ada")) or fail
+  return Page.redirect("/")
+}
+
+@post("/logout")
+PublicApi try func logout(request: RequestContext) Page {
+  request.session.end() or fail
+  return Page.redirect("/")
+}
+
+class State {}
+
+application SessionPages {
+  state: State
+  caller: Caller
+  routes: [home, login, logout]
+}
+
+try func authenticator(network: Network, environment: Environment, files: FileSystem) Authenticator[Caller] {
+  files.writeAll(Path.parse(".env") or fail, "APP__SESSION_KEY=kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n") or fail
+  let keys: Keys = Config.load(environment, files, List.of()) or fail
+  let database = Postgres.open(network, url: keys.databaseUrl) or fail
+  let mut conn = database.connect() or fail
+  Sessions.createTable(editable conn) or fail
+  return Sessions.cookie(database, keys.sessionKey, 1h, "/")
+}
+
+pure func cookie(response: Response, name: StringView) String {
+  for header in response.headers {
+    if header.value.startsWith(name) {
+      for part in header.value.split(";") {
+        return copy part
+      }
+    }
+  }
+  return ""
+}
+
+test "a session starts, is read and ends on PostgreSQL" (network: Network, environment: Environment, files: FileSystem, clock: Clock) {
+  let server = SessionPages.start(network, clock, authenticate: authenticator(network, environment, files), state: State())
+  let client = server.client().withMaxRedirects(0)
+  let csrf = cookie(client.get("/"), "__Host-fortis-csrf=")
+  let signed = client.send("POST", "/login", List.of(Header.of("Cookie", csrf), Header.of("X-CSRF-Token", csrf.replace("__Host-fortis-csrf=", ""))), "")
+  expect signed.status == 303
+  let session = cookie(signed, "__Host-fortis-session=")
+  expect session != ""
+  let page = client.send("GET", "/", List.of(Header.of("Cookie", session)), "")
+  let bound = cookie(page, "__Host-fortis-csrf=")
+  let ended = client.send("POST", "/logout", List.of(Header.of("Cookie", "${session}; ${bound}"), Header.of("X-CSRF-Token", bound.replace("__Host-fortis-csrf=", ""))), "")
+  expect ended.status == 303
+  expect cookie(ended, "__Host-fortis-session=") == "__Host-fortis-session="
+}

@@ -1,0 +1,47 @@
+// accept
+// execute: own app.overflow|library|own: own|library: library
+// requires: runtime
+// covers: LANG-04-03, LANG-10-03
+// The prelude's kinds are a fallback (4.3; X-1401): a module that declares `NumericOverflow` names its own, and
+// `prelude.NumericOverflow` still names the library's kind, on every backend.
+import fortis.host { Console }
+import fortis.prelude
+
+error NumericOverflow {
+  code: "app.overflow"
+}
+
+pure try func ours() Int {
+  fail NumericOverflow()
+}
+
+recovers func which(f: owned Failure) String {
+  return match move f {
+    is NumericOverflow => "own"
+    is prelude.NumericOverflow => "library"
+    otherwise(other) => {
+      report other
+      give "neither"
+    }
+  }
+}
+
+recovers func main(console: Console) {
+  let a = ours() catch f {
+    console.print("own ${f.code}")
+    recover 0
+  }
+  let b = Int.add(9223372036854775807, 1) catch f {
+    console.print("${which(move f)}")
+    recover 0
+  }
+  let c = ours() catch f {
+    console.print("own: ${which(move f)}")
+    recover 0
+  }
+  let d = prelude.Int.add(9223372036854775807, 1) catch f {
+    console.print("library: ${which(move f)}")
+    recover 0
+  }
+  discard Int.saturatingAdd(Int.saturatingAdd(a, b), Int.saturatingAdd(c, d))
+}

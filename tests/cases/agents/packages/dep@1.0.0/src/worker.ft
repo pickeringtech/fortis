@@ -1,0 +1,11 @@
+import fortis.jobs { TaskContext, schedule }
+
+export error DepFail {
+  code: "dep.fail"
+}
+
+@schedule(every: 1h)
+export try func work(run: TaskContext) {
+  run.log.info("working")
+  fail DepFail()
+}

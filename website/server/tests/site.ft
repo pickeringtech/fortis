@@ -1,0 +1,39 @@
+import fortis.host { Network }
+import fortis.http.client { Header }
+import website.main { Pages, Website }
+
+test "the home page is a file, and a browser's copy of it is checked" (network: Network) {
+  let server = Website.start(network, state: Pages())
+  let client = server.client()
+  let home = client.get("/")
+  expect home.status == 200
+  expect home.header("content-type") == "text/html; charset=utf-8"
+  let tag = home.header("etag") ?? ""
+  let again = client.send("GET", "/", List.of(Header.of("If-None-Match", tag)), "")
+  expect again.status == 304
+  expect again.body == ""
+}
+
+test "the machine-readable pages are served beside the rest" (network: Network) {
+  let server = Website.start(network, state: Pages())
+  let client = server.client()
+  expect client.get("/robots.txt").header("content-type") == "text/plain; charset=utf-8"
+  expect client.get("/sitemap.xml").header("content-type") == "application/xml; charset=utf-8"
+  expect client.get("/docs/").status == 200
+}
+
+test "what is not a page is not found" (network: Network) {
+  let server = Website.start(network, state: Pages())
+  let client = server.client()
+  expect client.get("/no/such/page").status == 404
+  expect client.get("/../project.yaml").status == 400
+  expect client.get("/src/main.ft").status == 404
+  expect client.send("POST", "/", List.of(), "").status == 405
+}
+
+test "the host answers for itself" (network: Network) {
+  let server = Website.start(network, state: Pages())
+  let client = server.client()
+  expect client.get("/health").status == 200
+  expect client.get("/ready").status == 200
+}

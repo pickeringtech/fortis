@@ -26,6 +26,12 @@ fn temporary(e: &Expr) -> bool {
 /// run, or with the future when it never runs: a task's temporaries go in reverse creation order, as a statement's do
 /// (7.9, 12.3; D-150.3).
 pub(crate) fn owning_launch(g: &mut FnGen, callee: &Callee, fargs: &[Arg], own_all: bool, line: u32) -> Option<String> {
+    owning_launch_as(g, callee, fargs, own_all, line, false)
+}
+
+/// `owning_launch`, as a `move ||` closure that makes the future (`make`) where it runs: a pool's worker thread, to
+/// which only the arguments it owns cross (12.5; D-1810).
+pub(crate) fn owning_launch_as(g: &mut FnGen, callee: &Callee, fargs: &[Arg], own_all: bool, line: u32, make: bool) -> Option<String> {
     let lends_temp = fargs.iter().any(|a| a.mode == Mode::Read && !trivial(&a.value.ty, g.prog) && temporary(&a.value));
     let owns_argument = fargs.iter().any(|a| a.mode == Mode::Owned);
     let owns_closure = matches!(callee, Callee::Value(f) if matches!(f.kind, ExprKind::Place(_, Use::Move)));
@@ -93,7 +99,12 @@ pub(crate) fn owning_launch(g: &mut FnGen, callee: &Callee, fargs: &[Arg], own_a
             }
             None => {
                 binds.push(format!("let __p{k} = {v};"));
-                if mode == Mode::Read && !trivial(&a.value.ty, g.prog) { format!("&__p{k}") } else { format!("__p{k}") }
+                // a `Shared` handle passed as a receiver its method reads through (`w.retain().run()`): the method takes
+                // the value the handle shares (7.8; re-check of 11 December; D-3168)
+                let shared = |t: &Type| crate::types::name_of(t) == Some("Shared");
+                if mode == Mode::Read && shared(&a.value.ty) && !shared(pty) {
+                    format!("__p{k}.read()")
+                } else if mode == Mode::Read && !trivial(&a.value.ty, g.prog) { format!("&__p{k}") } else { format!("__p{k}") }
             }
         }
     };
@@ -183,7 +194,50 @@ pub(crate) fn owning_launch(g: &mut FnGen, callee: &Callee, fargs: &[Arg], own_a
     }
     let mut pass: Vec<String> = params.iter().filter_map(|p| slots.iter().find(|(n, _)| *n == p.0).map(|(_, v)| v.clone())).collect();
     if let Callee::Func(name) = callee { if let Some(f) = g.prog.function(name) { pass.extend(g.completed_arguments(f, fargs, None)); } }
-    Some(format!("{{ {} async move {{ {prelude}{call}({}).await }} }}", binds.join(" "), pass.join(", ")))
+    let maker = if make { "move || " } else { "" };
+    Some(format!("{{ {} {maker}async move {{ {prelude}{call}({}).await }} }}", binds.join(" "), pass.join(", ")))
+}
+
+/// The module of fortis-native's `numeric` and its function that compute a sized integer type's family operation
+/// (6.4; X-1377): `Int32.add` is `rt::numeric::int32::add`, `UInt8.shiftLeft` `rt::numeric::uint8::shift_left`.
+/// `Int`'s own families are lowered inline above; its integer functions (X-1378) are `rt::numeric::int`'s.
+fn integer_family(name: &str) -> Option<(&'static str, &'static str)> {
+    let (ty, op) = name.split_once('.')?;
+    let module = match ty {
+        "Int" if matches!(op, "abs" | "min" | "max" | "clamp" | "pow") => "int",
+        "Int8" => "int8",
+        "Int16" => "int16",
+        "Int32" => "int32",
+        "Int64" => "int64",
+        "UInt8" => "uint8",
+        "UInt16" => "uint16",
+        "UInt32" => "uint32",
+        "UInt64" => "uint64",
+        "UInt" => "uint",
+        _ => return None,
+    };
+    let function = match op {
+        "add" => "add",
+        "sub" => "sub",
+        "mul" => "mul",
+        "div" => "div",
+        "rem" => "rem",
+        "shiftLeft" => "shift_left",
+        "shiftRight" => "shift_right",
+        "wrappingAdd" => "wrapping_add",
+        "wrappingSub" => "wrapping_sub",
+        "wrappingMul" => "wrapping_mul",
+        "saturatingAdd" => "saturating_add",
+        "saturatingSub" => "saturating_sub",
+        "saturatingMul" => "saturating_mul",
+        "abs" => "abs",
+        "min" => "min",
+        "max" => "max",
+        "clamp" => "clamp",
+        "pow" => "pow",
+        _ => return None,
+    };
+    Some((module, function))
 }
 
 /// The Rust integer type of a built-in integer type name (6.2).
@@ -262,6 +316,17 @@ fn atomic_order(g: &mut FnGen, args: &[Arg], index: usize, variants: &[&str]) ->
     format!("match {value} {{ {arms} }}")
 }
 
+/// What a test's `runJobs()` or `advance(by:)` ran, from the runtime's reports to the kit's `JobRun` values (X-1410).
+fn job_runs(g: &FnGen, call: &str) -> String {
+    let named = |n: &str| g.prog.types.iter().find(|t| t.name == n).map_or(ident(n), |t| ident(&t.name));
+    let (run, outcome) = (named("JobRun"), named("JobOutcome"));
+    let v = |n: &str| format!("{outcome}::{}", ident(n));
+    let (succeeded, retrying, failed, skipped) = (v("Succeeded"), v("Retrying"), v("Failed"), v("Skipped"));
+    format!(
+        "{call}.map(|__rs| __rs.into_iter().map(|__r| {run} {{ job: __r.name, attempt: __r.attempt as i64, outcome: match __r.outcome {{ \"succeeded\" => {succeeded}, \"retrying\" => {retrying}, \"failed\" => {failed}, _ => {skipped} }}, code: __r.code }}).collect::<Vec<_>>())"
+    )
+}
+
 pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> String {
     if let Some(target) = name.strip_prefix("enum_parse:") {
         let names: Vec<String> = match g.prog.type_def(target).map(|d| &d.kind) {
@@ -280,7 +345,11 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
     if let Some(row) = name.strip_prefix("as:") {
         return conversion(g, row, args);
     }
-    if matches!(name, "LocalPath.parse" | "SafeUrl.parse" | "Page.html" | "Page.redirect" | "Shown.blank" | "Shown.text" | "Shown.error" | "Shown.input") { return crate::web::intrinsic(g, name, args, ty, line); }
+    if matches!(name, "LocalPath.parse" | "SafeUrl.parse" | "Page.html" | "Page.redirect" | "Shown.blank" | "Shown.text" | "Shown.error" | "Shown.input" | "Upload.size" | "Upload.detectedType" | "FormPart.text" | "FormPart.file" | "Download.of") { return crate::web::intrinsic(g, name, args, ty, line); }
+    // the mail kit (Platform 4.7; X-1419)
+    if crate::mail::handles(name) { return crate::mail::intrinsic(g, name, args, ty, line); }
+    // `fortis.security.issuers` and `fortis.security.testing` (X-1417)
+    if crate::security::is_security(name) { return crate::security::intrinsic(g, name, args, ty, line); }
     // the configuration class, loaded from its layers (Platform 10.1, X-905)
     if name == "Config.load" {
         return crate::config::lower(g, args, ty, line);
@@ -289,6 +358,18 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
     if name == "List.of" {
         let items: Vec<String> = args.iter().map(|a| g.expr(&a.value, Want::Value)).collect();
         return format!("vec![{}]", items.join(", "));
+    }
+    // variadic `Map.of(entries...)` and `OrderedMap.of(entries...)`: each entry a `(key, value)` tuple (6.7; X-1160)
+    if name == "Map.of" || name == "OrderedMap.of" || name == "Set.of" {
+        let items: Vec<String> = args.iter().map(|a| g.expr(&a.value, Want::Value)).collect();
+        let map = match name { "Map.of" => "rt::OrderedMap", "Set.of" => "rt::OrderedSet", _ => "rt::SortedMap" };
+        return format!("{map}::of(vec![{}])", items.join(", "));
+    }
+    // a `Header` built by its fields (D-2376): its owned `String`s move into the runtime's value, which then allocates
+    // nothing, as the checkers judge a class built from moved values and a `noalloc` caller requires (D-3088)
+    if name == "kit:fortis.http.client:Header" && args.len() == 2 && args.iter().all(|x| x.mode == Mode::Owned) {
+        let (n, v) = (g.expr(&args[0].value, Want::Value), g.expr(&args[1].value, Want::Value));
+        return format!("rt::http::Header {{ name: {n}, value: {v} }}");
     }
     // a member of `T` called on a `Shared[T]` receiver reads through the handle (7.8): `console.print(…)` where
     // `console: Shared[Console]` (X-137)
@@ -341,20 +422,35 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "serve" => {
             let origin = format!("{:?}", crate::gen::source_name(g.f));
             let at = format!("rt::http::bind_address(&{}, &{})", any(g, 0), any(g, 9));
-            let limits = format!("match &{} {{ Some(l) => rt::http::Limits {{ body_bytes: Some(l.bodyBytes as usize), timeout_ns: l.timeout.map(|d| d.0.max(0) as u64), rate: l.rate.as_ref().map(|r| rt::http::Rate {{ requests: r.requests as u32, per_ns: r.per.0.max(0) as u64 }}) }}, None => rt::http::Limits::default() }}", any(g,7));
-            format!("__http_serve({at}, {}, {}, {}, {}, {}, {}, {limits}, &{}, {origin})", value(g, 2), value(g, 3), value(g, 4), value(g, 1), value(g, 5), value(g, 6), any(g,8))
+            // the items of the application whose `run` or `start` makes the call (D-2401)
+            let sfx = crate::http::suffix(crate::http::served_by(g.prog, &g.f.name, args));
+            let limits = format!("match &{} {{ Some(l) => rt::http::Limits {{ body_bytes: Some(l.bodyBytes as usize), timeout_ns: l.timeout.map(|d| d.0.max(0) as u64), rate: l.rate.as_ref().map(|r| rt::http::Rate {{ requests: r.requests as u32, per_ns: r.per.0.max(0) as u64 }}), file_bytes: l.fileBytes.map(|n| n as usize) }}, None => rt::http::Limits::default() }}", any(g,7));
+            format!("__http_serve{sfx}({at}, {}, {}, {}, {}, {}, {}, {limits}, &{}, {origin})", value(g, 2), value(g, 3), value(g, 4), value(g, 1), value(g, 5), value(g, 6), any(g,8))
         }
         // a test's server (R13; X-941): it serves on loopback while the program's thread goes on, answering its
         // handlers whenever it waits on a server
         "start" => {
             let origin = format!("{:?}", crate::gen::source_name(g.f));
             let at = format!("rt::http::bind_address(&{}, &{})", any(g, 0), any(g, 9));
-            let limits = format!("match &{} {{ Some(l) => rt::http::Limits {{ body_bytes: Some(l.bodyBytes as usize), timeout_ns: l.timeout.map(|d| d.0.max(0) as u64), rate: l.rate.as_ref().map(|r| rt::http::Rate {{ requests: r.requests as u32, per_ns: r.per.0.max(0) as u64 }}) }}, None => rt::http::Limits::default() }}", any(g,7));
-            format!("__http_start({at}, {}, {}, {}, {}, {}, {}, {limits}, &{}, {origin})", value(g, 2), value(g, 3), value(g, 4), value(g, 1), value(g, 5), value(g, 6), any(g,8))
+            // the items of the application whose `run` or `start` makes the call (D-2401)
+            let sfx = crate::http::suffix(crate::http::served_by(g.prog, &g.f.name, args));
+            let limits = format!("match &{} {{ Some(l) => rt::http::Limits {{ body_bytes: Some(l.bodyBytes as usize), timeout_ns: l.timeout.map(|d| d.0.max(0) as u64), rate: l.rate.as_ref().map(|r| rt::http::Rate {{ requests: r.requests as u32, per_ns: r.per.0.max(0) as u64 }}), file_bytes: l.fileBytes.map(|n| n as usize) }}, None => rt::http::Limits::default() }}", any(g,7));
+            format!("__http_start{sfx}({at}, {}, {}, {}, {}, {}, {}, {limits}, &{}, {origin})", value(g, 2), value(g, 3), value(g, 4), value(g, 1), value(g, 5), value(g, 6), any(g,8))
         }
         // what an HTTPS listener presents (X-942), the kit class's one associated function, named by its class
         "kit:fortis.runtime:Tls" | "Tls.load" => format!("rt::http::Tls::load(&{}, &{}, &{})", any(g, 0), any(g, 1), any(g, 2)),
         "RunningServer.port" => format!("{}.port()", any(g, 0)),
+        // jobs and schedules (`fortis.jobs`; Platform 5.5, X-1410): a queue writes its payload's wire text into its
+        // job's queue; a test's server runs what is due, each step as the kit's `JobRun`
+        "Queue.enqueue" => format!("{}.enqueue({}, {:?})", any(g, 0), value(g, 1), crate::gen::source_name(g.f)),
+        "RunningServer.runJobs" => {
+            let call = format!("{}.run_jobs({:?})", any(g, 0), crate::gen::source_name(g.f));
+            job_runs(g, &call)
+        }
+        "RunningServer.advance" => {
+            let call = format!("{}.advance({}, {:?})", any(g, 0), value(g, 1), crate::gen::source_name(g.f));
+            job_runs(g, &call)
+        }
         // `fortis.http.client` (Platform 4.6; v0.3 R6, R13; X-932, X-940): fortis-runtime's client through
         // rt::http, which only the HTTP runtime has; the kit's one associated function of a class is named by it
         "RunningServer.client" => format!("{}.client()", any(g, 0)),
@@ -362,9 +458,14 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "Client.withTimeout" => format!("{}.with_timeout({})", any(g, 0), value(g, 1)),
         "Client.withMaxBody" => format!("{}.with_max_body({})", any(g, 0), value(g, 1)),
         "Client.withMaxRedirects" => format!("{}.with_max_redirects({})", any(g, 0), value(g, 1)),
+        // the connections a client keeps (Platform 4.6.1; X-1420)
+        "Client.withIdleTimeout" => format!("{}.with_idle_timeout({})", any(g, 0), value(g, 1)),
+        "Client.withMaxConnections" => format!("{}.with_max_connections({})", any(g, 0), value(g, 1)),
         "Client.trusting" => format!("{}.trusting(rt::show::s(&{}))", any(g, 0), any(g, 1)),
         "Client.send" => format!("{}.send(rt::show::s(&{}), rt::show::s(&{}), &({})[..], rt::show::s(&{}))", any(g, 0), any(g, 1), any(g, 2), any(g, 3), any(g, 4)),
         "Client.get" | "Client.delete" => format!("{}.call({:?}, rt::show::s(&{}), None)", any(g, 0), name[7..].to_ascii_uppercase(), any(g, 1)),
+        // POST with a multipart form body of the kit's `FormPart`s (Platform 4.6; X-1408)
+        "Client.postForm" => format!("{}.post_form(rt::show::s(&{}), ({})[..].iter().map(|__p| (__p.name.clone(), __p.fileName.clone(), __p.mediaType.clone(), __p.bytes.clone())).collect())", any(g, 0), any(g, 1), any(g, 2)),
         "Client.post" | "Client.put" | "Client.patch" => {
             format!("{}.call({:?}, rt::show::s(&{}), Some(rt::show::s(&{})))", any(g, 0), name[7..].to_ascii_uppercase(), any(g, 1), any(g, 2))
         }
@@ -396,6 +497,14 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "Tokens.claimFlag" => format!("rt::tokens::claim_flag(rt::show::s(&{}), rt::show::s(&{}))", any(g, 0), any(g, 1)),
         "Tokens.bearer" => format!("rt::tokens::bearer(rt::show::s(&{}))", any(g, 0)),
         "Tokens.sameKey" => format!("rt::tokens::same_key(rt::show::s(&{}), &({}).clone())", any(g, 0), any(g, 1)),
+        // an array claim's strings, a token's scopes, and a token checked against an issuer's key set (X-1417)
+        "Tokens.claimTexts" => format!("rt::tokens::claim_texts(rt::show::s(&{}), rt::show::s(&{}))", any(g, 0), any(g, 1)),
+        "Tokens.claimScopes" => format!("rt::tokens::claim_scopes(rt::show::s(&{}))", any(g, 0)),
+        "Tokens.verifyIssued" => format!(
+            "rt::tokens::verify_issued(rt::show::s(&{}), rt::show::s(&{}), rt::show::s(&{}), &({})[..], {})",
+            any(g, 0), any(g, 1), any(g, 2), any(g, 3), value(g, 4)
+        ),
+        "Tokens.refreshIssued" => format!("rt::tokens::refresh_issued(rt::show::s(&{}), rt::show::s(&{}))", any(g, 0), any(g, 1)),
         "Path.parse" => format!("rt::host::Path::parse(&{})", any(g, 0)),
         "Sqlite.open" | "kit:fortis.data.sqlite:Sqlite" => format!("rt::data::open(&{}, &{})", any(g, 0), any(g, 1)),
         "Database.migrate" => format!("{}.migrate(&{}, &{})", any(g, 0), any(g, 1), any(g, 2)),
@@ -405,7 +514,10 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "Tx.commit" => format!("{}.commit()", any(g, 0)),
         "Tx.rollback" => format!("{}.rollback()", any(g, 0)),
         "Tx.abandon" => format!("{}.abandon()", any(g, 0)),
+        // one statement per engine (X-1407), or the one text of a kit that passes one
+        "fortis.data.execute" | "fortis.data.query" if args.len() == 4 => format!("rt::data::{}_for({}, &{}, &{}, &{})", name.rsplit('.').next().unwrap(), g.expr(&args[0].value, Want::Ref), any(g, 1), any(g, 2), any(g, 3)),
         "fortis.data.execute" | "fortis.data.query" => format!("rt::data::{}({}, &{}, &{})", name.rsplit('.').next().unwrap(), g.expr(&args[0].value, Want::Ref), any(g, 1), any(g, 2)),
+        "Postgres.open" => format!("rt::data::open_postgres(&{}, &{}, {} as i64, &{})", any(g, 0), any(g, 1), value(g, 2), any(g, 3)),
         "FileSystem.readText" => format!("{}.read_text(&{})", any(g, 0), any(g, 1)),
         "FileSystem.writeAll" => format!("{}.write_all(&{}, &{})", any(g, 0), any(g, 1), any(g, 2)),
         "FileSystem.readAll" => format!("{}.read_all(&{})", any(g, 0), any(g, 1)),
@@ -426,6 +538,12 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "Int.saturatingSub" => format!("{}.saturating_sub({})", arg(0), arg(1)),
         "Int.saturatingMul" => format!("{}.saturating_mul({})", arg(0), arg(1)),
         "Int.validate" => format!("rt::Outcome::Ok({})", arg(0)),
+        // ---- the sized integer types (6.4; X-1377): each type's own module of fortis-native's `numeric`
+        _ if integer_family(name).is_some() => {
+            let (module, function) = integer_family(name).unwrap();
+            let passed: Vec<String> = (0..args.len()).map(|i| arg(i)).collect();
+            format!("rt::numeric::{module}::{function}({})", passed.join(", "))
+        }
         // ---- floats (6.5)
         "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "sinh" | "cosh" | "tanh" | "exp" | "ln" | "log2" | "log10" | "cbrt" => format!("rt::float::math({name:?}, {}, 0.0)", arg(0)),
         "atan2" | "pow" | "hypot" => format!("rt::float::math({name:?}, {}, {})", arg(0), arg(1)),
@@ -443,8 +561,10 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "String.from" => format!("rt::Show::show(&{})", any(g, 0)),
         "String.scalarCount" | "StringView.scalarCount" => format!("rt::text::scalar_count({})", arg(0)),
         "String.byteCount" | "StringView.byteCount" => format!("rt::text::byte_count({})", arg(0)),
-        // a slice is a view of its text (`StringView from self`): borrowed when the result is a loan
-        "String.slice" | "StringView.slice" if matches!(ty, Type::Loan { .. }) => format!("rt::text::slice_view({}, {}, {})", arg(0), arg(1), arg(2)),
+        // a slice is a view of its text (`StringView from self`): borrowed when the result is a loan, the outcome of a
+        // `try` slice's included, so a slice bound to a local or passed on is the view its type says (the reviews of
+        // 10 December: `let v = s.slice(0, 2) or fail` was an owned copy where `&str` was wanted)
+        "String.slice" | "StringView.slice" if matches!(ty, Type::Loan { .. }) || matches!(ty, Type::Named(n) if n.name == "Outcome" && matches!(n.args.first(), Some(Type::Loan { .. }))) => format!("rt::text::slice_view({}, {}, {})", arg(0), arg(1), arg(2)),
         "String.slice" | "StringView.slice" => format!("rt::text::slice({}, {}, {})", arg(0), arg(1), arg(2)),
         "String.scalarAt" | "StringView.scalarAt" => format!("rt::text::scalar_at({}, {})", arg(0), arg(1)),
         "Scalar.digitValue" => format!("rt::text::digit_value({})", arg(0)),
@@ -454,6 +574,18 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "Builder.appendLine" => format!("{}.append_line(&{})", any(g, 0), any(g, 1)),
         "Builder.finish" => format!("{}.finish()", any(g, 0)),
         "Text.words" => format!("rt::text::words({})", arg(0)),
+        // `fortis.regex` (16.2; X-1405): fortis-runtime's engine, which the VM runs too
+        "Regex.search" => format!("rt::regex::search({}, {}, {}, {})", arg(0), arg(1), arg(2), arg(3)),
+        "Regex.searchAll" => format!("rt::regex::search_all({}, {}, {})", arg(0), arg(1), arg(2)),
+        "Regex.splitText" => format!("rt::regex::split_text({}, {}, {})", arg(0), arg(1), arg(2)),
+        "Regex.replaceText" => format!("rt::regex::replace_text({}, {}, {}, {})", arg(0), arg(1), arg(2), arg(3)),
+        "Regex.fortisGroup" => format!("rt::regex::group({}, {}, {})", arg(0), arg(1), arg(2)),
+        "Regex.fortisOptionalGroup" => format!("rt::regex::optional_group({}, {}, {})", arg(0), arg(1), arg(2)),
+        "Regex.fortisOffset" => format!("rt::regex::offset({}, {})", arg(0), arg(1)),
+        // a digit group's number, as the field's integer type, which Rust infers from the field: the checker proved the type
+        // admits every number the digits spell
+        "Regex.fortisDigits" => format!("rt::regex::digits({}, {}, {})", arg(0), arg(1), arg(2)),
+        "Regex.fortisOptionalDigits" => format!("rt::regex::optional_digits({}, {}, {})", arg(0), arg(1), arg(2)),
         // the everyday text operations (6.6, X-479): the runtime's own functions, the VM's as well
         "String.trim" | "StringView.trim" if matches!(ty, Type::Loan { .. }) => format!("rt::text::trim({})", arg(0)),
         "String.trim" | "StringView.trim" => format!("rt::text::trim({}).to_string()", arg(0)),
@@ -471,7 +603,8 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "String.asciiUpper" | "StringView.asciiUpper" => format!("rt::text::ascii_upper({})", arg(0)),
         "String.asciiLower" | "StringView.asciiLower" => format!("rt::text::ascii_lower({})", arg(0)),
         // ---- time
-        "Duration.days" | "Duration.hours" | "Duration.minutes" | "Duration.seconds" | "Duration.milliseconds" => format!("rt::Duration::of({}, {})", arg(0), ns(&name[9..])),
+        // saturating at the largest `Duration` (15; the owner's decision of 10 December 2026, review Q8; D-1684)
+        "Duration.days" | "Duration.hours" | "Duration.minutes" | "Duration.seconds" | "Duration.milliseconds" => format!("rt::Duration::saturating({}, {})", arg(0), ns(&name[9..])),
         "Duration.add" | "Duration.sub" | "Duration.multiply" => format!("rt::Duration::{}({}, {})", &name[9..], arg(0), arg(1)),
         "Duration.nanoseconds" => format!("{}.nanoseconds()", any(g, 0)),
         "Timestamp.epoch" => "rt::Timestamp(0)".to_string(),
@@ -495,6 +628,31 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
             };
             let is_try = fut_expr.is_some_and(|e| crate::types::args_of(&e.ty).first().is_some_and(|t| crate::types::name_of(t) == Some("Outcome")));
             let scope = any(g, 0);
+            let result = crate::types::args_of(&args[1].value.ty)[0].clone();
+            // a parallel future whose arguments and result own plain data and whose body suspends only at
+            // `checkpoint()` runs on the CPU worker pool, made there from the arguments it owns; any other runs on the
+            // scheduler's thread, which the build reports (E-INT-004; 12.5, D-1810)
+            if let Some(mut e) = fut_expr.filter(|_| name == "Scope.launchParallel") {
+                while let ExprKind::Temp { value, .. } = &e.kind {
+                    e = value;
+                }
+                match crate::pool::parallel(g.prog, e) {
+                    Err(why) => {
+                        let reason = format!("`launchParallel` runs this future on the scheduler's thread natively, not on the CPU worker pool: {why}");
+                        g.audit.scheduled.push((g.f.name.clone(), line, "parallel", reason));
+                    }
+                    Ok(placement) => {
+                        if let ExprKind::Call { callee, args: fargs } = &e.kind {
+                            if let Some(code) = owning_launch_as(g, callee, fargs, true, line, true) {
+                                let method = if is_try { "launch_parallel_pooled_try" } else { "launch_parallel_pooled" };
+                                let turn = crate::pool::turn_call(placement);
+                                let consume = g.completed_value(&result, "__value", "__reported_by");
+                                return format!("{{ let __make = {code}; {scope}.{method}({fname:?}, __make){turn}.consume_with(move |__value, __reported_by| {{ {consume} }}) }}");
+                            }
+                        }
+                    }
+                }
+            }
             // a future launched on a pool or detached owns what it holds: its arguments are bound inside an owning
             // `async move` block, so a temporary copy (`copy data`) lives as long as the future (C.2)
             let owning = name == "Scope.launchParallel" || g.launch_detachable;
@@ -516,7 +674,6 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
             } else {
                 "launch"
             };
-            let result = crate::types::args_of(&args[1].value.ty)[0].clone();
             let consume = g.completed_value(&result, "__value", "__reported_by");
             format!("{{ let __future = {fut}; {scope}.{method}(__future.name, __future.future).consume_with(move |__value, __reported_by| {{ {consume} }}) }}")
         }
@@ -529,9 +686,16 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
                 Type::Fn { ret, .. } => ret.as_ref(),
                 _ => unreachable!("launchBlocking takes a function"),
             };
-            // work that owns plain captures and result runs on the blocking pool's threads; its future is made
-            // there (D-1526; pool.rs)
-            let pooled = direct && crate::pool::pooled(g.prog, operand, result);
+            // work whose captures and result may cross runs on the blocking pool's threads, its future made there, and
+            // from its turn when a task that never starts would consume its captures; any other runs on the scheduler's
+            // thread, which the build reports (E-INT-004; D-1526, D-1809; pool.rs)
+            let decision = crate::pool::blocking(g.prog, operand, result);
+            if let Err(why) = &decision {
+                let reason = format!("`launchBlocking` runs this work on the scheduler's thread natively, not on the blocking pool: {why}");
+                g.audit.scheduled.push((g.f.name.clone(), line, "blocking", reason));
+            }
+            let pooled = direct && decision.is_ok();
+            let turn = decision.as_ref().map_or("", |p| crate::pool::turn_call(*p));
             g.closure_as_future = direct;
             g.closure_as_constructor = pooled;
             let work = value(g, 1);
@@ -546,7 +710,8 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
             let consume = g.completed_value(result, "__value", "__reported_by");
             let result_ty = crate::types::rust_ty(result, g.prog);
             let annotation = if result_ty.contains("impl ") { String::new() } else { format!(": {result_ty}") };
-            format!("{scope}.{method}({work}).consume_with(move |__value{annotation}, __reported_by| {{ {consume} }})")
+            let turn = if pooled { turn } else { "" };
+            format!("{scope}.{method}({work}){turn}.consume_with(move |__value{annotation}, __reported_by| {{ {consume} }})")
         }
         "Scope.detach" => {
             // a launch written as `detach`'s task is detached, as a `let` one initialised is (12.5; X-956): its future
@@ -628,7 +793,7 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "FixedList.default" => format!("{}::new()", rust_ty(ty, g.prog).replace('<', "::<")),
         "FixedMap.default" => format!("{}::new()", rust_ty(ty, g.prog).replace('<', "::<")),
         "FixedList.count" | "FixedMap.count" => format!("{}.count()", any(g, 0)),
-        "ListView.count" => format!("{}.len() as i64", any(g, 0)),
+        "ListView.count" => format!("({}.len() as i64)", any(g, 0)),
         "FixedList.asView" => format!("({} as &dyn rt::fixed::Sequence<_>)", arg(0)),
         "FixedList.get" | "FixedList.at" | "ListView.get" => {
             let call = if name == "ListView.get" { format!("if {} < 0 {{ None }} else {{ {}.get({} as usize) }}", arg(1), any(g, 0), arg(1)) }
@@ -665,6 +830,30 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
             }
         }
         "Map.set" => format!("{}.set({}, {})", any(g, 0), value(g, 1), value(g, 2)),
+        // a map's `add` (6.7; X-1160): a key already present fails `collection.duplicate_key`, the value abandoned when it
+        // is linear and Abandonable, else destroyed, and the key dropped; the map is unchanged
+        "Map.add" | "OrderedMap.add" => {
+            let value_ty = args.get(2).map(|a| a.value.ty.clone());
+            let value_name = value_ty.as_ref().and_then(|t| name_of_pub(t)).map(str::to_string);
+            let abandonable = value_name.as_deref().filter(|n| *n != "Task").and_then(|n| g.prog.type_def(n)).is_some_and(|d| d.implements.iter().any(|i| i == "Abandonable"));
+            let dispose = match value_name.as_deref() {
+                Some("Task") => "let _ = __v.abandon().await;".to_string(),
+                Some("Tx") if value_ty.as_ref().is_some_and(|t| rust_ty(t, g.prog) == "rt::data::Tx") => "rt::trace::event(\"abandon Tx\"); rt::data::Tx::abandon(__v);".to_string(),
+                Some(n) if abandonable => format!("rt::trace::event(\"abandon {n}\"); {}::abandon(__v);", ident(n)),
+                _ => "drop(__v);".to_string(),
+            };
+            // an outcome's failure is handed on as the failure's cause, and a success's value destroyed (10.6, 10.7)
+            let outcome = value_name.as_deref() == Some("Outcome");
+            let (dispose, cause) = if outcome {
+                ("let __cause = match __v { Err(__f) => Some(Box::new(__f)), Ok(__x) => { drop(__x); None } };".to_string(), "__duplicate.cause = __cause; ")
+            } else {
+                (dispose, "")
+            };
+            let (m, k, v) = (any(g, 0), value(g, 1), value(g, 2));
+            format!("{{ let __k = {k}; let __v = {v}; if {m}.contains_key(&__k) {{ {dispose} drop(__k); #[allow(unused_mut)] let mut __duplicate = rt::Failure::new(\"collection.duplicate_key\", {:?}); {cause}Err(__duplicate) }} else {{ {m}.set(__k, __v); Ok(()) }} }}", crate::gen::source_name(g.f))
+        }
+        // the replaced value, now the caller's, or null (6.7; X-1160)
+        "Map.replace" | "OrderedMap.replace" => format!("{}.replace({}, {})", any(g, 0), value(g, 1), value(g, 2)),
         "Map.containsKey" => {
             let k = key(g, args, 1);
             format!("{}.contains_key({k})", any(g, 0))
@@ -672,6 +861,11 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "Map.remove" | "Set.remove" => {
             let k = key(g, args, 1);
             format!("{}.remove({k})", any(g, 0))
+        }
+        // the member taken out, now the caller's, or null (6.7; X-1160)
+        "Set.take" => {
+            let k = key(g, args, 1);
+            format!("{}.take({k})", any(g, 0))
         }
         "Map.count" | "Set.count" => format!("{}.count()", any(g, 0)),
         // ---- ordered and variant maps (LR 6.7, 6.9; stream O, X-1173, X-1174)
@@ -719,6 +913,8 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         }
         "Set.default" => "rt::OrderedSet::new()".to_string(),
         "Set.add" => format!("{}.add({})", any(g, 0), value(g, 1)),
+        // the equal member replaced, now the caller's, or null (6.7; X-1160)
+        "Set.replace" => format!("{}.replace({})", any(g, 0), value(g, 1)),
         "Set.contains" => {
             let k = key(g, args, 1);
             format!("{}.contains({k})", any(g, 0))
@@ -761,6 +957,9 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "Text.lower" => format!("rt::text::lower({})", arg(0)),
         "Text.nfc" => format!("rt::text::nfc({})", arg(0)),
         "Text.nfd" => format!("rt::text::nfd({})", arg(0)),
+        // `Text.trim`, a coercion (8.5, X-1413): a view of its text where the result is a loan, as the method's
+        "Text.trim" if matches!(ty, Type::Loan { .. }) => format!("rt::text::trim({})", arg(0)),
+        "Text.trim" => format!("rt::text::trim({}).to_string()", arg(0)),
         "BytesView.count" | "Bytes.count" | "BytesView.byteCount" | "Bytes.byteCount" => format!("({}.len() as i64)", any(g, 0)),
         "BytesView.get" | "Bytes.get" => format!("rt::collections::list_get({}, {})", arg(0), arg(1)),
         "Money.multiply" | "Money.divide" => {
@@ -798,7 +997,7 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "Session.start" => format!("{}.start(&{})", any(g, 0), any(g, 1)),
         "Session.end" => format!("{}.end()", any(g, 0)),
         "Sessions.createTable" => format!("{}.create_sessions()", any(g, 0)),
-        "Sessions.cookie" => format!("{{ let result: {} = {} {{ session: Some(rt::http::cookie_sessions(&{}, &{}, {}, &{}.value)), token: None, identify: None, keys: Vec::new() }}; result }}", crate::types::rust_ty(ty,g.prog), ident("Authenticator"), any(g,0), any(g,1), any(g,2), any(g,3)),
+        "Sessions.cookie" => format!("{{ let result: {} = {} {{ session: Some(rt::http::cookie_sessions(&{}, &{}, {}, &{}.value)), token: None, identify: None, keys: Vec::new(), issuer: None }}; result }}", crate::types::rust_ty(ty,g.prog), ident("Authenticator"), any(g,0), any(g,1), any(g,2), any(g,3)),
         "Authenticators.requireApi" => format!("if {}.session.is_some() || {}.session.is_some() {{ rt::dynamic_t::<()>(\"a session authenticator cannot be combined\"); }}", any(g,0), any(g,1)),
         "Passwords.hash" => format!("{} {{ value: rt::passwords::hash({}) }}", crate::types::rust_ty(ty, g.prog), arg(0)),
         "Passwords.dummyMatch" => format!("rt::passwords::dummy_match({})", arg(0)),
@@ -835,7 +1034,8 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
     };
     // a runtime operation that can fail behind an infallible signature: a defect if the proof was wrong. Named one by
     // one: `Decimal.compare`, `equals`, `hash` and `display` come from the core interfaces and cannot fail (D-1881).
-    let fallible = matches!(name, "Duration.days" | "Duration.hours" | "Duration.minutes" | "Duration.seconds" | "Duration.milliseconds" | "Duration.add" | "Duration.sub" | "Duration.multiply" | "Timestamp.add") || matches!(name, "Decimal.add" | "Decimal.sub" | "Decimal.mul" | "Decimal.div" | "Decimal.rem" | "Decimal.round" | "Decimal.fromFloat") || matches!(name, "Int.add" | "Int.sub" | "Int.mul" | "Int.div" | "Int.rem" | "Int.shiftLeft" | "Int.shiftRight" | "List.at" | "List.set" | "String.slice" | "StringView.slice" | "String.scalarAt" | "StringView.scalarAt" | "Clock.elapsedSince");
+    let fallible = matches!(name, "Duration.add" | "Duration.sub" | "Duration.multiply" | "Timestamp.add") || matches!(name, "Decimal.add" | "Decimal.sub" | "Decimal.mul" | "Decimal.div" | "Decimal.rem" | "Decimal.round" | "Decimal.fromFloat") || matches!(name, "Int.add" | "Int.sub" | "Int.mul" | "Int.div" | "Int.rem" | "Int.shiftLeft" | "Int.shiftRight" | "List.at" | "List.set" | "String.slice" | "StringView.slice" | "String.scalarAt" | "StringView.scalarAt" | "Clock.elapsedSince")
+        || integer_family(name).is_some_and(|(_, f)| matches!(f, "add" | "sub" | "mul" | "div" | "rem" | "shift_left" | "shift_right" | "abs" | "pow"));
     if fallible && name_of_pub(ty) != Some("Outcome") {
         return format!("rt::value({s})");
     }

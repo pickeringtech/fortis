@@ -67,8 +67,9 @@ fn build_here(src: &str) -> Program {
     let mut ty = Typer::new(dc);
     ty.record_types = true;
     ty.run(root);
+    // a warning (E-INT-004, pool work native code keeps on the scheduler's thread; X-1451) rejects nothing
     assert!(
-        ty.dc.records.is_empty(),
+        ty.dc.records.iter().all(|r| r.severity == "warning"),
         "unit input rejected: {:?}",
         ty.dc
             .records

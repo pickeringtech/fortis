@@ -463,5 +463,72 @@
       },
       "taken": 8
     }
+  },
+  {
+    "name": "deferred_blocks_when_the_body_runs_out",
+    "input": {
+      "file": "conformance/testing/budget_defer_body.ft",
+      "steps": "20"
+    },
+    "expect": {
+      "statuses": {
+        "before": "pass",
+        "the budget runs out in the test's own loop": "error"
+      },
+      "taken": 20
+    }
+  },
+  {
+    "name": "deferred_blocks_when_a_callee_runs_out",
+    "input": {
+      "file": "conformance/testing/budget_defer_callee.ft",
+      "steps": "20"
+    },
+    "expect": {
+      "statuses": {
+        "the budget runs out in a callee's own loop": "error"
+      },
+      "taken": 20
+    }
+  },
+  {
+    "name": "an_ended_case_abandons_nothing",
+    "input": {
+      "file": "conformance/testing/budget_defer_abandon.ft",
+      "steps": "20"
+    },
+    "expect": {
+      "statuses": {
+        "a closure's expect fails while an Abandonable is live": "fail",
+        "the budget runs out in the test's own loop while an Abandonable is live": "error"
+      },
+      "taken": 20
+    }
+  },
+  {
+    "name": "an_ended_case_abandons_nothing_through_a_call",
+    "input": {
+      "file": "conformance/testing/budget_defer_abandon_call.ft",
+      "steps": "20"
+    },
+    "expect": {
+      "statuses": {
+        "the budget runs out in a callee while an Abandonable is live": "error"
+      },
+      "taken": 20
+    }
+  },
+  {
+    "name": "deferred_blocks_when_an_async_loop_runs_out",
+    "input": {
+      "file": "conformance/testing/budget_defer_async.ft",
+      "steps": "20"
+    },
+    "expect": {
+      "statuses": {
+        "an async function's own loop runs out": "error"
+      },
+      "taken": 20
+    }
   }
 ]

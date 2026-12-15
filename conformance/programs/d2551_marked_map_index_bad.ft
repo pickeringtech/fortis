@@ -1,0 +1,14 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-06-01, LANG-07-01
+// D-2551: a marked place's index reads a `List`'s, an `Array`'s or a `FixedList`'s element (LR 7.2); a map has no index
+// place, read or written, so `alias m[0]` is refused as `m[0] = v` is, its entry read with `get(key)` (LR 6.7).
+class Item {
+  export id: Int
+}
+
+func read(m: Map[Int, Item], names: Set[String]) Int {
+  let a = alias m[0]                   // reject: E-TYP-040
+  let b = copy names[1]                // reject: E-TYP-040
+  discard b
+  return a.id
+}

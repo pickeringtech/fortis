@@ -1,0 +1,54 @@
+// reject: E-TYP-070, E-REF-003 (at the marked lines)
+// covers: LANG-09-08
+// X-1403 (LR 9.9): an extension method never shadows a member of its target, whatever that member's visibility: a core
+// type's method, a class's private field or method, a method a view's owning type has. Two extension methods of one
+// name that one receiver could reach overlap and are refused at the second; ones whose targets do not overlap are
+// distinct. A length-refined target has no `editable self` member.
+class Account {
+  export id: Int
+  secret: Int = 0
+  func audit(self) Int => self.secret
+}
+
+enum Problem {
+  Late
+}
+
+extend String {
+  pure func trim(self) String => "x"            // reject: E-TYP-070 — String has a method trim
+}
+
+extend Account {
+  pure func secret(self) Int => 0                // reject: E-TYP-070 — a private field
+  pure func audit(self) Int => 0                 // reject: E-TYP-070 — a private method
+  pure func label(self) StringView from static => "account"
+}
+
+extend Problem {
+  pure func label(self) StringView from static => "problem"
+}
+
+extend ListView[Int] {
+  pure func push(self) Int => 0                  // reject: E-TYP-070 — List[Int] reaches this target and has push
+}
+
+extend Int<0..> {
+  pure func half(self) Int => self / 2
+}
+
+extend Int<1..> {
+  pure func half(self) Int => self / 2           // reject: E-TYP-070 — overlaps the Int<0..> extension above
+}
+
+extend StringView {
+  pure func loud(self) String => "${self}!"
+}
+
+extend String {
+  pure func loud(self) String => "${self}!"      // reject: E-TYP-070 — a String receiver reaches both
+}
+
+extend List[Int]<length: 1..> {
+  pure func grow(editable self) {                // reject: E-REF-003 — a length-refined target is not lent editable
+  }
+}

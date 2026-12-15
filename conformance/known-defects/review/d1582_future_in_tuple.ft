@@ -1,0 +1,19 @@
+// D-1582's neighbour: the task's result is a tuple holding the borrowing future.
+// Both checkers accept it and the interpreter and the VM run it; native code refuses it by name with E-INT-001 (it gave E-INT-002). The outside review's follow-up, 10 December 2026.
+// native-refusal: D-1582
+import fortis.host { Console, Clock }
+class Worker {
+  export async func hold(self, r: Int) Int {
+    return r
+  }
+}
+async func pair(f: owned Future[Int]) (Future[Int], Int) => (move f, 1)
+async func main(console: Console, clock: Clock) {
+  let w = Worker()
+  scope tasks {
+    let t = tasks.launch(pair(w.hold(4)))
+    await clock.sleep(5ms)
+    move t.abandon()
+  }
+  console.print("end")
+}

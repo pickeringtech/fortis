@@ -1,0 +1,31 @@
+// execute: {"name":"ada","key":{"key":"public"}}|{"label":"a","next":[{"label":"b","next":[]}]}
+// requires: runtime
+// covers: LANG-06-10
+// D-3025: a hand-written `Encodable` whose fields are all encodable, a recursive one included, still encodes them on
+// every backend.
+import fortis.host { Console }
+
+export class Key derive Codec {
+  export key: String
+}
+
+class Account implements Encodable {
+  name: String
+  key: Key
+
+  pure func encode(self, into: editable Encoder) {
+  }
+}
+
+class Node implements Encodable {
+  label: String
+  next: List[Node]
+
+  pure func encode(self, into: editable Encoder) {
+  }
+}
+
+func main(console: Console) {
+  console.print(Account(name: "ada", key: Key(key: "public")).toText())
+  console.print(Node(label: "a", next: [Node(label: "b", next: [])]).toText())
+}

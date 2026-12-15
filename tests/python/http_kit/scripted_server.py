@@ -3,7 +3,9 @@
 It answers by the request's path, with fixed behaviour, on four loopback listeners: `http` (plain), `https` (the
 test authority's certificate for 127.0.0.1 and localhost), `wrongName` (a certificate the authority signed for
 other.test only) and `untrusted` (a self-signed certificate). A fifth, `other`, is a second plain server that counts
-the connections made to it (X-1359). The material is tests/fixtures/tls/material.json. It
+the connections made to it (X-1359). Two more, `keep` (plain) and `keepTls` (the `https` certificate), serve many
+requests on one connection and count the connections they accept, for the client's pool (Platform 4.6.1, X-1420;
+their paths are listed below the others). The material is tests/fixtures/tls/material.json. It
 writes its answers byte by byte, so it can send what no well-behaved server would.
 
     /echo                       200: the request as received, its port written `PORT`, as JSON {"raw": ...}
@@ -23,7 +25,12 @@ writes its answers byte by byte, so it can send what no well-behaved server woul
     /chunked                    200, chunked: `hello, ` then `world`
     /chunked-big/<n>            200, chunked: <n> bytes of `x` in chunks of 1000
     /chunked-wrap               200, chunked: one byte, then a chunk of size 2^64 - 1 and 4 MiB of `B`, then closes
-    /eof                        200 without a length: `to the end`, then the connection closes
+    /eof                        200 without a length: `to the end`, then the connection closes (over TLS after the
+                                server's `close_notify`)
+    /eof-unnotified             as /eof, but over TLS the connection closes without `close_notify` (a truncation)
+    /eof-reset                  200 without a length: `to the`, then the connection is reset
+    /eof-bad-record             200 without a length: `to the`, then over TLS a record that fails its authentication,
+                                then the connection closes
     /slow                       200 after two seconds
     /slow-body                  200 with a Content-Length of 10, one byte every 0.4 seconds
     /bad-status                 a status line that is not HTTP's
@@ -37,7 +44,24 @@ writes its answers byte by byte, so it can send what no well-behaved server woul
     /close                      the connection closed without an answer
 Anything else is 404 `not found`.
 
-Run as a script, it prints one JSON line, `{"http": port, "https": port, "wrongName": port, "untrusted": port, "other": port}`,
+On `keep` and `keepTls`, a connection serves request after request until the client closes it, ten seconds pass
+without one, or an answer below closes it; every answer has a `Content-Length` unless it says otherwise:
+
+    /keep                       200 `kept`
+    /keep-echo                  200: the request as received, as /echo, its port written `PORT`
+    /keep-slow                  200 `kept` after 0.3 seconds
+    /keep-chunked               200, chunked: `kept`
+    /keep-close                 200 `kept` with `Connection: close`, then the connection closes
+    /keep-eof                   200 `kept` without a length, then the connection closes (over TLS after `close_notify`)
+    /keep-http10                `HTTP/1.0 200` `kept` (the connection stays open, but an HTTP/1.0 answer is no promise)
+    /keep-alive-1               200 `kept` with `Keep-Alive: timeout=1`
+    /keep-then-close            200 `kept`, then the connection closes without saying so
+    /keep-drop-next             200 `kept`; the next request on the connection is read, and the connection closed
+                                without an answer
+    /keep-count                 (on `http`) how many connections `keep` and `keepTls` took, this question's own aside
+
+Run as a script, it prints one JSON line, `{"http": port, "https": port, "wrongName": port, "untrusted": port, "other": port,
+"keep": port, "keepTls": port}`,
 then serves until its standard input closes, or for ten minutes at most."""
 from __future__ import annotations
 
@@ -45,6 +69,7 @@ import json
 import os
 import socket
 import ssl
+import struct
 import sys
 import threading
 import time
@@ -53,6 +78,7 @@ from typing import Dict, Optional
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 MATERIAL = os.path.join(ROOT, "tests", "fixtures", "tls", "material.json")
 LISTENERS = ("http", "https", "wrongName", "untrusted")
+KEEPING = ("keep", "keepTls")
 
 
 def material_path(name: str) -> str:
@@ -102,6 +128,35 @@ def _read_request(conn) -> Optional[bytes]:
     return head + b"\r\n\r\n" + rest
 
 
+def _close_notify(conn) -> None:
+    """Over TLS, the server's `close_notify`, so that a body read to the end of the connection ends whole (D-3130);
+    nothing for a plain connection."""
+    if isinstance(conn, ssl.SSLSocket):
+        try:
+            conn.unwrap()
+        except (OSError, ssl.SSLError):
+            pass
+
+
+def _reset(conn) -> None:
+    """Closes the connection with a reset rather than an orderly close."""
+    conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    conn.close()
+
+
+def _bad_record(conn) -> None:
+    """Over TLS, an application data record whose authentication fails, written beneath the TLS layer; then the
+    connection closes. A plain connection is only closed."""
+    if isinstance(conn, ssl.SSLSocket):
+        raw = socket.socket(fileno=os.dup(conn.fileno()))
+        try:
+            raw.sendall(b"\x17\x03\x03\x00\x20" + b"\x5a" * 32)
+            time.sleep(0.2)                      # the record arrives before the close does
+        finally:
+            raw.close()
+    conn.close()
+
+
 def _response(status: int, body: bytes = b"", headers=(), reason: str = "Scripted") -> bytes:
     out = f"HTTP/1.1 {status} {reason}\r\n".encode()
     for k, v in headers:
@@ -116,20 +171,22 @@ class Scripted:
     def __init__(self):
         m = material()
         self.contexts = {"http": None, "https": _context(m["server"]), "wrongName": _context(m["wrongName"]),
-                         "untrusted": _context(m["untrusted"]), "other": None}
+                         "untrusted": _context(m["untrusted"]), "other": None, "keep": None,
+                         "keepTls": _context(m["server"])}
         self.contexts["https"].sni_callback = lambda sock, name, _: setattr(sock, "fortis_name", name)
         self.taken, self.taking = [], threading.Condition()      # the `other` listener's peers' ports, in order
         self.questions = set()                                   # those of `/seen-by-other`
+        self.kept, self.keep_questions = [], set()               # the same for `keep` and `keepTls` together
         self.sockets: Dict[str, socket.socket] = {}
         self.ports: Dict[str, int] = {}
-        for name in LISTENERS + ("other",):
+        for name in LISTENERS + ("other",) + KEEPING:
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             s.bind(("127.0.0.1", 0))
             s.listen(64)
             self.sockets[name], self.ports[name] = s, s.getsockname()[1]
         self.stopped = False
-        for name in LISTENERS + ("other",):
+        for name in LISTENERS + ("other",) + KEEPING:
             threading.Thread(target=self._accept, args=(name,), daemon=True).start()
 
     def stop(self):
@@ -147,11 +204,12 @@ class Scripted:
                 conn, peer = s.accept()
             except OSError:
                 return
-            if name == "other":
+            if name == "other" or name in KEEPING:
                 with self.taking:
-                    self.taken.append(peer[1])
+                    (self.taken if name == "other" else self.kept).append(peer[1])
                     self.taking.notify_all()
-            threading.Thread(target=self._serve, args=(name, conn), daemon=True).start()
+            serve = self._keep if name in KEEPING else self._serve
+            threading.Thread(target=serve, args=(name, conn), daemon=True).start()
 
     def seen_by_other(self) -> int:
         """How many connections the `other` listener took before this call. Connections are taken in the order they
@@ -163,6 +221,69 @@ class Scripted:
                 if not self.taking.wait_for(lambda: port in self.taken, timeout=10):
                     raise OSError("the `other` listener takes no connection")
                 return sum(p not in self.questions for p in self.taken)
+
+    def seen_by_keep(self) -> int:
+        """How many connections `keep` and `keepTls` took before this call, as `seen_by_other` counts."""
+        with socket.create_connection(("127.0.0.1", self.ports["keep"]), timeout=10) as own:
+            port = own.getsockname()[1]
+            with self.taking:
+                self.keep_questions.add(port)
+                if not self.taking.wait_for(lambda: port in self.kept, timeout=10):
+                    raise OSError("the `keep` listener takes no connection")
+                return sum(p not in self.keep_questions for p in self.kept)
+
+    def _keep(self, name: str, conn):
+        """Request after request on one connection (Platform 4.6.1)."""
+        try:
+            ctx = self.contexts[name]
+            conn.settimeout(10)
+            if ctx is not None:
+                try:
+                    conn = ctx.wrap_socket(conn, server_side=True)
+                except (ssl.SSLError, OSError):
+                    return
+            drop_next = False
+            while True:
+                raw = _read_request(conn)
+                if raw is None or drop_next:
+                    return
+                line = raw.split(b"\r\n", 1)[0].decode("latin-1")
+                path = line.split(" ")[1].split("?", 1)[0]
+                kept = b"HTTP/1.1 200 Kept\r\nContent-Length: 4\r\n\r\n"
+                if path == "/keep-slow":
+                    time.sleep(0.3)
+                if path in ("/keep", "/keep-slow", "/keep-then-close", "/keep-drop-next"):
+                    conn.sendall(kept + (b"" if line.startswith("HEAD ") else b"kept"))
+                elif path == "/keep-echo":
+                    echoed = raw.decode("utf-8", "replace").replace(f":{self.ports[name]}", ":PORT")
+                    body = json.dumps({"raw": echoed}).encode()
+                    conn.sendall(b"HTTP/1.1 200 Kept\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+                elif path == "/keep-chunked":
+                    conn.sendall(b"HTTP/1.1 200 Kept\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nkept\r\n0\r\n\r\n")
+                elif path == "/keep-close":
+                    conn.sendall(b"HTTP/1.1 200 Kept\r\nContent-Length: 4\r\nConnection: close\r\n\r\nkept")
+                    return
+                elif path == "/keep-eof":
+                    conn.sendall(b"HTTP/1.1 200 Kept\r\n\r\nkept")
+                    _close_notify(conn)
+                    return
+                elif path == "/keep-http10":
+                    conn.sendall(b"HTTP/1.0 200 Kept\r\nContent-Length: 4\r\n\r\nkept")
+                elif path == "/keep-alive-1":
+                    conn.sendall(b"HTTP/1.1 200 Kept\r\nKeep-Alive: timeout=1\r\nContent-Length: 4\r\n\r\nkept")
+                else:
+                    conn.sendall(_response(404, b"not found"))
+                    return
+                if path == "/keep-then-close":
+                    return
+                drop_next = path == "/keep-drop-next"
+        except (OSError, ssl.SSLError):
+            pass
+        finally:
+            try:
+                conn.close()
+            except OSError:
+                pass
 
     def _serve(self, name: str, conn):
         try:
@@ -218,6 +339,8 @@ class Scripted:
             send(_response(307, b"", [("Location", f"http://localhost:{self.ports['other']}/echo")]))
         elif path == "/seen-by-other":
             send(_response(200, str(self.seen_by_other()).encode()))
+        elif path == "/keep-count":
+            send(_response(200, str(self.seen_by_keep()).encode()))
         elif path == "/sni":
             send(_response(200, (getattr(conn, "fortis_name", None) or "-").encode()))
         elif path == "/redirect-loop":
@@ -245,6 +368,15 @@ class Scripted:
                 send(b"B" * 65536)
         elif path == "/eof":
             send(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nto the end")
+            _close_notify(conn)
+        elif path == "/eof-unnotified":
+            send(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nto the end")
+        elif path == "/eof-reset":
+            send(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nto the")
+            _reset(conn)
+        elif path == "/eof-bad-record":
+            send(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nto the")
+            _bad_record(conn)
         elif path == "/slow":
             time.sleep(2)
             send(_response(200, b"late"))

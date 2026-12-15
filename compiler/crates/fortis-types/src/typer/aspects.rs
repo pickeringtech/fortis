@@ -18,6 +18,14 @@ pub type AspectChain<'a> = Vec<(DeclRef<'a>, BTreeMap<String, (Option<N<'a>>, En
 
 pub type AspectArg<'a> = (Option<String>, Option<N<'a>>, bool, Env);
 
+/// A hook's scope keeps only the target's `self` of its target's parameters: the hook reaches the others through
+/// `needs`, which binds them after, and every other name it writes is its aspect module's, a constant that shares a
+/// target parameter's name included, on a function and on a method alike (LR 11.8; D-2368). checker/typer.py's
+/// `hook_scope`.
+fn hook_scope(e: &Env) {
+    e.vars.borrow_mut().retain(|n, _| n == "self");
+}
+
 /// Moves and receiver reads inside interpolated expressions obey the same hook rules.
 fn hook_tokens(block: N<'_>) -> Vec<Token> {
     fn visit(tokens: &[Token], out: &mut Vec<Token>) {
@@ -219,6 +227,9 @@ impl<'a> Typer<'a> {
         if kit_param.is_some() && ts.len() == 1 && ts[0].kind == Kind::Upper && self.dc.table.get(&ts[0].text).is_some() {
             return; // the HTTP kit's own forms name declarations; its validator judges them
         }
+        if kit_param == Some("scopes") {
+            return; // a list of scope literals, which the kit's validator judges (X-1417)
+        }
         // Any other aspect's argument is a value of its parameter's type, so a declaration name is typed as every value
         // is: a variant or a constructor where the type expects one, and a type name is E-TYP-040 (D-1678, X-1313)
         if let Some(call) = self.nonconstant_call(e) {
@@ -250,7 +261,7 @@ impl<'a> Typer<'a> {
             return; // a callback's type is the aspect rule's (`callback ... has type`, E-TYP-150)
         }
         let kit_form = |pt: &Type| match strip(pt) {
-            Type::Named(s) => s.args.is_empty() && s.name != "VariantMap" && !matches!(pt, Type::Optional(_) | Type::Fn { .. } | Type::Dynamic(_)),
+            Type::Named(s) => s.args.is_empty() && !(s.package.is_empty() && s.name == "VariantMap") && !matches!(pt, Type::Optional(_) | Type::Fn { .. } | Type::Dynamic(_)),
             _ => false,
         };
         if kit_param.is_none() || kit_form(pt) {
@@ -389,7 +400,8 @@ impl<'a> Typer<'a> {
         self.guards = saved_guards;
         self.eff = saved.6;
         self.eff.imports(&out, None, &[]);
-        for (k, v) in &out.sites {
+        // a hook's failure enters the function at its `@name` (`apply_aspects`; D-2325)
+        for (k, v) in out.sites.iter().filter(|(k, _)| !k.starts_with("fail ")) {
             self.eff.sites.entry(k.clone()).or_insert_with(|| v.clone());
         }
         self.eff.footprint.extend(out.footprint.iter().cloned());
@@ -482,6 +494,10 @@ impl<'a> Typer<'a> {
             }
             if base.name == "http" && base.module == super::http::KIT {
                 self.http_check_endpoint(sig, label, u, &nm);
+            } else if base.module == super::jobs::KIT && (base.name == "job" || base.name == "schedule") {
+                // the job kit's rules (Platform 5.5; X-1410)
+                let aspect = base.name.clone();
+                self.job_check(sig, label, u, &nm, &aspect, &bound);
             }
             chain.push((base.clone(), bound, nm));
         }
@@ -503,6 +519,7 @@ impl<'a> Typer<'a> {
                 env_update(&e, &pn, |b| { b.hook_place = Some(pn.clone()); b.hook_borrow_only = true; });
             }
             let targets = e.vars.borrow().clone();
+            hook_scope(&e);
             let a = base.aspect.as_ref().unwrap();
             let mut m = BTreeMap::new();
             m.insert("R".to_string(), sig.ret.clone());
@@ -566,6 +583,7 @@ impl<'a> Typer<'a> {
                     }
                 }
                 escaping = escaping.join(&out.failures);
+                self.eff.fail_sites(&out.failures, nm);
                 before_names.push(nm.text.clone());
             }
         }
@@ -583,6 +601,7 @@ impl<'a> Typer<'a> {
                     }
                     self.live_at_cancellation(&sig.ret, head_tok, &rn, &nm, "after hook", out.cancels, &out.cancel_params);
                     escaping = escaping.join(&out.failures);
+                    self.eff.fail_sites(&out.failures, &nm);
                     if out.has("fail") && self.is_linear(&sig.ret) {
                         let site = out.sites.get("fail").cloned().unwrap_or_else(|| nm.clone());
                         self.obl_err(
@@ -607,6 +626,7 @@ impl<'a> Typer<'a> {
                 if let Some(blk) = blk {
                     let frame = Self::frame_meet(&failure_frames);
                     let out = self.aspect_hook(&base, blk, &e, sig.ret.clone(), true, &format!("failure handler of @{}", nm.text), Some(&fname), Some(&ftok_), Some(frame));
+                    self.eff.fail_sites(&out.failures, &nm);
                     escaping = if escaping.open || !escaping.identities.is_empty() { out.failures } else { FailureSet::default() };
                 }
                 handler_names.push(nm.text.clone());
@@ -787,7 +807,8 @@ impl<'a> Typer<'a> {
                     seen.push(l.clone());
                     let t = self.pure_snapshot(e, env, Some(&ft), "record", &et, &l);
                     if known(&t) && known(&ft) {
-                        self.expect(&t, &ft, &et, &format!("record field {l}"));
+                        let tf = self.fine_type(e, &t);
+                        self.expect(&tf, &ft, &et, &format!("record field {l}"));
                     }
                 }
                 (lbl, _) => {
@@ -928,7 +949,7 @@ impl<'a> Typer<'a> {
                 }
             }
             if let ([C::T(t)], Some(C::N(mc))) = (pts.as_slice(), post.kids().first()) {
-                let scope = env_lookup(env, &t.text).is_some_and(|b| matches!(strip(&b.ty), Type::Named(n) if n.name == "Scope"));
+                let scope = env_lookup(env, &t.text).is_some_and(|b| strip(&b.ty).is_named("Scope"));
                 let launch = mc.name() == "methodCall" && mc.find("memberName").is_some_and(|m| ["launch", "launchParallel", "launchBlocking"].contains(&m.tokens()[0].text.as_str()));
                 if scope && launch {
                     return Some(format!("it takes a task launched on `{}`, which the scope bounds", t.text));
@@ -1104,7 +1125,7 @@ impl<'a> Typer<'a> {
         }
     }
 
-    pub fn check_pool_launch(&mut self, m: &str, al: Option<N<'a>>, env: &Env, _tok: &Token) {
+    pub fn check_pool_launch(&mut self, m: &str, al: Option<N<'a>>, env: &Env, tok: &Token) {
         let args = al.map(|a| a.child_nodes("arg")).unwrap_or_default();
         if args.is_empty() {
             return;
@@ -1122,6 +1143,8 @@ impl<'a> Typer<'a> {
                     return;
                 }
             };
+            let captures = self.pool_captures(lam, env);
+            self.pool_note_launch(m, tok, Some(e), captures);
             if lam.words().contains(&"mut") {
                 self.asy_err("a `fn mut` closure is not Shareable and cannot cross a pool launch (12.7)".into(), ftok(lam), m);
             }
@@ -1146,6 +1169,8 @@ impl<'a> Typer<'a> {
             }
             return;
         }
+        // launchParallel(future): the async call's arguments
+        self.pool_note_launch(m, tok, Some(e), Vec::new());
         let inner_al = e.find("argList");
         for a in inner_al.map(|x| x.child_nodes("arg")).unwrap_or_default() {
             let ae = match a.find("expr") {

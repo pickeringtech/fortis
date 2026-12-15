@@ -1,0 +1,13 @@
+// A head that lists jobs another module of the package declares (Platform 2.3, 5.5; X-1410).
+import fortis.host { Clock, Network }
+import head.jobs.modules.orders { Book, hourly }
+
+application Orders {
+  state: Book
+  routes: [Book.place]
+  jobs: [Book.send, hourly]
+}
+
+try func main(network: Network, clock: Clock) {
+  Orders.run(network, clock, state: Book(count: 0)) or fail
+}

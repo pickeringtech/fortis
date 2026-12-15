@@ -1,0 +1,23 @@
+// D-2582's neighbour: a synchronous function that stores a task in a map (`replace`).
+// Both checkers accept it and the interpreter and the VM run it; native code refuses it by name with E-INT-001 (it gave E-INT-002). The outside review's follow-up, 10 December 2026.
+// native-refusal: D-2582
+import fortis.host { Console }
+async func measure(job: Int) Int => job
+func swap(running: editable Map[Int, Task[Int]], job: Int, t: owned Task[Int]) Task[Int]? {
+  return running.replace(job, move t)
+}
+async func main(console: Console) {
+  scope tasks {
+    let mut running: Map[Int, Task[Int]] = Map.default()
+    let older = swap(editable running, 1, tasks.launch(measure(1)))
+    console.print("${running.count()} running")
+    match move older {
+      present(o) => move o.abandon()
+      null => {}
+    }
+    for entry in move running {
+      let (job, task) = move entry
+      move task.abandon()
+    }
+  }
+}

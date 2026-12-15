@@ -1,0 +1,39 @@
+// reject: E-REF-001, E-REF-002 (at the marked lines)
+// covers: LANG-06-02
+// 3.5, 6.3, 6.10 (Appendix B; D-2570): an unsuffixed integer literal with no expected type is an `Int`, inside a
+// tuple or a record literal too, so a type parameter that `{ n: 1 }` fixes is `{ n: Int }`, a binding it initialises
+// is a `{ n: Int }` whose part is 1 only as a fact of the place, and two branches join by the hull of their parts. A
+// list's element is no place with a fact, so its `n` proves nothing beyond `Int`; a binding written again has the
+// new value's facts. Each refusal is a program edition 1 accepted, which read a later value as the first literal's.
+try func pushed() Int {
+  let mut rs = List.of({ n: 1 })
+  rs.push({ n: 200 })
+  let mut total = 0
+  for r in rs {
+    let k: Int<1..1> = r.n                      // reject: E-REF-001 — an element's n is an Int
+    total = total + k or fail
+  }
+  return total
+}
+
+func summed() Int {
+  let ps = List.of((1, 2))
+  let mut total = 0
+  for p in ps {
+    total = p.0 + 1                             // reject: E-REF-002 — an element's first item is an Int
+  }
+  return total
+}
+
+func reassigned() Int {
+  let mut r = { n: 1 }
+  r = { n: 200 }
+  let k: Int<1..1> = r.n                        // reject: E-REF-001 — the fact is the new value's, 200
+  return k
+}
+
+func joined(c: Bool) Int {
+  let t = if c { give (1, 0) } else { give (200, 0) }
+  let k: Int<1..1> = t.0                        // reject: E-REF-001 — the branches join to Int<1..200>
+  return k
+}

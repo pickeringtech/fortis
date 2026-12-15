@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fortis-lang.org/schemas/agents.schema.json",
+  "title": "Fortis agent briefing check record",
+  "description": "The record `fortis agents [DIR] --check --format json` prints (Platform 11.4; X-1416): what it found in DIR/AGENTS.md. `state` is `current` (exit status 0), `stale` (the part the file holds is not the part generated now), `absent` (no AGENTS.md, or one with no BEGIN fortis agents line) or `malformed` (its markers cannot be read). `file` names the file below DIR as the command line wrote it; `line` is the file's first line that differs (`stale`) or the line to blame (`malformed`), else null; `diff` is a unified difference with no context lines, at most 60 lines and then `and N more lines`, empty unless `stale`.",
+  "type": "object",
+  "required": [
+    "kind",
+    "state",
+    "file",
+    "line",
+    "message",
+    "diff"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "agents-check"
+    },
+    "state": {
+      "enum": [
+        "current",
+        "stale",
+        "absent",
+        "malformed"
+      ]
+    },
+    "file": {
+      "type": "string"
+    },
+    "line": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "message": {
+      "type": "string"
+    },
+    "diff": {
+      "type": "string"
+    }
+  }
+}

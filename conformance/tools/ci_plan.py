@@ -43,6 +43,8 @@ PATH_RULES = (
      r"examples/(?:(?:apps|showcase)/)?README|interpreter/(?:ARCHITECTURE|INTRINSICS)|"
      r"(?:bin|checker|compiler|docs|interpreter|library|reference|skills|telemetry|website)/README|spikes/.+)\.md",
      "process", "other named Markdown outside the checked/rendered documentation inventories"),
+    (r"tests/cases/openapi/.+", "full",
+     "the openapi step serves the reference services by these exchanges and judges them against these documents (X-1409)"),
     (r"(?:tests/.+|compiler/crates/[^/]+/tests/.+|compiler/crates/fortis-testkit/.+)",
      "tests", "Python/shared cases or Rust test sources"),
     (r"(?:docs/(?:delivery|reviews|releases)/.+\.md|docs/Fortis_Specification_Review\.md|AGENTS\.md|CLAUDE\.md|CONTRIBUTING\.md|SECURITY\.md)",

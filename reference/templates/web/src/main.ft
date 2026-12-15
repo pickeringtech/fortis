@@ -1,0 +1,61 @@
+// A small web service: it keeps notes in memory and serves them as JSON.
+import fortis.config { Config }
+import fortis.host { Clock, Environment, FileSystem, Network }
+import fortis.http.server { PublicApi, get, operations, post }
+import starter.errors { NoSuchNote }
+
+// What a client sends. A body that does not fit is answered with status 422 before `add` runs.
+export class NewNote derive Codec {
+  export text: String<scalars: 1..280>
+}
+
+export class Note derive Codec {
+  export id: Int<1..>
+  export text: String
+}
+
+export class Notes {
+  saved: Mutex[Map[Int, Note]]
+
+  export pure func create() Notes => Notes(saved: Mutex.create(Map.default()))
+
+  @post("/notes", status: 201)
+  export PublicApi try func add(self, note: NewNote) Note {
+    let guard = self.saved.lockBlocking() or fail
+    let mut notes = guard.get()
+
+    let next = notes.count() + 1 or fail
+    let added = Note(id: next as Int<1..> or fail, text: copy note.text)
+    notes.set(added.id, copy added)
+
+    guard.set(move notes)
+    return added
+  }
+
+  @get("/notes/{id}", failures: { NoSuchNote: 404 })
+  export PublicApi try func find(self, id: Int<1..>) Note {
+    let guard = self.saved.lockBlocking() or fail
+    let notes = guard.get()
+
+    let note = notes.get(id) or fail NoSuchNote(id: id)
+    return copy note
+  }
+}
+
+// `operations` adds /health, /ready and /metrics.
+export application NotesService {
+  state: Notes
+  routes: [Notes.add, Notes.find, operations]
+}
+
+// APP__PORT and APP__ADDRESS change these. Only this machine reaches 127.0.0.1, so the Dockerfile sets 0.0.0.0.
+export class Settings {
+  export port: Int<1..65535> = 8080
+  export address: String = "127.0.0.1"
+}
+
+try func main(network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {
+  let settings: Settings = Config.load(environment, files, args) or fail
+
+  NotesService.run(network, clock, port: settings.port, state: Notes.create(), address: settings.address) or fail
+}

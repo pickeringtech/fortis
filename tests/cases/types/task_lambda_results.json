@@ -14,7 +14,9 @@
       "source": "error Broken {\n  code: \"broken\"\n}\ntry func make(n: Int) Int { if n == 5 { fail Broken() }\n return n }\nasync try func fanout() Int {\nscope tasks {\nlet w = tasks.launchParallel((async fn() Outcome[Int] { let v = make(5) catch e { return Outcome.failure(move e) }\nreturn Outcome.success(v) })())\nreturn await w or fail\n}\n}\n"
     },
     "expect": {
-      "codes": []
+      "codes": [
+        "E-INT-004"
+      ]
     }
   },
   {

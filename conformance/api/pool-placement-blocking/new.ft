@@ -1,0 +1,44 @@
+// E-INT-004 at check time (LR 4.1, 12.5; X-1451): each `launchBlocking` whose work native code runs on the
+// scheduler's thread is named, with the reason, work that captures a `Shared` handle among them (D-3048); work that
+// captures a failure or a value with a `cleanup` runs on the blocking pool and is not.
+import fortis.host { Console }
+
+error Late {
+  code: "pool.late"
+}
+
+class Note {
+  export label: String
+  cleanup(editable self) {}
+}
+
+try func late() Int {
+  fail Late()
+}
+
+func twice(n: Int) Int => Int.wrappingAdd(n, n)
+
+func wrap(w: owned fn once() Int) fn once() Int => move w
+
+async func main(console: Console) {
+  let counter = Shared.create(AtomicInt.create(0))
+  let f: fn(Int) Int = twice
+  let r = late()
+  let note = Note(label: "a")
+  scope tasks {
+    let a = tasks.launchBlocking(wrap(fn once() Int => twice(3))) // expect: E-INT-004
+    let b = tasks.launchBlocking(fn once[move f]() Int => f(2)) // expect: E-INT-004
+    let held = counter.retain()
+    let c = tasks.launchBlocking(fn once[move held]() Int => held.fetchAdd(1)) // expect: E-INT-004
+    let d = tasks.launchBlocking(fn once[move r]() Int => move r catch e {
+      report e
+      recover -1
+    })
+    let e = tasks.launchBlocking(fn once[move note]() Int => note.label.scalarCount())
+    discard await a
+    discard await b
+    discard await c
+    discard await d
+    discard await e
+  }
+}

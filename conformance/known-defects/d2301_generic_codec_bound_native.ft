@@ -1,10 +1,12 @@
 // execute: {"item":5}
 // requires: runtime
 // covers: LANG-06-10
-// D-2301: a generic function whose `where` clause names a codec interface (`where T implements Codec`) does not build
-// natively (rustc E0405, E-INT-002): the bound names a trait the runtime does not have, and one Rust function cannot
-// write each instantiation by its own rule (`Bytes` and `List[Byte]` are one Rust type). The interpreter and the VM
-// print {"item":5}. Workaround: encode or decode the concrete type where it is known (D-2061).
+// D-2301: a generic function whose `where` clause names a codec interface (`where T implements Codec`). Native code
+// refuses it with E-INT-001 naming written, `T` and `Codec` (it gave E-INT-002, rustc E0405): the bound names a trait
+// the runtime does not have, and one Rust function cannot write each instantiation by its own rule (`Bytes` and
+// `List[Byte]` are one Rust type). The interpreter and the VM print {"item":5}. Workaround: encode or decode the
+// concrete type where it is known (D-2061).
+// native-refusal: D-2301
 import fortis.host { Console }
 
 class Holder[T] derive Codec {

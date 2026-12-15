@@ -1,0 +1,8 @@
+// reject: E-NAM-001 (at the marked line)
+// covers: LANG-04-08
+// X-1415: a map literal's keys are expressions, so a lower-case key names a value, not a field: an undeclared one is
+// E-NAM-001. A record keeps its braces, `{ name: "Ada" }`.
+func person() Int {
+  let p: Map[String, String] = [name: "Ada"]  // reject: E-NAM-001
+  return p.count()
+}

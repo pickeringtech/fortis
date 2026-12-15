@@ -1,0 +1,90 @@
+// execute: text/plain|null|order of 2 Tea|1000 wide|  Banner|  ----|2|2 3
+// requires: runtime
+// covers: LANG-08-05, LANG-09-05
+// 8.5 (X-1413): a method's parameter may be coerced (never `self`); an associated function may be a coercion; a
+// coercion may take a value to a different type; an implementation matches its interface's parameter by the
+// accepted type, and a call through the interface, a bound or `dynamic` runs the implementation's coercion; a
+// generic function may coerce a parameter.
+import fortis.host { Console }
+import fortis.text { Text }
+
+export class Headers {
+  export entries: Map[String, String]
+
+  export pure func header(self, name: String coerced by Text.lower) String? {
+    return match self.entries.get(name) {
+      present(value) => copy value
+      null => null
+    }
+  }
+}
+
+class OrderForm {
+  export sku: String
+  export quantity: Int<1..1000>
+}
+
+class OrderRequest {
+  export item: String
+  export quantity: Int<1..1000>
+
+  // An order request from the form; an unknown SKU is coffee.
+  export coercion func fromForm(form: OrderForm) OrderRequest {
+    let item: String = if form.sku == "TEA-01" { give "Tea" } else { give "Coffee" }
+    return OrderRequest(item: move item, quantity: form.quantity)
+  }
+}
+
+pure func describe(order: OrderRequest coerced by OrderRequest.fromForm) String => "order of ${order.quantity} ${order.item}"
+
+coercion func clampWidth(n: Int) Int<0..1000> => Int.clamp(n, 0, 1000)
+
+interface Report {
+  pure func render(self, width: Int) List[String]
+}
+
+class Banner implements Report {
+  export title: String
+
+  export pure func render(self, width: Int<0..1000> coerced by clampWidth) List[String] {
+    let mut lines: List[String] = List.default()
+    lines.push("  ${self.title}")
+    lines.push("  ${"-".repeat(width)}")
+    return lines
+  }
+}
+
+pure func widthOf(n: Int<0..1000> coerced by clampWidth) String => "${n} wide"
+
+pure func renderAll[R](shown: R, width: Int) List[String] where R implements Report => shown.render(width)
+
+coercion func pageSize(n: Int) Int<1..100> => Int.clamp(n, 1, 100)
+
+pure func top[T](items: ListView[T], count: Int<1..100> coerced by pageSize) Int where T implements Copyable {
+  let mut taken = 0
+  for item in items {
+    if taken >= count {
+      return taken
+    }
+    taken = taken + 1
+  }
+  return taken
+}
+
+func main(console: Console) {
+  let mut entries: Map[String, String] = Map.default()
+  entries.set("accept", "text/plain")
+  let headers = Headers(entries: move entries)
+  console.print(headers.header("Accept") ?? "null")
+  console.print(headers.header("Host") ?? "null")
+  console.print(describe(OrderForm(sku: "TEA-01", quantity: 2)))
+  console.print(widthOf(5000))
+  let banner = Banner(title: "Banner")
+  let dyn: dynamic Report = copy banner
+  for line in dyn.render(4) {
+    console.print(line)
+  }
+  console.print("${renderAll(banner, -1).count()}")
+  let items: List[Int] = List.of(1, 2, 3)
+  console.print("${top(items, 2)} ${top(items, 500)}")
+}

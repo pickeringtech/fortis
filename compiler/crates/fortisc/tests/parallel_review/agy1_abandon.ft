@@ -1,0 +1,57 @@
+// The review finding of 11 December (agy, High): a speculative `launchParallel` task the scope never started made an
+// `Abandonable` value, counted through a `Shared` atomic, and dropped it. Work holding a `Shared` handle now stays on the
+// scheduler's thread, and work whose result is consumed by code starts only at its turn (E-INT-004; LR 12.4; D-3048,
+// D-3095).
+import fortis.host { Console }
+
+error Boom {
+  code: "demo.boom"
+}
+
+class Tx implements Abandonable {
+  export opened: Shared[AtomicInt]
+  export closed: Shared[AtomicInt]
+  export func commit(owned self) {
+    discard self.closed.fetchAdd(1)
+  }
+  export func abandon(owned self) {
+    discard self.closed.fetchAdd(1)
+  }
+}
+
+async try func workA(doneB: owned Shared[AtomicInt]) Int {
+  let mut i = 0
+  while doneB.load() == 0 && i < 25000 {
+    i = Int.wrappingAdd(i, 1)
+  }
+  fail Boom()
+}
+
+async func workB(doneB: owned Shared[AtomicInt], opened: owned Shared[AtomicInt], closed: owned Shared[AtomicInt]) Tx {
+  discard opened.fetchAdd(1)
+  let tx = Tx(opened: opened.retain(), closed: closed.retain())
+  doneB.store(1)
+  return move tx
+}
+
+async try func run(opened: Shared[AtomicInt], closed: Shared[AtomicInt]) Int {
+  let doneB = Shared.create(AtomicInt.create(0))
+  scope tasks {
+    let a = tasks.launchParallel(workA(doneB.retain()))
+    let b = tasks.launchParallel(workB(doneB.retain(), opened.retain(), closed.retain()))
+    let x = await a or fail
+    let tx = await b
+    move tx.commit()
+    return x
+  }
+}
+
+async func main(console: Console) {
+  let opened = Shared.create(AtomicInt.create(0))
+  let closed = Shared.create(AtomicInt.create(0))
+  let r = await run(opened, closed) catch e {
+    report e
+    recover 0
+  }
+  console.print("r=${r} opened=${opened.load()} closed=${closed.load()}")
+}

@@ -1,0 +1,40 @@
+// execute: 201|1 -
+// requires: runtime
+// covers: PLAT-05-06
+// D-3082 (Platform 5.5): `server.runJobs()` gives the kit's `JobRun` values in a program that does not import `JobRun`,
+// on every backend (the interpreter stopped with a KeyError).
+import fortis.host { Clock, Console, Network }
+import fortis.http.server { PublicApi, post }
+import fortis.jobs { Queue, TaskContext, job }
+
+export class Note derive Codec {
+  export id: Int
+}
+
+export class Svc {
+  @post("/send", status: 201)
+  export PublicApi try func send(self, q: Queue[Note], id: Int) Int {
+    q.enqueue(Note(id: id)) or fail
+    return id
+  }
+
+  @job
+  export func handle(self, note: Note, run: TaskContext) {
+    run.log.info("handled", id: note.id)
+  }
+}
+
+application App {
+  state: Svc
+  routes: [Svc.send]
+  jobs: [Svc.handle]
+}
+
+try func main(network: Network, clock: Clock, console: Console) {
+  let server = App.start(network, clock, state: Svc()) or fail
+  let r = server.client().post("/send", "{\"id\":1}") or fail
+  console.print("${r.status}")
+  for x in server.runJobs() or fail {
+    console.print("${x.attempt} ${(copy x.code) ?? "-"}")
+  }
+}

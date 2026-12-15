@@ -15,6 +15,13 @@ gate's campaigns are a fixed number of derivations (the work one core did in
 the step's budget, measured on 3 December 2026; D-2253), with the budget kept as
 their deadline: a deadline that ends the campaign first ends it as before
 (`budget_exhausted`), and the report says how many of the derivations ran.
+
+Each backend that ran is judged against the construction (`Program.expected`), not only
+against the others: three agreeing wrong answers are an `oracle-mismatch`. Native code is
+built for one derivation in NATIVE_EVERY, for whatever the checkers, the interpreter and
+the VM already show to be a finding, and for every accepted program with `--thorough`
+(the tag's campaign) or in a replay; a skipped build is `native-skipped`, compared with
+nothing (conformance/soundness.md).
 """
 from dataclasses import asdict, dataclass, replace
 import argparse
@@ -40,6 +47,10 @@ import parallel
 ROOT = Path(__file__).resolve().parents[2]
 FORTISC = Path(hostcmd.executable(ROOT / 'compiler/target/release/fortisc'))  # fortisc.exe on Windows (D-2218)
 BACKENDS = ('interpreter', 'vm', 'native')
+# One derivation in NATIVE_EVERY builds native code whatever the checkers, the interpreter and the VM showed (its
+# index a multiple of it); the others build it only when those already disagree or miss the oracle. `--thorough`
+# (the tag's campaign), a replay and a single `--case` build it for every program a checker accepts.
+NATIVE_EVERY = 8
 
 
 @dataclass(frozen=True)
@@ -141,14 +152,14 @@ def failure_value(record):
     return {k: v for k, v in record.items() if k not in ('site', 'file', 'line', 'column')}
 
 
-def runtime(obs, vm=False):
+def runtime(obs):
+    """A backend's run as the campaign compares it: its JSON runtime records on standard error are its failures, and
+    any other line there is a problem. Every backend runs in its program mode (the VM as `vm --program`, D-3040),
+    which writes the program's own output on stdout and each record, a defect's too, as JSON on stderr."""
     rs = records(obs.stderr)
     failures = tuple(failure_value(r) for r in rs)
     problem = obs.problem
-    # VM's --stdout moves its human conformance envelope to stderr. JSON runtime
-    # records remain intact and byte output is no longer separated by a lossy '|'.
-    other = [s for s in obs.stderr.splitlines() if s and not records(s) and not
-             (vm and s.startswith(('=== ', 'observed: ', 'trace: ', 'record: ', 'failure-record: ')))]
+    other = [s for s in obs.stderr.splitlines() if s and not records(s)]
     if other:
         problem = problem or 'runtime-stderr'
     if obs.status not in (0, 1):
@@ -163,7 +174,8 @@ class BudgetExpired(Exception):
 
 
 class Runner:
-    def __init__(self, directory, deadline, binary=FORTISC, child_seconds=20, build_seconds=60, cold_build_seconds=300):
+    def __init__(self, directory, deadline, binary=FORTISC, child_seconds=20, build_seconds=60, cold_build_seconds=300,
+                 thorough=False):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.path = self.directory / f'soundness_{os.getpid()}.ft'
@@ -175,6 +187,7 @@ class Runner:
         # building a program against a warm one: it gets its own deadline, so a slow cache is never a finding (D-1068).
         self.cold_build_seconds = cold_build_seconds
         self.warm = False
+        self.thorough = thorough    # native code for every program a checker accepts, not one derivation in eight
 
     def build_limit(self):
         """The deadline of the next native build: the cold-cache one until a build has finished."""
@@ -204,7 +217,16 @@ class Runner:
             problem = problem or 'checker-error'
         return replace(obs, codes=codes, problem=problem)
 
-    def judge(self, program, source=None):
+    def native_wanted(self, program, checks, executions):
+        """Whether to build native code after the interpreter and the VM: always when thorough; for the derivations
+        NATIVE_EVERY samples; and whenever the checkers disagree or those results are already a finding, an oracle
+        mismatch included, where the native result is the one that can teach something."""
+        return (self.thorough or program.index % NATIVE_EVERY == 0
+                or len({(o.accepted, o.codes) for o in checks.values()}) != 1 or bool(compare(program, checks, executions)))
+
+    def judge(self, program, source=None, native=None):
+        """Both checkers, then, if either accepts, the interpreter, the VM and (when `native`, or by `native_wanted`
+        when it is None) native code. The executions hold only the backends that ran."""
         source = program.source() if source is None else source
         checks = {name: self.check_source(source, name) for name in ('python', 'rust')}
         executions = {}
@@ -212,7 +234,11 @@ class Runner:
             # Attempt every backend, including when only one checker accepted.
             executions['interpreter'] = runtime(self.run(
                 [sys.executable, '-I', ROOT / 'bin/fortis', 'run', '--format', 'json', self.path]))
-            executions['vm'] = runtime(self.run([self.binary, 'vm', '--stdout', self.path]), vm=True)
+            # the VM's program mode, as `fortis run --vm`: its `--stdout` conformance envelope writes a defect's
+            # record only in its own line form, so a defect every backend raised alike was a disagreement (D-3040)
+            executions['vm'] = runtime(self.run([self.binary, 'vm', '--program', self.path]))
+            if not (self.native_wanted(program, checks, executions) if native is None else native):
+                return checks, executions, None         # native-skipped
             self.executable.unlink(missing_ok=True)
             build = self.run([self.binary, 'build', '--format', 'json', self.path,
                               '--out', self.executable], build=True)
@@ -224,7 +250,22 @@ class Runner:
         return checks, executions, None
 
 
+def oracle_holds(program, obs):
+    """Whether one backend's run is what the construction entails (`Program.expected`): for a valid program its exit
+    status, its output and each failure's code, with the payload the construction fixes; for a variant, whose spec is
+    a rejection, anything but a successful run."""
+    want = program.expected()
+    if want is None:
+        return obs.status != 0
+    if (obs.status, obs.stdout) != (want.status, want.stdout) or len(obs.failures) != len(want.failures):
+        return False
+    return all(f.get('code') == code and (payload is None or f.get('payload') == payload)
+               for f, (code, payload) in zip(obs.failures, want.failures))
+
+
 def compare(program, checks, executions):
+    """The findings of one program's judgement. Only the backends that ran are compared: a native build the campaign
+    skipped (`native-skipped`) is neither agreement nor disagreement."""
     findings = []
     if checks:
         if any(o.problem for o in checks.values()):
@@ -244,6 +285,9 @@ def compare(program, checks, executions):
         values = [o.behaviour() for o in executions.values()]
         if any(v != values[0] for v in values[1:]):
             findings.append('backend-disagreement')
+        # three backends agreeing on a wrong answer are three wrong answers: each is judged against the construction
+        if any(not oracle_holds(program, o) for o in executions.values()):
+            findings.append('oracle-mismatch')
     return findings
 
 
@@ -256,7 +300,11 @@ def signature(program, checks, executions):
              for i, a in enumerate(executions) for b in list(executions)[i + 1:]]
     return {'findings': compare(program, checks, executions),
             'checks': {k: [v.accepted, list(v.codes), v.problem] for k, v in checks.items()},
-            'backends': {k: [v.status, v.problem] for k, v in executions.items()}, 'agreement': pairs}
+            'backends': {k: [v.status, v.problem] for k, v in executions.items()}, 'agreement': pairs,
+            'ran': [b for b in BACKENDS if b in executions],
+            # every backend that ran matched the construction, so a shrink cannot trade an oracle mismatch for
+            # another finding and still compare equal
+            'oracle': all(oracle_holds(program, o) for o in executions.values())}
 
 
 @dataclass(frozen=True)
@@ -339,13 +387,16 @@ def known_finding(program, sig, known):
     return None
 
 
-def judged(runner, program, source):
-    """A program judged by both checkers and every backend: its row for cases.jsonl and its signature."""
-    checks, executions, build = runner.judge(program, source)
+def judged(runner, program, source, native=None):
+    """A program judged by both checkers and the backends: its row for cases.jsonl and its signature."""
+    checks, executions, build = runner.judge(program, source, native)
     sig = signature(program, checks, executions)
+    expected = program.expected()
     row = {'program': encode_program(program), 'derivation': program.derivation(), 'source': source,
+           'expected': asdict(expected) if expected else None,
            'checks': {k: asdict(v) for k, v in checks.items()},
            'backends': {k: asdict(v) for k, v in executions.items()},
+           'native': 'skipped' if executions and 'native' not in executions else ('ran' if executions else None),
            'build': asdict(build) if build else None, 'signature': sig}
     return row, sig
 
@@ -356,16 +407,17 @@ def derivation_programs(seed, index):
     return (p, *p.variants())
 
 
-def in_process(runner, seed, start, limit, deadline, replay=None, replay_source=None):
+def in_process(runner, seed, start, limit, deadline, replay=None, replay_source=None, native=None):
     """The campaign's events, judged here one program at a time, as the campaign always ran: ('program', p, row, sig)
     for each judged program, ('end', index) for each completed derivation, and ('expired', p) when the deadline ends
-    the campaign while it judges p. It stops at the deadline, after `limit` derivations, or after one with `replay`."""
+    the campaign while it judges p. It stops at the deadline, after `limit` derivations, or after one with `replay`.
+    `native` is `Runner.judge`'s: True builds native code for every program a checker accepts, None lets it decide."""
     index = start
     while time.monotonic() < deadline:
         programs = (decode_program(replay['reduced']),) if replay else derivation_programs(seed, index)
         for p in programs:
             try:
-                row, sig = judged(runner, p, replay_source if replay else p.source())
+                row, sig = judged(runner, p, replay_source if replay else p.source(), native)
             except BudgetExpired:
                 yield ('expired', p)
                 return
@@ -380,10 +432,10 @@ def in_process(runner, seed, start, limit, deadline, replay=None, replay_source=
 WORKER = {}
 
 
-def worker_start(directory, deadline, binary, seed):
+def worker_start(directory, deadline, binary, seed, thorough=False):
     """A worker process's start: its own Runner (so its own program file and executable), and on Linux an end with
     the campaign's process, so a step stopped at its deadline leaves no worker running."""
-    WORKER['runner'] = Runner(Path(directory) / f'worker-{os.getpid()}', deadline, binary)
+    WORKER['runner'] = Runner(Path(directory) / f'worker-{os.getpid()}', deadline, binary, thorough=thorough)
     WORKER['seed'] = seed
     if sys.platform.startswith('linux'):
         try:
@@ -409,14 +461,14 @@ def derive(index):
     return index, done, 'complete'
 
 
-def in_workers(directory, deadline, binary, seed, start, limit, jobs):
+def in_workers(directory, deadline, binary, seed, start, limit, jobs, thorough=False):
     """The events of `in_process`, in the same order, with derivations judged by `jobs` worker processes at once
     (forked on Linux, spawned elsewhere: parallel.start_method). A derivation is dealt out only before the
     deadline, at most two per worker ahead of the one this process waits for; the results are taken in derivation
     order, and the campaign ends at the first derivation the deadline ended or never started."""
     context = multiprocessing.get_context(parallel.start_method())
     pool = concurrent.futures.ProcessPoolExecutor(jobs, mp_context=context, initializer=worker_start,
-                                                  initargs=(str(directory), deadline, str(binary), seed))
+                                                  initargs=(str(directory), deadline, str(binary), seed, thorough))
     pending = collections.deque()
     following = start
     try:
@@ -453,6 +505,9 @@ def main(argv=None):
     ap.add_argument('--binary', type=Path, default=FORTISC)
     ap.add_argument('--replay', type=Path, help='saved finding.json, including the reduced derivation')
     ap.add_argument('--strict', action='store_true', help='known findings also fail the campaign')
+    ap.add_argument('--thorough', action='store_true', help='build native code for every program a checker accepts '
+                    f'(the tag\'s campaign), not for one derivation in {NATIVE_EVERY} and those whose other results '
+                    'already disagree or miss the oracle')
     ap.add_argument('--jobs', help='derivations judged at once, by worker processes (default: the gate\'s FORTIS_JOBS, '
                                    'else every core); 1 judges them here, one after another')
     args = ap.parse_args(argv)
@@ -471,6 +526,7 @@ def main(argv=None):
               'binary_sha256': hashlib.sha256(args.binary.read_bytes()).hexdigest() if args.binary.is_file() else None,
               'generator_sha256': hashlib.sha256(Path(gen.__file__).read_bytes()).hexdigest(),
               'programs': 0, 'accepted': 0, 'completed_derivations': 0, 'counts': counts,
+              'thorough': args.thorough, 'native_built': 0, 'native_skipped': 0,
               'findings': findings, 'incomplete': None}
     def save():
         report['seconds'] = round(time.monotonic() - started, 3)
@@ -478,7 +534,7 @@ def main(argv=None):
         write_json(args.out / 'report.json', report)
     with tempfile.TemporaryDirectory(prefix='fortis-soundness-') as tmp, (args.out / 'cases.jsonl').open('w', encoding='utf-8', newline='') as log:
         # this process's Runner judges the campaign with one job, and reduces its findings with any number
-        runner = Runner(Path(tmp), deadline, args.binary)
+        runner = Runner(Path(tmp), deadline, args.binary, thorough=args.thorough)
         replay = json.loads(args.replay.read_text(encoding='utf-8')) if args.replay else None
         replay_source = None
         if replay:
@@ -487,9 +543,13 @@ def main(argv=None):
         start = args.case if args.case is not None else 0
         limit = 1 if args.case is not None else args.cases
         if replay or args.case is not None or jobs <= 1:
-            events = in_process(runner, args.seed, start, limit, deadline, replay, replay_source)
+            # a replay, of a saved finding or of one `--case`, builds native code, so a finding stays reproducible on
+            # all three backends
+            events = in_process(runner, args.seed, start, limit, deadline, replay, replay_source,
+                                True if replay or args.case is not None else None)
         else:
-            events = in_workers(Path(tmp) / 'workers', deadline, args.binary, args.seed, start, limit, jobs)
+            events = in_workers(Path(tmp) / 'workers', deadline, args.binary, args.seed, start, limit, jobs,
+                                thorough=args.thorough)
         try:
             for event in events:
                 if event[0] == 'expired':
@@ -508,6 +568,8 @@ def main(argv=None):
                 log.flush()
                 report['programs'] += 1
                 report['accepted'] += bool(row['backends'])
+                report['native_built'] += row['native'] == 'ran'
+                report['native_skipped'] += row['native'] == 'skipped'
                 counts[p.family] = counts.get(p.family, 0) + 1
                 if sig['findings']:
                     key = json.dumps([p.family, p.violation.name if p.violation else None, sig], sort_keys=True)
@@ -538,8 +600,11 @@ def main(argv=None):
                             reduction_deadline = min(deadline, time.monotonic() + 20)
                             old_deadline = runner.deadline
                             runner.deadline = reduction_deadline
+                            ran_native = 'native' in row['backends']
+
                             def preserves(q):
-                                c, e, _ = runner.judge(q)
+                                # the same backends as the finding's, so its signature can hold
+                                c, e, _ = runner.judge(q, native=ran_native)
                                 return signature(q, c, e) == sig
                             try:
                                 reduction = reduce_program(p, preserves, reduction_deadline)

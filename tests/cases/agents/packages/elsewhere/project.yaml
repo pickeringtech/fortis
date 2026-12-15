@@ -1,0 +1,8 @@
+schema: fortis.project/v1
+name: fixture.elsewhere
+version: 0.1.0
+edition: 1
+entry: main
+exports: [errors, ledger]
+dependencies:
+  fortis: "1.0"

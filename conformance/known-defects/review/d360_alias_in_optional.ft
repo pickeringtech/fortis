@@ -1,0 +1,14 @@
+// D-360's neighbour: `(alias own, 1)` given to `p: (Token?, Int)`.
+// Both checkers accept it and the interpreter and the VM run it; native code refuses it by name with E-INT-001 (it gave E-INT-002). The outside review's follow-up, 10 December 2026.
+// native-refusal: D-360
+import fortis.host { Console }
+class Token {
+  label: String
+}
+func show(console: Console, p: (Token?, Int)) {
+  console.print("${p.1}")
+}
+func main(console: Console) {
+  let own = Token(label: "o")
+  show(console, (alias own, 1))
+}

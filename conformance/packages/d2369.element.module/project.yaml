@@ -1,0 +1,6 @@
+schema: fortis.project/v1
+name: d2369.element.module
+version: 1.0.0
+exports: []
+dependencies:
+  fortis: "1.0"

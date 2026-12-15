@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: showcase.orders
+version: 0.3.0
+entry: main
+exports: [access, orders, settings]
+dependencies:
+  fortis: "1.0"

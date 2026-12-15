@@ -9,7 +9,7 @@ use fortis_diag::paths::shown;
 use fortis_syntax::view::{declarations, N};
 use fortis_syntax::{parse_module, Parsed};
 
-pub const CORE_MODULES: &[&str] = &["prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security"];
+pub const CORE_MODULES: &[&str] = &["prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security", "regex"];
 
 /// The standard package's modules, as an import names them after `fortis.`: the core modules, then the kits'
 /// signature modules of reference/library/kits (`http.server`, `runtime`), which a package imports as a one-module
@@ -49,6 +49,8 @@ pub struct LibraryModule {
     pub package: String,
     pub parsed: Arc<Parsed>,
     pub decls: BTreeMap<String, LibDecl>,
+    /// the names of its exported extension methods (LR 9.9; X-1403)
+    pub extensions: BTreeSet<String>,
     /// the package library a package module's signatures are read in (its own imports and dependency versions)
     pub library: Option<usize>,
 }
@@ -56,15 +58,18 @@ pub struct LibraryModule {
 impl LibraryModule {
     pub fn new(path: &str, package: &str, parsed: Arc<Parsed>, library: Option<usize>) -> LibraryModule {
         let mut decls = BTreeMap::new();
+        let mut extensions = BTreeSet::new();
         {
             let root = N::new(&parsed.root, &parsed.toks);
             for d in declarations(root) {
                 if let Some(name) = &d.name {
                     decls.insert(name.clone(), LibDecl { kind: d.kind, exported: d.exported, members: members_of(d.node) });
+                } else if d.kind == "extend" {
+                    extensions.extend(fortis_syntax::view::extension_names(d.node));
                 }
             }
         }
-        LibraryModule { path: path.to_string(), package: package.to_string(), parsed, decls, library }
+        LibraryModule { path: path.to_string(), package: package.to_string(), parsed, decls, extensions, library }
     }
     pub fn tree(&self) -> N<'_> {
         N::new(&self.parsed.root, &self.parsed.toks)

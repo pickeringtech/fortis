@@ -1,0 +1,109 @@
+{
+  "about": "The openapi.auth package against its OpenAPI document: a bearer token and an API key whose header is a const, each authenticating, and the refusals of each; the key holds a scope an endpoint's `scopes:` lists, and the bearer token, holding none, is refused there with the scope named (X-1417).",
+  "package": "conformance/packages/openapi.auth",
+  "environment": {
+    "BEARER_TOKEN": "openapi-check-bearer",
+    "SERVICE_KEY": "openapi-check-key"
+  },
+  "credentials": {
+    "bearer": {
+      "scheme": "bearer",
+      "headers": {
+        "Authorization": "Bearer openapi-check-bearer"
+      }
+    },
+    "key": {
+      "scheme": "apiKey.X-Service-Key",
+      "headers": {
+        "X-Service-Key": "openapi-check-key"
+      }
+    }
+  },
+  "steps": [
+    {
+      "method": "GET",
+      "path": "/open",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/count",
+      "credential": "bearer",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/count",
+      "credential": "key",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/count",
+      "credential": "bearer",
+      "body": {
+        "by": 2
+      },
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/count",
+      "credential": "key",
+      "body": {
+        "by": 2
+      },
+      "status": 403
+    },
+    {
+      "method": "POST",
+      "path": "/count",
+      "credential": "bearer",
+      "body": {
+        "by": 11
+      },
+      "status": 422
+    },
+    {
+      "method": "GET",
+      "path": "/scoped",
+      "credential": "key",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/scoped",
+      "credential": "bearer",
+      "status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/scoped",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/count",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/count",
+      "headers": {
+        "Authorization": "Bearer wrong"
+      },
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/count?x=%zz",
+      "credential": "bearer",
+      "status": 400
+    },
+    {
+      "method": "DELETE",
+      "path": "/count",
+      "status": 405
+    }
+  ]
+}

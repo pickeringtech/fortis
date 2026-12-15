@@ -1,0 +1,27 @@
+// accept
+// covers: LANG-06-11
+// 6.10 (X-134; D-2562, D-3051): the instantiation-depth budget bounds a type that holds itself at an ever larger
+// argument, never a written type: a function may own a list nested 40 deep, or a class's instantiations nested inside one another, since
+// each instantiation inside it is smaller than the one that holds it, and a recursive generic type whose argument does
+// not grow compares, displays and drops as before.
+class Cell[T] {
+  item: T
+}
+
+enum Tree[T] derive Equatable, Displayable {
+  Leaf
+  Node(value: T, kids: List[Tree[T]])
+}
+
+func lists(x: owned List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[Int]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]) {
+  discard move x
+}
+
+func cells(x: owned Cell[Cell[Cell[Cell[Cell[Cell[Cell[Cell[Cell[Cell[Cell[Cell[Int]]]]]]]]]]]]) {
+  discard move x
+}
+
+func trees(a: Tree[Int], b: owned Tree[Int]) Bool {
+  let shown = "${a}"
+  return a == b && shown.byteCount() > 0
+}

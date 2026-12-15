@@ -1,0 +1,45 @@
+// The loopback reference collector drives this program on all three backends (otlp_check.py's `mail` mode, X-1419):
+// a request's send is a `mail send` span, child of the request's; main's send has no parent, and the relay's refusal
+// makes it ERROR with its code. The harness's SMTP relay listens at OTLP_SMTP_PORT, which it writes in place of the
+// constant below. No address, subject or body reaches the export.
+import fortis.host { Clock, Console, Network }
+import fortis.http.server { PublicApi, get, operations }
+import fortis.mail { Address, Mailer, Message, Smtp, SmtpSecurity }
+
+const relay: Int<1..65535> = 2525
+
+export class State {
+  mailer: Mailer
+  sender: Address
+
+  @get("/send")
+  export PublicApi try func send(self) Int {
+    let to = Address.parse("OTLP_PRIVATE_RCPT@example.com") or fail
+    let cc = Address.parse("OTLP_PRIVATE_CC@example.com") or fail
+    self.mailer.send(Message(sender: copy self.sender, to: List.of(move to), cc: List.of(move cc), subject: "OTLP_PRIVATE_SUBJECT", text: "OTLP_PRIVATE_BODY\n")) or fail
+    return 2
+  }
+}
+
+recovers func outcome(mailer: Mailer, message: owned Message) String {
+  mailer.send(move message) catch e {
+    return "${e.code}"
+  }
+  return "sent"
+}
+
+application Probe {
+  state: State
+  routes: [State.send, operations]
+}
+
+try recovers func main(network: Network, clock: Clock, console: Console) {
+  let sender = Address.parse("OTLP_PRIVATE_SENDER@shop.example") or fail
+  let mailer = Mailer.create(network, clock, Smtp(host: "127.0.0.1", port: relay, security: Plain)) or fail
+  let server = Probe.start(network, state: State(mailer: copy mailer, sender: copy sender)) or fail
+  let sent = server.client().get("/send") or fail
+  console.print(sent.body)
+  let refused = Address.parse("refused@example.com") or fail
+  console.print(outcome(mailer, Message(sender: copy sender, to: List.of(move refused), subject: "OTLP_PRIVATE_SUBJECT", text: "OTLP_PRIVATE_BODY\n")))
+  console.print("driven")
+}

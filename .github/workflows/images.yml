@@ -1,6 +1,11 @@
 # Publishes the container images (docker/README.md) of a release, in the public repository only, where the packages live. It is
 # started by hand for a tag that is released, and never replaces an image that exists: a release's image does not change.
-# docker/check.py builds both images from the tag and runs the example application on them; what passed is what is pushed.
+#
+#   check     on x86-64 and on ARM64, each on its own runner: docker/check.py builds both images from the tag and runs the
+#             example application on them
+#   publish   once both have passed, and alone with the right to write: docker/publish.py pushes what passed, one tag for both
+#             architectures. If either failed, nothing is pushed
+#
 # Actions are pinned to full commit SHAs, with the version they were taken from in a comment.
 name: Images
 
@@ -8,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "The release's tag, such as v1.0.1"
+        description: "The release's tag, such as v1.1.0"
         required: true
 
 permissions:
@@ -19,18 +24,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  check:
     if: github.repository == 'pickeringtech/fortis'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - {architecture: amd64, runner: ubuntu-24.04}
+          - {architecture: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     permissions:
       contents: read
-      packages: write
     env:
       TAG: ${{ inputs.tag }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - name: The tag is a release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "$TAG is not a release's tag"; exit 1; }
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName
@@ -39,17 +49,36 @@ jobs:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
       - name: Build and check the images
-        run: python3 -I docker/check.py --tag "${TAG#v}"
+        run: python3 -I docker/check.py --tag "${TAG#v}" --save "$RUNNER_TEMP/images.tar.gz"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: images-${{ matrix.architecture }}
+          path: ${{ runner.temp }}/images.tar.gz
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  publish:
+    needs: [check]
+    if: github.repository == 'pickeringtech/fortis'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read  # this run's artifacts
+      packages: write  # the images
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - name: Fetch the images that passed
+        run: python3 -I .github/scripts/fetch_artifacts.py --into "$RUNNER_TEMP/images" images-amd64 images-arm64
       - name: Publish them
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for image in fortis fortis-runtime; do
-            to="ghcr.io/$GITHUB_REPOSITORY_OWNER/$image:${TAG#v}"
-            if docker manifest inspect "$to" >/dev/null 2>&1; then
-              echo "$to exists already"
-              continue
-            fi
-            docker tag "$image:${TAG#v}" "$to"
-            docker push "$to"
-          done
-          docker logout ghcr.io
+          trap 'docker logout ghcr.io' EXIT
+          python3 -I docker/publish.py "${TAG#v}" --revision "$(git rev-parse HEAD)" --to "ghcr.io/$GITHUB_REPOSITORY_OWNER" "$RUNNER_TEMP"/images/images-*/images.tar.gz

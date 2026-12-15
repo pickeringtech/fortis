@@ -1,0 +1,13 @@
+[package]
+name = "fortis-openapi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "`fortis openapi` (Platform 4.4; X-1409): the OpenAPI 3.1.1 document of an application head, from the typed IR's route table"
+
+[dependencies]
+fortis-syntax = { path = "../fortis-syntax" }
+fortis-diag = { path = "../fortis-diag" }
+fortis-types = { path = "../fortis-types" }
+fortis-mir = { path = "../fortis-mir" }
+fortis-validate = { path = "../fortis-validate" }

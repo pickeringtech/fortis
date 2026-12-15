@@ -1,0 +1,39 @@
+// reject: E-OBL-001, E-OBL-003, E-OWN-002, E-TYP-040 (at the marked lines)
+// covers: LANG-10-01, LANG-10-02
+// X-1160 (X-1400): the remaining ways to drop a linear value held in a map or a set, each refused by a rule that
+// v1.0 already had (build/v110/design-library.md 1.2, "Every way a linear value could still be dropped"). `clear` is hidden
+// at a linear value type, E-NAM-001 from the type checker, which the name resolver cannot see: that case is
+// tests/cases/obligations/generic_holders.json "map_clear_at_linear".
+class Lease implements Equatable, Hashable {
+  export id: Int
+  token: Must
+  export pure func equals(self, other: Lease) Bool => self.id == other.id
+  export pure func hash(self, into: editable Hasher) {
+  }
+}
+func droppedWhole() {
+  let m: Map[Int, Outcome[Int]] = Map.of((1, Outcome.success(1)))  // reject: E-OBL-001
+}
+func indexWrite(m: editable Map[Int, Outcome[Int]]) {
+  m[1] = Outcome.success(1)  // reject: E-TYP-040
+}
+func copied(m: Map[Int, Outcome[Int]]) Map[Int, Outcome[Int]] {
+  return copy m  // reject: E-OWN-002
+}
+func generic[K, V](m: editable Map[K, V]) where K implements Hashable {
+}
+func generic_call(m: editable Map[Int, Outcome[Int]]) {
+  generic(editable m)  // reject: E-OBL-003
+}
+recovers func leftUnvisited(m: owned Map[Int, Outcome[Int]]) {
+  for entry in move m {
+    let (k, v) = move entry
+    discard v or recover 0
+    break  // reject: E-OBL-001
+  }
+}
+func freshProbe(s: Set[Lease]) Bool {
+  return s.contains(Lease(id: 1, token: Must.create()))  // reject: E-OBL-001
+}
+func main() {
+}

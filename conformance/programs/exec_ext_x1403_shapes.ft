@@ -1,0 +1,55 @@
+// execute: maybe 4 0|pair 3 x|counter 2|async 10|mapped 2|mapped 4|mapped 6|three true
+// requires: runtime
+// covers: LANG-09-09
+// X-1403 (LR 9.9): an extension method is called as a method is, whatever surrounds the call: after `?.` on an
+// optional receiver, with a type parameter of its own fixed by the call, as an `editable self` that changes a field of
+// the receiver's class, as an `async` member that is awaited, inside a lambda, and from another member of its block.
+import fortis.host { Console }
+
+class Counter {
+  export hits: Int<0..1000>
+}
+
+extend Int<0..100> {
+  pure func doubled(self) Int => self * 2
+
+  pure func pairWith[T](self, other: owned T) (Int, T) => (self, move other)
+}
+
+extend Counter {
+  func hit(editable self) {
+    if self.hits < 1000 {
+      self.hits = self.hits + 1
+    }
+  }
+}
+
+extend Int {
+  async func later(self) Int => self
+}
+
+extend StringView {
+  pure func shown(self) Int => self.scalarCount()
+
+  pure func three(self) Bool => self.shown() == 3
+}
+
+async func main(console: Console) {
+  let some: Int<0..100>? = 2
+  let none: Int<0..100>? = null
+  console.print("maybe ${some?.doubled() ?? 0} ${none?.doubled() ?? 0}")
+  let pair = 3.pairWith("x" as String)
+  console.print("pair ${pair.0} ${pair.1}")
+  let mut counter = Counter(hits: 0)
+  counter.hit()
+  counter.hit()
+  console.print("counter ${counter.hits}")
+  let n = await 10.later()
+  console.print("async ${n}")
+  let small: List[Int<0..100>] = List.of(1, 2, 3)
+  let mapped = small.map(fn(x) => x.doubled())
+  for x in mapped {
+    console.print("mapped ${x}")
+  }
+  console.print("three ${"abc".three()}")
+}

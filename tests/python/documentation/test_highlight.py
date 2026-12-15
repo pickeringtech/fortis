@@ -77,6 +77,27 @@ class Fortis(unittest.TestCase):
                 name = re.search(r"(\w+)(?:\(.*)?$", text).group(1)
                 self.assertIn((name, want), runs(program, highlight.fortis(program)))
 
+    def test_an_optionals_test_is_read_as_written(self):
+        # `if let present(x) = e` and `while let` (X-1414): the words are keywords, the binding a name, the call a call,
+        # and a variant in the test's pattern a constant, as in a match arm
+        program = ("func f(o: Int?, q: editable List[Int], form: Form) {\n  if let present(x) = o {\n    use(x)\n  }\n"
+                   "  while let present(n) = q.pop() {\n  }\n  if let Valid(e) = form {\n  }\n}\n")
+        got = runs(program, highlight.fortis(program))
+        for text, c in (("let", "keyword"), ("present", "keyword"), ("pop", "function"), ("Valid", "constant"), ("while", "keyword")):
+            with self.subTest(text=text):
+                self.assertIn((text, c), got)
+
+    def test_a_map_literals_keys_are_values(self):
+        # `[k: v]` (X-1415): a key is an expression, so a lower-case key is a name, never a record's label, its `:` is
+        # punctuation, and `[:]` is one bracket pair
+        program = 'func f(name: String) Int {\n  let m: Map[String, Int] = [name: 1, "b": 2]\n  let e: Map[Int, Int] = [:]\n  return 0\n}\n'
+        got = runs(program, highlight.fortis(program))
+        self.assertEqual([c for t, c in got if t == "name"], ["label", "name"])
+        for text, c in (('"b"', "string"), ("[:]", "punctuation")):
+            with self.subTest(text=text):
+                self.assertIn((text, c), got)
+        self.assertEqual({c for t, c in got if t == ":"}, {"punctuation"})
+
     def test_a_keyword_that_is_a_members_name_is_a_name(self):
         # LR 3.4
         self.assertEqual(classed("let s = String.from(v)\n")["from"], "function")

@@ -40,7 +40,7 @@ SCOPE = [
     "README.md", "AGENTS.md", "docs/Fortis_Specification.md", "docs/Fortis_Language_Reference.md",
     "docs/Fortis_Platform_Specification.md", "docs/Fortis_Delivery_Programme.md", "docs/Fortis_Specification_Review.md",
     "reference", "library", "docs/delivery", "docs/guide", "docs/agent", "docs/site", "skills", "bin", "conformance",
-    "checker", "interpreter", "compiler", "telemetry", "examples", "acceptance", "benchmarks",
+    "checker", "interpreter", "compiler", "telemetry", "examples", "acceptance", "benchmarks", "editors",
 ]
 # compiler/vendor holds third-party crates byte for byte as published (vendor_tree.py checks their checksums): their
 # words are not Fortis's (Cargo's `profile: minimal`, RFC 5280's "profile")
@@ -172,6 +172,10 @@ def main(argv):
                 rest = re.sub(r'"[^"`]*profil[^"`]*"', "", rest, flags=re.I)
             # Cargo's `[profile.…]` table, in a Cargo.toml or in the text of one a tool generates
             rest = re.sub(r"\[profile\.[\w.-]+\]", "", rest)
+            # OpenID Connect's standard scope `profile` (OpenID Connect Core 1.0, 5.4), quoted in a list of scopes on a
+            # line that names `openid` too: the protocol's word, not Fortis's (X-1418)
+            if re.search(r"openid", line, re.I):
+                rest = re.sub(r"""["'`]profile["'`]""", "", rest)
             if rel in ('conformance/tools/coverage_report.py', 'conformance/tools/cargo_tests.py'):
                 rest = external_tool_terms(rest)
             if WORD.search(rest):

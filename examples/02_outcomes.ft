@@ -37,11 +37,13 @@ try recovers func main(console: Console) {
   console.print(describe(8))
   console.print(describe(7))
   console.print("recovered: ${halfOrZero(7)}")
+
   let v = half(9) catch e {
     report e                               // one runtime-failure record on stderr
     recover -1
   }
   console.print("after report: ${v}")
+
   let two = half(4) or fail                // propagates to the caller of main: exit 1 with a record
   console.print("propagated: ${two}")
 }

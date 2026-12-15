@@ -1,0 +1,53 @@
+// accept
+// covers: PLAT-05-06, PLAT-02-07
+// Jobs and schedules (Platform 5.5; X-1410): a route enqueues a job through its typed queue, a job retries, a schedule
+// runs by `cron:` or `every:`, a run takes its TaskContext, and the head lists them all under `jobs:`, so its `run`
+// takes the clock.
+import fortis.host { Clock, Network }
+import fortis.http.server { PublicApi, post, operations }
+import fortis.jobs { JobFull, Queue, TaskContext, job, schedule }
+
+export class SendReceipt derive Codec {
+  export order: Int<1..>
+}
+
+const nightly: StringView = "0 3 * * *"
+
+export class Book {
+  count: Int
+
+  @post("/orders", status: 201, failures: { JobFull: 503 })
+  export PublicApi try func place(self, receipts: Queue[SendReceipt], order: Int<1..>) Int {
+    receipts.enqueue(SendReceipt(order: order)) or fail
+    return order
+  }
+
+  @job(retry: { attempts: 5, backoff: 2s }, timeout: 10s, concurrency: 2)
+  export try func sendReceipt(self, receipt: SendReceipt, run: TaskContext) {
+    run.log.info("receipt sent")
+  }
+
+  @schedule(cron: nightly)
+  export func purge(self) {
+  }
+
+  @schedule(every: 5min, timeout: 10s)
+  export async try func refresh(self, run: TaskContext, receipts: Queue[SendReceipt]) {
+    receipts.enqueue(SendReceipt(order: 1)) or fail
+    run.log.info("refreshed")
+  }
+}
+
+@schedule(cron: "30 7 * * MON-FRI")
+func digest() {
+}
+
+application Orders {
+  state: Book
+  routes: [Book.place, operations]
+  jobs: [Book.sendReceipt, Book.purge, Book.refresh, digest]
+}
+
+try func main(network: Network, clock: Clock) {
+  Orders.run(network, clock, state: Book(count: 0)) or fail
+}

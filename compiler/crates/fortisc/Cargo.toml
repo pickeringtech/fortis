@@ -31,6 +31,8 @@ fortis-query-db = { path = "../../query-db" }
 fortis-lsp = { path = "../fortis-lsp" }
 fortis-mcp = { path = "../fortis-mcp" }
 fortis-trace = { path = "../fortis-trace" }
+fortis-openapi = { path = "../fortis-openapi" }
+fortis-agents = { path = "../fortis-agents" }
 
 # `fortisc migrate` ends a run's process group at its deadline with killpg (X-1336); libc is vendored for the HTTP stack
 [target.'cfg(unix)'.dependencies]
@@ -46,9 +48,11 @@ fortis-testkit = { path = "../fortis-testkit" }
 # refuses an HTTP program loudly. A native program that imports no `fortis.http` still builds with no build script.
 # SQLite is compiled with the toolchain from v0.3.1 R1 (X-968); VM dispatch follows in R2.
 default = ["http", "data"]
-data = ["fortis-vm/data"]
+data = ["fortis-vm/data", "fortis-vm/postgres"]
 http = ["fortis-vm/http"]
 # SP-07's apparatus check: the VM's fault switches (fortis-vm reload-faults); never in a default build
 reload-faults = ["fortis-vm/reload-faults"]
 # SP-12's apparatus check: the package database's fault switches (fortis-query-db faults); never in a default build
 qdb-faults = ["fortis-query-db/faults"]
+# SP-18's apparatus check: the interval rules' fault switches (fortis-types interval-faults); never in a default build
+interval-faults = ["fortis-types/interval-faults"]

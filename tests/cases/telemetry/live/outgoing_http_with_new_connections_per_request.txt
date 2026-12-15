@@ -1,0 +1,20 @@
+QuoteService (showcase.quotes 0.7.0) at http://127.0.0.1:8080: up, ready                    12:06:44
+  port 8080: the configuration's initialiser; APP__PORT is not set here
+  now: the last 4 s, every 2 s; since start: since 11:52:07, when this process began counting
+
+REQUESTS                         now    5xx      p50      p95 | since start    5xx      p50      p95
+  GET   /quotes/{kind}         0.5/s     0%    18 ms    24 ms |           6     0%    18 ms    24 ms
+  GET   /requests                  0                          |           1     0%   2.5 ms   4.8 ms
+  /health, /ready and /metrics: 0 now, 0 since start (--all lists them)
+
+READINESS  ready: every readiness check passes (service_ready 1)
+
+OUTGOING HTTP                    now    err      p50      p95 | since start    err      p50      p95
+  127.0.0.1                    0.2/s     0%     3 ms   4.8 ms |           3     0%     4 ms   9.2 ms
+  127.0.0.2                    0.2/s   100%   > 10 s   > 10 s |           3  66.7%   300 ms   > 10 s
+  New connections per request since start: 127.0.0.1 66.7%.
+
+TRACING  off: the service exports no spans (set OTEL_EXPORTER_OTLP_ENDPOINT where it runs)
+
+Every series is in this folder's definition.
+p50 and p95 are estimated from the histogram's buckets, as the dashboard estimates them.

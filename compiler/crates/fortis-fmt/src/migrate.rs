@@ -177,6 +177,13 @@ pub fn facts_in_package<'p>(dir: &'p std::path::Path, file: &'p std::path::Path)
     }
 }
 
+/// Whether `migrate` finds anything in this source that it would have checked: without it, the source stays as it is.
+pub fn pending(src: &str, entry: bool) -> bool {
+    let Ok(parsed) = fortis_syntax::parse_module(src) else { return false };
+    let root = N::new(&parsed.root, &parsed.toks);
+    (entry && entry_main(root, &parsed.toks).is_some_and(|edits| !edits.is_empty())) || !tests(root).is_empty() || !map_gets(root).is_empty() || !failure_assertions(root, src).is_empty()
+}
+
 /// The migrated source. `entry`: the module is a program's entry module (a single file, or the manifest's `entry` of
 /// a package), so its `main` is the entry `main`. `check(text)`: the facts of the module with that text where it
 /// lives, alone or in its package, or None when it does not check; each rewrite is kept only when the module checks

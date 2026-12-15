@@ -168,6 +168,51 @@ test "checked when it is complete" {
 
 *Read more:* [Refinements](06-types.md#refinements), LR 6.3, LR 6.7.
 
+## E-REF-004: the checker already proves this cannot fail (LR 6.4)
+
+The arithmetic under `or fail` cannot overflow: the checker proves it from the types and the tests around it. The
+handler can never run. This is a warning: the program checks and runs as it did.
+
+In `steps.ft`:
+
+```text
+try func next(step: Int<0..10>) Int {
+  return step + 1 or fail
+}
+```
+
+```console
+$ fortis check steps.ft
+steps.ft:2:19: warning E-REF-004 [LANG-06-02] (Refinement unproved, violated): `or fail` handles nothing: this arithmetic is proved safe (Int<1..11>) and cannot fail; drop `or fail` (6.4)
+    proved_interval: "Int<1..11>"
+    required_range: "an outcome to handle"
+    widening_point: ""
+    correction: drop the proved handler
+      steps.ft:2:18-2:26 -> ""
+```
+
+Drop the handler. The correction does it, and so does `fortis fmt`:
+
+```fortis
+// accept
+// file: steps.ft
+try func next(step: Int<0..10>) Int {
+  return step + 1
+}
+
+test "the next step" {
+  expect next(4) == 5
+}
+```
+
+The same warning marks an `as` into a range the checker already proves the value is in, such as `x as Int<0..100>`
+right after `if x >= 0 && x <= 10`, and its correction removes the `as` with its handler. A checker that proves more
+in a later release turns a handler into this warning, never into an error, so a program that checks today keeps
+checking. `try` stays until you remove it, because removing it changes what callers see.
+
+*Read more:* [Proving arithmetic and indexing](06-proofs.md), LR 6.4, LR 6.13. A value written with a range that
+already fits is `E-TYP-181`.
+
 ## E-MAT-001: the `match` does not cover every case (LR 9.8)
 
 A `match` over an enum must say what happens for every variant, and the record names the ones that are missing. A
@@ -408,3 +453,43 @@ test "both ends count" {
 `70..<100` leaves the upper bound out.
 
 *Read more:* [Range patterns](09-classes.md#range-patterns), LR 9.8. An empty range in a type is `E-TYP-020` (LR 6.3).
+
+## E-MAT-006: an `if let` pattern is not `present(name)` (LR 5.2)
+
+`if let` tests an optional, and its pattern names the value it holds: `present(name)`. Swift's `if let name = e`, a
+variant, an outcome's `success(…)` or `failure(…)`, `null` or `present(_)` is refused.
+
+```fortis
+// reject: E-MAT-006
+pure func label(names: Map[Int, String], id: Int) String {
+  if let name = names.get(id) {          // reject: E-MAT-006
+    return copy name
+  }
+  return "unknown"
+}
+
+func main() {
+}
+```
+
+Write `present(name)`; the record carries that edit. For `present(_)`, which names nothing, test `e != null`; for
+an enum, an outcome or a failure, use `match`, whose arms name every case.
+
+```fortis
+// accept
+pure func label(names: Map[Int, String], id: Int) String {
+  if let present(name) = names.get(id) {
+    return copy name
+  }
+  return "unknown"
+}
+
+test "a missing id has no name" {
+  let mut names: Map[Int, String] = Map.default()
+  names.set(1, "ada")
+  expect label(names, 1) == "ada"
+  expect label(names, 2) == "unknown"
+}
+```
+
+*Read more:* [Testing an optional: `if let`](05-statements.md#testing-an-optional-if-let), LR 5.2.

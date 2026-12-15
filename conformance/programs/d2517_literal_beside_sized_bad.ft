@@ -1,0 +1,28 @@
+// reject: E-REF-001, E-TYP-040 (at the marked lines)
+// covers: LANG-06-04
+// 6.4 (X-591, D-2517): an integer literal beside an operand of a sized integer type takes that type, so one outside the
+// type's range is refused as it is in a binding, on either side and in a compound assignment. Two operands of distinct
+// integer types that are not literals still do not mix: a literal in a binding of its own is an `Int`.
+func over(b: Int8<0..10>) Int8 {
+  let y = b + 300                               // reject: E-REF-001 — the literal does not fit Int8
+  return y
+}
+
+func under(b: UInt8<0..10>) UInt8 => -1 + b     // reject: E-REF-001 — the literal does not fit UInt8
+
+func compound(b: Int8<0..10>) Int8 {
+  let mut y = b
+  y += 200                                      // reject: E-REF-001 — the literal does not fit Int8
+  return y
+}
+
+func mixed(b: Int8<0..10>, n: Int<0..10>) Int8 {
+  let y = b + n                                 // reject: E-TYP-040 — Int8 and Int do not mix
+  return y
+}
+
+func bound(b: Int8<0..10>) Int8 {
+  let one = 1
+  let y = b + one                               // reject: E-TYP-040 — `one` is an Int
+  return y
+}

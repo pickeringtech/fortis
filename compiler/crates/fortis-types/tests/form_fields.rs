@@ -15,6 +15,10 @@ fn check(input: &Json, expect: &Json) {
 }
 
 fortis_testkit::case_tests!("forms/fields.json", check;
+    field_upload, field_optional_upload, field_upload_list, field_upload_nested_optional, field_upload_alias, field_upload_shadow,
+    upload_json_body, upload_query, upload_result, file_limit_upload, file_limit_constructor, file_limit_without_upload,
+    file_limit_json_endpoint, file_limit_null_without_upload, shown_input_upload, upload_members,
+    download_result, download_parameter, download_in_list,
     field_int,
     field_refined_int,
     field_string,

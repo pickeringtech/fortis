@@ -1,0 +1,20 @@
+// execute: 300|fail:refinement.out_of_range
+// reports: runtime-failure:refinement.out_of_range
+// failure-records: exact
+// requires: runtime
+// covers: LANG-06-17
+// 6.9 (X-1404): a checked region's construction of an arithmetic newtype fails as `x as N` fails, with
+// `refinement.out_of_range` and the payload `as` gives (the value and the representation's bounds), at the
+// operator, in the function whose body holds the region; `main` passes it on, and every backend writes one record.
+import fortis.host { Console }
+
+export type Pence = Int<0..> derive Arithmetic
+
+pure try func left(budget: Pence, spent: Pence) Pence => budget - spent or fail
+
+try func main(console: Console) {
+  let a = left(Pence(500), Pence(200)) or fail
+  console.print("${a}")
+  let b = left(Pence(100), Pence(250)) or fail
+  console.print("${b}")
+}

@@ -1,0 +1,31 @@
+// The review finding of 11 December (Grok, High): two tasks that both complete updated a shared atomic in another
+// order than the interpreter's when they ran at once. Work holding a `Shared` handle now stays on the scheduler's
+// thread (E-INT-004; LR 12.5; D-3048).
+import fortis.host { Console }
+
+async func slow(c: owned Shared[AtomicInt], spin: owned Shared[AtomicInt]) Int {
+  let mut i = 0
+  while i < 80000 {
+    i = Int.wrappingAdd(i, 1)
+    spin.store(i)
+  }
+  return c.fetchAdd(1)
+}
+
+async func fast(c: owned Shared[AtomicInt]) Int {
+  return c.fetchAdd(1)
+}
+
+async func main(console: Console) {
+  let c = Shared.create(AtomicInt.create(0))
+  let spin = Shared.create(AtomicInt.create(0))
+  scope tasks {
+    let a = tasks.launchParallel(slow(c.retain(), spin.retain()))
+    let b = tasks.launchParallel(fast(c.retain()))
+    let ra = await a
+    let rb = await b
+    console.print("a ${ra}")
+    console.print("b ${rb}")
+  }
+  console.print("done ${c.load()}")
+}

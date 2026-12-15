@@ -1,0 +1,57 @@
+// accept
+// execute: parse x|parse purple|range|range text|integral 1.5|exact|refinement|refinement newtype|refinement validate|other numeric.overflow
+// requires: runtime
+// covers: LANG-10-03, LANG-06-13
+// The prelude's conversion and refinement kinds (X-1401; D-58.10), with the fields each binds, matched where the
+// library's conversions raise them, on every backend. `ConversionNotUtf8` needs bytes from outside the program
+// (exec_x1401_kinds_construct.ft constructs it).
+import fortis.host { Console }
+
+export enum Colour derive Equatable, Displayable, convert from String {
+  Red
+  Green
+}
+
+type Positive = Int<1..>
+
+type Port = Int<1..65535>
+
+recovers func kind(f: owned Failure) String {
+  return match move f {
+    is ConversionParse(text: t) => "parse ${t}"
+    is ConversionOutOfRange => "range"
+    is ConversionNotIntegral(value: v) => "integral ${v}"
+    is ConversionNotExact => "exact"
+    is ConversionNotUtf8(position: p) => "utf8 ${p}"
+    is RefinementOutOfRange => "refinement"
+    otherwise(other) => {
+      let code = "${other.code}"
+      report other
+      give "other ${code}"
+    }
+  }
+}
+
+recovers func line[T](o: owned Outcome[T], suffix: StringView) String where T implements Displayable {
+  return match move o {
+    success(v) => "${v}"
+    failure(f) => "${kind(move f)}${suffix}"
+  }
+}
+
+recovers func main(console: Console) {
+  let wide = 300
+  let huge = 9007199254740993
+  let zero = 0
+  let point = 1.5d
+  console.print(line("x" as Int, ""))
+  console.print(line("purple" as Colour, ""))
+  console.print(line(wide as UInt8, ""))
+  console.print(line("99999999999999999999" as Int, " text"))
+  console.print(line(point as Int, ""))
+  console.print(line(huge as Float, ""))
+  console.print(line(zero as Positive, ""))
+  console.print(line(zero as Port, " newtype"))
+  console.print(line(Int<1..9>.validate(zero), " validate"))
+  console.print(line(Int.add(9223372036854775807, 1), ""))
+}

@@ -1,0 +1,71 @@
+// execute: 6 3 4|7 8|3|2
+// requires: runtime
+// covers: LANG-04-04, LANG-12-05, LANG-07-09, LANG-04-09, LANG-11-09
+// D-3024: a program's own types named `Scope`, `Shared`, `Mutex`, `VariantMap` and `ObservationSchema` are its own,
+// neither gaining nor losing the library's treatment. Both checkers judged these by spelling in places: a user `Scope`'s
+// `launchBlocking` had the pool-launch rules, a user `Shared.create` or `Mutex.create` refused a `fn mut` argument, the
+// reference checker refused a user `VariantMap` in an exported signature as structural and a user `ObservationSchema`
+// argument as no observation.
+import fortis.host { Console }
+
+class Scope {
+  n: Int
+
+  func launch(self, f: fn() Int) Int => f()
+
+  func launchBlocking(self, f: fn() Int) Int => f()
+
+  func launchParallel(self, f: fn() Int) Int => f()
+}
+
+class Shared {
+  n: Int
+
+  func create(f: fn mut() Int) Shared {
+    return Shared(n: editable f())
+  }
+}
+
+class Mutex {
+  n: Int
+
+  func create(f: fn mut() Int) Mutex {
+    return Mutex(n: editable f())
+  }
+}
+
+export class VariantMap {
+  export n: Int
+}
+
+export func size(v: VariantMap) Int => v.n
+
+class ObservationSchema {
+  n: Int
+}
+
+export aspect tagged(schema: ObservationSchema) {
+  before {
+  }
+}
+
+@tagged(schema: ObservationSchema(n: 1))
+func work() Int => 2
+
+func main(console: Console) {
+  let s = Scope(n: 1)
+  let total = 6
+  console.print("${s.launchBlocking(fn() => total)} ${s.launch(fn() => 3)} ${s.launchParallel(fn() => 4)}")
+  let mut count = 0
+  let shared = Shared.create(fn mut[editable count]() Int {
+    count = 7
+    return count
+  })
+  let mutex = Mutex.create(fn mut[editable count]() Int {
+    count = 8
+    return count
+  })
+  console.print("${shared.n} ${mutex.n}")
+  console.print("${size(VariantMap(n: 3))}")
+  console.print("${work()}")
+}

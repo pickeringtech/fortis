@@ -1,11 +1,11 @@
-"""v0.9 R10, R13: `fortis mcp` answers its three tools exactly as the batch commands do (PROG-AGT-01).
+"""v0.9 R10, R13: `fortis mcp` answers its four tools exactly as the batch commands do (PROG-AGT-01).
 
 `python3 -I conformance/tools/mcp_check.py [--json] [--sample N]` drives `fortisc mcp DIR` with scripted clients
 written here (newline-delimited JSON-RPC over the server's standard input and output, MCP revision 2025-06-18) and
 compares each answer with the command that defines it:
 
 1. **Protocol**: `initialize` answers the client's revision when it is served and the newest otherwise; `tools/list`
-   names `check`, `view` and `explain`, each read-only, with input and output schemas; `ping` answers; an unknown tool
+   names `check`, `view`, `explain` and `agents`, each read-only, with input and output schemas; `ping` answers; an unknown tool
    or argument is -32602 and an unknown method -32601; a notification has no answer.
 2. **check**: one server per package of conformance/packages, the showcases, examples/apps and the
    acceptance applications: `check` gives `fortisc check --format json DIR`'s records, and `check` of a module
@@ -25,6 +25,9 @@ compares each answer with the command that defines it:
    viewed, is in the snapshot, which changes when the file does.
 9. **Malformed lines** (D-1744): a line that is not UTF-8, one that is not JSON and one that is not a request are each
    answered with an error, and the requests after them are answered; the session ends with status 0.
+10. **agents** (X-1416): on each package's server of 2, `agents` gives `fortisc agents DIR`'s part as its `text`, or, for
+   a package that does not check, the records the command prints; for a package of several application heads, which
+   the command refuses until `--application` names one (exit status 2), an invalid-params error naming them.
 
 `--sample N` (the quick tier) takes every Nth package and file, the edited package always.
 """
@@ -109,7 +112,10 @@ class Client:
         while b"\n" not in self.buf:
             left = deadline - time.time()
             if left <= 0:
-                raise Failure(f"no answer within {DEADLINE} s (alive: {self.proc.poll() is None})")
+                # what the server's threads are doing tells a hang from slow work, and from a server waiting for input
+                alive = self.proc.poll() is None
+                raise Failure(f"no answer within {DEADLINE} s (alive: {alive})"
+                              + (f"; its threads (name, state, CPU, waiting in): {'; '.join(hostcmd.threads(self.proc.pid))}" if alive else ""))
             chunk = self.reader.read(left)
             if chunk is None:
                 continue
@@ -125,7 +131,12 @@ class Client:
         if params is not None:
             message["params"] = params
         self.send(message)
-        answer = self.line(time.time() + DEADLINE)
+        try:
+            answer = self.line(time.time() + DEADLINE)
+        except Failure as e:
+            # the request a server did not answer is named
+            asked = f"{method} {params['name']}" if method == "tools/call" else method
+            raise Failure(f"{asked}: {e}") from None
         if answer.get("id") != self.next_id:
             raise Failure(f"an answer to another request: {answer}")
         return answer
@@ -232,6 +243,28 @@ def check_package(pkg):
             counts["modules"] += 1
             if not error and compare(failures, f"check {shown(module)}", got["records"], mine):
                 counts["modules equal"] += 1
+        # 10. the briefing (X-1416): the command's part, or the records of a package that does not check
+        status, out, err = batch(["agents", "--format", "json", pkg])
+        answer = c.tool("agents", {})
+        counts["briefings"] += 1
+        several = status == 2 and "several application heads" in err
+        error, got = (None, {}) if several else structured(answer)
+        if several:
+            # the command refuses until --application names a head; the tool answers invalid params, naming them
+            if "several application heads" in (answer.get("error") or {}).get("message", ""):
+                counts["briefings equal"] += 1
+            else:
+                failures.append({"what": f"agents {name}", "status": status, "stderr": err[-300:], "server": str(answer)[:300]})
+        elif status == 0 and not error:
+            if got.get("text") == out:
+                counts["briefings equal"] += 1
+            else:
+                failures.append({"what": f"agents {name}", "server": str(got.get("text"))[:300], "batch": out[:300]})
+        elif status == 1 and error:
+            if compare(failures, f"agents {name}", got.get("records", []), [json.loads(l) for l in out.splitlines() if l.startswith("{")]):
+                counts["briefings equal"] += 1
+        else:
+            failures.append({"what": f"agents {name}", "status": status, "isError": error, "stderr": err[-300:], "server": str(got)[:300]})
     except Failure as e:
         failures.append({"what": f"session over {name}", "error": str(e)})
     finally:
@@ -278,7 +311,7 @@ def check_example(f):
                 failures.append({"what": f"view {arguments}", "server": str(got)[:300], "view": (out or err)[:300]})
         # explain: every function of the file
         status, out, _ = batch(["effects", "--format", "json", f])
-        rows = [json.loads(l) for l in out.splitlines() if l.startswith("{") and '"kind": "effects"' in l]
+        rows = [r for r in (json.loads(l) for l in out.splitlines() if l.startswith("{")) if r.get("kind") == "effects"]
         for fn in sorted({r["name"] for r in rows}):
             error, got = structured(c.tool("explain", {"function": fn, "path": f}))
             want = [r for r in rows if r["name"] == fn or r["name"].endswith("." + fn)]
@@ -396,7 +429,7 @@ def main(argv):
                 failures.append({"what": f"initialize asking {asked}", "answer": r})
         c.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         tools = c.request("tools/list")["result"]["tools"]
-        if [t["name"] for t in tools] != ["check", "view", "explain"]:
+        if [t["name"] for t in tools] != ["check", "view", "explain", "agents"]:
             failures.append({"what": "tools/list", "tools": [t["name"] for t in tools]})
         for t in tools:
             if t.get("annotations", {}).get("readOnlyHint") is not True or t["inputSchema"].get("type") != "object" or "snapshot" not in t["outputSchema"]["required"]:

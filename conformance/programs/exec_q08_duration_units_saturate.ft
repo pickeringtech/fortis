@@ -1,0 +1,26 @@
+// execute: d 2562024h 9223372036854775807ns|h 2562047h 9223372036854775807ns|m 153722867min 9223372036854775807ns|s 9223372036s 9223372036854775807ns|ms 9223372036854ms 9223372036854775807ns|retention 720h 9223372036854775807ns|after
+// requires: runtime
+// covers: LANG-10-06
+// 15 (the owner's decision of 10 December 2026, review Q8; D-1684): `Duration.days`, `hours`, `minutes`, `seconds`
+// and `milliseconds` are total and saturate: the largest count that fits gives its duration, and every count past it
+// the largest `Duration`, 2^63 - 1 nanoseconds (about 292 years), on every backend.
+import fortis.host { Console }
+import fortis.time { Duration }
+
+// How long records are kept: a count of days from configuration.
+func retention(days: Int<0..>) Duration => Duration.days(days)
+
+func main(console: Console) {
+  let d: Int<0..> = 106751
+  console.print("d ${Duration.days(d)} ${Duration.days(d + 1)}")
+  let h: Int<0..> = 2562047
+  console.print("h ${Duration.hours(h)} ${Duration.hours(h + 1)}")
+  let m: Int<0..> = 153722867
+  console.print("m ${Duration.minutes(m)} ${Duration.minutes(m + 1)}")
+  let s: Int<0..> = 9223372036
+  console.print("s ${Duration.seconds(s)} ${Duration.seconds(s + 1)}")
+  let ms: Int<0..> = 9223372036854
+  console.print("ms ${Duration.milliseconds(ms)} ${Duration.milliseconds(ms + 1)}")
+  console.print("retention ${retention(30)} ${retention(200000)}")
+  console.print("after")
+}

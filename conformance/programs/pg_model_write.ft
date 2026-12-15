@@ -1,0 +1,50 @@
+// execute: 0|4|UNIQUE constraint failed|1|0
+// requires: postgres
+// covers: PLAT-05-03
+// exec_data_model_write.ft on PostgreSQL: the duplicate key reads `UNIQUE constraint failed`, where SQLite says
+// `PRIMARY KEY constraint failed` (Platform 5.2, P-D9).
+import fortis.data { Conflict }
+import fortis.data.postgres { Postgres }
+import fortis.host { Console, Environment, Network }
+
+error Missing {
+  code: "test.missing"
+}
+
+error NoDatabase {
+  code: "test.no_database"
+}
+
+export model Item {
+  table: "items"
+  key id: String
+  stock: Int = 0
+}
+
+try recovers func main(console: Console, environment: Environment, network: Network) {
+  let url = environment.get("APP__DATABASE_URL") or fail NoDatabase()
+  let database = Postgres.open(network, url: url) or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  let mut item = Item.create(editable db, id: "tea") or fail
+  console.print("${item.stock}")
+  item.stock = 4
+  item.save(editable db) or fail
+  let stored = Item.find(db, "tea") or fail
+  let observed1 = (stored or fail Missing()).stock
+  console.print("${observed1}")
+  let duplicate = Item.create(editable db, id: "tea") catch e {
+    recover match move e {
+      is Conflict(message: detail) => {
+        console.print(detail)
+        give null
+      }
+      otherwise(other) => fail move other
+    }
+  }
+  let observed2 = Item.where().count(db) or fail
+  console.print("${observed2}")
+  move item.delete(editable db) or fail
+  let observed3 = Item.where().count(db) or fail
+  console.print("${observed3}")
+}

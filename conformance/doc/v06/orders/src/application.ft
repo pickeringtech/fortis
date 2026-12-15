@@ -1,0 +1,9 @@
+// accept
+import orders.domain { Order, OrderStore }
+import pricing.prices { total }
+
+export try func place(store: dynamic OrderStore, pence: Int<0..10000>, quantity: Int<1..100>) Order {
+  let order = Order(pence: total(pence, quantity))
+  store.save(order) or fail
+  return order
+}

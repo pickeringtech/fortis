@@ -1,0 +1,10 @@
+// A program whose error's code holds a `|`, which a table cell escapes.
+import fortis.host { Console }
+
+export error PipeErr {
+  code: "bad|pipe"
+}
+
+func main(console: Console) {
+  console.print("hi")
+}

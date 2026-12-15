@@ -1,0 +1,44 @@
+// execute: 1|1
+// requires: postgres
+// covers: PLAT-05-03
+// The engine is chosen by the call that makes the Database: a URL, when there is one, chooses PostgreSQL, and the
+// same model code then runs on it; without one the same code runs on SQLite (Platform 5.2; X-1407).
+import fortis.data { Database }
+import fortis.data.postgres { Postgres }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, Environment, FileSystem, Network }
+
+export model Item {
+  table: "items"
+  key id: Int
+  label: String
+}
+
+try func openDatabase(network: Network, files: FileSystem, environment: Environment, variable: StringView) Database {
+  let database: Database = match environment.get(variable) {
+    present(url) => {
+      give Postgres.open(network, url) or fail
+    }
+    null => {
+      give Sqlite.open(files, "items.db") or fail
+    }
+  }
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  return database
+}
+
+try func count(database: Database) Int {
+  let mut db = database.connect() or fail
+  discard Item.create(editable db, id: 1, label: "tea") or fail
+  return Item.where().count(db) or fail
+}
+
+try func main(console: Console, network: Network, files: FileSystem, environment: Environment) {
+  let postgres = openDatabase(network, files, environment, "APP__DATABASE_URL") or fail
+  let onServer = count(postgres) or fail
+  console.print("${onServer}")
+  let sqlite = openDatabase(network, files, environment, "APP__NO_SUCH_URL") or fail
+  let onFile = count(sqlite) or fail
+  console.print("${onFile}")
+}

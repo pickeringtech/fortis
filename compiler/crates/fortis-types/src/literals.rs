@@ -294,6 +294,36 @@ pub fn concrete(t: &Type) -> Type {
     t.clone()
 }
 
+/// `concrete`, and inside a tuple or a record literal's type too: `{ name: "x", n: 1 }`, whose type fixes a type
+/// parameter where nothing else does, is a `{ name: StringView, n: Int }`, as `"x"` alone is a `StringView` (6.6,
+/// 6.10; D-2530) and `1` an `Int` (3.5, Appendix B; D-2570). checker/literals.py's `concrete_parts`.
+pub fn concrete_parts(t: &Type) -> Type {
+    match t {
+        // inside an optional too: `present({ n: 1 })` fixes a `{ n: Int }?` (D-3052)
+        Type::Optional(inner) => Type::Optional(Box::new(concrete_parts(inner))),
+        Type::Tuple(items) => Type::Tuple(items.iter().map(concrete_parts).collect()),
+        Type::Record(fields) => Type::Record(fields.iter().map(|(k, v)| (k.clone(), concrete_parts(v))).collect()),
+        Type::Refined { base, kind, .. } if kind == "exact" && base.package.is_empty() && is_int_type(&base.name) => Type::Named(base.clone()),
+        _ => concrete(t),
+    }
+}
+
+/// A tuple or record literal's type with each integer literal's exact type widened to its base, at any depth
+/// (`{ n: 1 }` is a `{ n: Int }`): the type of a binding the literal initialises with no annotation, whose parts'
+/// values are facts of the interval domain, as a binding's own integer value is (3.5, 6.3, Appendix B; D-2570). Text
+/// literals keep their literal type, which the context decides. A `let mut` binding's type opens an optional too
+/// (`present(1)` is an `Int?` there), since the binding may hold another value later (D-3052); an immutable one keeps
+/// the value it holds. checker/literals.py's `int_parts`.
+pub fn int_parts(t: &Type, mutable: bool) -> Type {
+    match t {
+        Type::Optional(inner) if mutable => Type::Optional(Box::new(int_parts(inner, mutable))),
+        Type::Tuple(items) => Type::Tuple(items.iter().map(|i| int_parts(i, mutable)).collect()),
+        Type::Record(fields) => Type::Record(fields.iter().map(|(k, v)| (k.clone(), int_parts(v, mutable))).collect()),
+        Type::Refined { base, kind, .. } if kind == "exact" && base.package.is_empty() && is_int_type(&base.name) => Type::Named(base.clone()),
+        _ => t.clone(),
+    }
+}
+
 pub type Verdict = (Option<bool>, String);
 
 fn yes() -> Verdict {
@@ -754,6 +784,14 @@ pub fn assignable(have: &Type, want: &Type) -> Verdict {
         }
         if matches!(have, Type::Named(_)) && matches!(want, Type::Named(_)) {
             return no(format!("{} is not {} (distinct integer types)", have.show(), want.show()));
+        }
+        if let (Type::Refined { base, .. }, Type::Named(wn)) = (have, want) {
+            // a refined value of another integer type whose interval the range does not contain converts only by `as`
+            // (6.13; D-2960), wherever it stands: an optional's value, a tuple's element, a field (the reviews of 10
+            // December). A place's interval is its facts' already (`fact_type`)
+            if base != wn {
+                return no(format!("its interval [{}, {}] is not within the range of {}, so the conversion is fallible (6.13): convert it with `as {}`", hb.0, hb.1, want.show(), want.show()));
+            }
         }
         return unknown_v();
     }

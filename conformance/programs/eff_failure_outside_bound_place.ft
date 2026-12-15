@@ -1,0 +1,76 @@
+// reject: E-EFF-060 (at each marked line)
+// LR 10.1, 11.3 (D-2325): the record of a written `fails` bound stands where the failure that the bound leaves out enters
+// the function, not at an earlier one that it lists: a `fail`, a call that passes a failure on, a conversion whose
+// failure has no name, or the aspect whose hook fails.
+// covers: LANG-10-01
+error Listed {
+  code: "bound.listed"
+}
+
+error Other {
+  code: "bound.other"
+}
+
+error Third {
+  code: "bound.third"
+}
+
+try func both(n: Int) Int fails Listed, Other {
+  if n == 0 { fail Listed() }
+  if n == 1 { fail Other() }
+  return n
+}
+
+try func direct(n: Int) Int fails Listed {
+  if n == 0 { fail Listed() }
+  if n == 1 { fail Other() }             // reject: E-EFF-060
+  return n
+}
+
+try func firstOfTwo(n: Int) Int fails Listed {
+  if n == 0 { fail Listed() }
+  if n == 2 { fail Third() }             // reject: E-EFF-060
+  if n == 1 { fail Other() }
+  return n
+}
+
+try func passedOn(n: Int) Int fails Listed {
+  if n == 0 { fail Listed() }
+  let found = both(n) or fail            // reject: E-EFF-060
+  return found
+}
+
+try func handledFirst(n: Int) Int fails Listed {
+  let found = both(n) catch problem {
+    report problem
+    fail Listed()
+  }
+  if n == 9 { fail Other() }             // reject: E-EFF-060
+  return found
+}
+
+try func noName(text: String, n: Int) Int fails Listed {
+  if n == 0 { fail Listed() }
+  return text as Int or fail             // reject: E-EFF-060
+}
+
+class Box {
+  n: Int
+
+  try func open(self) Int fails Listed {
+    if self.n == 0 { fail Listed() }
+    return both(self.n) or fail          // reject: E-EFF-060
+  }
+}
+
+aspect guarded(limit: Int) {
+  before {
+    if limit == 3 { fail Other() }
+  }
+}
+
+@guarded(limit: 3)                       // reject: E-EFF-060
+try func hooked(n: Int) Int fails Listed {
+  if n == 0 { fail Listed() }
+  return n
+}

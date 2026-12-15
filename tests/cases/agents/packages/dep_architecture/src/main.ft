@@ -1,0 +1,9 @@
+// A checked architecture whose port and adapter two dependencies declare.
+import fortis.host { Console, FileSystem }
+import fixture.deparch.application { count }
+import dep_ad.impls { FsRepo }
+
+func main(console: Console, files: FileSystem) {
+  let repo = FsRepo(fs: move files)
+  console.print("${count(repo)}")
+}

@@ -1,0 +1,31 @@
+// A web app whose pages are written in a module that does not import `Flow` (D-2451): fortisc refused each form
+// field of pages.ft with E-TYP-040 (`Html[Flow]` is not `Html[HtmlBlockType0]`) when `main` starts the application,
+// and the reference checker accepted it. Every backend serves the page alike.
+import fortis.host { Console, Network }
+import fortis.http.client { Header }
+import fortis.http.server { PublicApi, get }
+import fortis.web.forms { Shown }
+import fortis.web.ssr { Page }
+import exec.d2451.pages.pages { SignUp, signUpPage }
+
+export class Site {
+  export name: String
+
+  @get("/signup")
+  export PublicApi func form(self) Page => signUpPage(Shown[SignUp].blank())
+}
+
+application Pages {
+  state: Site
+  routes: [Site.form]
+}
+
+try func main(network: Network, console: Console) {
+  let site = Pages.start(network, state: Site(name: "notes")) or fail
+  let r = site.client().send("GET", "/signup", List.of(Header.of("X-Request-Id", "1")), "") or fail
+  console.print("${r.status}")
+  // each line of the page on a line of its own: a console line holding a newline breaks the VM's `observed:` line (D-1920)
+  for line in r.body.split("\n") {
+    console.print(line)
+  }
+}

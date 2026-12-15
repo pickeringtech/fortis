@@ -1,0 +1,84 @@
+// execute: words 2 b|nested 3 2 0|empty 0 0 0|primes 3 10|sum 15|count 3 first 3|boxed 2 7|for 1 2 3|hole 2|closures 11 20
+// requires: runtime
+// covers: LANG-03-03, LANG-06-11, LANG-06-16
+// X-1379: a list literal is `List.of(...)` written shorter, on every backend: an owned element takes its marker as an
+// argument does (7.6), a literal nests and spreads over lines with a trailing comma, `[]` takes its element type from
+// the expected type (a binding, a field's default, a parameter, a return), a literal is a constant (5.1), a `ListView`
+// parameter borrows it, an expected `List[dynamic Shape]` or `List[dynamic fn(Int) Int]` boxes each element as it is
+// made (6.10, 8.4), and a literal is called on and iterated like any other list, in an interpolation hole too
+// (LR 6.2).
+import fortis.host { Console }
+
+const primes: List[Int] = [2, 3, 5]
+
+interface Shape {
+  func area(self) Int
+}
+
+class Square implements Shape {
+  side: Int
+
+  export func area(self) Int => Int.wrappingMul(self.side, self.side)
+}
+
+class Dot implements Shape {
+  export func area(self) Int => 0
+}
+
+class Basket {
+  counts: List[Int] = []
+}
+
+func total(xs: ListView[Int]) Int {
+  let mut sum = 0
+  for x in xs {
+    sum = Int.wrappingAdd(sum, x)
+  }
+  return sum
+}
+
+func none() List[String] {
+  return []
+}
+
+func sizeOf(xs: List[Int]) Int => xs.count()
+
+func main(console: Console) {
+  let a = String.from("a")
+  let b = String.from("b")
+  let words = [move a, copy b,]
+  console.print("words ${words.count()} ${b}")
+  let nested: List[List[Int]] = [
+    [1, 2],
+    [3],
+    [],
+  ]
+  let inner = nested.get(0)?.count() ?? -1
+  console.print("nested ${nested.count()} ${inner} ${nested.get(2)?.count() ?? -1}")
+  let empty: List[String] = []
+  console.print("empty ${empty.count()} ${Basket().counts.count()} ${Int.wrappingAdd(sizeOf([]), none().count())}")
+  console.print("primes ${primes.count()} ${total(primes)}")
+  console.print("sum ${total([4, 5, 6])}")
+  console.print("count ${[3, 1, 2].count()} first ${[3, 1, 2].first() ?? 0}")
+  let shapes: List[dynamic Shape] = [Square(side: 2), Dot()]
+  let mut area = 0
+  for s in shapes {
+    area = Int.wrappingAdd(area, s.area())
+  }
+  console.print("boxed ${shapes.count()} ${Int.wrappingAdd(area, 3)}")
+  let mut seen = String.from("for")
+  for n in [1, 2, 3] {
+    seen = "${seen} ${n}"
+  }
+  console.print(seen)
+  console.print("hole ${[[1], [2, 3]].count()}")
+  let fs: List[dynamic fn(Int) Int] = [
+    fn(x: Int) Int => Int.wrappingAdd(x, 1),
+    fn(x: Int) Int => Int.wrappingMul(x, 2),
+  ]
+  let mut got = String.from("closures")
+  for f in fs {
+    got = "${got} ${f(10)}"
+  }
+  console.print(got)
+}

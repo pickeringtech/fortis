@@ -1,0 +1,19 @@
+// reject: E-OWN-020 (at the marked line)
+// covers: LANG-07-04, LANG-05-03
+// D-3073: a `continue` returns to the top of the loop, so a place it leaves moved is moved there: a `while let` over
+// `move slot` whose `continue` skips the body's `slot = null` moves `slot` again on the next evaluation (LR 5.3, 7.4).
+func skip() Int {
+  let mut slot: String? = "hello"
+  let mut n = 0
+  while let present(w) = move slot {    // reject: E-OWN-020
+    if w.scalarCount() > 2 {
+      n = w.scalarCount()
+      continue
+    }
+    slot = null
+  }
+  return n
+}
+
+func main() {
+}

@@ -10,7 +10,10 @@ impl<'a> Typer<'a> {
                 let Some(module) = lib.modules.get(entry) else { continue };
                 let heads = crate::heads::heads_of_tree(module.tree());
                 if !heads.is_empty() {
-                    let mut home = DeclChecker::new(self.dc.sess, index, &self.dc.file, entry, &module.package);
+                    // the entry module's declarations, under its own file: loading a module's tree authorises the
+                    // file's generated model code only against that file's own tree, so the tree of another
+                    // module under this module's file revoked this module's (D-2557)
+                    let mut home = DeclChecker::new(self.dc.sess, index, &module.path, entry, &module.package);
                     home.entry_module = self.dc.entry_module.clone();
                     home.load(module.tree(), false);
                     self.web_session_heads.extend(heads.into_iter().map(|h| (home.clone(), h)));
@@ -21,13 +24,17 @@ impl<'a> Typer<'a> {
     }
 
     fn session_body_at(&self, tok: &Token) -> Option<N<'a>> {
-        self.dc.table.decls.values().filter(|d| d.module == self.module)
+        let holds = |body: &N<'a>| {
+            let ts = body.tokens();
+            ts.first().zip(ts.last()).is_some_and(|(first, last)|
+                (first.line, first.col) <= (tok.line, tok.col) && (tok.line, tok.col) <= (last.line, last.col))
+        };
+        let found = self.dc.table.decls.values().filter(|d| d.module == self.module)
             .flat_map(|d| d.sig.iter().chain(d.methods.values()))
-            .filter_map(|s| s.body).filter(|body| {
-                let ts = body.tokens();
-                ts.first().zip(ts.last()).is_some_and(|(first, last)|
-                    (first.line, first.col) <= (tok.line, tok.col) && (tok.line, tok.col) <= (last.line, last.col))
-            }).min_by_key(|body| body.tokens().len())
+            .filter_map(|s| s.body).filter(|body| holds(body))
+            .min_by_key(|body| body.tokens().len());
+        // a test's body is no declaration's: the proof follows its locals as a function's (D-2871)
+        found.or_else(|| self.test_block.filter(|block| holds(block)))
     }
 
     fn session_api_only(&self, e: Option<N<'a>>, body: Option<N<'a>>, seen: &[Vec<(usize, usize)>]) -> bool {
@@ -78,8 +85,10 @@ impl<'a> Typer<'a> {
         }
         let path: String = ts[..opening].iter().map(|t| t.text.as_str()).collect();
         if let Some((owner, method)) = path.rsplit_once('.') {
+            // `issuer.verifier(...)`, on a value of the kit's `Issuer` (X-1417)
+            if method == "verifier" && opening >= 2 && self.issuer_verifiers.contains(&(ts[opening - 1].line, ts[opening - 1].col)) { return true }
             if let Some(d) = self.dc.table.get(owner).filter(|d| d.module == "fortis.security") {
-                if matches!((d.name.as_str(), method), ("ApiKeys", "header") | ("Bearer", "token") | ("Jwt", "verifier")) { return true }
+                if matches!((d.name.as_str(), method), ("ApiKeys", "header") | ("ApiKeys", "scoped") | ("Bearer", "token") | ("Bearer", "scoped") | ("Jwt", "verifier")) { return true }
                 if d.name == "Authenticators" && method == "of" {
                     return e.find("argList").is_some_and(|al| Self::arg_nodes(Some(al)).into_iter().all(|a| self.session_api_only(Self::arg_expr(a), body, &seen)));
                 }
@@ -108,8 +117,29 @@ impl<'a> Typer<'a> {
         false
     }
 
+    /// `fortis.security.testing` is test code (LR 14; X-1417): its members are called only in a `test` or `property`
+    /// body, a lambda written there, or a function of a package's test module (`E-TYP-120`; checker/typer.py's
+    /// `check_test_kit_call`).
+    pub fn check_test_kit_call(&mut self, owner: Option<&DeclRef<'a>>, member: &str, tok: &Token) {
+        let Some(owner) = owner else { return };
+        if owner.module != "fortis.security.testing" || self.in_test_code {
+            return;
+        }
+        if self.dc.sess.libs.libs.get(self.dc.lib).is_some_and(|lib| lib.test_modules.contains(&self.module)) {
+            return;
+        }
+        let actual = if self.current_label.is_empty() { "a function body".to_string() } else { self.current_label.clone() };
+        self.typ("E-TYP-120", format!("`{}.{member}` outside a `test` or `property` body or a test module: `fortis.security.testing` is test code (14)", owner.name), tok,
+                 "a test or property body, or a test module", &actual, member, "LANG-14-04");
+    }
+
     pub fn check_web_session_call(&mut self, owner: Option<&DeclRef<'a>>, where_: &str, tok: &Token, substitutions: &BTreeMap<String, Type>, args: &[(Param, Type, Option<N<'a>>)]) {
         let Some(owner) = owner else { return };
+        if owner.module == "fortis.security.issuers" && owner.name == "Issuer" && where_.ends_with(".verifier") {
+            // an issuer's verifier checks tokens, an API credential, which `session_api_only` then proves by this call
+            // (X-1417)
+            self.issuer_verifiers.insert((tok.line, tok.col));
+        }
         if owner.module == "fortis.security.sessions" && owner.name == "Sessions" && where_.ends_with(".cookie") {
             if let Some(caller) = substitutions.get("C").filter(|c| known(c)) {
                 for iface in ["Identity", "Codec"] {

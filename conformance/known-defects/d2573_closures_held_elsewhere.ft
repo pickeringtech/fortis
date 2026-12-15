@@ -1,0 +1,27 @@
+// D-2573, open: native code holds different closures in one collection only where a function makes and fills a local
+// `List` or `Map` binding of a declared `fn` element type (X-1357 (2)). Both checkers accept a list literal of
+// different lambdas returned straight from a function at a declared `fn` element type (the owner's decision of 9
+// December 2026, D-2572), and a list of tuples that holds different lambdas filled by `push`; the interpreter and the
+// VM run them, printing `9|13|inc 11|by 30`. Native code refuses each by name with E-INT-001 before generating Rust
+// (since 1.1.0, X-1428); it gave E-INT-002 (rustc E0308).
+// Workaround: bind the list to a local first (`let fs: List[fn(Int) Int] = [f, g]`, then `return fs`), or write the
+// element type `dynamic fn(Int) Int`.
+// native-refusal: D-2573
+import fortis.host { Console }
+
+func literal(k: Int) List[fn(Int) Int] {
+  return [fn(x: Int) Int => Int.wrappingSub(x, 1), fn[copy k](x: Int) Int => Int.wrappingAdd(x, k)]
+}
+
+func main(console: Console) {
+  for f in literal(3) {
+    console.print("${f(10)}")
+  }
+  let k = 3
+  let mut ps: List[(String, fn(Int) Int)] = List.default()
+  ps.push(("inc", fn(x: Int) Int => Int.wrappingAdd(x, 1)))
+  ps.push(("by", fn[copy k](x: Int) Int => Int.wrappingMul(x, k)))
+  for p in ps {
+    console.print("${p.0} ${p.1(10)}")
+  }
+}

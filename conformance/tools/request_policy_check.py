@@ -461,6 +461,8 @@ def review(backend):
 def startup_review(backend):
     import tempfile
     cmd=command(backend,ROOT/'tests/cases/http/startup_review.ft','startup-review')
+    # the origin is the line `Probe.start(...)` is written on, not the elaborated text's, five lines later (D-1735)
+    written=next(i for i,text in enumerate((ROOT/'tests/cases/http/startup_review.ft').read_text(encoding='utf-8').split('\n'),1) if 'Probe.start(' in text)
     for name,variables,code in (
         ('address',{'APP__ADDRESS':'999.0.0.1'},'runtime.port_unavailable'),
         ('telemetry',{'OTEL_EXPORTER_OTLP_PROTOCOL':'grpc'},'runtime.bad_telemetry')):
@@ -472,6 +474,7 @@ def startup_review(backend):
         records=[r for r in service.json_records(output) if r.get('code')==code]
         assert status==1 and len(records)==1,(status,output)
         assert records[0]['origin']['function']=='main',records
+        assert records[0]['origin']['line']==written,(written,records)
         print(json.dumps({'backend':backend,'case':'startup_'+name,'status':'PASS'}),flush=True)
 
 

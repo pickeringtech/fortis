@@ -7,9 +7,14 @@ export contract PublicApi {
   forbids recovers
 }
 export class PublicProblem {
+  // private (4.4), so only the kit makes one, through `PublicProblem.from` (9.2; D-2330); a `Void` holds nothing
+  handle: Void
   export trusted pure func from(receipt: Report) PublicProblem
 }
-export class Router {}
+export class Router {
+  // private (4.4), so only the kit makes one (9.2; D-2330); a `Void` holds nothing
+  handle: Void
+}
 export enum HttpMethod derive Equatable {
   GET
   HEAD
@@ -21,7 +26,10 @@ export enum HttpMethod derive Equatable {
 export error Forbidden {
   code: "http.forbidden"
 }
-export class HttpStatus {}
+export class HttpStatus {
+  // private (4.4), so only the kit makes one (9.2; D-2330); a `Void` holds nothing
+  handle: Void
+}
 /// A rate: at most `requests` in each `per`, refilled continuously (R7).
 export class Rate {
   export requests: Int<1..1000000>
@@ -33,12 +41,20 @@ export class HttpLimits derive Default {
   export timeout: Duration? = null
   /// Requests per key; over it, 429 `http.rate_limited` with Retry-After (R7).
   export rate: Rate? = null
+  /// The largest file an upload form takes; null means the body's limit (Platform 4.2, Uploads).
+  export fileBytes: Int<0..1073741824>? = null
 }
 // The statuses of declared errors, written `{ NoSuchOrder: 404 }`: each key an error type, each value 400 to 599.
-export class FailureMap[V] {}
+export class FailureMap[V] {
+  // private (4.4), so only the kit makes one (9.2; D-2330); a `Void` holds nothing
+  handle: Void
+}
 // The request-bound parameters that ignore keys their type does not declare, at any depth, written
 // `{ note: true }`: each key a body- or query-bound parameter (Platform 4.5; v0.3 X-920).
-export class LenientSet {}
+export class LenientSet {
+  // private (4.4), so only the kit makes one (9.2; D-2330); a `Void` holds nothing
+  handle: Void
+}
 // A type the server binds from the request's context, never from its path, query or body (Platform 4.1).
 export interface ServerContext {}
 export interface Identity {}
@@ -48,6 +64,8 @@ export interface Authorisation[C] {
 // `status:` is the success status of a handler that returns its body type; `responses:` maps an envelope enum's
 // variants instead. `failures:` gives declared errors their statuses; any other failure is a 500 problem. `auth:`
 // names a rule whose type implements `Authorisation[C]`, `C` being the type of the endpoint's `who` parameter.
+// `scopes:` lists, as string literals, the scopes the request's credential must all hold, checked before `auth:`
+// (X-1417; a preview in 1.1, LR 4.8); an endpoint with either takes `who`.
 export aspect http[R](
   method: HttpMethod,
   path: StringView,
@@ -59,6 +77,7 @@ export aspect http[R](
   fallback: (fn(PublicProblem) R)? = null,
   limits: HttpLimits = HttpLimits.default(),
   observe: ObservationSchema? = null,
+  scopes: List[String]? = null,
 ) {
   needs PublicApi
   metadata
@@ -74,6 +93,15 @@ export class Logger implements Authority, ServerContext {
   export trusted func info(self, message: StringView)
   export trusted func warn(self, message: StringView)
   export trusted func error(self, message: StringView)
+}
+/// A file a handler answers with (Platform 4.2, Downloads): its content, its media type and the name a browser saves it
+/// under. The host answers it as an attachment that no browser runs as a page of the site.
+export class Download {
+  bytes: Bytes
+  mediaType: String
+  name: String?
+  /// A download of `bytes`, declared as `mediaType` and saved as `name` when one is given.
+  export trusted pure func of(bytes: owned Bytes, mediaType: StringView, name: StringView? = null) Download
 }
 /// A redirect path beginning with one slash, with no authority, scheme or backslash.
 export class LocalPath {
@@ -107,6 +135,8 @@ export class RequestContext implements Authority, ServerContext {
 export interface Route {}
 // A group of routes. `Routes.of` takes endpoints and other groups, named by declaration, and is a constant.
 export class Routes implements Route {
+  // private (4.4), so only the kit makes one, through `Routes.of` (9.2; D-2330); a `Void` holds nothing
+  handle: Void
   export trusted pure func of(...routes: Route) Routes
 }
 @get("/health")

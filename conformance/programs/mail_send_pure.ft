@@ -1,0 +1,9 @@
+// reject: E-EFF-001 (at the marked line)
+// covers: LANG-11-01
+// X-1419 (Platform 4.7): sending mail is I/O through the mailer's `Network` and blocks, on a server's mailer and an
+// outbox's alike, so a `pure` function cannot send.
+import fortis.mail { Mailer, Message }
+
+export pure try func notify(mailer: Mailer, message: owned Message) {
+  mailer.send(move message) or fail       // reject: E-EFF-001 - sending is I/O and blocks
+}

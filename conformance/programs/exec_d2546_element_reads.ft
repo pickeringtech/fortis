@@ -1,0 +1,63 @@
+// execute: field 1 a 1 1|count 1 1|for 2|row 0 2|row 1 5|full 3|present 4|var 1 a|kept 1|kept 1|end|drop 4|drop 3|drop 2|drop 5|drop 1
+// requires: runtime
+// covers: LANG-07-05, LANG-07-07
+// D-2546: a list's element only read (a field of it, a call on it, the list it is, a `for` over it, a `match` on
+// it) is lent natively, as on the interpreter and the VM: an element that is not Copyable builds, and each `cleanup`
+// runs once, when its list ends. Native code copied the element and destroyed the copy, or did not build.
+import fortis.host { Console }
+
+class Tag {
+  export n: Int
+  export name: String
+  export console: Shared[Console]
+
+  export func size(self) Int => self.n
+
+  cleanup(editable self) {
+    self.console.print("drop ${self.n}")
+  }
+}
+
+enum Slot {
+  Empty
+  Full(t: Tag)
+}
+
+func count(xs: List[Tag]) Int => xs.count()
+
+func main(console: Console) {
+  let c = Shared.create(move console)
+  let ts = List.of(Tag(n: 1, name: "a", console: c.retain()))
+  let grid = List.of(List.of(Tag(n: 2, name: "b", console: c.retain())), List.of(Tag(n: 5, name: "e", console: c.retain())))
+  let slots = List.of(Slot.Full(t: Tag(n: 3, name: "c", console: c.retain())))
+  let opts: List[Tag?] = List.of(Tag(n: 4, name: "d", console: c.retain()))
+  if 0 < ts.count() && 1 < grid.count() && 0 < slots.count() && 0 < opts.count() {
+    c.print("field ${ts[0].n} ${ts[0].name} ${ts[0].size()} ${ts[0].name.scalarCount()}")
+    if ts[0].n == 1 && 0 < grid[0].count() {
+      c.print("count ${count(grid[0])} ${grid[1].count()}")
+    }
+    for t in grid[0] {
+      c.print("for ${t.n}")
+    }
+    for i in 0..<grid.count() {
+      for t in grid[i] {
+        c.print("row ${i} ${t.n}")
+      }
+    }
+    match slots[0] {
+      Empty => { c.print("empty") }
+      Full(t) => { c.print("full ${t.n}") }
+    }
+    match opts[0] {
+      null => { c.print("none") }
+      present(p) => { c.print("present ${p.n}") }
+    }
+    for i in 0..<ts.count() {
+      c.print("var ${ts[i].n} ${ts[i].name}")
+    }
+  }
+  for row in grid {
+    c.print("kept ${row.count()}")
+  }
+  c.print("end")
+}

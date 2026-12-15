@@ -20,6 +20,11 @@ thirteen 602 s), so parts are for CI's machines (`--shard`), not for one machine
 `--full` is the full tier's form, the shell's `bin/fortis test examples/apps/ledger --format json && fortisc test
 --format json examples/apps/ledger`, with the two whole-package runs at once: each run's output is written as the shell
 would have let it write it, in that order, the VM's only when the interpreter's passed, and the status is the shell's.
+Beside them it builds the ledger natively (`fortisc build`), runs each of its commands (NATIVE_COMMANDS) on that
+executable and on the VM against the sample journal and compares them byte for byte (exit status, standard output,
+standard error), and runs its tests natively (`fortisc native --tests`), judged as the other runs are: the largest
+program the gate builds natively, thirteen modules (F-09, the outside review's triage row 15). Its lines follow the two
+runs' output, and any failure among them fails the step. The quick tier leaves the native part out.
 """
 import json
 import os
@@ -92,6 +97,23 @@ def judge(label, cmd):
 FULL = (["bin/fortis", "test", PILOT, "--format", "json"], ["compiler/target/release/fortisc", "test", "--format", "json", PILOT])
 
 
+def full_with_native(full_run=None, native_run=None, jobs=None):
+    """The full tier's step: `full()` and `native()` at once; `full()`'s output first, as the shell wrote it, then the
+    native part's lines. The status is `full()`'s when it failed, else 1 when the native part failed, else 0."""
+    full_run = full_run or full
+    native_run = native_run or native
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        side = pool.submit(native_run)
+        code = full_run()
+        passed, lines = side.result()
+    sys.stdout.flush()
+    for line in lines:
+        print(line)
+    print("pilot native: " + ("OK" if passed else "FAILED"))
+    return code if code != 0 else (0 if passed else 1)
+
+
 def full(commands=FULL, run=None, write=None):
     """`bin/fortis test examples/apps/ledger --format json && fortisc test --format json examples/apps/ledger` with the
     two commands run at once. Each command's output (standard output and standard error, captured) is then written to
@@ -112,12 +134,63 @@ def full(commands=FULL, run=None, write=None):
     return code
 
 
+# The ledger's commands the native part runs on the native executable and on the VM, each against the sample journal
+# (FORTIS_DEV_ROOT, as docs/delivery/pilot/README.md runs them), with the exit status each must end with: every report,
+# each report alone (0), and `check`, which ends with exit status 1 on the journal's errors. Each must also print
+# something, so two runs that fail alike (a journal not found) do not pass as the same.
+NATIVE_COMMANDS = (((), 0), (("balance",), 0), (("tree",), 0), (("trial",), 0), (("income", "2026-01-01", "2026-01-31"), 0),
+                   (("register", "assets:bank"), 0), (("check",), 1))
+DATA = os.path.join(PILOT, "data")
+
+
+def native(work=None, run=None):
+    """The full tier's native part: build the ledger, compare each of NATIVE_COMMANDS on it and on the VM, run its tests
+    natively. Returns (passed, the lines to print). `run(argv, env)` gives a CompletedProcess with bytes (the tests
+    replace it)."""
+    import hostcmd
+    work = work or os.path.join(ROOT, "build", "pilot-native")
+    env = dict(os.environ, FORTIS_DEV_ROOT=DATA)
+    run = run or (lambda cmd, env=None: subprocess.run(cmd, cwd=ROOT, capture_output=True, timeout=1800, env=env))
+    os.makedirs(work, exist_ok=True)
+    exe = os.path.join(work, hostcmd.executable("ledger"))
+    lines = []
+    b = run([FORTISC, "build", "--format", "json", "--out", exe, PILOT])
+    if b.returncode != 0 or not os.path.exists(exe):
+        lines.append(f"FAIL native build: exit {b.returncode}")
+        lines += ["    " + l for l in (b.stdout + b.stderr).decode("utf-8", "replace").strip().splitlines()[-10:]]
+        return False, lines
+    lines.append("PASS native build: exit 0")
+    ok = True
+    for args, expected in NATIVE_COMMANDS:
+        label = " ".join(args) or "(no arguments)"
+        n = run([exe, *args], env)
+        v = run([FORTISC, "vm", "--program", PILOT, "--", *args], env)
+        differ = [what for what, a, c in (("exit status", n.returncode, v.returncode), ("standard output", n.stdout, v.stdout),
+                                           ("standard error", n.stderr, v.stderr)) if a != c]
+        if differ:
+            ok = False
+            lines.append(f"FAIL native and VM, {label}: {', '.join(differ)} differ (native exit {n.returncode}, VM exit {v.returncode})")
+        elif n.returncode != expected or not n.stdout.strip():
+            ok = False
+            lines.append(f"FAIL native and VM, {label}: both exit {n.returncode} with {len(n.stdout.splitlines())} lines, where the "
+                         f"command ends with exit {expected} and prints its report")
+        else:
+            lines.append(f"PASS native and VM, {label}: exit {n.returncode}, {len(n.stdout.splitlines())} lines, the same")
+    t = run([FORTISC, "native", "--tests", "--format", "json", PILOT])
+    # `fortisc native --tests` writes each record after `record: `, among its build's evidence lines
+    out = "\n".join(l[len("record: "):] if l.startswith("record: ") else l for l in t.stdout.decode("utf-8", "replace").splitlines())
+    passed, judged = verdict("native tests", [subprocess.CompletedProcess(t.args, t.returncode, out, t.stderr.decode("utf-8", "replace"))])
+    if passed and judged[0].startswith("PASS native tests: exit 0, 0 test results"):
+        passed, judged = False, ["FAIL native tests: no test result"]
+    return ok and passed, lines + judged
+
+
 def main(argv):
     if "--full" in argv:
         if "--shard" in argv:
             print("pilot tests: --full runs the whole package's tests in one run on each backend; it takes no --shard")
             return 2
-        return full()
+        return full_with_native()
     j, k = 1, 1
     if "--shard" in argv:
         spec = argv[argv.index("--shard") + 1]

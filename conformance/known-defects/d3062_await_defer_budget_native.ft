@@ -1,0 +1,24 @@
+// accept
+// covers: LANG-14-02
+// D-3062: native limitation. When a test case's budget runs out inside a future the test awaits, the test's own
+// deferred block is skipped natively; the interpreter and the VM run it (LR 14). The awaited function's own block
+// runs on every backend (D-3061). Run with FORTIS_TEST_STEPS=20: `bin/fortis test` and `fortisc test` log both
+// blocks, `fortisc native --tests` only the inner one.
+async func spin() Int {
+  defer {
+    log.info("inner defer ran")
+  }
+  let mut i = 0
+  while i >= 0 {
+    i = Int.wrappingAdd(i, 1)
+  }
+  return i
+}
+
+test "the test's own defer around an await that runs out" {
+  defer {
+    log.info("outer defer ran")
+  }
+  let v = await spin()
+  expect v == 0
+}

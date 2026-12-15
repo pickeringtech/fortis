@@ -14,6 +14,9 @@ def field_desc(it, node, tenv):
     from interpreter.eval import find, direct_tokens, children, name
     tr = find(node, 'typeRef')
     tn = next(t.text for t in direct_tokens(tr) if t.kind == 'UPPER')
+    if tn == 'Upload' and it.classes.get('Upload') is it.web_classes['Upload']:
+        # the kit's `Upload` (Platform 4.2, Uploads; X-1408)
+        return ('opt', ('upload',)) if any(getattr(k, 'text', '') == '?' for k in children(node)) else ('upload',)
     if tn == 'Secret':
         arg = next(find(a, 'type') for a in children(find(tr, 'typeArgs')) if name(a) == 'typeArg')
         d = ('secret',) + it.type_desc(arg, tenv)[1:]
@@ -55,10 +58,15 @@ def form_desc(it, node):
     return ('form', cls, rows, descs)
 
 
+def upload(desc):
+    """Whether a form's class has an `Upload` field: an upload form (X-1408)."""
+    return desc[0] == 'form' and any(f['kind'] == 'upload' for f in desc[2])
+
+
 def decode(it, desc, body):
-    from interpreter.intrinsics import SecretVal
+    from interpreter.intrinsics import SecretVal, BytesVal
     _, cls, fields, descs = desc
-    got = web.decode(fields, body)
+    got = web.decode_parts(fields, body[0], body[1]) if isinstance(body, tuple) else web.decode(fields, body)
     if any(e is not None for e in got['errors']):
         return EnumValue('Form', 'Invalid', dict(shown=instance(it, 'Shown', dict(state=got['state']))))
     values = {}
@@ -68,6 +76,7 @@ def decode(it, desc, body):
             if f['kind'] == 'int': v = int(v)
             elif f['kind'] == 'enum': v = EnumValue(inner[1].name, v)
             elif f['kind'] == 'secret': v = SecretVal(v)
+            elif f['kind'] == 'upload': v = instance(it, 'Upload', dict(name=v['name'], mediaType=v['mediaType'], bytes=BytesVal(v['bytes'])))
         values[f['name']] = v
     return EnumValue('Form', 'Valid', dict(value=Instance(cls, values)))
 

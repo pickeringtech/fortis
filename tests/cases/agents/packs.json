@@ -1,0 +1,286 @@
+[
+ {
+  "name": "starter_program",
+  "input": {
+   "starter": [
+    "program"
+   ]
+  },
+  "expect": {
+   "golden": "starter_program.md"
+  }
+ },
+ {
+  "name": "starter_cli",
+  "input": {
+   "starter": [
+    "cli"
+   ]
+  },
+  "expect": {
+   "golden": "starter_cli.md"
+  }
+ },
+ {
+  "name": "starter_web",
+  "input": {
+   "starter": [
+    "web"
+   ]
+  },
+  "expect": {
+   "golden": "starter_web.md"
+  }
+ },
+ {
+  "name": "starter_data",
+  "input": {
+   "starter": [
+    "cli",
+    "data"
+   ]
+  },
+  "expect": {
+   "golden": "starter_data.md"
+  }
+ },
+ {
+  "name": "starter_app",
+  "input": {
+   "starter": [
+    "cli",
+    "data",
+    "app"
+   ]
+  },
+  "expect": {
+   "golden": "starter_app.md"
+  }
+ },
+ {
+  "name": "ledger",
+  "input": {
+   "package": "examples/apps/ledger"
+  },
+  "expect": {
+   "golden": "ledger.md"
+  }
+ },
+ {
+  "name": "orders",
+  "input": {
+   "package": "examples/apps/orders"
+  },
+  "expect": {
+   "golden": "orders.md"
+  }
+ },
+ {
+  "name": "showcase_v031",
+  "input": {
+   "package": "examples/showcase/v0.3.1-persistent-orders"
+  },
+  "expect": {
+   "golden": "showcase_v031.md"
+  }
+ },
+ {
+  "name": "showcase_v050",
+  "input": {
+   "package": "examples/showcase/v0.5.0-shop"
+  },
+  "expect": {
+   "golden": "showcase_v050.md"
+  }
+ },
+ {
+  "name": "showcase_v060",
+  "input": {
+   "package": "examples/showcase/v0.6.0-orders/orders"
+  },
+  "expect": {
+   "golden": "showcase_v060.md"
+  }
+ },
+ {
+  "name": "showcase_v070",
+  "input": {
+   "package": "examples/showcase/v0.7.0-quotes"
+  },
+  "expect": {
+   "golden": "showcase_v070.md"
+  }
+ },
+ {
+  "name": "library",
+  "input": {
+   "package": "examples/showcase/v0.6.0-orders/pricing@1.0.0"
+  },
+  "expect": {
+   "golden": "library.md"
+  }
+ },
+ {
+  "name": "elsewhere",
+  "input": {
+   "package": "tests/cases/agents/packages/elsewhere"
+  },
+  "expect": {
+   "golden": "elsewhere.md"
+  }
+ },
+ {
+  "name": "wide",
+  "input": {
+   "package": "tests/cases/agents/packages/wide"
+  },
+  "expect": {
+   "golden": "wide.md"
+  }
+ },
+ {
+  "name": "coerced",
+  "input": {
+   "package": "conformance/packages/exec.coerce.http"
+  },
+  "expect": {
+   "golden": "coerced.md"
+  }
+ },
+ {
+  "name": "jobs",
+  "input": {
+   "package": "conformance/packages/exec.jobs"
+  },
+  "expect": {
+   "golden": "jobs.md"
+  }
+ },
+ {
+  "name": "jobs_modules",
+  "input": {
+   "package": "conformance/packages/head.jobs.modules"
+  },
+  "expect": {
+   "golden": "jobs_modules.md"
+  }
+ },
+ {
+  "name": "jobs_service",
+  "input": {
+   "package": "tests/fixtures/telemetry/jobs-service"
+  },
+  "expect": {
+   "golden": "jobs_service.md"
+  }
+ },
+ {
+  "name": "two_heads",
+  "input": {
+   "package": "tests/cases/agents/packages/two_heads",
+   "application": "App"
+  },
+  "expect": {
+   "golden": "two_heads.md"
+  }
+ },
+ {
+  "name": "state_shadow",
+  "input": {
+   "package": "tests/cases/agents/packages/state_shadow"
+  },
+  "expect": {
+   "golden": "state_shadow.md"
+  }
+ },
+ {
+  "name": "free_job",
+  "input": {
+   "package": "tests/cases/agents/packages/free_job"
+  },
+  "expect": {
+   "golden": "free_job.md"
+  }
+ },
+ {
+  "name": "auth_rules",
+  "input": {
+   "package": "tests/cases/agents/packages/auth_rules"
+  },
+  "expect": {
+   "golden": "auth_rules.md"
+  }
+ },
+ {
+  "name": "scopes",
+  "input": {
+   "package": "conformance/packages/openapi.auth"
+  },
+  "expect": {
+   "golden": "scopes.md"
+  }
+ },
+ {
+  "name": "extend_blocks",
+  "input": {
+   "package": "tests/cases/agents/packages/extend_blocks"
+  },
+  "expect": {
+   "golden": "extend_blocks.md"
+  }
+ },
+ {
+  "name": "pipe_code",
+  "input": {
+   "package": "tests/cases/agents/packages/pipe_code"
+  },
+  "expect": {
+   "golden": "pipe_code.md"
+  }
+ },
+ {
+  "name": "library_head",
+  "input": {
+   "package": "tests/cases/agents/packages/library_head"
+  },
+  "expect": {
+   "golden": "library_head.md"
+  }
+ },
+ {
+  "name": "job_coerced",
+  "input": {
+   "package": "tests/cases/agents/packages/job_coerced"
+  },
+  "expect": {
+   "golden": "job_coerced.md"
+  }
+ },
+ {
+  "name": "form_coerced",
+  "input": {
+   "package": "tests/cases/agents/packages/form_coerced"
+  },
+  "expect": {
+   "golden": "form_coerced.md"
+  }
+ },
+ {
+  "name": "dep_app",
+  "input": {
+   "package": "tests/cases/agents/packages/dep_app"
+  },
+  "expect": {
+   "golden": "dep_app.md"
+  }
+ },
+ {
+  "name": "dep_architecture",
+  "input": {
+   "package": "tests/cases/agents/packages/dep_architecture"
+  },
+  "expect": {
+   "golden": "dep_architecture.md"
+  }
+ }
+]

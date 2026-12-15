@@ -1,0 +1,22 @@
+// D-360's neighbour: the tuple given to a `dynamic` method.
+// Both checkers accept it and the interpreter and the VM run it; native code refuses it by name with E-INT-001 (it gave E-INT-002). The outside review's follow-up, 10 December 2026.
+// native-refusal: D-360
+import fortis.host { Console }
+class Token {
+  label: String
+}
+interface Shower {
+  func show(self, console: Console, p: (Token?, Int))
+}
+class Plain implements Shower {
+  export n: Int
+  export func show(self, console: Console, p: (Token?, Int)) {
+    console.print("${p.1} ${self.n}")
+  }
+}
+func main(console: Console) {
+  let mut xs: List[Token] = List.default()
+  xs.push(Token(label: "a"))
+  let d: dynamic Shower = Plain(n: 2)
+  d.show(console, (xs.get(0), 1))
+}

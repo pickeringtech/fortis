@@ -1,4 +1,7 @@
-//! The SQLite intrinsics (X-969, X-976), shared by VM and native code.
+//! The data kit's intrinsics (X-969, X-976), shared by VM and native code, on SQLite and, with the `postgres`
+//! feature, PostgreSQL (X-1407). The engine is a run-time property of a `Database`, fixed by the call that made it
+//! (`Database::open` or `Database::postgres`); `Db` and `Tx` run each statement on their database's engine, and the
+//! `*_for` operations take one statement text per engine and run the one for theirs.
 //! Canonical text parameters and rows; the generated model codec retains nominal and refinement checks.
 //! Fixed statement metadata is documented in docs/delivery/v0.3.1-R-runtime.md.
 #![forbid(unsafe_code)]
@@ -16,7 +19,52 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 mod migrations;
+pub use migrations::{file_name as migration_file_name, select as select_migrations};
 pub mod sessions;
+/// Sign-ins in progress (`fortis.security.openid`; X-1418).
+pub mod openid;
+#[cfg(feature = "postgres")]
+pub mod postgres;
+#[cfg(feature = "postgres")]
+pub mod postgres_split;
+#[cfg(feature = "postgres")]
+mod postgres_data;
+
+/// The tables the kit keeps in an application's database, each read from where it is declared (the ledger in
+/// migrations.rs, sessions.rs's and openid.rs's tables), so that every protection names them all: no migration on
+/// either engine and no raw block changes one (Platform 5.3; deep review P1-5). interpreter/data.py's `kit_tables`
+/// reads the same declarations.
+pub fn kit_tables() -> [&'static str; 3] {
+    [migrations::TABLE, sessions::TABLE, openid::TABLE].map(|sql| {
+        let name = sql.strip_prefix("CREATE TABLE IF NOT EXISTS ").unwrap_or(sql);
+        &name[..name.find('(').unwrap_or(name.len())]
+    })
+}
+
+/// The engine a `Database` runs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Engine {
+    Sqlite,
+    Postgres,
+}
+
+impl Engine {
+    /// OpenTelemetry's `db.system.name` (Platform 6.6).
+    pub fn system(self) -> &'static str {
+        match self { Engine::Sqlite => "sqlite", Engine::Postgres => "postgresql" }
+    }
+    /// The text of a statement pair for this engine. An empty PostgreSQL text is a model whose storage name
+    /// PostgreSQL would truncate (P-D5); an empty SQLite text beside a PostgreSQL one is a statement for PostgreSQL
+    /// alone. Both fail before anything is sent.
+    pub fn choose<'a>(self, sqlite: &'a str, postgres: &'a str) -> Result<&'a str> {
+        match self {
+            Engine::Sqlite if sqlite.is_empty() && !postgres.is_empty() => Err(unavailable("statement for PostgreSQL on a SQLite database")),
+            Engine::Sqlite => Ok(sqlite),
+            Engine::Postgres if postgres.is_empty() => Err(unavailable("name longer than PostgreSQL's 63 bytes")),
+            Engine::Postgres => Ok(postgres),
+        }
+    }
+}
 
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -67,32 +115,33 @@ fn trace_labels(text: &str) -> (String, String) {
 
 /// RAII records refused operations and unwinding too, without changing the data operation's result.
 struct Operation {
+    engine: Engine,
     operation: String,
     collection: String,
     begun: Instant,
     span: Option<crate::tracing::Span>,
 }
 impl Operation {
-    fn new(operation: &str, collection: &str) -> Self {
+    fn new(engine: Engine, operation: &str, collection: &str) -> Self {
         use crate::tracing::{self, Attribute};
         let begun = Instant::now();
         let mut attrs = vec![
-            ("db.system.name".into(), Attribute::String("sqlite".into())),
+            ("db.system.name".into(), Attribute::String(engine.system().into())),
             ("db.operation.name".into(), Attribute::String(operation.into())),
         ];
         if !collection.is_empty() { attrs.push(("db.collection.name".into(), Attribute::String(collection.into()))); }
         let name = if collection.is_empty() { operation.to_string() } else { format!("{operation} {collection}") };
         let span = tracing::start(&name, 3, attrs, None);
-        Self { operation: operation.into(), collection: collection.into(), begun, span }
+        Self { engine, operation: operation.into(), collection: collection.into(), begun, span }
     }
-    fn sql(sql: &str) -> Self {
+    fn sql(engine: Engine, sql: &str) -> Self {
         let (operation, collection) = trace_labels(sql);
-        Self::new(&operation, &collection)
+        Self::new(engine, &operation, &collection)
     }
 }
 impl Drop for Operation {
     fn drop(&mut self) {
-        crate::metrics::registry().record_db(&self.operation, &self.collection, self.begun.elapsed().as_nanos().min(i128::MAX as u128) as i128);
+        crate::metrics::registry().record_db_system(self.engine.system(), &self.operation, &self.collection, self.begun.elapsed().as_nanos().min(i128::MAX as u128) as i128);
         if let Some(span) = self.span.take() { span.finish(); }
     }
 }
@@ -104,6 +153,10 @@ pub enum ErrorKind {
     BadRow,
     Unavailable,
     MigrationMismatch,
+    /// `network.not_allowed`: the database's host is outside the `Network`'s `allowHosts` list; `detail` is the host
+    NotAllowed,
+    /// `network.unreachable`: a test's `Network` reaches loopback alone; `detail` is the host
+    Unreachable,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DataError {
@@ -211,8 +264,8 @@ fn request_deadline(conn: &Connection) -> Result<()> {
     conn.busy_timeout(left.map_or(BUSY_TIMEOUT, |d| Duration::from_millis(d.as_millis() as u64 + u64::from(d.subsec_nanos() % 1_000_000 != 0)).min(BUSY_TIMEOUT)))?;
     Ok(())
 }
-fn cleanup_deadline(conn: &Connection) -> crate::request_limits::Guard {
-    let _ = conn.busy_timeout(BUSY_TIMEOUT);
+fn cleanup_deadline(state: &State) -> crate::request_limits::Guard {
+    if let Link::Sqlite(conn) = &state.conn { let _ = conn.busy_timeout(BUSY_TIMEOUT); }
     crate::request_limits::activate(None)
 }
 
@@ -247,9 +300,10 @@ fn opened_held(conn: &Connection, held: &crate::test_capabilities::Held, path: &
 }
 
 #[derive(Debug)]
-struct DatabaseInner {
-    path: PathBuf,
-    opening: Mutex<()>,
+enum DatabaseInner {
+    Sqlite { path: PathBuf },
+    #[cfg(feature = "postgres")]
+    Postgres(Arc<postgres::Pool>),
 }
 /// Shareable database authority. Each connection is created on the calling activation's thread.
 #[derive(Clone, Debug)]
@@ -260,6 +314,9 @@ impl PartialEq for Database {
     }
 }
 impl Eq for Database {}
+fn deadline_passed() -> bool {
+    crate::request_limits::remaining().is_some_and(|d| d.is_zero())
+}
 impl Database {
     /// `path` has already been authorised by the backend's FileSystem adapter.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
@@ -268,29 +325,51 @@ impl Database {
             return Err(unavailable("expected a file path for a WAL database"));
         }
         let path = std::path::absolute(path).map_err(|_| unavailable("database unavailable"))?;
-        let db = Self(Arc::new(DatabaseInner {
-            path,
-            opening: Mutex::new(()),
-        }));
+        let db = Self(Arc::new(DatabaseInner::Sqlite { path }));
         db.connect_file(true)?;
         Ok(db)
     }
+    /// `Postgres.open(network, url:, poolSize:, certificates:)` (X-1407): `url` is the secret URL, `hosts` the list
+    /// the `Network` was narrowed to and `loopback` whether it is a test's. The host is checked before anything is
+    /// looked up; then one connection proves the server and the credentials (P-D2).
+    #[cfg(feature = "postgres")]
+    pub fn postgres(url: &str, pool_size: usize, certificates: Option<&str>, hosts: Option<&crate::egress::Hosts>, loopback: bool) -> Result<Self> {
+        let _operation = Operation::new(Engine::Postgres, "CONNECT", "");
+        if deadline_passed() { return Err(busy("request deadline passed")) }
+        let config = postgres::Config::new(url, pool_size, certificates, hosts, loopback)?;
+        Ok(Self(Arc::new(DatabaseInner::Postgres(postgres::Pool::open(config)?))))
+    }
+    pub fn engine(&self) -> Engine {
+        match &*self.0 {
+            DatabaseInner::Sqlite { .. } => Engine::Sqlite,
+            #[cfg(feature = "postgres")]
+            DatabaseInner::Postgres(_) => Engine::Postgres,
+        }
+    }
     pub fn connect(&self) -> Result<Db> {
-        self.connect_file(false)
+        match &*self.0 {
+            DatabaseInner::Sqlite { .. } => self.connect_file(false),
+            #[cfg(feature = "postgres")]
+            DatabaseInner::Postgres(pool) => {
+                let _operation = Operation::new(Engine::Postgres, "CONNECT", "");
+                if deadline_passed() { return Err(busy("request deadline passed")) }
+                let session = postgres::Session::new(pool.clone())?;
+                Ok(Db(Arc::new(Mutex::new(State { conn: Link::Postgres(session), live: false, broken: false, aborted: false })), Engine::Postgres))
+            }
+        }
     }
     fn connect_file(&self, create: bool) -> Result<Db> {
-        let _operation = Operation::new("CONNECT", "");
-        if crate::request_limits::remaining().is_some_and(|d| d.is_zero()) { return Err(busy("request deadline passed")) }
-        let _lock = self
-            .0
-            .opening
-            .lock()
-            .map_err(|_| unavailable("database connection lock poisoned"))?;
+        let _operation = Operation::new(Engine::Sqlite, "CONNECT", "");
+        let DatabaseInner::Sqlite { path } = &*self.0 else { return Err(unavailable("database unavailable")) };
+        if deadline_passed() { return Err(busy("request deadline passed")) }
+        // No lock: a connection holds the file it opens and sets its own connection's settings, so the request pool's
+        // threads open theirs at once (D-1857); `journal_mode=WAL` on a database the first open put in WAL mode changes
+        // nothing.
         // The file is reached through no link and held, a regular file only, as FileSystem's opens reach one; only
         // `Sqlite.open` (`create`) makes it, there, exclusively. SQLite, which opens by path, therefore never makes
         // the database file, so a link swapped into the path during its open cannot make one outside the root (D-2106).
         use crate::test_capabilities::{self as confine, Refusal};
-        let held = confine::hold(&self.0.path, create).map_err(|r| match r {
+        let held = confine::hold(path, create).map_err(|r| match r {
             Refusal::Unsupported => unavailable(confine::UNSUPPORTED),
             _ => unavailable("unable to open database file"),
         })?;
@@ -298,13 +377,13 @@ impl Database {
         tests::between_hold_and_open();
         // No URI or extension loading: only an authorised filesystem path, never created here.
         let mut conn = Connection::open_with_flags(
-            &self.0.path,
+            path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
                 | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW
                 | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         // What SQLite opened is the held file, before anything is read or written (D-2106, D-2107).
-        if !opened_held(&conn, &held, &self.0.path) {
+        if !opened_held(&conn, &held, path) {
             return Err(unavailable("unable to open database file"));
         }
         conn.progress_handler(100, Some(|| crate::request_limits::remaining().is_some_and(|d| d.is_zero())))?;
@@ -316,22 +395,35 @@ impl Database {
             return Err(unavailable("database does not support WAL mode"));
         }
         Ok(Db(Arc::new(Mutex::new(State {
-            conn,
+            conn: Link::Sqlite(conn),
             live: false,
             broken: false,
             aborted: false,
-        }))))
+        })), Engine::Sqlite))
     }
+    /// A trivial query succeeds. On PostgreSQL every wait of the check ends within five seconds (Platform 2.3).
     pub fn reachable(&self) -> bool {
-        let _operation = Operation::new("REACHABLE", "");
+        let engine = self.engine();
+        let _operation = Operation::new(engine, "REACHABLE", "");
+        let _within = (engine == Engine::Postgres).then(|| {
+            let five = Instant::now() + BUSY_TIMEOUT;
+            crate::request_limits::activate(Some(crate::request_limits::deadline().map_or(five, |d| d.min(five))))
+        });
         self.connect()
             .and_then(|db| db.query("SELECT 1 AS ready", &[]))
             .is_ok()
     }
 }
+/// A connection, on its engine.
+#[derive(Debug)]
+enum Link {
+    Sqlite(Connection),
+    #[cfg(feature = "postgres")]
+    Postgres(postgres::Session),
+}
 #[derive(Debug)]
 struct State {
-    conn: Connection,
+    conn: Link,
     live: bool,
     broken: bool,
     aborted: bool,
@@ -339,33 +431,68 @@ struct State {
 /// Db and Tx are non-copyable activation authorities. The mutex also permits VM task transport.
 /// Only Database is Shareable in Fortis. A Tx keeps its originating connection alive.
 #[derive(Debug)]
-pub struct Db(Arc<Mutex<State>>);
+pub struct Db(Arc<Mutex<State>>, Engine);
 #[derive(Debug)]
 pub struct Tx {
     state: Arc<Mutex<State>>,
+    engine: Engine,
     done: bool,
     cleanup_errors: Vec<DataError>,
 }
 impl State {
+    fn sqlite(&mut self) -> Result<&mut Connection> {
+        match &mut self.conn {
+            Link::Sqlite(c) => Ok(c),
+            #[cfg(feature = "postgres")]
+            Link::Postgres(_) => Err(unavailable("expected a SQLite connection")),
+        }
+    }
+    /// The request's deadline: on SQLite it also bounds the busy timeout.
+    fn deadline(&self) -> Result<()> {
+        match &self.conn {
+            Link::Sqlite(c) => request_deadline(c),
+            #[cfg(feature = "postgres")]
+            Link::Postgres(_) => if deadline_passed() { Err(busy("request deadline passed")) } else { Ok(()) },
+        }
+    }
+    fn in_transaction(&self) -> bool {
+        match &self.conn {
+            Link::Sqlite(c) => !c.is_autocommit(),
+            #[cfg(feature = "postgres")]
+            Link::Postgres(s) => s.in_transaction(),
+        }
+    }
+    /// Whether a rollback has a transaction to end: on PostgreSQL a failed one too.
+    fn open_transaction(&self) -> bool {
+        match &self.conn {
+            Link::Sqlite(c) => !c.is_autocommit(),
+            #[cfg(feature = "postgres")]
+            Link::Postgres(s) => s.open_transaction(),
+        }
+    }
     fn check_tx(&mut self) -> Result<()> {
-        request_deadline(&self.conn)?;
-        if self.conn.is_autocommit() {
+        self.deadline()?;
+        if !self.in_transaction() {
             self.aborted = true;
         }
         if self.aborted {
-            return Err(unavailable("transaction aborted by SQLite"));
+            return Err(unavailable(match self.conn {
+                Link::Sqlite(_) => "transaction aborted by SQLite",
+                #[cfg(feature = "postgres")]
+                Link::Postgres(_) => postgres::ABORTED,
+            }));
         }
         self.check(true)
     }
     fn statement_result<T>(&mut self, result: Result<T>) -> Result<T> {
-        if result.is_err() && self.conn.is_autocommit() {
+        if result.is_err() && !self.in_transaction() {
             self.aborted = true;
         }
         result
     }
 
     fn check(&self, tx: bool) -> Result<()> {
-        request_deadline(&self.conn)?;
+        self.deadline()?;
         if self.broken {
             return Err(unavailable("connection unusable after failed rollback"));
         }
@@ -374,76 +501,117 @@ impl State {
         }
         Ok(())
     }
+    fn execute(&mut self, sql: &str, params: &[String], tx: bool) -> Result<usize> {
+        match &mut self.conn {
+            Link::Sqlite(c) => execute(c, sql, params),
+            #[cfg(feature = "postgres")]
+            Link::Postgres(s) => postgres_data::execute(s, sql, params, tx),
+        }
+    }
+    fn query(&mut self, sql: &str, params: &[String], tx: bool) -> Result<Vec<String>> {
+        match &mut self.conn {
+            Link::Sqlite(c) => query(c, sql, params),
+            #[cfg(feature = "postgres")]
+            Link::Postgres(s) => postgres_data::query(s, sql, params, tx),
+        }
+    }
 }
 impl Db {
+    pub fn engine(&self) -> Engine {
+        self.1
+    }
     pub fn begin(&self) -> Result<Tx> {
-        let _operation = Operation::new("BEGIN", "");
+        let _operation = Operation::new(self.1, "BEGIN", "");
         let mut state = self.0.try_lock().map_err(|_| busy("connection in use"))?;
         state.check(false)?;
-        state.conn.execute_batch("BEGIN IMMEDIATE")?;
+        match &mut state.conn {
+            Link::Sqlite(c) => c.execute_batch("BEGIN IMMEDIATE")?,
+            #[cfg(feature = "postgres")]
+            Link::Postgres(s) => postgres_data::begin(s)?,
+        }
         state.live = true;
         state.aborted = false;
         Ok(Tx {
             state: self.0.clone(),
+            engine: self.1,
             done: false,
             cleanup_errors: vec![],
         })
     }
+    /// One statement on this connection's engine.
     pub fn execute(&self, sql: &str, params: &[String]) -> Result<usize> {
-        let _operation = Operation::sql(sql);
-        let state = self.0.try_lock().map_err(|_| busy("connection in use"))?;
+        let _operation = Operation::sql(self.1, sql);
+        let mut state = self.0.try_lock().map_err(|_| busy("connection in use"))?;
         state.check(false)?;
-        execute(&state.conn, sql, params)
+        state.execute(sql, params, false)
     }
     pub fn query(&self, sql: &str, params: &[String]) -> Result<Vec<String>> {
-        let _operation = Operation::sql(sql);
-        let state = self.0.try_lock().map_err(|_| busy("connection in use"))?;
+        let _operation = Operation::sql(self.1, sql);
+        let mut state = self.0.try_lock().map_err(|_| busy("connection in use"))?;
         state.check(false)?;
-        query(&state.conn, sql, params)
+        state.query(sql, params, false)
+    }
+    /// The statement of a pair for this connection's engine (`Engine::choose`).
+    pub fn execute_for(&self, sqlite: &str, postgres: &str, params: &[String]) -> Result<usize> {
+        self.execute(self.1.choose(sqlite, postgres)?, params)
+    }
+    pub fn query_for(&self, sqlite: &str, postgres: &str, params: &[String]) -> Result<Vec<String>> {
+        self.query(self.1.choose(sqlite, postgres)?, params)
     }
 }
 impl Tx {
     fn check(&self) -> Result<()> {
-        if crate::request_limits::remaining().is_some_and(|d| d.is_zero()) { return Err(busy("request deadline passed")) }
+        if deadline_passed() { return Err(busy("request deadline passed")) }
         if self.done {
             Err(unavailable("Tx has been consumed"))
         } else {
             Ok(())
         }
     }
+    pub fn engine(&self) -> Engine {
+        self.engine
+    }
     pub fn execute(&self, sql: &str, params: &[String]) -> Result<usize> {
-        let _operation = Operation::sql(sql);
+        let _operation = Operation::sql(self.engine, sql);
         self.check()?;
         let mut state = self
             .state
             .try_lock()
             .map_err(|_| busy("connection in use"))?;
         state.check_tx()?;
-        let result = execute(&state.conn, sql, params);
+        let result = state.execute(sql, params, true);
         state.statement_result(result)
     }
     pub fn query(&self, sql: &str, params: &[String]) -> Result<Vec<String>> {
-        let _operation = Operation::sql(sql);
+        let _operation = Operation::sql(self.engine, sql);
         self.check()?;
         let mut state = self
             .state
             .try_lock()
             .map_err(|_| busy("connection in use"))?;
         state.check_tx()?;
-        let result = query(&state.conn, sql, params);
+        let result = state.query(sql, params, true);
         state.statement_result(result)
     }
+    pub fn execute_for(&self, sqlite: &str, postgres: &str, params: &[String]) -> Result<usize> {
+        self.execute(self.engine.choose(sqlite, postgres)?, params)
+    }
+    pub fn query_for(&self, sqlite: &str, postgres: &str, params: &[String]) -> Result<Vec<String>> {
+        self.query(self.engine.choose(sqlite, postgres)?, params)
+    }
     pub fn commit(&mut self) -> Result<()> {
-        let _operation = Operation::new("COMMIT", "");
+        let _operation = Operation::new(self.engine, "COMMIT", "");
         self.check()?;
         let result = {
             let mut state = self
                 .state
                 .try_lock()
                 .map_err(|_| busy("connection in use"))?;
-            state
-                .check_tx()
-                .and_then(|()| state.conn.execute_batch("COMMIT").map_err(DataError::from))
+            state.check_tx().and_then(|()| match &mut state.conn {
+                Link::Sqlite(c) => c.execute_batch("COMMIT").map_err(DataError::from),
+                #[cfg(feature = "postgres")]
+                Link::Postgres(s) => postgres_data::commit(s),
+            })
         };
         if let Err(primary) = result {
             self.abandon();
@@ -454,22 +622,32 @@ impl Tx {
         Ok(())
     }
     pub fn rollback(&mut self) -> Result<()> {
-        let _operation = Operation::new("ROLLBACK", "");
+        let _operation = Operation::new(self.engine, "ROLLBACK", "");
         if self.done { return Err(unavailable("Tx has been consumed")) }
         let mut state = self
             .state
             .try_lock()
             .map_err(|_| busy("connection in use"))?;
-        let _deadline = cleanup_deadline(&state.conn);
+        let _deadline = cleanup_deadline(&state);
         self.done = true;
         state.live = false;
-        if state.conn.is_autocommit() {
+        if !state.open_transaction() {
             state.aborted = true;
         }
-        if !state.aborted {
-            if let Err(e) = state.conn.execute_batch("ROLLBACK") {
+        let needed = match &state.conn {
+            Link::Sqlite(_) => !state.aborted,
+            #[cfg(feature = "postgres")]
+            Link::Postgres(_) => state.open_transaction(),
+        };
+        if needed {
+            let rolled = match &mut state.conn {
+                Link::Sqlite(c) => c.execute_batch("ROLLBACK").map_err(DataError::from),
+                #[cfg(feature = "postgres")]
+                Link::Postgres(s) => postgres_data::rollback(s),
+            };
+            if let Err(e) = rolled {
                 state.broken = true;
-                return Err(e.into());
+                return Err(e);
             }
         }
         Ok(())
@@ -492,16 +670,40 @@ impl Drop for Tx {
     }
 }
 
+/// A statement and its header. A block's header adds `dialect`, `fields` (each result label's field), `hints` (a raw
+/// block's field hints), `scalar` (rows of one column) and `raw` (LR 16.3; X-1406); a model's has params and columns,
+/// and no dialect: it runs on either engine.
 struct Statement<'a> {
     sql: &'a str,
     params: Vec<String>,
     columns: Vec<String>,
+    dialect: Option<String>,
+    fields: Option<std::collections::BTreeMap<String, String>>,
+    hints: Option<std::collections::BTreeMap<String, String>>,
+    scalar: bool,
+    raw: bool,
+}
+fn hint_ok(t: &str) -> bool {
+    matches!(t.trim_end_matches('?'), "Int" | "Float" | "Bool" | "String") && !t.ends_with("??")
+}
+fn text_map(v: Json) -> Result<std::collections::BTreeMap<String, String>> {
+    let Json::Obj(m) = v else {
+        return Err(unavailable("invalid data metadata"));
+    };
+    m.into_iter()
+        .map(|(k, v)| v.as_str().map(|s| (k, s.to_string())).ok_or_else(|| unavailable("invalid data metadata")))
+        .collect()
 }
 fn statement(text: &str) -> Result<Statement<'_>> {
     let mut out = Statement {
         sql: text,
         params: vec![],
         columns: vec![],
+        dialect: None,
+        fields: None,
+        hints: None,
+        scalar: false,
+        raw: false,
     };
     if text.starts_with("/*fortis.data ") {
         let end = text
@@ -513,6 +715,30 @@ fn statement(text: &str) -> Result<Statement<'_>> {
             return Err(unavailable("invalid data metadata"));
         };
         for (k, v) in obj {
+            match k.as_str() {
+                "dialect" => {
+                    out.dialect = Some(v.as_str().ok_or_else(|| unavailable("invalid data metadata"))?.to_string());
+                    continue;
+                }
+                "scalar" | "raw" => {
+                    let flag = v.as_bool().ok_or_else(|| unavailable("invalid data metadata"))?;
+                    if k == "scalar" { out.scalar = flag } else { out.raw = flag }
+                    continue;
+                }
+                "fields" => {
+                    out.fields = Some(text_map(v)?);
+                    continue;
+                }
+                "hints" => {
+                    let hints = text_map(v)?;
+                    if hints.values().any(|h| !hint_ok(h)) {
+                        return Err(unavailable("invalid data type hint"));
+                    }
+                    out.hints = Some(hints);
+                    continue;
+                }
+                _ => {}
+            }
             let dest = match k.as_str() {
                 "params" => &mut out.params,
                 "columns" => &mut out.columns,
@@ -703,34 +929,91 @@ fn is_create(sql: &str) -> bool {
         .map(str::to_ascii_uppercase)
         .eq(["CREATE", "TABLE"].map(String::from))
 }
-fn execute(conn: &Connection, text: &str, params: &[String]) -> Result<usize> {
+fn prepare<'c>(conn: &'c Connection, s: &Statement<'_>) -> Result<rusqlite::Statement<'c>> {
+    if s.dialect.as_deref().is_some_and(|d| d != "sqlite") {
+        return Err(unavailable("statement for PostgreSQL on a SQLite database"));
+    }
+    Ok(conn.prepare(s.sql)?)
+}
+/// A raw block's statement runs under the migration authorizer: no transaction control, ATTACH, pragma or change to
+/// the kit's tables (LR 16.3).
+fn authorised<T>(conn: &mut Connection, text: &str, run: impl FnOnce(&Connection, &Statement<'_>) -> Result<T>) -> Result<T> {
     let s = statement(text)?;
+    if !s.raw {
+        return run(conn, &s);
+    }
+    conn.authorizer(Some(migrations::authorizer))?;
+    let result = run(conn, &s);
+    let cleared = conn.authorizer(None::<fn(rusqlite::hooks::AuthContext<'_>) -> rusqlite::hooks::Authorization>);
+    let result = result?;
+    cleared?;
+    Ok(result)
+}
+fn execute(conn: &mut Connection, text: &str, params: &[String]) -> Result<usize> {
+    authorised(conn, text, |conn, s| execute_statement(conn, s, params))
+}
+fn query(conn: &mut Connection, text: &str, params: &[String]) -> Result<Vec<String>> {
+    authorised(conn, text, |conn, s| query_statement(conn, s, params))
+}
+fn execute_statement(conn: &Connection, s: &Statement<'_>, params: &[String]) -> Result<usize> {
     let values = values(params, &s.params)?;
-    if is_create(s.sql) {
+    if !s.raw && is_create(s.sql) {
         if !values.is_empty() {
             return Err(unavailable("createTable takes no parameters"));
         }
         return create_table(conn, s.sql);
     }
-    let mut stmt = conn.prepare(s.sql)?;
+    let mut stmt = prepare(conn, s)?;
     if stmt.column_count() != 0 {
         return Err(unavailable("execute statement returns rows"));
     }
     Ok(stmt.execute(params_from_iter(values))?)
 }
-fn query(conn: &Connection, text: &str, params: &[String]) -> Result<Vec<String>> {
-    let s = statement(text)?;
+/// One row of a block's statement as canonical JSON: its one value for a scalar row, else an object keyed by the
+/// field each label names (`fields`, without regard to ASCII case for a raw block's labels).
+fn block_row(row: &rusqlite::Row<'_>, names: &[String], s: &Statement<'_>) -> Result<String> {
+    if s.scalar {
+        if names.len() != 1 {
+            return Err(unavailable("a scalar row has one column"));
+        }
+        let name = &names[0];
+        return cell(row.get_ref(0).map_err(|_| bad(name, "invalid SQLite storage value"))?, s.columns.first().map_or("", String::as_str), name);
+    }
+    let empty = std::collections::BTreeMap::new();
+    let fields = s.fields.as_ref().unwrap_or(&empty);
+    let mut parts = vec![];
+    let mut seen: Vec<&String> = vec![];
+    for (i, name) in names.iter().enumerate() {
+        let field = fields
+            .get(name)
+            .or_else(|| fields.iter().find(|(k, _)| k.to_lowercase() == name.to_lowercase()).map(|(_, v)| v))
+            .ok_or_else(|| bad(name, "the column matches no field"))?;
+        if seen.contains(&field) {
+            return Err(unavailable("duplicate result column"));
+        }
+        seen.push(field);
+        let hint = match &s.hints {
+            Some(h) => h.get(field).map_or("", String::as_str),
+            None => s.columns.get(i).map_or("", String::as_str),
+        };
+        parts.push(format!("{}:{}", quote(field), cell(row.get_ref(i).map_err(|_| bad(name, "invalid SQLite storage value"))?, hint, name)?));
+    }
+    Ok(format!("{{{}}}", parts.join(",")))
+}
+fn query_statement(conn: &Connection, s: &Statement<'_>, params: &[String]) -> Result<Vec<String>> {
     let values = values(params, &s.params)?;
-    let mut stmt = conn.prepare(s.sql)?;
+    let mut stmt = prepare(conn, s)?;
+    let block = s.fields.is_some() || s.scalar;
     let names: Vec<String> = stmt.column_names().into_iter().map(String::from).collect();
     if names.is_empty() {
         return Err(unavailable("query statement returns no columns"));
     }
-    if names
-        .iter()
-        .collect::<std::collections::BTreeSet<_>>()
-        .len()
-        != names.len()
+    if !block
+        && names
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != names.len()
     {
         return Err(unavailable("duplicate result column"));
     }
@@ -740,6 +1023,10 @@ fn query(conn: &Connection, text: &str, params: &[String]) -> Result<Vec<String>
     let mut rows = stmt.query(params_from_iter(values))?;
     let mut out = vec![];
     while let Some(row) = rows.next()? {
+        if block {
+            out.push(block_row(row, &names, s)?);
+            continue;
+        }
         let mut fields = vec![];
         for (i, name) in names.iter().enumerate() {
             fields.push(format!(
@@ -990,6 +1277,35 @@ mod tests {
         }
     }
 
+    /// D-1857: two connections to one database open at once: one that stops between holding the file and SQLite's open
+    /// keeps no other from opening and querying.
+    #[test]
+    fn two_connections_open_at_once() {
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+        let root = crate::test_capabilities::Folder::new().unwrap();
+        let database = Database::open(root.path().join("at-once.db")).unwrap();
+        let (paused_tx, paused) = channel();
+        let (release, release_rx) = channel::<()>();
+        let first = database.clone();
+        let held = std::thread::spawn(move || {
+            BETWEEN.with(|b| *b.borrow_mut() = Some(Box::new(move || {
+                paused_tx.send(()).unwrap();
+                // waits for the other connection, or for the test to give up on it
+                let _ = release_rx.recv_timeout(Duration::from_secs(60));
+            })));
+            first.connect().and_then(|db| db.query("SELECT 1 AS one", &[])).is_ok()
+        });
+        paused.recv_timeout(Duration::from_secs(60)).expect("the first connection reached its open");
+        let (done_tx, done) = channel();
+        let second = database.clone();
+        std::thread::spawn(move || { let _ = done_tx.send(second.connect().and_then(|db| db.query("SELECT 1 AS one", &[])).is_ok()); });
+        let opened = done.recv_timeout(Duration::from_secs(30));
+        release.send(()).unwrap();
+        assert_eq!(opened, Ok(true), "the second connection opened and queried while the first was part-way through its open");
+        assert!(held.join().unwrap());
+    }
+
     /// D-2106: only `Sqlite.open` makes the file, through the walk; a later `connect` never makes one, and a file that
     /// is not regular, or a link, is refused.
     #[cfg(unix)]
@@ -1048,17 +1364,31 @@ mod tests {
     }
     use super::*;
 
+    /// One list of the kit's tables, read from their declarations (deep review P1-5); the PostgreSQL declarations
+    /// name tables in it too.
+    #[test]
+    fn the_kit_tables_are_read_from_their_declarations() {
+        assert_eq!(kit_tables(), ["fortis_migrations", "fortis_sessions", "fortis_openid_flows"]);
+        #[allow(unused_mut)]
+        let mut declared = vec![sessions::POSTGRES_TABLE];
+        #[cfg(feature = "postgres")]
+        declared.push(migrations::POSTGRES_TABLE);
+        for sql in declared {
+            assert!(kit_tables().iter().any(|k| sql.starts_with(&format!("CREATE TABLE IF NOT EXISTS {k}("))), "{sql}");
+        }
+    }
+
     #[test]
     fn external_rollback_is_detected_before_operations() {
         for operation in ["query", "execute", "commit", "rollback", "abandon"] {
             let db = Db(Arc::new(Mutex::new(State {
-                conn: Connection::open_in_memory().unwrap(),
+                conn: Link::Sqlite(Connection::open_in_memory().unwrap()),
                 live: false,
                 broken: false,
                 aborted: false,
-            })));
+            })), Engine::Sqlite);
             let mut tx = db.begin().unwrap();
-            db.0.lock().unwrap().conn.execute_batch("ROLLBACK").unwrap();
+            db.0.lock().unwrap().sqlite().unwrap().execute_batch("ROLLBACK").unwrap();
             let expected = unavailable("transaction aborted by SQLite");
             match operation {
                 "query" => {
@@ -1094,11 +1424,11 @@ mod tests {
             1
         );
         let db = Db(Arc::new(Mutex::new(State {
-            conn,
+            conn: Link::Sqlite(conn),
             live: false,
             broken: false,
             aborted: false,
-        })));
+        })), Engine::Sqlite);
         db.execute("CREATE TABLE items(id INTEGER PRIMARY KEY) STRICT", &[])
             .unwrap();
         let mut tx = db.begin().unwrap();
@@ -1109,7 +1439,7 @@ mod tests {
                 .kind,
             ErrorKind::Conflict
         );
-        assert!(!db.0.lock().unwrap().conn.is_autocommit());
+        assert!(db.0.lock().unwrap().in_transaction());
         tx.execute("INSERT INTO items VALUES(2)", &[]).unwrap();
         tx.rollback().unwrap();
         assert!(db.query("SELECT * FROM items", &[]).unwrap().is_empty());

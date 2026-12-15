@@ -90,7 +90,7 @@ class SourceOperands(unittest.TestCase):
     def test_piped_source_is_retained_for_check_tests_and_warnings(self):
         cases = [(['check'], 'func main() {}\n', 0, ''),
                  (['check', '--lint-level', 'strict'], 'func main() { missing() }\n', 1, 'missing'),
-                 (['test'], 'test "fails" { expect false }\n', 1, '"failed": 1'),
+                 (['test'], 'test "fails" { expect false }\n', 1, '"failed":1'),
                  (['run'], 'import fortis.host { Console }\nfunc main(console: Console) { console.print("retained") }\n', 0, 'retained')]
         for args, source, status, output in cases:
             with self.subTest(args=args):

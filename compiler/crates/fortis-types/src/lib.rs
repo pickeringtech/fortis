@@ -8,6 +8,7 @@ pub const CHECK_STACK: usize = 64 << 20;
 
 pub mod api;
 pub mod check;
+pub mod coercion_view;
 pub mod conversions;
 pub mod decls;
 pub mod effects;
@@ -22,6 +23,7 @@ pub mod plans;
 pub mod redundant;
 pub mod typer;
 pub mod intervals;
+pub mod known_keys;
 pub mod journal;
 pub mod literals;
 pub mod migrate;
@@ -33,8 +35,14 @@ pub mod snapshots;
 
 pub mod future_effects;
 
+pub mod blocks;
 pub mod html;
+pub mod regex;
+
+pub mod sql;
 
 pub mod architecture;
 
 pub mod diff;
+
+pub mod card;

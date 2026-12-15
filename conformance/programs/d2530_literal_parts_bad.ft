@@ -1,0 +1,20 @@
+// reject: E-OWN-053 (at the marked lines)
+// covers: LANG-07-06
+// 6.6, 6.10, 7.7 (X-605; D-2530): where nothing else is expected a string literal is a `StringView`, inside a tuple
+// or a record literal too, so `List.of({ name: "x" })` is a `List[{ name: StringView }]` and `[("x", 1)]` a
+// `List[(StringView, Int)]`: each stores a loan, as `List.of("x")` does. The record names those types, and its
+// correction annotates the binding with `String` in place of each view, which the literals then convert to.
+func records() Int {
+  let rs = List.of({ name: "x" })               // reject: E-OWN-053 — List[{ name: StringView }] stores a loan
+  return rs.count()                             // reject: E-OWN-053 — so does each read of the binding
+}
+
+func tuples() Int {
+  let ps = [("x", 1)]                           // reject: E-OWN-053 — List[(StringView, Int)] stores a loan
+  return ps.count()                             // reject: E-OWN-053 — so does each read of the binding
+}
+
+func texts() Int {
+  let ts = List.of("x", "y")                    // reject: E-OWN-053 — List[StringView] stores a loan
+  return ts.count()                             // reject: E-OWN-053 — so does each read of the binding
+}

@@ -1,0 +1,22 @@
+// reject: E-REF-002 (at the marked line)
+// covers: LANG-06-02
+// R12 (6.3; X-1402): each `match` arm runs from the state the arms before it left when they did not match, a failed
+// guard's effects included: the guard of the first arm passes `c` editable, so `c.v` is no longer known to be 1.
+export class Cell {
+  export v: Int<0..1>
+}
+
+func reset(c: editable Cell) Bool {
+  c.v = 0
+  return false
+}
+
+export func f(c: editable Cell, k: Int) Int {
+  if c.v != 1 {
+    return 0
+  }
+  return match k {
+    0 when reset(editable c) => 1
+    otherwise => 10 / c.v                    // reject: E-REF-002 — the first arm's guard reset `c`
+  }
+}

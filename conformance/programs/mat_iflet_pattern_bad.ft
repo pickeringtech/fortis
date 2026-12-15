@@ -1,0 +1,83 @@
+// reject: E-MAT-006 (at the marked lines)
+// covers: LANG-05-03
+// X-1414: the pattern of `if let` and `while let` is `present(name)`, and any other is one E-MAT-006 at the pattern:
+// Swift's `if let x = e` (whose record writes `present(x)`), `present(_)` (whose record writes `e != null`), a variant,
+// an outcome's `success(…)`, `null`, a literal and a pattern inside `present(…)`. Each is the only record of its
+// statement: the `null` arm the reading adds and the match's coverage give none.
+enum Form {
+  Valid(entry: Int)
+  Invalid
+}
+
+error Bad {
+  code: "iflet.bad"
+}
+
+try func parse(text: StringView) Int {
+  if text == "" {
+    fail Bad()
+  }
+  return 1
+}
+
+func swift(o: Int?) Int {
+  if let x = o {                        // reject: E-MAT-006
+    return x
+  }
+  return 0
+}
+
+func wildcard(o: Int?) Int {
+  if let present(_) = o {               // reject: E-MAT-006
+    return 1
+  }
+  return 0
+}
+
+func variant(form: Form) Int {
+  if let Valid(entry) = form {          // reject: E-MAT-006
+    return entry
+  }
+  return 0
+}
+
+recovers func outcome(text: StringView) Int {
+  if let success(n) = parse(text) {     // reject: E-MAT-006
+    return n
+  }
+  return 0
+}
+
+func absent(o: Int?) Int {
+  if let null = o {                     // reject: E-MAT-006
+    return 0
+  }
+  return 1
+}
+
+func literal(o: Int?) Int {
+  if let present(3) = o {               // reject: E-MAT-006
+    return 3
+  }
+  return 0
+}
+
+func chained(o: Int?, p: Int?) Int {
+  if let present(a) = o {
+    return a
+  } else if let b = p {                 // reject: E-MAT-006
+    return b
+  }
+  return 0
+}
+
+func drain(queue: editable List[Int]) Int {
+  let mut total = 0
+  while let n = queue.pop() {           // reject: E-MAT-006
+    total = Int.wrappingAdd(total, 1)
+  }
+  return total
+}
+
+func main() {
+}

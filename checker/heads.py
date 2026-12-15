@@ -39,8 +39,9 @@ for _p in (os.path.join(ROOT, "conformance", "tools"), os.path.join(ROOT, "confo
         sys.path.insert(0, _p)
 import lexer  # noqa: E402
 import tree as tree_mod  # noqa: E402
+from checker.types import Named  # noqa: E402
 
-KEYS = ("state", "caller", "routes", "readiness", "shutdownDeadline", "metrics")
+KEYS = ("state", "caller", "routes", "readiness", "shutdownDeadline", "metrics", "files", "jobs")
 HOST_ALIAS = "fortisApplicationHost"
 RUNTIME_ALIAS = "fortisApplicationRuntime"
 SECURITY_ALIAS = "fortisApplicationSecurity"
@@ -78,6 +79,8 @@ class Head:
     readiness: List[Ref] = field(default_factory=list)
     metrics: List[Ref] = field(default_factory=list)    # the counted observation schemas (X-930)
     deadline: str = DEFAULT_DEADLINE
+    files: Optional[str] = None                         # the folder whose files the application serves (X-1366)
+    jobs: List[Ref] = field(default_factory=list)       # the jobs and schedules it runs (Platform 5.5; X-1410)
     entries: Dict[str, Tuple[int, int]] = field(default_factory=dict)   # key -> (line, column) of the key
 
 
@@ -117,6 +120,24 @@ def _schema_ref(ts) -> Optional[Ref]:
     if len(ts) == 3 and ts[0].kind == "LOWER" and ts[1].text == "." and ts[2].kind == "UPPER":
         return Ref([ts[0].text, ts[2].text], ts[0].line, ts[0].col)
     return None
+
+
+# what a package keeps in folders of these names (LR 4.1, 4.2; Platform 10.1), which `files:` never publishes: its source,
+# its tests, its configuration, and what a build writes, which a lockfile leaves out of a package's digest
+OWN_FOLDERS = ("src", "tests", "config", "build", "target")
+
+
+def folder_name(ts) -> Optional[str]:
+    """The folder a `files:` value names (Platform 2.3; X-1366): one plain string literal of names joined by `/`, each of
+    ASCII letters, digits, `-`, `_` and `.` that neither starts nor ends with `.`. An escape or an interpolation is not
+    a name's character, so the text between the quotes is the folder's path as it is. The first name is none of the
+    package's own (`OWN_FOLDERS`), in any letter case, since a host may not tell `Src` from `src`."""
+    if len(ts) != 1 or ts[0].kind != "STR" or len(ts[0].text) < 2 or ts[0].text[0] != '"' or ts[0].text[-1] != '"':
+        return None
+    path = ts[0].text[1:-1]
+    names = path.split("/")
+    plain = all(n and n[0] != "." and n[-1] != "." and all(c.isascii() and (c.isalnum() or c in "-_.") for c in n) for n in names)
+    return path if plain and names[0].lower() not in OWN_FOLDERS else None
 
 
 def head_of_node(node, exported: bool = False) -> Tuple[Head, List[dict]]:
@@ -177,10 +198,19 @@ def head_of_node(node, exported: bool = False) -> Tuple[Head, List[dict]]:
                 head.deadline = ts[0].text
             else:
                 bad("`shutdownDeadline:` is a positive duration literal: `shutdownDeadline: 20s` (Platform 2.3)", first, "shutdownDeadline")
+        elif key.text == "files":
+            head.files = folder_name([] if listed else _value_tokens(value))
+            if head.files is None:
+                bad("`files:` names a folder beside project.yaml, or beside the file of a one-file program, as a string literal: names of letters, digits, "
+                    "`-`, `_` and `.` joined by `/`, none starting or ending with `.`, and not inside the package's own `src`, `tests`, `config`, `build` or "
+                    "`target`: `files: \"public\"` (Platform 2.3; X-1366)", first, "files")
         else:
-            example = "[OrderBook.getOrder, operations]" if key.text == "routes" else "[OrderBook.loaded]"
+            example = {"routes": "[OrderBook.getOrder, operations]", "jobs": "[OrderBook.sendReceipt, OrderBook.purge]"}.get(key.text, "[OrderBook.loaded]")
             message = (f"`{key.text}:` is a list of declarations, each a function, a method of the state's type (`Type.method`) or a group, "
                        f"in brackets: `{key.text}: {example}` (Platform 2.3)")
+            if key.text == "jobs":
+                message = (f"`jobs:` is a list of the jobs and schedules the application runs, each a function or a method of the state's type "
+                           f"(`Type.method`) carrying `@job` or `@schedule`, in brackets: `jobs: {example}` (Platform 2.3, 5.5)")
             if not listed:
                 bad(message, first, key.text)
                 continue
@@ -199,6 +229,10 @@ def head_of_node(node, exported: bool = False) -> Tuple[Head, List[dict]]:
                 head.routes = refs
                 if not refs:
                     bad(f"the application {head.name} lists no route (Platform 2.3)", key, "routes")
+            elif key.text == "jobs":
+                head.jobs = refs
+                if not refs:
+                    bad(f"the application {head.name} lists no job: leave `jobs:` out when it runs none (Platform 2.3, 5.5)", key, "jobs")
             else:
                 head.readiness = refs
     for need in ("state", "routes"):
@@ -210,6 +244,12 @@ def head_of_node(node, exported: bool = False) -> Tuple[Head, List[dict]]:
 def heads_of_tree(mtree) -> List[Tuple[Head, List[dict]]]:
     """The `application` heads of a module tree, each with its schema's findings."""
     return [head_of_node(d["node"], d["exported"]) for d in tree_mod.declarations(mtree) if d["kind"] == "head" and is_application(d["node"])]
+
+
+def served_folder(text: str) -> Optional[str]:
+    """The first name of the folder a module's `files:` names (X-1366), beside project.yaml or the file."""
+    mt = _tree(text) if "files" in text else None
+    return next((h.files.split("/")[0] for h, _ in heads_of_tree(mt) if h.files), None) if mt is not None else None
 
 
 def heads_of_node(node) -> List[Head]:
@@ -319,11 +359,13 @@ def _elaborate_application(text: str) -> Elaborated:
 def generated_class(h: Head) -> List[str]:
     """The class the head declares (Platform 2.3): `run` serves until shutdown completes; `start` returns a running
     server that stops when it is destroyed. The host's own settings are the calls' arguments (X-889). `authenticate:`
-    takes an authenticator of the head's `caller:` type, or of `Anonymous` when it names none (R19, AQ1; X-929)."""
+    takes an authenticator of the head's `caller:` type, or of `Anonymous` when it names none (R19, AQ1; X-929). A head
+    that lists `jobs:` takes the clock without a default, since it decides when every run falls due (Platform 5.5;
+    X-1410)."""
     state = h.state.text
     host, rt, sec = HOST_ALIAS, RUNTIME_ALIAS, SECURITY_ALIAS
     caller = h.caller.text if h.caller is not None else f"{sec}.Anonymous"
-    common = f"network: {host}.Network, clock: {host}.Clock? = null"
+    common = f"network: {host}.Network, clock: {host}.Clock" + ("" if h.jobs else "? = null")
     auth = f"authenticate: owned {sec}.Authenticator[{caller}]? = null, state: owned {state}"
     tls = f"tls: owned {rt}.Tls? = null"                 # the HTTPS listener's certificate and key (X-942)
     args = f"network, clock, port, move tls, move authenticate, move state, {h.deadline}, limits, trustedProxies, address"
@@ -369,6 +411,7 @@ def route_conflicts(typer, mtree) -> None:
             elif kind == "group" and not http.group_unformed(typer, what, at):
                 routes.extend((i, at, ep) for ep in http.group_routes(typer, what, seen, at))
         _check_callers(typer, head_of_node(d["node"], d["exported"])[0], routes)
+        _check_queues(typer, head_of_node(d["node"], d["exported"])[0], routes)
         for n, (ia, _, a) in enumerate(routes):
             for ib, at, b in routes[n + 1:]:
                 if ia != ib and a.label != b.label and http.conflict({"method": a.method, "segments": a.segments}, {"method": b.method, "segments": b.segments}):
@@ -443,6 +486,8 @@ def validate(dc, mtree) -> None:
             _check_route(dc, h, state, r)
         for r in h.readiness:
             _check_readiness(dc, h, state, r)
+        for r in h.jobs:
+            _check_job_entry(dc, h, state, r)
 
 
 def _kind(kind: str) -> str:
@@ -591,6 +636,9 @@ def _check_readiness(dc, h: Head, state, r: Ref):
                RULE, tok, fields)
 
 
+JOB_COUNTER = "job_runs_total"                          # the host's job family a schema's counter may not take (X-1410)
+
+
 def _check_metric(dc, h: Head, r: Ref, counters: Dict[str, tuple]):
     """A `metrics:` entry (X-930): an observation schema whose every field is a label with a finite domain known at
     check, so `/metrics` never holds an unbounded series. Its counter's name is its own, outside the host's `http_`
@@ -606,6 +654,10 @@ def _check_metric(dc, h: Head, r: Ref, counters: Dict[str, tuple]):
                RULE, tok, fields)
         return
     counter = snake_case(d.name) + "_total"
+    if h.jobs and counter == JOB_COUNTER:
+        dc.rec("E-APP-004", f"the metric `{r.text}` is counted as `{counter}`, the host's own counter of the application's job runs: name the schema otherwise (Platform 5.5, 6.6; X-1410)",
+               RULE, tok, fields)
+        return
     if counter.startswith("http_") or counter == "telemetry_spans_dropped_total":
         reserved = "`http_` families" if counter.startswith("http_") else "`telemetry_spans_dropped_total` counter"
         dc.rec("E-APP-004", f"the metric `{r.text}` is counted as `{counter}`, a name of the host's own {reserved}: name the schema otherwise (Platform 6.6; D-1137)",
@@ -670,10 +722,164 @@ def elaborate(text: str, file: str = "model.ft") -> Elaborated:
     data = models.elaborate(app.text, file)
     if app.origins is None:
         return data
+    # the model kit's findings name the application's text: each moves to its source line, whether or not the models
+    # elaborated, as fortis-di's `source_text` moves them (D-3013)
+    for p in data.problems:
+        p["line"] = app.origins[p["line"]-1] if 1 <= p["line"] <= len(app.origins) else p["line"]
     if data.origins is None:
         return Elaborated(data.text, app.origins, app.source_lines, data.problems, app.heads)
     origins = [app.origins[o-1] if 1 <= o <= len(app.origins) else o for o in data.origins]
-    for p in data.problems:
-        p["line"] = app.origins[p["line"]-1]
     added = data.source_lines - len(app.text.split("\n"))
     return Elaborated(data.text, origins, app.source_lines + added, data.problems, app.heads)
+
+
+# ---- the head's jobs (Platform 2.3, 5.5; X-1410) -------------------------------------------------------------------------
+
+JOB_ENTRY = ("a job is a function or a method of the state's type that carries `@job` or `@schedule` of `fortis.jobs`, or an "
+             "aspect that specialises one (Platform 2.3, 5.5)")
+
+
+def _carries_job(dc, d, uses) -> bool:
+    """Whether `d` may be a job: one of its aspect `uses` applies the job kit's `job` or `schedule`, through any
+    specialisation, or names an aspect this module cannot resolve (unknown, never a refusal)."""
+    from checker import jobs
+    for u in uses or []:
+        cur = dc.decl_in_module(d.module, tree_mod.direct_tokens(u)[1].text)
+        if cur is None:
+            return True
+        seen = set()
+        while cur is not None and cur.kind == "aspect" and cur.name not in seen:
+            seen.add(cur.name)
+            if cur.module == jobs.KIT and cur.name in jobs.ASPECTS:
+                return True
+            base = (cur.aspect or {}).get("base")
+            if base is None:
+                break
+            cur = cur.aspect.get("base_decl") or dc.decl_in_module(cur.module, base[0])
+        if cur is None:
+            return True
+    return False
+
+
+def _check_job_entry(dc, h: Head, state, r: Ref):
+    """A `jobs:` entry names a method of the state's type taking `self`, or a function that takes no parameter of the
+    state's type, carrying a job aspect (E-APP-002 at the entry). Its signature is the job kit's (E-JOB-002)."""
+    owner, member = _target(dc, r)
+    tok = lexer.Token("LOWER", r.parts[0], r.line, r.col)
+    fields = {"application": h.name, "entry": "jobs", "candidates": sorted(n for n, s in state.methods.items() if s.receiver)}
+    if owner is not None or (len(r.parts) == 2 and r.parts[0][:1].isupper()) or len(r.parts) == 3:
+        if owner is None:
+            return                                  # an unknown type: the resolver's
+        if not _same(owner, state):
+            dc.rec("E-APP-002", f"the job `{r.text}` is a method of {owner.name}, not of the state's type {state.name}: a job is a method of the state's type or a function (Platform 2.3, 5.5)",
+                   RULE, tok, fields)
+            return
+        sig = state.methods.get(member)
+        if sig is None or not sig.receiver:
+            what = "an associated function" if sig is not None else "no method"
+            dc.rec("E-APP-002", f"`{r.text}` is {what} of {state.name}: a job listed as `Type.method` is a method of the state's type taking `self` (Platform 2.3, 5.5)",
+                   RULE, tok, fields)
+        elif not _carries_job(dc, state, getattr(sig, "aspects", None)):
+            dc.rec("E-APP-002", f"the job `{r.text}` carries no aspect of the job kit: {JOB_ENTRY}", RULE, tok, fields)
+        return
+    d = dc.table.get(member)
+    fields = {"application": h.name, "entry": "jobs", "candidates": []}
+    if d is None or d.kind == "unknown":
+        return                                      # unknown: the resolver's
+    if d.kind != "func":
+        dc.rec("E-APP-002", f"the job `{r.text}` names {_kind(d.kind)}: {JOB_ENTRY}", RULE, tok, fields)
+        return
+    st = state.as_named()
+    for pn, pt, _ in (d.sig.params if d.sig is not None else []):
+        if _mentions(pt, st):
+            dc.rec("E-APP-002", f"the job `{r.text}` takes `{pn}`, of the state's type: a job that uses the state is a method of {state.name}, so that `self` is the shared state (Platform 2.3, 5.5)",
+                   RULE, tok, fields)
+            return
+    if not _carries_job(dc, d, d.aspects):
+        dc.rec("E-APP-002", f"the job `{r.text}` carries no aspect of the job kit: {JOB_ENTRY}", RULE, tok, fields)
+
+
+def listed_jobs(typer, h: Head):
+    """The jobs the head lists that the validator accepted as jobs, in order: (entry, label, signature, aspect name,
+    payload type or None). An entry the validator refused is left out (its record is E-APP-002's)."""
+    from checker import jobs
+    out = []
+    state = typer.dc.table.get(h.state.text) if h.state is not None else None
+    for r in h.jobs:
+        owner, member = _target(typer.dc, r)
+        if owner is not None:
+            if state is None or not _same(owner, state):
+                continue
+            sig, uses, label = owner.methods.get(member), None, f"method {owner.name}.{member}"
+            uses = getattr(sig, "aspects", None) if sig is not None and sig.receiver else None
+        else:
+            d = typer.dc.table.get(member)
+            if d is None or d.kind != "func":
+                continue
+            sig, uses, label = d.sig, d.aspects, f"function {d.name}"
+        if sig is None:
+            continue
+        kit = next((a for a in (jobs.kit_aspect(typer, u) for u in uses or []) if a is not None), None)
+        if kit is None:
+            continue
+        payload = None
+        if kit.name == "job":
+            payload = next((pt for _, pt, _ in sig.params if not jobs.kit_class(typer, pt, "TaskContext") and not jobs.kit_class(typer, pt, "Queue")), None)
+        out.append((r, label, sig, kit.name, payload))
+    return out
+
+
+def _check_queues(typer, h: Head, routes) -> None:
+    """E-APP-005 (Platform 2.3, 5.5; X-1410): no two listed jobs take one payload type; every `Queue[T]` a route or a
+    listed job takes names the payload of a listed job; no route takes a `TaskContext`. Each is reported at the entry
+    that reaches it."""
+    from checker import http, jobs
+    listed = listed_jobs(typer, h)
+
+    def identity(t):
+        d = typer.decl_of(t)
+        return (d.name, d.module, d.package) if d is not None else None
+
+    def same(a, b):
+        ia = identity(a)
+        return ia == identity(b) if ia is not None else a.show() == b.show()
+
+    payloads = []                                   # (type, label)
+    for r, label, _, _, payload in listed:
+        if payload is None:
+            continue
+        first = next((lb for t, lb in payloads if same(payload, t)), None)
+        if first is not None:
+            typer.rec("E-APP-005", f"the jobs {first} and {label} both take the payload {payload.show()}, so a Queue[{payload.show()}] could mean either: give each job "
+                      f"its own payload class (Platform 2.3, 5.5; X-1410)", RULE, lexer.Token("LOWER", r.parts[0], r.line, r.col),
+                      {"application": h.name, "entry": "jobs", "candidates": [first]})
+        else:
+            payloads.append((payload, label))
+    names = [lb for _, lb in payloads]
+
+    def queue(at, entry, label, pn, pt):
+        inner = http.peel(pt)
+        t = inner.args[0] if isinstance(inner, Named) and inner.args else None
+        if t is not None and any(same(t, p) for p, _ in payloads):
+            return
+        shown = t.show() if t is not None else "?"
+        why = (f"but the application {h.name} lists no jobs" if not h.jobs else f"but no job the application {h.name} lists takes the payload {shown}")
+        typer.rec("E-APP-005", f"the {label} takes `{pn}: Queue[{shown}]`, {why}: list the job whose payload is {shown} in `jobs:`, or take the queue only "
+                  f"where the head lists its job (Platform 2.3, 5.5; X-1410)", RULE, at, {"application": h.name, "entry": entry, "candidates": names})
+
+    seen = set()
+    for _, at, ep in routes:
+        for pn, pt in ep.params or []:
+            if (ep.label, pn) in seen:
+                continue
+            seen.add((ep.label, pn))
+            if jobs.kit_class(typer, pt, "TaskContext"):
+                typer.rec("E-APP-005", f"the route {ep.label} takes `{pn}: TaskContext`, which the host mints only for a run of a job: a request's own context "
+                          f"is RequestContext (Platform 2.3, 5.5; X-1410)", RULE, at, {"application": h.name, "entry": "routes", "candidates": []})
+            elif jobs.kit_class(typer, pt, "Queue"):
+                queue(at, "routes", f"route {ep.label}", pn, pt)
+    for r, label, sig, _, _ in listed:
+        at = lexer.Token("LOWER", r.parts[0], r.line, r.col)
+        for pn, pt, _ in sig.params:
+            if jobs.kit_class(typer, pt, "Queue"):
+                queue(at, "jobs", f"job {label}", pn, pt)

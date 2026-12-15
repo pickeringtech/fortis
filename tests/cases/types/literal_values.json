@@ -1,0 +1,175 @@
+[
+ {
+  "name": "optional_written_through_field",
+  "input": {
+   "source": "func f() Int {\n  let mut r = { n: present(1) }\n  let x = present(200)\n  r.n = move x\n  return match r.n {\n    present(n) => {\n      let k: Int<1..1> = n\n      give k\n    }\n    null => 0\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ]
+  }
+ },
+ {
+  "name": "optional_branches_join",
+  "input": {
+   "source": "func f(c: Bool) Int {\n  let t = if c { give present(1) } else { give present(200) }\n  return match t {\n    present(n) => {\n      let k: Int<1..1> = n\n      give k\n    }\n    null => 0\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ]
+  }
+ },
+ {
+  "name": "optional_record_in_list",
+  "input": {
+   "source": "func f() Int {\n  let mut rs = List.of(present({ n: 1 }))\n  rs.push(present({ n: 200 }))\n  let mut last = 0\n  for r in rs {\n    match r {\n      present(rec) => {\n        let k: Int<1..1> = rec.n\n        last = k\n      }\n      null => {}\n    }\n  }\n  return last\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ]
+  }
+ },
+ {
+  "name": "sibling_part_differs",
+  "input": {
+   "source": "func f(c: Bool, x: Int?) Int {\n  let r = if c { give { n: 1, m: x } } else { give { n: 200, m: null } }\n  let k: Int<1..1> = r.n\n  return k\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ]
+  }
+ },
+ {
+  "name": "text_part_differs",
+  "input": {
+   "source": "func f(c: Bool, s: StringView) Int {\n  let r = if c { give (1, s) } else { give (200, \"bb\") }\n  let k: Int<1..1> = r.0\n  return k\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ]
+  }
+ },
+ {
+  "name": "mutable_optional_takes_another",
+  "input": {
+   "source": "func f() Int {\n  let mut x = present(1)\n  x = present(200)\n  return x ?? 0\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "immutable_optional_keeps_its_value",
+  "input": {
+   "source": "func f() Int {\n  let x = present(1)\n  return match x {\n    present(n) => {\n      let k: Int<1..1> = n\n      give k\n    }\n    null => 0\n  }\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "number_and_present_join",
+  "input": {
+   "source": "func f(c: Bool) Int {\n  let t = if c { give 5 } else { give present(1) }\n  return t ?? 1\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "record_returned_at_refined_type",
+  "input": {
+   "source": "func f() { n: Int<1..1> } {\n  let r = { n: 1 }\n  return r\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "record_passed_at_refined_type",
+  "input": {
+   "source": "func take(r: { n: Int<1..1> }) Int => r.n\nfunc f() Int {\n  let r = { n: 1 }\n  return take(r)\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "record_written_then_passed",
+  "input": {
+   "source": "func take(r: { n: Int<1..1> }) Int => r.n\nfunc f() Int {\n  let mut r = { n: 1 }\n  r.n = 5\n  return take(r)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ]
+  }
+ },
+ {
+  "name": "generic_call_two_lambdas",
+  "input": {
+   "source": "func pair[T](a: owned T, b: owned T) List[T] {\n  return List.of(move a, move b)\n}\nfunc f(k: Int) Int {\n  let fs: List[fn(Int) Int] = pair(fn(x: Int) Int => Int.wrappingAdd(x, 1), fn[copy k](x: Int) Int => Int.wrappingMul(x, k))\n  return fs.count()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "push_after_one_lambda",
+  "input": {
+   "source": "func f(k: Int) Int {\n  let mut fs: List[fn(Int) Int] = [fn(x: Int) Int => Int.wrappingAdd(x, 1)]\n  fs.push(fn[copy k](x: Int) Int => Int.wrappingMul(x, k))\n  return fs.count()\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "map_literal_record_written",
+  "input": {
+   "source": "func f() Int {\n  let mut m = [1: { n: 1 }]\n  m.set(2, { n: 200 })\n  return match m.get(2) {\n    present(r) => {\n      let k: Int<1..1> = r.n\n      give k\n    }\n    null => 0\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ]
+  }
+ },
+ {
+  "name": "list_literal_record_written",
+  "input": {
+   "source": "func f() Int {\n  let mut xs = [{ n: 1 }]\n  xs.push({ n: 200 })\n  let mut last = 0\n  for r in xs {\n    let k: Int<1..1> = r.n\n    last = k\n  }\n  return last\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ]
+  }
+ },
+ {
+  "name": "map_literal_optional_written",
+  "input": {
+   "source": "func f() Int {\n  let mut m = [1: present(1)]\n  m.set(2, present(200))\n  return m.count()\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "list_literal_optional_tuple_written",
+  "input": {
+   "source": "func f() Int {\n  let mut xs = [present((1, 2))]\n  xs.push(present((200, 3)))\n  let mut last = 0\n  for p in xs {\n    match p {\n      present(t) => {\n        let k: Int<1..1> = t.0\n        last = k\n      }\n      null => {}\n    }\n  }\n  return last\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ]
+  }
+ }
+]

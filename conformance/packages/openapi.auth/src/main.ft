@@ -1,0 +1,73 @@
+// The OpenAPI document's schemes (Platform 4.4, 8.2; X-1409): a bearer token and an API key whose header is a `const`,
+// combined; the key holds a scope, which an endpoint's `scopes:` lists in its security requirement (X-1417).
+// `fortis openapi` writes tests/cases/openapi/documents/openapi.auth.json from it.
+import fortis.config { Config }
+import fortis.host { Environment, FileSystem, Network, Secret }
+import fortis.http.server { PublicApi, get, post }
+import fortis.security { ApiKeys, Authenticators, Authorisation, Bearer, Identity }
+
+const keyHeader = "X-Service-Key"
+
+export error MissingKey {
+  code: "keys.missing"
+}
+
+export class Caller implements Identity {
+  export account: Int<1..>
+  export writes: Bool
+}
+
+export enum Access implements Authorisation[Caller] {
+  Read
+  Write
+
+  export pure func grantedTo(self, who: Caller) Bool => match self {
+    Read => true
+    Write => who.writes
+  }
+}
+
+export class Counter {
+  start: Int<0..1000>
+
+  @get("/count", auth: Access.Read)
+  export PublicApi func count(self, who: Caller) Int<0..1000> => self.start
+
+  @post("/count", auth: Access.Write)
+  export PublicApi func add(self, who: Caller, by: Int<1..10>) Int => self.start + by
+
+  @get("/open")
+  export PublicApi func open(self) Bool => true
+
+  @get("/scoped", scopes: ["count:read"])
+  export PublicApi func scoped(self, who: Caller) Int<1..> => who.account
+}
+
+application Counting {
+  state: Counter
+  caller: Caller
+  routes: [Counter.count, Counter.add, Counter.open, Counter.scoped]
+}
+
+try func secret(environment: Environment, name: StringView) Secret[String] {
+  match environment.get(name) {
+    present(key) => {
+      return move key
+    }
+    null => {
+    }
+  }
+  fail MissingKey()
+}
+
+// where it listens: APP__PORT, so the gate's contract check serves it on a free port (X-1409)
+class Settings {
+  port: Int<1..65535> = 8080
+}
+
+try func main(network: Network, environment: Environment, files: FileSystem) {
+  let settings: Settings = Config.load(environment, files, List.of()) or fail
+  let bearer = Bearer.token(key: secret(environment, "BEARER_TOKEN") or fail, caller: Caller(account: 1, writes: true))
+  let keys = ApiKeys.scoped(keyHeader, key: secret(environment, "SERVICE_KEY") or fail, caller: Caller(account: 2, writes: false), scopes: ["count:read"])
+  Counting.run(network, port: settings.port, authenticate: Authenticators.of(move bearer, move keys), state: Counter(start: 0)) or fail
+}

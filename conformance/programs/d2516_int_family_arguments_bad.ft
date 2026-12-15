@@ -1,0 +1,18 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-06-04
+// 6.4, 6.13 (D-2516): `Int`'s checked operations take values of an integer type whose range `Int` contains, which
+// widen as at any call, as a sized type's do; a `UInt` or a `UInt64` is refused, since that conversion is fallible
+// (`as Int`), never implicit. Each record's correction converts the arguments, `a as Int or fail`.
+try func mixed(a: Int32, b: UInt8, c: UInt32, u: UInt64, w: UInt) Int {
+  let past = Int.add(u, u) or fail              // reject: E-TYP-040 — UInt64 does not fit Int
+  let over = Int.mul(w, a) or fail              // reject: E-TYP-040 — UInt does not fit Int
+  let under = Int.sub(a, u) or fail             // reject: E-TYP-040 — the second argument too
+  let shifted = Int.shiftLeft(w, 1) or fail     // reject: E-TYP-040 — shifts alike
+  let widened = Int.add(a, b) or fail           // accepted: Int32 and UInt8 widen to Int
+  let wider = Int.rem(c, a) or fail             // accepted: UInt32 widens to Int
+  discard past
+  discard over
+  discard under
+  discard shifted
+  return Int.div(widened, wider) or fail
+}

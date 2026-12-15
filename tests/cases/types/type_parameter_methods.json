@@ -59,7 +59,7 @@
  {
   "name": "fails_bound_open_conversion",
   "input": {
-   "source": "export error BadLine {\n  code: \"demo.bad\"\n}\npure try func parse(text: StringView) Int fails BadLine {\n  return text.trim() as Int<1..9> or fail\n}\n"
+   "source": "export error BadLine {\n  code: \"demo.bad\"\n}\nexport class QuantityRow derive Codec {\n  export n: Int\n}\n\npure try func parse(text: StringView) Int fails BadLine {\n  let row = QuantityRow.fromText(text) or fail\n  return row.n\n}\n"
   },
   "expect": {
    "codes": [

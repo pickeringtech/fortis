@@ -1,0 +1,795 @@
+[
+ {
+  "name": "missing_before_a_message",
+  "input": {
+   "files": {
+    "orders.ft": "error TooMany {\n  message: \"too many\"\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:2:3",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"orders.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "orders.ft": "error TooMany {\n  code: \"orders.too_many\"\n  message: \"too many\"\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "missing_on_one_line",
+  "input": {
+   "files": {
+    "orders.ft": "error TooMany { message: \"too many\" }\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:1:17",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"orders.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "orders.ft": "error TooMany {\n  code: \"orders.too_many\"\n  message: \"too many\"\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "missing_with_a_payload",
+  "input": {
+   "files": {
+    "orders.ft": "export error TooMany { payload { n: Int } message: \"${n}\" }\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:1:24",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"orders.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "orders.ft": "export error TooMany {\n  code: \"orders.too_many\"\n  payload { n: Int }\n  message: \"${n}\"\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "missing_in_empty_braces",
+  "input": {
+   "files": {
+    "orders.ft": "error TooMany {}\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:1:16",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"orders.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "orders.ft": "error TooMany {\n  code: \"orders.too_many\"\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "missing_in_braces_on_two_lines",
+  "input": {
+   "files": {
+    "orders.ft": "error TooMany {\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:2:1",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"orders.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "orders.ft": "error TooMany {\n  code: \"orders.too_many\"\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "missing_with_no_braces",
+  "input": {
+   "files": {
+    "orders.ft": "error TooMany\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:1:14",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"orders.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "orders.ft": "error TooMany {\n  code: \"orders.too_many\"\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "missing_keeps_comments",
+  "input": {
+   "files": {
+    "orders.ft": "error TooMany { // a note\n  // why\n  message: \"x\"   // said\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:3:3",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"orders.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "orders.ft": "error TooMany { // a note\n  // why\n  code: \"orders.too_many\"\n  message: \"x\"   // said\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "written_late_is_moved",
+  "input": {
+   "files": {
+    "orders.ft": "error TooMany {\n  message: \"x\"\n  code: \"shop.full\"\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:2:3",
+     "the `code` of error `TooMany` comes first in its braces, before its `payload` and its `message` (10.3)"
+    ]
+   ],
+   "fixed": {
+    "orders.ft": "error TooMany {\n  code: \"shop.full\"\n  message: \"x\"\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "written_late_on_one_line_has_no_edit",
+  "input": {
+   "files": {
+    "orders.ft": "error TooMany { message: \"x\" code: \"shop.full\" }\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:1:17",
+     "the `code` of error `TooMany` comes first in its braces, before its `payload` and its `message` (10.3)"
+    ]
+   ],
+   "fixed": {}
+  }
+ },
+ {
+  "name": "an_unknown_item_has_no_edit",
+  "input": {
+   "files": {
+    "orders.ft": "error TooMany {\n  Code: \"x\"\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:2:3",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"orders.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {}
+  }
+ },
+ {
+  "name": "unclosed_braces_have_no_edit",
+  "input": {
+   "files": {
+    "orders.ft": "error TooMany {\n  message: \"x\"\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:2:3",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"orders.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {}
+  }
+ },
+ {
+  "name": "an_unquoted_code_is_not_a_missing_one",
+  "input": {
+   "files": {
+    "orders.ft": "error TooMany {\n  code: full\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:2:9",
+     "unexpected LOWER 'full'"
+    ]
+   ],
+   "fixed": {}
+  }
+ },
+ {
+  "name": "the_first_of_two_is_reported",
+  "input": {
+   "files": {
+    "orders.ft": "error A {\n}\nerror B {\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:2:1",
+     "error `A` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"orders.a\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "orders.ft": "error A {\n  code: \"orders.a\"\n}\nerror B {\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "a_taken_code_is_not_suggested",
+  "input": {
+   "files": {
+    "orders.ft": "export error A {\n  code: \"orders.too_many\"\n}\nexport error B {\n  code: \"orders.too_many_2\"\n}\nerror TooMany {\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "orders.ft:8:1",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"orders.too_many_3\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "orders.ft": "export error A {\n  code: \"orders.too_many\"\n}\nexport error B {\n  code: \"orders.too_many_2\"\n}\nerror TooMany {\n  code: \"orders.too_many_3\"\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "a_file_name_gives_the_module",
+  "input": {
+   "files": {
+    "02_orderLines-v1.0.ft": "error TooMany {\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "02_orderLines-v1.0.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "02_orderLines-v1.0.ft:2:1",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"order_lines_v1_0.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "02_orderLines-v1.0.ft": "error TooMany {\n  code: \"order_lines_v1_0.too_many\"\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "a_file_name_without_a_letter",
+  "input": {
+   "files": {
+    "99.ft": "error HTTPError2Big {\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "99.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "99.ft:2:1",
+     "error `HTTPError2Big` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"app.httperror2_big\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "99.ft": "error HTTPError2Big {\n  code: \"app.httperror2_big\"\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "a_package_module_gives_its_whole_path",
+  "input": {
+   "files": {
+    "shop/project.yaml": "name: shop\nversion: 1.0.0\nentry: main\n",
+    "shop/src/main.ft": "\nfunc main() {\n}\n",
+    "shop/src/billing/invoice.ft": "error TooMany { message: \"x\" }\n"
+   },
+   "check": "shop"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "shop/src/billing/invoice.ft:1:17",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"billing.invoice.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "shop/src/billing/invoice.ft": "error TooMany {\n  code: \"billing.invoice.too_many\"\n  message: \"x\"\n}\n"
+   }
+  }
+ },
+ {
+  "name": "a_code_of_another_module_is_taken",
+  "input": {
+   "files": {
+    "shop/project.yaml": "name: shop\nversion: 1.0.0\nentry: main\n",
+    "shop/src/main.ft": "error A {}\nexport error Q {\n  code: \"zed.b\"\n}\n\nfunc main() {\n}\n",
+    "shop/src/zed.ft": "error B {}\nexport error Z {\n  code: \"main.a\"\n}\n"
+   },
+   "check": "shop"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "shop/src/main.ft:1:10",
+     "error `A` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"main.a_2\"` first in its braces (10.3)"
+    ],
+    [
+     "E-SYN-000",
+     "error",
+     "shop/src/zed.ft:1:10",
+     "error `B` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"zed.b_2\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "shop/src/main.ft": "error A {\n  code: \"main.a_2\"\n}\nexport error Q {\n  code: \"zed.b\"\n}\n\nfunc main() {\n}\n",
+    "shop/src/zed.ft": "error B {\n  code: \"zed.b_2\"\n}\nexport error Z {\n  code: \"main.a\"\n}\n"
+   }
+  }
+ },
+ {
+  "name": "one_module_of_the_package_alike",
+  "input": {
+   "files": {
+    "shop/project.yaml": "name: shop\nversion: 1.0.0\nentry: main\n",
+    "shop/src/main.ft": "\nfunc main() {\n}\n",
+    "shop/src/orders.ft": "error TooMany {}\n",
+    "shop/src/zed.ft": "export error Z {\n  code: \"orders.too_many\"\n}\n"
+   },
+   "check": "shop/src/orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "shop/src/orders.ft:1:16",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"orders.too_many_2\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "shop/src/orders.ft": "error TooMany {\n  code: \"orders.too_many_2\"\n}\n"
+   }
+  }
+ },
+ {
+  "name": "a_duplicate_names_the_first",
+  "input": {
+   "files": {
+    "orders.ft": "export error A {\n  code: \"x.y\"\n}\nexport error B {\n  code: \"x.z\"\n}\nexport error C {\n  code: \"x.y\"\n}\nexport error D {\n  code: \"x.y\"\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-NAM-012",
+     "warning",
+     "orders.ft:8:9",
+     "error `C` has the code `x.y`, which error `A` already has: a code is unique in its package, so that logs, HTTP answers and callers can tell the two apart; give one of them another (10.3)"
+    ],
+    [
+     "E-NAM-012",
+     "warning",
+     "orders.ft:11:9",
+     "error `D` has the code `x.y`, which error `A` already has: a code is unique in its package, so that logs, HTTP answers and callers can tell the two apart; give one of them another (10.3)"
+    ]
+   ],
+   "fixed": {}
+  }
+ },
+ {
+  "name": "an_empty_code_is_given_the_suggestion",
+  "input": {
+   "files": {
+    "orders.ft": "export error TooMany {\n  code: \"\"\n}\nexport error A {\n  code: \"orders.too_few\"\n}\nexport error TooFew {\n  code: \"\"\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-NAM-013",
+     "warning",
+     "orders.ft:2:9",
+     "the `code` of error `TooMany` is empty; it is the stable name that logs, HTTP answers and callers match on: write one, such as `\"orders.too_many\"` (10.3)"
+    ],
+    [
+     "E-NAM-013",
+     "warning",
+     "orders.ft:8:9",
+     "the `code` of error `TooFew` is empty; it is the stable name that logs, HTTP answers and callers match on: write one, such as `\"orders.too_few_2\"` (10.3)"
+    ]
+   ],
+   "fixed": {
+    "orders.ft": "export error TooMany {\n  code: \"orders.too_many\"\n}\nexport error A {\n  code: \"orders.too_few\"\n}\nexport error TooFew {\n  code: \"orders.too_few_2\"\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "a_code_is_compared_as_it_is_written",
+  "input": {
+   "files": {
+    "orders.ft": "export error A {\n  code: \"x.y\"\n}\nexport error B {\n  code: \"x.Y\"\n}\nexport error C {\n  code: \"x\\ty​\"\n}\nexport error D {\n  code: \"x\\ty​\"\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-NAM-012",
+     "warning",
+     "orders.ft:11:9",
+     "error `D` has the code `x\\ty\\u{200b}`, which error `C` already has: a code is unique in its package, so that logs, HTTP answers and callers can tell the two apart; give one of them another (10.3)"
+    ]
+   ],
+   "fixed": {}
+  }
+ },
+ {
+  "name": "warnings_follow_a_lone_files_errors",
+  "input": {
+   "files": {
+    "orders.ft": "export error A {\n  code: \"x.y\"\n}\nexport error B {\n  code: \"x.y\"\n}\n\nfunc main() {\n  let n: Int = \"a\"\n}\n"
+   },
+   "check": "orders.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-TYP-040",
+     "error",
+     "orders.ft:9:16",
+     "initialiser has type a string literal, expected Int: a string literal is a StringView (or a String where one is expected), not Int"
+    ],
+    [
+     "E-NAM-012",
+     "warning",
+     "orders.ft:5:9",
+     "error `B` has the code `x.y`, which error `A` already has: a code is unique in its package, so that logs, HTTP answers and callers can tell the two apart; give one of them another (10.3)"
+    ]
+   ],
+   "fixed": {}
+  }
+ },
+ {
+  "name": "modules_are_taken_in_path_order",
+  "input": {
+   "files": {
+    "shop/project.yaml": "name: shop\nversion: 1.0.0\nentry: main\n",
+    "shop/src/main.ft": "export error A {\n  code: \"x.y\"\n}\n\nfunc main() {\n}\n",
+    "shop/src/billing/invoice.ft": "export error B {\n  code: \"x.y\"\n}\nexport error TooMany {\n  code: \"\"\n}\n",
+    "shop/tests/more.ft": "export error T {\n  code: \"x.y\"\n}\ntest \"t\" {\n  expect 1 == 1\n}\n"
+   },
+   "check": "shop"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-NAM-013",
+     "warning",
+     "shop/src/billing/invoice.ft:5:9",
+     "the `code` of error `TooMany` is empty; it is the stable name that logs, HTTP answers and callers match on: write one, such as `\"billing.invoice.too_many\"` (10.3)"
+    ],
+    [
+     "E-NAM-012",
+     "warning",
+     "shop/src/main.ft:2:9",
+     "error `A` has the code `x.y`, which error `B` of module `billing.invoice` already has: a code is unique in its package, so that logs, HTTP answers and callers can tell the two apart; give one of them another (10.3)"
+    ],
+    [
+     "E-NAM-012",
+     "warning",
+     "shop/tests/more.ft:2:9",
+     "error `T` has the code `x.y`, which error `B` of module `billing.invoice` already has: a code is unique in its package, so that logs, HTTP answers and callers can tell the two apart; give one of them another (10.3)"
+    ]
+   ],
+   "fixed": {
+    "shop/src/billing/invoice.ft": "export error B {\n  code: \"x.y\"\n}\nexport error TooMany {\n  code: \"billing.invoice.too_many\"\n}\n"
+   }
+  }
+ },
+ {
+  "name": "one_module_has_its_own_warnings",
+  "input": {
+   "files": {
+    "shop/project.yaml": "name: shop\nversion: 1.0.0\nentry: main\n",
+    "shop/src/main.ft": "export error A {\n  code: \"x.y\"\n}\n\nfunc main() {\n  let n: Int = \"a\"\n}\n",
+    "shop/src/api.ft": "export error B {\n  code: \"x.y\"\n}\n"
+   },
+   "check": "shop/src/main.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-NAM-012",
+     "warning",
+     "shop/src/main.ft:2:9",
+     "error `A` has the code `x.y`, which error `B` of module `api` already has: a code is unique in its package, so that logs, HTTP answers and callers can tell the two apart; give one of them another (10.3)"
+    ],
+    [
+     "E-TYP-040",
+     "error",
+     "shop/src/main.ft:6:16",
+     "initialiser has type a string literal, expected Int: a string literal is a StringView (or a String where one is expected), not Int"
+    ]
+   ],
+   "fixed": {}
+  }
+ },
+ {
+  "name": "strict_lints_keep_them_warnings",
+  "input": {
+   "files": {
+    "shop/project.yaml": "name: shop\nversion: 1.0.0\nentry: main\nlint:\n  level: strict\n",
+    "shop/src/main.ft": "export error A {\n  code: \"x.y\"\n}\nexport error B {\n  code: \"x.y\"\n}\nexport error TooMany {\n  code: \"\"\n}\n\nfunc main() {\n}\n"
+   },
+   "check": "shop"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-NAM-012",
+     "warning",
+     "shop/src/main.ft:5:9",
+     "error `B` has the code `x.y`, which error `A` already has: a code is unique in its package, so that logs, HTTP answers and callers can tell the two apart; give one of them another (10.3)"
+    ],
+    [
+     "E-NAM-013",
+     "warning",
+     "shop/src/main.ft:8:9",
+     "the `code` of error `TooMany` is empty; it is the stable name that logs, HTTP answers and callers match on: write one, such as `\"main.too_many\"` (10.3)"
+    ]
+   ],
+   "fixed": {
+    "shop/src/main.ft": "export error A {\n  code: \"x.y\"\n}\nexport error B {\n  code: \"x.y\"\n}\nexport error TooMany {\n  code: \"main.too_many\"\n}\n\nfunc main() {\n}\n"
+   }
+  }
+ },
+ {
+  "name": "a_dependency_is_another_package",
+  "input": {
+   "files": {
+    "shop/project.yaml": "name: shop\nversion: 1.0.0\nentry: main\ndependencies:\n  lib: 1.0.0\n",
+    "lib/project.yaml": "name: lib\nversion: 1.0.0\nexports: [api]\n",
+    "lib/src/api.ft": "export error P {\n  code: \"x.y\"\n}\nexport error Q {\n  code: \"x.y\"\n}\nexport error R {\n  code: \"\"\n}\nexport func one() Int {\n  return 1\n}\n",
+    "shop/src/main.ft": "import lib.api { one }\nexport error A {\n  code: \"x.y\"\n}\n\nfunc main() {\n  discard one()\n}\n"
+   },
+   "check": "shop"
+  },
+  "expect": {
+   "records": [],
+   "fixed": {}
+  }
+ },
+ {
+  "name": "an_errors_module_gives_the_packages_name",
+  "input": {
+   "files": {
+    "shop/project.yaml": "name: shop\nversion: 1.0.0\nentry: main\n",
+    "shop/src/main.ft": "\nfunc main() {\n}\n",
+    "shop/src/errors.ft": "error TooMany { message: \"x\" }\n"
+   },
+   "check": "shop"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "shop/src/errors.ft:1:17",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"shop.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "shop/src/errors.ft": "error TooMany {\n  code: \"shop.too_many\"\n  message: \"x\"\n}\n"
+   }
+  }
+ },
+ {
+  "name": "a_folders_errors_module_leaves_errors_out",
+  "input": {
+   "files": {
+    "shop/project.yaml": "name: shop\nversion: 1.0.0\nentry: main\n",
+    "shop/src/main.ft": "\nfunc main() {\n}\n",
+    "shop/src/billing/errors.ft": "error TooMany { message: \"x\" }\n"
+   },
+   "check": "shop"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "shop/src/billing/errors.ft:1:17",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"billing.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "shop/src/billing/errors.ft": "error TooMany {\n  code: \"billing.too_many\"\n  message: \"x\"\n}\n"
+   }
+  }
+ },
+ {
+  "name": "one_errors_module_of_the_package_alike",
+  "input": {
+   "files": {
+    "shop/project.yaml": "name: acme.shop\nversion: 1.0.0\nentry: main\n",
+    "shop/src/main.ft": "\nfunc main() {\n}\n",
+    "shop/src/errors.ft": "error TooMany { message: \"x\" }\n"
+   },
+   "check": "shop/src/errors.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "shop/src/errors.ft:1:17",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"acme.shop.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "shop/src/errors.ft": "error TooMany {\n  code: \"acme.shop.too_many\"\n  message: \"x\"\n}\n"
+   }
+  }
+ },
+ {
+  "name": "a_lone_errors_file_keeps_its_name",
+  "input": {
+   "files": {
+    "errors.ft": "error TooMany { message: \"x\" }\n"
+   },
+   "check": "errors.ft"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-000",
+     "error",
+     "errors.ft:1:17",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"errors.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {
+    "errors.ft": "error TooMany {\n  code: \"errors.too_many\"\n  message: \"x\"\n}\n"
+   }
+  }
+ },
+ {
+  "name": "an_empty_code_in_the_errors_module_gives_the_packages_name",
+  "input": {
+   "files": {
+    "shop/project.yaml": "name: shop\nversion: 1.0.0\nentry: main\n",
+    "shop/src/main.ft": "\nfunc main() {\n}\n",
+    "shop/src/errors.ft": "export error TooMany {\n  code: \"\"\n}\n"
+   },
+   "check": "shop"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-NAM-013",
+     "warning",
+     "shop/src/errors.ft:2:9",
+     "the `code` of error `TooMany` is empty; it is the stable name that logs, HTTP answers and callers match on: write one, such as `\"shop.too_many\"` (10.3)"
+    ]
+   ],
+   "fixed": {
+    "shop/src/errors.ft": "export error TooMany {\n  code: \"shop.too_many\"\n}\n"
+   }
+  }
+ },
+ {
+  "name": "past_a_keyword_used_as_a_name",
+  "input": {
+   "files": {
+    "shop/project.yaml": "name: shop\nversion: 1.0.0\nentry: main\n",
+    "shop/src/main.ft": "\nfunc main() {\n}\n",
+    "shop/src/errors.ft": "func f() {\n  let model = 1\n}\n\nerror TooMany { message: \"x\" }\n",
+    "shop/src/orders.ft": "func g() {\n  let record = 1\n}\n\nerror TooMany { message: \"x\" }\n"
+   },
+   "check": "shop"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-SYN-002",
+     "error",
+     "shop/src/errors.ft:2:7",
+     "keyword 'model' used as an identifier"
+    ],
+    [
+     "E-SYN-000",
+     "error",
+     "shop/src/errors.ft:5:17",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"shop.too_many\"` first in its braces (10.3)"
+    ],
+    [
+     "E-SYN-002",
+     "error",
+     "shop/src/orders.ft:2:7",
+     "keyword 'record' used as an identifier"
+    ],
+    [
+     "E-SYN-000",
+     "error",
+     "shop/src/orders.ft:5:17",
+     "error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: \"orders.too_many\"` first in its braces (10.3)"
+    ]
+   ],
+   "fixed": {}
+  }
+ }
+]

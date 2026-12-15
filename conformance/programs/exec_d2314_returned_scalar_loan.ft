@@ -1,0 +1,72 @@
+// execute: 7|8|7 7|true|2.5 3|12|through 5|left 4|14
+// requires: runtime
+// covers: LANG-07-05, LANG-07-06
+// D-2314: a method or a function that returns an exclusive loan of a number or a Boolean builds natively. The generated
+// function returned the value and its body the reference (rustc E0308, E-INT-002).
+import fortis.host { Console }
+
+class Box {
+  export v: Int
+  export open: Bool
+  export rate: Decimal
+  export small: Int<0..9>
+  func cell(editable self) (editable Int from self) => editable self.v
+  func door(editable self) (editable Bool from self) {
+    return editable self.open
+  }
+  func price(editable self) (editable Decimal from self) => editable self.rate
+  func digit(editable self) (editable Int<0..9> from self) => editable self.small
+  func set(editable self, v: Int) {
+    self.v = v
+  }
+}
+
+class Shelf {
+  export box: Box
+  func cell(editable self) (editable Int from self) => editable self.box.v
+}
+
+interface Celled {
+  func cell(editable self) (editable Int from self)
+}
+
+class Slot implements Celled {
+  export n: Int
+  export func cell(editable self) (editable Int from self) => editable self.n
+}
+
+func first(b: editable Box) (editable Int from b) => editable b.v
+
+class Pair[T] {
+  export a: T
+  export b: T
+  func left(editable self) (editable T from self) => editable self.a
+}
+
+func main(console: Console) {
+  let mut b = Box(v: 7, open: true, rate: 2.5d, small: 3)
+  {
+    let n = b.cell()
+    console.print("${n}")
+  }
+  console.print("${Int.wrappingAdd(b.cell(), 1)}")
+  {
+    let n = b.cell()
+    let m = n
+    console.print("${m} ${n}")
+  }
+  {
+    let door = b.door()
+    console.print("${door}")
+  }
+  console.print("${b.price()} ${b.digit()}")
+  b.set(12)
+  console.print("${first(editable b)}")
+  let mut slot = Slot(n: 5)
+  console.print("through ${slot.cell()}")
+  let mut pair = Pair(a: 4, b: 5)
+  console.print("left ${pair.left()}")
+  let mut shelf = Shelf(box: move b)
+  shelf.box.set(14)
+  console.print("${shelf.cell()}")
+}

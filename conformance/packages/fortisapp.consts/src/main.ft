@@ -1,0 +1,17 @@
+// reject: E-TYP-040 (at the marked line)
+// LANG-04-02 (D-3020, D-3023): a constant calls only the library's `of` constructors. A program's own `Box.of` runs its
+// code, whatever the package is called: the checkers accepted it in every package, and ran it at each read.
+class Box {
+  n: Int
+
+  func of(s: String) Box {
+    let parts = s.split(",")
+    return Box(n: parts.count())
+  }
+}
+
+const big = Box.of("a,b")     // reject: E-TYP-040 — Box.of is the program's
+
+func main() {
+  discard big
+}

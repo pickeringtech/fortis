@@ -64,11 +64,11 @@ fn exit_paths_drain_both_streams() {
         fs::remove_file(path).unwrap();
         assert_eq!(status.code(), Some(code), "{mode}: {text}");
         let before = text.find("before\n").unwrap();
-        let record = text.find("\"message\": \"middle\"").unwrap();
+        let record = text.find("\"message\":\"middle\"").unwrap();
         let after = text.find("after\n").unwrap();
         assert!(before < record && record < after, "{mode}: {text}");
         if mode == "report" || mode == "failure" { assert!(text[after..].contains("runtime-failure"), "{text}"); }
-        if mode == "defect" { assert!(text[after..].contains("\"class\": \"test\""), "{text}"); }
+        if mode == "defect" { assert!(text[after..].contains("\"class\":\"test\""), "{text}"); }
         if mode == "dynamic" { assert!(text[after..].contains("dynamic:test"), "{text}"); }
         if mode == "panic" { assert!(text[after..].contains("panic-output-test"), "{text}"); }
     }

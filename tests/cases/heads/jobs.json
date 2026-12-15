@@ -1,0 +1,296 @@
+[
+ {
+  "name": "head_with_jobs_runs_with_its_clock",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @post(\"/orders\", status: 201)\n  export PublicApi try func place(self, receipts: Queue[Receipt], order: Int) Int {\n    receipts.enqueue(Receipt(order: order)) or fail\n    return order\n  }\n\n  @job\n  export func send(self, receipt: Receipt) {\n  }\n\n  @schedule(every: 1h)\n  export func tick(self, run: TaskContext) {\n  }\n}\n\n@schedule(cron: \"0 3 * * *\")\nfunc nightly() {\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.place]\n  jobs: [Book.send, Book.tick, nightly]\n}\n\ntry func main(network: Network, clock: Clock) {\n  Orders.run(network, clock, state: Book(n: 0)) or fail\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "head_with_jobs_needs_the_clock",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n\n  @schedule(every: 1h)\n  export func tick(self) {\n  }\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: [Book.tick]\n}\n\ntry func main(network: Network) {\n  Orders.run(network, state: Book(n: 0)) or fail\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-TYP-050",
+     31,
+     10,
+     ""
+    ]
+   ]
+  }
+ },
+ {
+  "name": "head_without_jobs_keeps_its_optional_clock",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n}\n\ntry func main(network: Network) {\n  Orders.run(network, state: Book(n: 0)) or fail\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "jobs_empty_list",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: []\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-001",
+     23,
+     3,
+     "jobs"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "jobs_not_a_list",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n\n  @schedule(every: 1h)\n  export func tick(self) {\n  }\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: Book.tick\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-001",
+     27,
+     9,
+     "jobs"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_listed_twice",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n\n  @schedule(every: 1h)\n  export func tick(self) {\n  }\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: [Book.tick, Book.tick]\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-001",
+     27,
+     21,
+     "jobs"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_entry_without_job_aspect",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n\n  export func plain(self) {\n  }\n}\n\nfunc loose() {\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: [Book.plain, loose]\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-002",
+     29,
+     10,
+     "jobs"
+    ],
+    [
+     "E-APP-002",
+     29,
+     22,
+     "jobs"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_entry_of_another_type",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n}\n\nexport class Shelf {\n  @schedule(every: 1h)\n  export func tick(self) {\n  }\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: [Shelf.tick]\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-002",
+     29,
+     10,
+     "jobs"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_entry_associated_function",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n\n  @schedule(every: 1h)\n  export func tick() {\n  }\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: [Book.tick]\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-002",
+     27,
+     10,
+     "jobs"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_function_takes_the_state",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n}\n\n@job\nfunc send(book: Book, receipt: Receipt) {\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: [send]\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-002",
+     27,
+     10,
+     "jobs"
+    ],
+    [
+     "E-JOB-002",
+     20,
+     2,
+     "parameter"
+    ],
+    [
+     "E-JOB-002",
+     20,
+     2,
+     "payload"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_entry_names_a_class",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: [Receipt.order]\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-002",
+     23,
+     10,
+     "jobs"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "two_jobs_one_payload",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n\n  @job\n  export func send(self, receipt: Receipt) {\n  }\n\n  @job\n  export func file(self, receipt: Receipt) {\n  }\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: [Book.send, Book.file]\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-005",
+     31,
+     21,
+     "jobs"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "route_queue_of_unlisted_job",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @post(\"/place\")\n  export PublicApi try func place(self, others: Queue[Other]) {\n    others.enqueue(Other(n: 1)) or fail\n  }\n\n  @job\n  export func send(self, receipt: Receipt) {\n  }\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.place]\n  jobs: [Book.send]\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-005",
+     28,
+     12,
+     "routes"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "route_queue_in_head_without_jobs",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @post(\"/place\")\n  export PublicApi try func place(self, receipts: Queue[Receipt]) {\n    receipts.enqueue(Receipt(order: 1)) or fail\n  }\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.place]\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-005",
+     24,
+     12,
+     "routes"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_queue_of_unlisted_job",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n\n  @schedule(every: 1h)\n  export try func tick(self, others: Queue[Other]) {\n    others.enqueue(Other(n: 1)) or fail\n  }\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: [Book.tick]\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-005",
+     28,
+     10,
+     "jobs"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "route_takes_task_context",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self, run: TaskContext) Int => self.n\n\n  @schedule(every: 1h)\n  export func tick(self) {\n  }\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: [Book.tick]\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-005",
+     26,
+     12,
+     "routes"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_queue_of_a_listed_job",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n\n  @schedule(every: 1h)\n  export try func tick(self, others: Queue[Other]) {\n    others.enqueue(Other(n: 1)) or fail\n  }\n\n  @job\n  export func handle(self, other: Other) {\n  }\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: [Book.tick, Book.handle]\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "job_counter_reserved_with_jobs",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n\n  @schedule(every: 1h)\n  export func tick(self) {\n  }\n}\n\nobservation JobRuns {\n  large: Bool\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  jobs: [Book.tick]\n  metrics: [JobRuns]\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-APP-004",
+     32,
+     13,
+     "metrics"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_counter_free_without_jobs",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Clock, Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Other derive Codec {\n  export n: Int\n}\n\nexport class Book {\n  n: Int\n\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n}\n\nobservation JobRuns {\n  large: Bool\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.count]\n  metrics: [JobRuns]\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ }
+]

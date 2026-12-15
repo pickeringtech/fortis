@@ -1,0 +1,126 @@
+// The OpenAPI document's mapping (Platform 4.4; X-1409): a service whose routes reach what the showcases leave out.
+// `fortis openapi` writes tests/cases/openapi/documents/openapi.types.json from it.
+import fortis.config { Config }
+import fortis.host { Environment, FileSystem, Network }
+import fortis.http.server { HttpMethod, PublicApi, PublicProblem, delete, get, http, operations, patch, post, put }
+import fortis.web.ssr { Flow, Html }
+import openapi.types.left as l
+import openapi.types.right as r
+
+// No note has the ID.
+export error NoSuchNote {
+  code: "notes.no_such_note"
+  payload { id: Int }
+}
+
+export error Locked {
+  code: "notes.locked"
+}
+
+export enum Kind derive Codec, Equatable {
+  Plain
+  // seen first
+  Urgent
+}
+
+// A note.
+export class Note derive Codec {
+  // its text, as written
+  export text: String<scalars: 1..80>
+  export kind: Kind = Plain
+  export due: Timestamp?
+}
+
+// One page of a list, and where the next starts.
+export class Page[T] derive Codec {
+  export items: List[T]
+  export next: Int<1..>?
+}
+
+export class Tree derive Codec {
+  export label: String
+  export children: List[Tree]
+}
+
+// What a lookup finds.
+export enum Lookup {
+  Found(note: Note)
+  Moved(to: Int<1..1000>, permanent: Bool)
+  Gone
+  Unavailable(problem: PublicProblem)
+}
+
+export class Board {
+  count: Int<0..>
+
+  // One note, wherever it is now.
+  @get("/notes/{id}", responses: { Found: 200, Moved: 409, Gone: 410, Unavailable: 503 }, fallback: Unavailable)
+  export PublicApi func find(self, id: Int<1..1000>) Lookup {
+    if id == 1 {
+      return Found(note: Note(text: "first", due: null))
+    }
+    if id == 2 {
+      return Moved(to: 1, permanent: true)
+    }
+    return Gone
+  }
+
+  @get("/notes")
+  export PublicApi func list(self, kind: Kind?, start: Int<1..>?, tags: List[String]?) Page[Note] => Page(items: List.default(), next: null)
+
+  @put("/notes/{id}", failures: { NoSuchNote: 404, Locked: 409 })
+  export PublicApi try func replace(self, id: Int<1..1000>, note: Note) Note {
+    if id > 2 {
+      fail NoSuchNote(id: id)
+    }
+    if id == 2 {
+      fail Locked()
+    }
+    return copy note
+  }
+
+  @patch("/notes/{id}/flag/{raised}")
+  export PublicApi func flag(self, id: Int<1..1000>, raised: Bool, reason: String?) {
+  }
+
+  @delete("/notes/{id}", status: 204)
+  export PublicApi func remove(self, id: Int<1..1000>) {
+  }
+
+  @post("/trees", lenient: { tree: true })
+  export PublicApi func plant(self, tree: Tree) Int => tree.children.count()
+
+  @post("/items")
+  export PublicApi func weigh(self, left: l.Item, right: r.Item) Int => right.weight
+
+  @get("/kinds/{kind}")
+  export PublicApi func byKind(self, kind: Kind) Bool => kind == Urgent
+
+  @post("/stamps", status: 202)
+  export PublicApi func stamp(self, at: Timestamp, took: Duration, price: Decimal, ratio: Float, data: Bytes) Int => data.byteCount()
+
+  @get("/home")
+  export PublicApi func home(self) Html[Flow] => ```html <p>Notes</p>```
+
+  @http(method: HttpMethod.HEAD, path: "/home", status: 204)
+  export PublicApi func homeHead(self) String => "notes"
+}
+
+@get("/version")
+export PublicApi func release() String => "1.2.0"
+
+// The notes service.
+application NotesApi {
+  state: Board
+  routes: [Board.find, Board.list, Board.replace, Board.flag, Board.remove, Board.plant, Board.weigh, Board.byKind, Board.stamp, Board.home, Board.homeHead, release, operations]
+}
+
+// where it listens: APP__PORT, so the gate's contract check serves it on a free port (X-1409)
+class Settings {
+  port: Int<1..65535> = 8080
+}
+
+try func main(network: Network, environment: Environment, files: FileSystem) {
+  let settings: Settings = Config.load(environment, files, List.of()) or fail
+  NotesApi.run(network, port: settings.port, state: Board(count: 0)) or fail
+}

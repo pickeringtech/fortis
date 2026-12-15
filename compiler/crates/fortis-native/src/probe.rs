@@ -168,12 +168,12 @@ pub fn report() {
             .iter()
             .map(|(n, r)| {
                 format!(
-                    "{{\"complete\": {}, \"construct\": {}, \"drop_after\": {}, \"drop_before\": {}, \"dropped_after\": {}, \"dropped_before\": {}, \"function\": \"{n}\", \"futures\": {}, \"poll\": {}, \"polls\": {}}}",
+                    "{{\"complete\":{},\"construct\":{},\"drop_after\":{},\"drop_before\":{},\"dropped_after\":{},\"dropped_before\":{},\"function\":\"{n}\",\"futures\":{},\"poll\":{},\"polls\":{}}}",
                     r.complete, r.construct, r.drop_after, r.drop_before, r.dropped_after, r.dropped_before, r.futures, r.poll, r.polls
                 )
             })
             .collect();
-        fortis_runtime::output::line(fortis_runtime::output::Stream::Stderr, &format!("{{\"functions\": [{}], \"kind\": \"alloc-probe\", \"rule\": \"PROG-CMP-08\"}}", items.join(", ")));
+        fortis_runtime::output::line(fortis_runtime::output::Stream::Stderr, &format!("{{\"functions\":[{}],\"kind\":\"alloc-probe\",\"rule\":\"PROG-CMP-08\"}}", items.join(",")));
     });
 }
 

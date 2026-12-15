@@ -1,0 +1,86 @@
+// execute: 6 -3 11 120|127 numeric.overflow|-128 numeric.overflow|65535 numeric.overflow -1|8 4 15|7 14
+// requires: runtime
+// covers: LANG-06-04
+// 6.4 (X-591, D-2517): an unsuffixed integer literal beside an operand of a sized integer type takes that type, with
+// or without an expected type, on either side of the operator and in a compound assignment: `b + 1` on an `Int8` is
+// `Int8` arithmetic, and `x = x + 1 or fail` is `Int8.add(x, 1) or fail`, which fails at the type's own bound. Every
+// backend gives the same results and failures.
+import fortis.host { Console }
+
+func plain(b: Int8<0..10>) Int8 {
+  let y: Int8 = b + 1
+  return y
+}
+
+func twice(b: Int8<0..10>) Int8 {
+  let mut y = b
+  y += 1
+  y *= 2
+  return y
+}
+
+func flipped(b: Int8<0..10>) Int8 => 3 - b
+
+func unexpected(b: Int8<0..10>) Int8 {
+  let y = b * 2 - -1
+  return y
+}
+
+recovers func stepped(x0: Int8) Int8 {
+  let mut x = x0
+  x = x + 1 or recover -1
+  return x
+}
+
+try func bumped(x0: Int8) Int8 {
+  let mut x = x0
+  x = x + 1 or fail
+  return x
+}
+
+try func lowered(x0: Int8) Int8 => x0 - 1 or fail
+
+try func filled(a: UInt16) UInt16 => a * 2 + 1 or fail
+
+func bits(a: UInt8<0..255>) UInt8 => a & 0x0F
+
+func shifted(a: UInt32<0..4>) UInt32 => a << 1
+
+try func counted(n: Int32<0..100>) Int32 {
+  let mut total: Int32 = 0
+  for i in 0..<3 {
+    total = total + 2 or fail
+  }
+  return total + n or fail
+}
+
+recovers func up(x: Int8) String {
+  let v = bumped(x) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func down(x: Int8) String {
+  let v = lowered(x) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func fill(a: UInt16) String {
+  let v = filled(a) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+try recovers func main(console: Console) {
+  console.print("${plain(5)} ${flipped(6)} ${unexpected(5)} ${stepped(119)}")
+  console.print("${up(126)} ${up(127)}")
+  console.print("${down(-127)} ${down(-128)}")
+  console.print("${fill(32767)} ${fill(32768)} ${stepped(127)}")
+  let total = counted(9) or fail
+  console.print("${bits(200)} ${shifted(2)} ${total}")
+  console.print("${plain(6)} ${twice(6)}")
+}

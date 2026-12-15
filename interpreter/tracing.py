@@ -79,6 +79,7 @@ class Config:
     service: str
     sampler: str
     ratio: float
+    version: str = None              # the package's `version:`, the resource's `service.version` (X-1412)
 
     @staticmethod
     def read(service, env=None):
@@ -203,8 +204,10 @@ class Processor:
 
     def encode(self, spans):
         from interpreter.telemetry import producer_identity
-        resource = {'service.name':self.config.service,'service.instance.id':producer_identity(),
-                    'telemetry.sdk.name':'fortis','telemetry.sdk.version':'0.5.0'}
+        resource = {'service.name':self.config.service}
+        if self.config.version:
+            resource['service.version'] = self.config.version
+        resource.update({'service.instance.id':producer_identity(),'telemetry.sdk.name':'fortis','telemetry.sdk.version':sdk_version()})
         return json.dumps({'resourceSpans':[{'resource':{'attributes':attributes(resource)},
             'scopeSpans':[{'scope':{'name':'fortis'},'spans':spans}]}]},separators=(',',':'))
 
@@ -266,10 +269,26 @@ class Processor:
                 self.inflight_counted = True
 
 
-def configure(service):
-    """Acquire one head reference, balanced by flush on stop or failed start."""
+def sdk_version() -> str:
+    """The toolchain's version, the resource's `telemetry.sdk.version` (Platform 6.6; X-1412): compiler/Cargo.toml's
+    workspace version, which `fortis --version` prints and fortis-runtime's SDK_VERSION is."""
+    if not _SDK_VERSION:
+        import tomllib
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "compiler", "Cargo.toml"), "rb") as f:
+            _SDK_VERSION.append(tomllib.load(f)["workspace"]["package"]["version"])
+    return _SDK_VERSION[0]
+
+
+_SDK_VERSION: list = []
+
+
+def configure(service, version=None):
+    """Acquire one head reference, balanced by flush on stop or failed start. `version` is the package's `version:`,
+    the resource's `service.version`; a program that is a single file has none (X-1412)."""
     global _processor
     config=Config.read(service)
+    if config is not None and version:
+        config.version = version
     with _PROCESSOR_LOCK:
         if _processor is not None and _processor.accepting:
             _processor.hosts += 1

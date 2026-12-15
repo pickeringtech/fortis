@@ -1,0 +1,6 @@
+import exec.corenames.money { Money }
+
+export trivial class Span {
+  export first: Money
+  export last: Money
+}

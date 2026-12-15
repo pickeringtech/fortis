@@ -1,0 +1,57 @@
+// execute: 1|1|tea 7|2|tea 7|refused
+// requires: runtime
+import fortis.data { Db, Query, RawQuery, RawChange, Unavailable }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem, RawSql }
+
+export model Item {
+  table: "items"
+  key name: String<scalars: 1..40>
+  stock: Int<0..>
+}
+
+export class Low derive Codec {
+  export name: String
+  export stock: Int<0..>
+}
+
+try func restock(console: Console, db: editable Db, rawSql: RawSql, name: String<scalars: 1..40>, amount: Int<1..1000>) {
+  let upsert: RawChange = ```sqlite
+  INSERT INTO items (name, stock) VALUES (${name}, ${amount})
+  ON CONFLICT (name) DO UPDATE SET stock = stock + excluded.stock
+  ```
+  let changed = upsert.run(editable db, rawSql) or fail
+  console.print("${changed}")
+}
+
+try recovers func main(console: Console, files: FileSystem, rawSql: RawSql) {
+  let database = Sqlite.open(files, "block_raw.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  restock(console, editable db, rawSql, "tea", 3) or fail
+  restock(console, editable db, rawSql, "tea", 4) or fail
+  let low: RawQuery[Low] = ```sqlite
+  WITH ranked AS (SELECT name, stock FROM items WHERE stock > ${0}) SELECT * FROM ranked ORDER BY name
+  ```
+  for row in low.all(editable db, rawSql) or fail {
+    console.print("${row.name} ${row.stock}")
+  }
+  let count: RawQuery[Int<0..>] = ```sqlite SELECT COUNT(*) + 1 FROM items```
+  let n = count.first(editable db, rawSql) or fail
+  console.print("${n ?? 0}")
+  let checked: Query[Item] = ```sqlite SELECT * FROM items```
+  for item in checked.all(db) or fail {
+    console.print("${item.name} ${item.stock}")
+  }
+  let kit: RawChange = ```sqlite DELETE FROM fortis_migrations```
+  let removed = kit.run(editable db, rawSql) catch e {
+    recover match move e {
+      is Unavailable(message: detail) => {
+        console.print("refused")
+        give 0
+      }
+      otherwise(other) => fail move other
+    }
+  }
+  discard removed
+}

@@ -1,0 +1,29 @@
+// accept
+// covers: LANG-07-06
+// 6.6, 7.7 (X-605; D-2530): a list of tuple or record literals holding string literals is accepted where an expected
+// type says `String`, the correction E-OWN-053 gives: the literals convert to owned strings. A record of integers
+// stores no loan, and `as String` makes a literal an owned `String` with no expected type.
+func records() Int {
+  let rs: List[{ name: String }] = List.of({ name: "x" })
+  return rs.count()
+}
+
+func tuples() Int {
+  let ps: List[(String, Int)] = [("x", 1)]
+  return ps.count()
+}
+
+func texts() Int {
+  let ts: List[String] = List.of("x", "y")
+  return ts.count()
+}
+
+func numbers() Int {
+  let ns = [{ n: 1 }, { n: 2 }]
+  return ns.count()
+}
+
+func converted() Int {
+  let cs = List.of({ name: "x" as String })
+  return cs.count()
+}

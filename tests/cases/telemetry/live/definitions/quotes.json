@@ -1,0 +1,293 @@
+{
+ "schema": "fortis.telemetry/v1",
+ "package": {
+  "name": "showcase.quotes",
+  "version": "0.7.0",
+  "entry": "main"
+ },
+ "service": {
+  "head": "QuoteService",
+  "module": "service"
+ },
+ "endpoints": {
+  "metrics": {
+   "path": "/metrics",
+   "format": "prometheus-text-0.0.4",
+   "content_type": "text/plain; version=0.0.4"
+  },
+  "health": {
+   "path": "/health",
+   "ok": 200
+  },
+  "ready": {
+   "path": "/ready",
+   "ok": 200,
+   "not_ready": 503,
+   "code": "http.not_ready",
+   "checks": []
+  }
+ },
+ "metrics": [
+  {
+   "name": "http_requests_total",
+   "type": "counter",
+   "unit": "{request}",
+   "help": "Requests answered, by method, route template and status.",
+   "present": "always",
+   "source": "host",
+   "labels": [
+    {
+     "name": "method",
+     "values": [
+      "DELETE",
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "PATCH",
+      "POST",
+      "PUT",
+      "other"
+     ],
+     "exact": true
+    },
+    {
+     "name": "route",
+     "values": [
+      "/quotes/{kind}",
+      "/requests",
+      "/health",
+      "/ready",
+      "/metrics",
+      "unmatched"
+     ],
+     "exact": true
+    },
+    {
+     "name": "status",
+     "values": [
+      "200",
+      "400",
+      "404",
+      "405",
+      "408",
+      "411",
+      "413",
+      "414",
+      "422",
+      "431",
+      "500",
+      "503"
+     ],
+     "exact": false
+    }
+   ]
+  },
+  {
+   "name": "http_request_duration_seconds",
+   "type": "histogram",
+   "unit": "s",
+   "help": "Time to answer a request, by method and route template.",
+   "present": "always",
+   "source": "host",
+   "labels": [
+    {
+     "name": "method",
+     "values": [
+      "DELETE",
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "PATCH",
+      "POST",
+      "PUT",
+      "other"
+     ],
+     "exact": true
+    },
+    {
+     "name": "route",
+     "values": [
+      "/quotes/{kind}",
+      "/requests",
+      "/health",
+      "/ready",
+      "/metrics",
+      "unmatched"
+     ],
+     "exact": true
+    }
+   ],
+   "buckets": [
+    "0.005",
+    "0.01",
+    "0.025",
+    "0.05",
+    "0.1",
+    "0.25",
+    "0.5",
+    "1",
+    "2.5",
+    "5",
+    "10",
+    "+Inf"
+   ],
+   "series": [
+    "_bucket",
+    "_sum",
+    "_count"
+   ]
+  },
+  {
+   "name": "http_requests_in_flight",
+   "type": "gauge",
+   "unit": "{request}",
+   "help": "Requests being answered, by route template.",
+   "present": "always",
+   "source": "host",
+   "labels": [
+    {
+     "name": "route",
+     "values": [
+      "/quotes/{kind}",
+      "/requests",
+      "/health",
+      "/ready",
+      "/metrics",
+      "unmatched"
+     ],
+     "exact": true
+    }
+   ]
+  },
+  {
+   "name": "http_request_failures_total",
+   "type": "counter",
+   "unit": "{request}",
+   "help": "Requests that failed, by route template and failure code.",
+   "present": "always",
+   "source": "host",
+   "labels": [
+    {
+     "name": "route",
+     "values": [
+      "/quotes/{kind}",
+      "/requests",
+      "/health",
+      "/ready",
+      "/metrics",
+      "unmatched"
+     ],
+     "exact": true
+    },
+    {
+     "name": "code",
+     "open": {
+      "pattern": "[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)+",
+      "known": [
+       "codec.invalid",
+       "codec.unknown_field",
+       "http.bad_body",
+       "http.bad_path",
+       "http.bad_query",
+       "http.bad_request",
+       "http.forbidden",
+       "http.headers_too_large",
+       "http.internal_error",
+       "http.length_required",
+       "http.method_not_allowed",
+       "http.not_found",
+       "http.not_ready",
+       "http.rate_limited",
+       "http.timeout",
+       "http.too_large",
+       "http.unauthorized",
+       "http.uri_too_long"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "http_client_request_duration_seconds",
+   "type": "histogram",
+   "unit": "s",
+   "help": "Time for an HTTP client request, by method, server address and status.",
+   "present": "once it has a series",
+   "source": "fortis.http.client",
+   "labels": [
+    {
+     "name": "method",
+     "values": [
+      "DELETE",
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "PATCH",
+      "POST",
+      "PUT",
+      "other"
+     ],
+     "exact": true
+    },
+    {
+     "name": "server_address",
+     "open": {
+      "bound": 64,
+      "overflow": "other",
+      "known": []
+     }
+    },
+    {
+     "name": "status",
+     "open": {
+      "pattern": "[1-5][0-9][0-9]|error"
+     }
+    }
+   ],
+   "buckets": [
+    "0.001",
+    "0.005",
+    "0.01",
+    "0.05",
+    "0.1",
+    "0.5",
+    "1",
+    "5",
+    "10",
+    "+Inf"
+   ],
+   "series": [
+    "_bucket",
+    "_sum",
+    "_count"
+   ]
+  },
+  {
+   "name": "telemetry_spans_dropped_total",
+   "type": "counter",
+   "unit": "{span}",
+   "help": "Spans dropped before export.",
+   "present": "when tracing is enabled",
+   "source": "host",
+   "labels": []
+  },
+  {
+   "name": "service_ready",
+   "type": "gauge",
+   "unit": "1",
+   "help": "1 when the service is serving and every readiness check passes, else 0.",
+   "present": "always",
+   "source": "host",
+   "labels": []
+  },
+  {
+   "name": "process_start_time_seconds",
+   "type": "gauge",
+   "unit": "s",
+   "help": "The time the process started, in seconds since the Unix epoch.",
+   "present": "always",
+   "source": "host",
+   "labels": []
+  }
+ ]
+}

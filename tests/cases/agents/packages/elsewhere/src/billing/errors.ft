@@ -1,0 +1,6 @@
+// Billing's own errors, kept beside billing's code in a larger package.
+
+// An invoice was paid twice.
+export error PaidTwice {
+  code: "elsewhere.billing.paid_twice"
+}

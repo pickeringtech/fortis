@@ -29,6 +29,10 @@ def check(test, data, expect):
         test.assertEqual(record["fields"].get(key), value)
     if expect.get("no_correction"):
         test.assertNotIn("correction", record)
+    if "edits" in expect:
+        # the correction's edits, each where it applies and what it writes (the file left out)
+        got = [{k: v for k, v in e.items() if k != "file"} for e in record["correction"]["edits"]]
+        test.assertEqual(got, expect["edits"])
 
 
 class StaticRecords(unittest.TestCase):

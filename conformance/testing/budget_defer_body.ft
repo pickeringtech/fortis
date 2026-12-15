@@ -1,0 +1,37 @@
+// A deferred block when the case's budget runs out in the body that registered it (LR 13.3, 14.3; D-2981, the rest
+// of D-1000): a pass of the test's own loop, in a block nested in the test's body, is the step that runs out. The
+// case is a hang, and the open deferred blocks run, innermost first (9, then 7), on every runner; natively they were
+// skipped, because a pass of a loop is a step of its own, which D-1103's guard of a call does not cover. Steps:
+// "before" 2, the hang the rest. tests/cases/testing/step_budget.json runs it on all three runners.
+export error Mark {
+  code: "t.mark"
+  payload { n: Int }
+}
+
+func tell(n: Int) Int {
+  report Mark(n: n)
+  return n
+}
+
+func ready(n: Int) Bool => n > 0
+
+test "before" {
+  expect ready(1)
+  expect ready(2)
+}
+
+test "the budget runs out in the test's own loop" {
+  defer {
+    discard tell(7)
+  }
+  if ready(3) {
+    defer {
+      discard tell(9)
+    }
+    let mut i = 0
+    while i >= 0 {
+      i = Int.wrappingAdd(i, 1)
+    }
+  }
+  expect false
+}

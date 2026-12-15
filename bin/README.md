@@ -8,4 +8,10 @@ are the reference toolchain's, in Python ([checker/](../checker/README.md) and
 command hands them to `fortisc`, which `make` builds
 ([compiler/](../compiler/README.md)).
 
+`check`, `run` and `test` with `--watch` run again at each saved change: `conformance/tools/watch.py` starts the plain
+command as a child for each round.
+
+In a download ([install/](../install/README.md)) this folder is `lib/fortis/bin`, and the command beside it, which a person
+runs, finds Python and starts this one.
+
 `bin/fortis --help` lists every command.

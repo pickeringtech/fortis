@@ -1,0 +1,5 @@
+schema: fortis.project/v1
+name: fortis
+version: 1.0.0
+entry: main
+exports: []

@@ -1,0 +1,29 @@
+// execute: count true true|order true true false|list true false|map true|name true
+// requires: runtime
+// covers: LANG-06-01
+// D-3064: a written `equals` or `compare` on a type whose equality or order is built in rather than declared (a
+// newtype, which has its representation's, and a standard container) is the comparison `==` and `<` make, on every
+// backend. The VM and native code used to refuse to build it (`no method equals on Count`) while the interpreter ran it.
+import fortis.host { Console }
+
+type Count = Int
+
+type Name = String
+
+func main(console: Console) {
+  let a = 1 as Count
+  let b = 1 as Count
+  let c = 2 as Count
+  console.print("count ${a.equals(b)} ${a == b}")
+  console.print("order ${a.compare(c) == Less} ${c.compare(a) == Greater} ${a.compare(b) == Less}")
+  let xs = List.of(1, 2)
+  let ys = List.of(1, 2)
+  let zs = List.of(2, 1)
+  console.print("list ${xs.equals(ys)} ${xs.equals(zs)}")
+  let m = Map.of((1, 10))
+  let n = Map.of((1, 10))
+  console.print("map ${m.equals(n)}")
+  let p = "ada" as Name
+  let q = "bob" as Name
+  console.print("name ${p.compare(q) == Less}")
+}

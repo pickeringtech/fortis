@@ -85,6 +85,11 @@ pub struct Settings {
     pub timeouts: Timeouts,
     /// what every connection's TLS handshake presents (`run(tls:)`, X-942); none: plain HTTP
     pub tls: Option<Arc<rustls::ServerConfig>>,
+    /// the files the head's `files:` names (Platform 4.2; X-1366)
+    pub files: Option<Arc<crate::files::Table>>,
+    /// the jobs and schedules the head lists (Platform 5.5; X-1410): a served host runs them on workers of its own; a
+    /// started one's wait for its test (`manual`)
+    pub jobs: Option<Arc<crate::jobs::Runner>>,
 }
 
 impl Settings {
@@ -105,6 +110,8 @@ impl Settings {
             limits: Limits::default(),
             timeouts: Timeouts::default(),
             tls: None,
+            files: None,
+            jobs: None,
         }
     }
 }
@@ -190,6 +197,9 @@ struct Shared<B> {
     request_limits: crate::request_limits::Limits,
     trusted_proxies: Vec<crate::request_limits::Cidr>,
     buckets: Vec<Arc<Mutex<crate::request_limits::Buckets>>>,
+    files: Option<Arc<crate::files::Table>>,
+    /// the files' one bucket: they are one route to the call's `limits:` (Platform 4.2; X-1366)
+    file_bucket: Mutex<crate::request_limits::Buckets>,
     lifecycle: Mutex<Lifecycle>,
     /// notified whenever a request is answered or a connection closes
     idle: Notify,
@@ -199,16 +209,54 @@ struct Shared<B> {
     metrics: Metrics,
     authenticator: bool,
     backend: Arc<B>,
+    /// the host's body bound for every route but an upload route's (Platform 2.3, 4.2)
+    framing: usize,
+    /// whether a head's route binds an upload form, when the application has one (Platform 4.2, Uploads; X-1408)
+    uploads: Option<Uploads>,
+    /// the upload bodies the host may hold in memory at once, and those it holds
+    upload_memory: usize,
+    upload_held: Arc<std::sync::atomic::AtomicUsize>,
 }
+
+/// Whether the route of a request's method and target binds an upload form.
+type Uploads = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
+/// An upload route's body limit: its `bodyBytes` and the server's, the smaller winning, 8 MiB by default (X-1408).
+fn upload_limit(route: &Route, server: &crate::request_limits::Limits) -> usize {
+    route.limits.effective(server).0.body_bytes.unwrap_or(boundary::UPLOAD_BODY)
+}
+
+/// The bytes of an upload body the host holds, given back when the request is answered.
+struct Held(Arc<std::sync::atomic::AtomicUsize>, usize);
+impl Drop for Held { fn drop(&mut self) { self.0.fetch_sub(self.1, std::sync::atomic::Ordering::SeqCst); } }
 
 impl<B: Backend> Shared<B> {
     fn lifecycle(&self) -> std::sync::MutexGuard<'_, Lifecycle> {
         self.lifecycle.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The label of a request the host refuses before it answers: its route's template, or the files' own.
+    fn label(&self, method: &str, target: &str) -> String {
+        use crate::files::{Found, LABEL};
+        let file = |t: &Arc<crate::files::Table>| matches!(t.find(&self.routes, method, target), Some(Found::File(_) | Found::Redirect(_)));
+        match dispatch::label(&self.routes, method, target) {
+            l if l == dispatch::UNMATCHED && self.files.as_ref().is_some_and(file) => LABEL.to_string(),
+            l => l,
+        }
+    }
+
     fn finish(&self, ticket: u64) {
         self.lifecycle().finish(ticket);
         self.idle.notify_waiters();
+    }
+
+    /// The seconds after which the client may ask for a file again, when the call's rate (X-1042) is spent: one bucket for
+    /// each client address and all the files.
+    fn file_retry(&self, req: &Request) -> Option<u64> {
+        if req.rates.is_empty() { return None; }
+        let key = format!("address:{}", crate::request_limits::address_key(&req.client));
+        let retry = self.file_bucket.lock().unwrap_or_else(|e| e.into_inner()).take(&key, &req.rates, crate::relay::now_ns().max(0) as u64);
+        (retry > 0).then_some(retry)
     }
 
     /// A request the host answers itself (503, 408, 400, and the gate's refusals): counted and recorded as the
@@ -239,7 +287,7 @@ struct Prepared<H: Handlers> {
     #[cfg(feature = "data")]
     session: crate::sessions::Context,
 }
-enum Stage<H: Handlers> { Prepared(Prepared<H>), Answer(Response, Option<String>) }
+enum Stage<H: Handlers> { Prepared(Prepared<H>), Answer(Response, Option<String>, Option<Vec<u8>>) }
 struct Job<B: Backend> {
     trace: Option<crate::tracing::Context>,
     request: Request,
@@ -263,20 +311,25 @@ fn worker<B: Backend>(shared: Arc<Shared<B>>, jobs: Arc<Mutex<mpsc::Receiver<Job
             let _session = crate::sessions::activate(prepared.session);
             job.request.prechecked = true;
             let out = dispatch::dispatch(&host, &job.request, prepared.caller, &job.request_id, &mut prepared.handlers);
-            let _ = job.reply.send(Stage::Answer(out.response, out.failure));
+            // a refusal's request record, before the access record the exchange writes (X-1417)
+            if let Some((json,text)) = &out.log { shared.backend.record(json,text); }
+            let _ = job.reply.send(Stage::Answer(out.response, out.failure, out.content));
         } else {
             let mut handlers = shared.backend.handlers();
             #[cfg(feature = "data")]
             let _session = crate::sessions::activate(None);
-            let (caller, refused) = dispatch::authenticate(&host, &job.request, &job.request_id, &mut handlers);
+            // the caller, and on the request the credential's scopes and whether an issuer's keys could be had (X-1417)
+            let (caller, refused) = dispatch::authenticate_request(&host, &mut job.request, &job.request_id, &mut handlers);
             if let Some((json,text)) = refused { shared.backend.record(&json,&text); }
             let early = index.and_then(|i| dispatch::preflight(&host,i,&shared.routes[i],&job.request,caller.as_ref(),&job.request_id,&mut handlers));
             if let Some(mut a) = early {
+                // a scope refusal's record, before the access record the exchange writes (X-1417)
+                if let Some((json,text)) = a.log.take() { shared.backend.record(&json,&text); }
                 #[cfg(feature = "data")]
                 crate::sessions::finish(&mut a);
                 if job.request.headers.iter().any(|(k,v)| k.eq_ignore_ascii_case("content-length") && v != "0") { a.extra.push(("Connection".into(),"close".into())); }
                 let failure = a.failure.clone();
-                let _ = job.reply.send(Stage::Answer(dispatch::response(a,&job.request_id),failure));
+                let _ = job.reply.send(Stage::Answer(dispatch::response(a,&job.request_id),failure,None));
             } else {
                 let prepared = Prepared { handlers, caller, #[cfg(feature = "data")] session: crate::sessions::capture() };
                 let _ = job.reply.send(Stage::Prepared(prepared));
@@ -305,7 +358,7 @@ fn request_span(req: &Request, route: &str, protocol: &str) -> Option<crate::tra
 }
 
 /// A fresh 128-bit request ID (X-887), from the system's random source.
-fn fresh_id() -> String {
+pub(crate) fn fresh_id() -> String {
     use ring::rand::SecureRandom;
     let mut b = [0u8; 16];
     if ring::rand::SystemRandom::new().fill(&mut b).is_err() {
@@ -325,15 +378,41 @@ fn host<B: Backend>(routes: Vec<Route>, metrics: Metrics, backend: Arc<B>, setti
             return Err(e);
         }
     };
+    let limits = settings.limits;
+    let largest = routes.iter().filter(|r| r.upload).map(|r| upload_limit(r, &settings.request_limits)).max();
+    let uploads: Option<Uploads> = largest.map(|_| {
+        let routes = routes.clone();
+        Arc::new(move |method: &str, target: &str| dispatch::matched(&routes, method, target).is_some_and(|i| routes[i].upload)) as Uploads
+    });
+    let mut settings = settings;
+    settings.limits.body = settings.limits.body.max(largest.unwrap_or(0));
     let shared = Arc::new(Shared {
+        framing: limits.body, uploads, upload_memory: boundary::UPLOAD_MEMORY.max(largest.unwrap_or(0).saturating_mul(2)), upload_held: Default::default(),
         request_limits: settings.request_limits.clone(),
         trusted_proxies: settings.trusted_proxies.clone(),
-        buckets: routes.iter().map(|_| Arc::new(Mutex::new(crate::request_limits::Buckets::default()))).collect(), lifecycle: Mutex::new(Lifecycle::new(settings.capacity)), idle: Notify::new(), connections: Default::default(), routes, metrics, authenticator: settings.authenticator, backend });
+        buckets: routes.iter().map(|_| Arc::new(Mutex::new(crate::request_limits::Buckets::default()))).collect(),
+        files: settings.files.clone(), file_bucket: Default::default(), lifecycle: Mutex::new(Lifecycle::new(settings.capacity)), idle: Notify::new(), connections: Default::default(), routes, metrics, authenticator: settings.authenticator, backend });
+    // the four job families appear in `/metrics` when the head lists jobs, every series at zero (X-1410)
+    if let Some(runner) = &settings.jobs {
+        shared.metrics.as_ref().as_ref().set_jobs(&runner.names());
+    }
     let (jobs_tx, jobs_rx) = mpsc::channel::<Job<B>>();
     let jobs_rx = Arc::new(Mutex::new(jobs_rx));
     for i in 0..settings.workers.max(1) {
         let (s, j) = (shared.clone(), jobs_rx.clone());
         std::thread::Builder::new().name(format!("fortis-request-{i}")).spawn(move || worker(s, j))?;
+    }
+    // a served host's jobs run on a pool of their own, as many workers as the request pool's, so a run never takes a
+    // request's worker (Platform 5.5; X-1410); each run's calls go to the backend's handlers as a request's do
+    if let Some(runner) = settings.jobs.clone().filter(|r| !r.manual) {
+        for i in 0..settings.workers.max(lifecycle::MIN_WORKERS) {
+            let (s, runner) = (shared.clone(), runner.clone());
+            std::thread::Builder::new().name(format!("fortis-job-{i}")).spawn(move || {
+                let mut h = s.backend.handlers();
+                let record = |json: &str, text: &str| s.backend.record(json, text);
+                runner.work(|run| h.run_job(run.job, run), |r| crate::jobs::emit(r, s.metrics.as_ref().as_ref(), &record));
+            })?;
+        }
     }
     let result = runtime.block_on(async {
         // the signals are taken before the port is bound, so once it accepts connections SIGTERM and SIGINT stop it
@@ -354,6 +433,10 @@ fn host<B: Backend>(routes: Vec<Route>, metrics: Metrics, backend: Arc<B>, setti
         }
         accept(listener, shared.clone(), jobs_tx, &settings, stop, signals).await
     });
+    // a host that never served (its port could not be bound) stops its job workers too
+    if let Some(runner) = &settings.jobs {
+        runner.stop();
+    }
     runtime.shutdown_timeout(Duration::from_millis(100));
     result
 }
@@ -453,6 +536,14 @@ async fn accept<B: Backend>(listener: TcpListener, shared: Arc<Shared<B>>, jobs:
     }
     // stopping (R3): `/ready` answers 503, intake stops, each connection finishes its request in flight and closes
     shared.lifecycle().stop();
+    // and the scheduler stops: no occurrence or waiting run starts again, and each job's waiting runs are dropped, one
+    // record per job with the count (Platform 5.5; X-1410)
+    if let Some(runner) = &settings.jobs {
+        let dropped = runner.stop();
+        for (json, text) in runner.dropped_records(&dropped) {
+            shared.backend.record(&json, &text);
+        }
+    }
     drop(listener);
     let _ = closing_tx.send(true);
     drop(jobs);
@@ -467,11 +558,30 @@ async fn accept<B: Backend>(listener: TcpListener, shared: Arc<Shared<B>>, jobs:
             break;
         }
     }
+    // the runs in flight go on to completion within the same deadline (Platform 5.5)
+    let mut runs = vec![];
+    if let Some(runner) = &settings.jobs {
+        loop {
+            runs = runner.in_flight();
+            if runs.is_empty() || tokio::time::Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10).min(deadline.saturating_duration_since(tokio::time::Instant::now()))).await;
+        }
+    }
     crate::tracing::flush(deadline.saturating_duration_since(tokio::time::Instant::now()));
-    let unfinished = shared.lifecycle().unfinished();
+    let mut unfinished = shared.lifecycle().unfinished();
     for (id, route) in &unfinished {
         let (json, text) = lifecycle::still_running(id, route);
         shared.backend.record(&json, &text);
+    }
+    // a run still running at the deadline is reported as a request is, by its job and run ID
+    if let Some(runner) = &settings.jobs {
+        for run in &runs {
+            let (json, text) = runner.still_running(run);
+            shared.backend.record(&json, &text);
+            unfinished.push((run.id.clone(), runner.spec(run.job).name));
+        }
     }
     Ok(if unfinished.is_empty() { Stopped::Clean } else { Stopped::Deadline(unfinished) })
 }
@@ -488,7 +598,15 @@ impl<B: Backend> Drop for Open<B> {
 
 type Answering = Pin<Box<dyn Future<Output = Result<hyper::Response<Full>, Infallible>> + Send>>;
 
+/// An accepted connection sends each piece of an answer at once (TCP_NODELAY), as hyper's servers commonly do: an
+/// answer written in several pieces (a streamed body, one larger than hyper's buffer, a TLS record after a head) does
+/// not wait for the client's delayed acknowledgement, up to 40 ms on Linux (D-1856). The interpreter's host does the same.
+fn accepted(stream: &TcpStream) {
+    let _ = stream.set_nodelay(true);
+}
+
 fn connection<B: Backend>(stream: TcpStream, shared: Arc<Shared<B>>, jobs: mpsc::Sender<Job<B>>, limits: Limits, timeouts: Timeouts, tls: Option<Arc<rustls::ServerConfig>>, closing: watch::Receiver<bool>) {
+    accepted(&stream);
     let peer = stream.peer_addr().map(|a| a.ip()).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
     shared.connections.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let open = Open(shared.clone());
@@ -502,10 +620,14 @@ fn connection<B: Backend>(stream: TcpStream, shared: Arc<Shared<B>>, jobs: mpsc:
                 let acceptor = tokio_rustls::TlsAcceptor::from(config);
                 let handshake = either(acceptor.accept(stream), tokio::time::sleep(timeouts.head)).await;
                 if let Either::Left(Ok(secured)) = handshake {
-                    exchange(Gate::new(secured, limits, timeouts), shared, jobs, closing, true, peer).await;
+                    let gate = Gate::new(secured, limits, timeouts).framed(&shared);
+                    exchange(gate, shared, jobs, closing, true, peer).await;
                 }
             }
-            None => exchange(Gate::new(stream, limits, timeouts), shared, jobs, closing, false, peer).await,
+            None => {
+                let gate = Gate::new(stream, limits, timeouts).framed(&shared);
+                exchange(gate, shared, jobs, closing, false, peer).await
+            }
         }
     });
 }
@@ -515,7 +637,9 @@ fn connection<B: Backend>(stream: TcpStream, shared: Arc<Shared<B>>, jobs: mpsc:
 async fn exchange<B: Backend, S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(gate: Gate<S>, shared: Arc<Shared<B>>, jobs: mpsc::Sender<Job<B>>, mut closing: watch::Receiver<bool>, secure: bool, peer: IpAddr) {
     let (limits, timeouts) = (gate.limits, gate.timeouts);
     let s = shared.clone();
-    let service = service_fn(move |req| -> Answering { Box::pin(answer(req, s.clone(), jobs.clone(), limits.body, timeouts.body, secure, peer)) });
+    let sending = gate.sending.clone();
+    let framing = shared.framing;
+    let service = service_fn(move |req| -> Answering { Box::pin(answer(req, s.clone(), jobs.clone(), framing, timeouts.body, secure, peer, sending.clone())) });
     let mut builder = http1::Builder::new();
     builder.timer(TokioTimer).header_read_timeout(None).half_close(true).keep_alive(true).max_headers(limits.fields + 1);
     let mut conn = builder.serve_connection(gate, service);
@@ -549,7 +673,7 @@ async fn either<A: Future, B: Future>(a: A, b: B) -> Either<A::Output, B::Output
     .await
 }
 
-async fn answer<B: Backend>(req: hyper::Request<Incoming>, shared: Arc<Shared<B>>, jobs: mpsc::Sender<Job<B>>, max_body: usize, body_timeout: Duration, secure: bool, peer: IpAddr) -> Result<hyper::Response<Full>, Infallible> {
+async fn answer<B: Backend>(req: hyper::Request<Incoming>, shared: Arc<Shared<B>>, jobs: mpsc::Sender<Job<B>>, max_body: usize, body_timeout: Duration, secure: bool, peer: IpAddr, sending: Sending) -> Result<hyper::Response<Full>, Infallible> {
     let started = Instant::now();
     let protocol = if req.version() == hyper::Version::HTTP_10 { "1.0" } else { "1.1" };
     let method = req.method().as_str().to_string();
@@ -557,8 +681,10 @@ async fn answer<B: Backend>(req: hyper::Request<Incoming>, shared: Arc<Shared<B>
     let headers: Vec<(String,String)> = req.headers().iter().filter_map(|(k,v)| v.to_str().ok().map(|v| (k.as_str().into(),v.into()))).collect();
     let request_id = dispatch::request_id(&headers,&fresh_id());
     let index = dispatch::matched(&shared.routes,&method,&target);
-    let route = index.map(|i| shared.routes[i].template.as_str()).unwrap_or(dispatch::UNMATCHED).to_string();
-    let (limits,rates) = index.filter(|i| shared.routes[*i].kind == dispatch::Kind::Handler).map(|i| shared.routes[i].limits.effective(&shared.request_limits)).unwrap_or_default();
+    // a path no route matches may be a file's (Platform 4.2; X-1366): the table answers it here, without the program
+    let file = shared.files.as_ref().filter(|_| index.is_none()).and_then(|t| t.find(&shared.routes,&method,&target).map(|f| t.reply(&f,&headers,&request_id)));
+    let route = file.as_ref().map(|f| f.route).or(index.map(|i| shared.routes[i].template.as_str())).unwrap_or(dispatch::UNMATCHED).to_string();
+    let (limits,rates) = if route == crate::files::LABEL { crate::request_limits::Limits::default().effective(&shared.request_limits) } else { index.filter(|i| shared.routes[*i].kind == dispatch::Kind::Handler).map(|i| shared.routes[i].limits.effective(&shared.request_limits)).unwrap_or_default() };
     let deadline = limits.timeout_ns.map(|n| started + Duration::from_nanos(n));
     let (client,secure,malformed) = crate::request_limits::forwarded(peer,secure,&headers,&shared.trusted_proxies);
     let ticket = match shared.lifecycle().admit(&request_id,&route) {
@@ -580,40 +706,74 @@ async fn answer<B: Backend>(req: hyper::Request<Incoming>, shared: Arc<Shared<B>
 
     (*shared.metrics).as_ref().request_started(&route);
     let exchange = async {
-        let stopped = || (lifecycle::unavailable(lifecycle::STOPPING,&request_id),Some(lifecycle::STOPPING.into()));
-        let (reply, answered) = oneshot::channel();
-        let job = Job { trace: trace.clone(), request: request.clone(), request_id: request_id.clone(), _ticket: ticket.clone(), reply, prepared: None };
-        if jobs.send(job).is_err() { return stopped(); }
-        let prepared = match answered.await {
-            Ok(Stage::Answer(response, failure)) => return (response, failure),
-            Ok(Stage::Prepared(prepared)) => prepared,
-            Err(_) => return stopped(),
+        let stopped = || (lifecycle::unavailable(lifecycle::STOPPING,&request_id),Some(lifecycle::STOPPING.into()),None);
+        let prepared = if file.is_some() {
+            if let Some(retry) = shared.file_retry(&request) {
+                let mut a = dispatch::problem(429,"http.rate_limited",&request_id,None);
+                a.extra.push(("Retry-After".into(),retry.to_string()));
+                if request.headers.iter().any(|(k,v)| k == "content-length" && v != "0") { a.extra.push(("Connection".into(),"close".into())); }
+                return (dispatch::response(a,&request_id),Some("http.rate_limited".into()),None);
+            }
+            None
+        } else {
+            let (reply, answered) = oneshot::channel();
+            let job = Job { trace: trace.clone(), request: request.clone(), request_id: request_id.clone(), _ticket: ticket.clone(), reply, prepared: None };
+            if jobs.send(job).is_err() { return stopped(); }
+            match answered.await {
+                Ok(Stage::Answer(response, failure, content)) => return (response, failure, content.map(downloaded)),
+                Ok(Stage::Prepared(prepared)) => Some(prepared),
+                Err(_) => return stopped(),
+            }
         };
-        let max = limits.body_bytes.unwrap_or(usize::MAX).min(max_body);
+        // an upload route's own limit, then the host's memory, before any of its body is read; its body is bytes and has
+        // a second more for every 64 KiB it declares (Platform 4.2, Uploads; X-1408)
+        let upload = index.is_some_and(|i| shared.routes[i].upload);
+        let mut _held = None;
+        let (max, body_timeout) = if upload {
+            let max = upload_limit(&shared.routes[index.unwrap_or(0)], &shared.request_limits);
+            let length = request.headers.iter().find(|(k,_)| k.eq_ignore_ascii_case("content-length")).and_then(|(_,v)| v.parse::<usize>().ok()).unwrap_or(0);
+            if length > max { return (boundary::answer(&Refusal::new(413,TOO_LARGE),&request_id),Some(TOO_LARGE.into()),None); }
+            let held = shared.upload_held.fetch_add(length, std::sync::atomic::Ordering::SeqCst);
+            _held = Some(Held(shared.upload_held.clone(), length));
+            if held + length > shared.upload_memory {
+                let mut refused = lifecycle::unavailable(lifecycle::OVERLOADED,&request_id);
+                if length > 0 { refused.headers.push(("Connection".into(),"close".into())); }
+                return (refused,Some(lifecycle::OVERLOADED.into()),None);
+            }
+            (max, body_timeout + Duration::from_secs((length / boundary::UPLOAD_PACE) as u64))
+        } else { (limits.body_bytes.unwrap_or(usize::MAX).min(max_body), body_timeout) };
         let body = match tokio::time::timeout(body_timeout,read_body(req.into_body(),max)).await {
+            Ok(Ok(b)) if upload => { request.bytes = Some(Arc::new(b)); Ok(String::new()) }
             Ok(Ok(b)) => String::from_utf8(b).map_err(|_| BAD_BODY), Ok(Err(c)) => Err(c), Err(_) => Err(TIMEOUT)
         };
         request.body = match body {
             Ok(body) => body,
             Err(code) => {
                 let status = match code { TOO_LARGE => 413, TIMEOUT => 408, _ => 400 };
-                return (boundary::answer(&Refusal::new(status,code),&request_id),Some(code.into()));
+                return (boundary::answer(&Refusal::new(status,code),&request_id),Some(code.into()),None);
             }
         };
+        if let Some(f) = file { return (f.response,f.failure,f.body); }
         let (reply, answered) = oneshot::channel();
-        let job = Job { trace: trace.clone(), request, request_id: request_id.clone(), _ticket: ticket.clone(), reply, prepared: Some(prepared) };
+        let job = Job { trace: trace.clone(), request, request_id: request_id.clone(), _ticket: ticket.clone(), reply, prepared };
         if jobs.send(job).is_err() { return stopped(); }
         match answered.await {
-            Ok(Stage::Answer(response, failure)) => (response, failure),
+            Ok(Stage::Answer(response, failure, content)) => (response, failure, content.map(downloaded)),
             _ => stopped(),
         }
     };
-    let ((response,failure),timed_out) = if let Some(deadline) = deadline {
+    let ((response,failure,content),timed_out) = if let Some(deadline) = deadline {
         match tokio::time::timeout_at(tokio::time::Instant::from_std(deadline),exchange).await {
             Ok(r) if Instant::now() < deadline => (r,false),
-            _ => ((dispatch::response(dispatch::limit_answer(&shared.routes[index.unwrap()],503,"http.timeout",&request_id),&request_id),Some("http.timeout".into())),true)
+            _ => {
+                let late = index.map_or_else(|| dispatch::problem(503,"http.timeout",&request_id,None),|i| dispatch::limit_answer(&shared.routes[i],503,"http.timeout",&request_id));
+                ((dispatch::response(late,&request_id),Some("http.timeout".into()),None),true)
+            }
         }
     } else { (exchange.await,false) };
+    // a body the dispatcher finds malformed closes the connection, as the interpreter's host closes it (D-2700)
+    let mut response = response;
+    if failure.as_deref() == Some(BAD_BODY) && !response.headers.iter().any(|(k,_)| k.eq_ignore_ascii_case("connection")) { response.headers.push(("Connection".into(),"close".into())); }
     let duration = started.elapsed().as_nanos() as i128;
     let failure = failure.as_deref();
     (*shared.metrics).as_ref().request_finished(&method,&route,response.status,duration,failure);
@@ -628,7 +788,10 @@ async fn answer<B: Backend>(req: hyper::Request<Incoming>, shared: Arc<Shared<B>
     let (json,text) = crate::records::access_from(&request_id,&method,&route,response.status,duration,failure,Some(connection));
     shared.backend.record(&json,&text);
     if let Some(s) = span { s.finish(); }
-    Ok(to_hyper(response))
+    let mut out = match content { Some(c) => with_content(response,c), None => to_hyper(response) };
+    // the request is in flight until its answer is sent, as the interpreter's host counts it (D-2402)
+    out.body_mut().1 = Some(Sent { ticket: Some(Box::new(ticket)), sending });
+    Ok(if method == "HEAD" { with_length(out) } else { out })
 }
 
 async fn read_body(mut body: Incoming, max: usize) -> Result<Vec<u8>, &'static str> {
@@ -645,9 +808,43 @@ async fn read_body(mut body: Incoming, max: usize) -> Result<Vec<u8>, &'static s
     Ok(out)
 }
 
+/// A download's content as the body a file's would be (Platform 4.2, Downloads; X-1408).
+fn downloaded(bytes: Vec<u8>) -> crate::files::Piece {
+    let length = bytes.len();
+    crate::files::Piece { content: crate::files::Content::Shared(Arc::new(bytes)), start: 0, length }
+}
+
+/// A response whose body is a file's content (Platform 4.2; X-1366): the table's own bytes, never a copy of them.
+fn with_content(r: Response, c: crate::files::Piece) -> hyper::Response<Full> {
+    use crate::files::Content;
+    struct Held(Arc<Vec<u8>>);
+    impl AsRef<[u8]> for Held {
+        fn as_ref(&self) -> &[u8] {
+            &self.0
+        }
+    }
+    let all = match c.content {
+        Content::Static(b) => Bytes::from_static(b),
+        Content::Shared(b) => Bytes::from_owner(Held(b)),
+    };
+    let mut out = to_hyper(r);
+    out.body_mut().0 = Some(all.slice(c.start..c.start + c.length));
+    out
+}
+
+/// The answer to a HEAD with its `Content-Length`, as GET has it (Platform 4.2; D-1295): hyper writes it for HEAD only when the
+/// body is not empty (D-2400).
+fn with_length(mut out: hyper::Response<Full>) -> hyper::Response<Full> {
+    if !boundary::bodyless(out.status().as_u16()) {
+        let length = out.body().size_hint().lower();
+        out.headers_mut().insert(hyper::header::CONTENT_LENGTH, length.into());
+    }
+    out
+}
+
 fn to_hyper(r: Response) -> hyper::Response<Full> {
     let suppressed = boundary::bodyless(r.status);
-    let mut out = hyper::Response::new(Full(if suppressed { None } else { Some(Bytes::from(r.body)) }));
+    let mut out = hyper::Response::new(Full(if suppressed { None } else { Some(Bytes::from(r.body)) }, None));
     *out.status_mut() = hyper::StatusCode::from_u16(r.status).unwrap_or(hyper::StatusCode::INTERNAL_SERVER_ERROR);
     for (k, v) in r.headers {
         if suppressed && k.eq_ignore_ascii_case("content-length") { continue; }
@@ -661,6 +858,47 @@ fn to_hyper(r: Response) -> hyper::Response<Full> {
 #[cfg(test)]
 mod response_tests {
     use super::*;
+
+    /// D-1856: a connection the host accepts has Nagle's algorithm off, so no piece of an answer waits for an acknowledgement.
+    #[test]
+    fn an_accepted_connection_sends_at_once() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let client = tokio::spawn(async move { TcpStream::connect(address).await.unwrap() });
+            let (stream, _) = listener.accept().await.unwrap();
+            assert!(!stream.nodelay().unwrap(), "a socket starts with Nagle's algorithm on");
+            accepted(&stream);
+            assert!(stream.nodelay().unwrap());
+            drop(client.await.unwrap());
+        });
+    }
+
+    /// D-2400: an empty answer to HEAD has the length GET's has, unless its status has no length.
+    #[test]
+    fn a_head_answer_has_its_length_when_it_is_empty() {
+        let length = |status, body: &str| with_length(to_hyper(Response { status, headers: vec![], body: body.into() })).headers().get("content-length").map(|v| v.to_str().unwrap().to_string());
+        assert_eq!(length(200, ""), Some("0".into()));
+        assert_eq!(length(303, ""), Some("0".into()));
+        assert_eq!(length(200, "abc"), Some("3".into()));
+        assert_eq!((length(204, ""), length(304, "")), (None, None));
+    }
+
+    /// X-1366: a large body is handed to hyper in bounded frames, whole and in order.
+    #[test]
+    fn a_body_is_sent_in_bounded_frames() {
+        let whole: Vec<u8> = (0..FRAME * 2 + 5).map(|i| i as u8).collect();
+        let mut body = Full(Some(Bytes::from(whole.clone())), None);
+        assert_eq!(body.size_hint().exact(), Some(whole.len() as u64));
+        let (mut got, mut cx) = (Vec::new(), Context::from_waker(std::task::Waker::noop()));
+        while let Poll::Ready(Some(Ok(frame))) = Pin::new(&mut body).poll_frame(&mut cx) {
+            let data = frame.into_data().unwrap();
+            assert!(!data.is_empty() && data.len() <= FRAME);
+            got.extend_from_slice(&data);
+        }
+        assert!(got == whole && body.is_end_stream());
+    }
 
     #[test]
     fn shared_bodyless_responses_drop_the_body_before_hyper() {
@@ -677,15 +915,51 @@ mod response_tests {
     }
 }
 
-/// A whole response body, sent as one frame.
-pub struct Full(Option<Bytes>);
+/// A whole response body, sent in frames of at most `FRAME` bytes: hyper copies a frame into the connection's buffer and
+/// asks for the next as the client reads, so a slow client holds a bounded part of a large file and not all of it (X-1366).
+/// It holds its request in flight while it is sent (`Sent`; D-2402).
+pub struct Full(Option<Bytes>, Option<Sent>);
+
+/// What an answer's body holds while it is sent (D-2402): its request's ticket, which keeps the request in flight. When
+/// hyper has taken the body's last bytes, or drops it unsent, the ticket passes to the connection (`Sending`), which lets it
+/// go once it has written all it holds, so a stop waits for an answer a slow client is still reading, as the interpreter's
+/// host waits for its last write, and at the deadline reports it.
+struct Sent {
+    ticket: Option<Box<dyn Send>>,
+    sending: Sending,
+}
+
+impl Drop for Sent {
+    fn drop(&mut self) {
+        if let Some(t) = self.ticket.take() {
+            self.sending.0.lock().unwrap_or_else(|e| e.into_inner()).push(t);
+        }
+    }
+}
+
+/// The tickets of a connection's answers whose bodies hyper has taken whole: they go when the connection's writes are
+/// flushed (`Gate::poll_flush`, which hyper calls only once its own buffer is written), or with the connection.
+#[derive(Clone, Default)]
+struct Sending(Arc<Mutex<Vec<Box<dyn Send>>>>);
+
+impl Sending {
+    /// The answers whose last bytes are written: their requests are no longer in flight.
+    fn sent(&self) {
+        let done = std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()));
+        drop(done);
+    }
+}
+
+const FRAME: usize = 64 * 1024;
 
 impl hyper::body::Body for Full {
     type Data = Bytes;
     type Error = Infallible;
 
     fn poll_frame(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
-        Poll::Ready(self.0.take().filter(|b| !b.is_empty()).map(|b| Ok(Frame::data(b))))
+        let Some(b) = self.0.as_mut().filter(|b| !b.is_empty()) else { return Poll::Ready(None) };
+        let n = b.len().min(FRAME);
+        Poll::Ready(Some(Ok(Frame::data(b.split_to(n)))))
     }
 
     fn is_end_stream(&self) -> bool {
@@ -731,11 +1005,23 @@ struct Gate<S> {
     ended: bool,
     socket_ended: bool,
     refused: Option<Refusal>,
+    /// the answers whose bodies hyper has taken whole, released at the next flush (D-2402)
+    sending: Sending,
+    /// the host's body bound for a head whose route binds no upload form, which `limits.body` may exceed (X-1408)
+    framing: usize,
+    uploads: Option<Uploads>,
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> Gate<S> {
     fn new(stream: S, limits: Limits, timeouts: Timeouts) -> Gate<S> {
-        Gate { stream, limits, timeouts, input: Vec::new(), unjudged: 0, output: Vec::new(), taken: 0, wait: Wait::Idle, timer: None, write_timer: None, ended: false, socket_ended: false, refused: None }
+        Gate { stream, limits, timeouts, input: Vec::new(), unjudged: 0, output: Vec::new(), taken: 0, wait: Wait::Idle, timer: None, write_timer: None, ended: false, socket_ended: false, refused: None, sending: Sending::default(), framing: limits.body, uploads: None }
+    }
+
+    /// This gate, framing past the host's bound only the bodies of upload routes (Platform 4.2, Uploads; X-1408).
+    fn framed<B: Backend>(mut self, shared: &Shared<B>) -> Gate<S> {
+        self.framing = shared.framing;
+        self.uploads = shared.uploads.clone();
+        self
     }
 
     fn refuse(&mut self, r: Refusal) {
@@ -781,6 +1067,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Gate<S> {
                 self.unjudged = 0;
                 match boundary::read(&self.input, &self.limits) {
                     Read::More => fresh,
+                    // past the host's bound, only an upload route's body is read: any other is refused as its head is
+                    Read::Head(head, _) if head.length > self.framing && !self.uploads.as_ref().is_some_and(|u| u(&head.method, &head.target)) => {
+                        self.refuse(Refusal { status: 413, code: TOO_LARGE, method: head.method, target: Some(head.target), headers: Some(head.headers) });
+                        true
+                    }
                     Read::Head(head, n) => {
                         self.output.extend(self.input.drain(..n));
                         self.wait_for(if head.length > 0 { Wait::Body(head.length) } else { Wait::Idle });
@@ -827,7 +1118,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Gate<S> {
             None => fresh_id(),
         };
         let route = match &r.target {
-            Some(t) => dispatch::label(&shared.routes, &r.method, t),
+            Some(t) => shared.label(&r.method, t),
             None => dispatch::UNMATCHED.to_string(),
         };
         let response = shared.refuse(boundary::answer(&r, &request_id), &r.method, &route, &request_id, r.code, r.headers.as_deref().unwrap_or(&[]), secure, "1.1");
@@ -919,7 +1210,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> hyper::rt::Write for Gate<S> {
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        // hyper flushes the stream only once its buffer is written: what it held of an answer taken whole is sent (D-2402)
         let p = Pin::new(&mut self.stream).poll_flush(cx);
+        if matches!(p, Poll::Ready(Ok(()))) {
+            self.sending.sent();
+        }
         self.progressed(p, cx)
     }
 

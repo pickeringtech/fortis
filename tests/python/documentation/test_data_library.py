@@ -18,7 +18,8 @@ class DataLibrary(unittest.TestCase):
         self.assertIn("data.sqlite", list(self.modules))
         data = self.modules["data"]
         self.assertEqual({t["decl"]["name"] for t in data[3]},
-                         {"Connection", "Database", "Db", "Tx", "Busy", "Conflict", "BadRow", "Unavailable", "MigrationMismatch"})
+                         {"Connection", "Database", "Db", "Tx", "Busy", "Conflict", "BadRow", "Unavailable", "MigrationMismatch",
+                          "Query", "Change", "ChangeReturning", "RawQuery", "RawChange"})
         self.assertEqual(data[4], [])  # execute/query are not an application API
         for render in (libref.agent_page, libref.guide_page):
             page = render([data, self.modules["data.sqlite"]])

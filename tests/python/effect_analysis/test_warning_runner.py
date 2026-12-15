@@ -35,6 +35,23 @@ class WarningCommandErrors(unittest.TestCase):
             self.assertEqual(results[0][0], 1)
             self.assertEqual(results[1], results[0])
 
+    def test_strict_lints_survive_a_warning(self):
+        # a warning judges nothing, so `--lint-level strict` still reports the exported function's unwritten claims
+        # beside the E-REF-004 of a proved handler, as `fortisc check` does (D-3102; the deep review of 1.1.0, 4.3)
+        import contextlib, io, json, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'lint.ft'
+            source.write_text('export func twice(x: Int) Int => Int.saturatingAdd(x, x)\n\n'
+                              'try func next(step: Int<0..10>) Int {\n  return step + 1 or fail\n}\n\nfunc main() {\n}\n',
+                              encoding='utf-8', newline='')
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = type(self).command(['check', '--format', 'json', '--lint-level', 'strict', str(source)])
+            records = [json.loads(line) for line in out.getvalue().splitlines()]
+            self.assertEqual(code, 0, err.getvalue())
+            self.assertEqual(sorted(r['code'] for r in records), ['E-EFF-070', 'E-EFF-070', 'E-REF-004'])
+
 
 class ProjectLintRunner(unittest.TestCase):
     def test_command_record_extraction_keeps_severity_and_excludes_test_summary(self):

@@ -1,0 +1,18 @@
+// D-2582's neighbour: a synchronous function that stores a task in a list (`push`).
+// Both checkers accept it and the interpreter and the VM run it; native code refuses it by name with E-INT-001 (it gave E-INT-002). The outside review's follow-up, 10 December 2026.
+// native-refusal: D-2582
+import fortis.host { Console }
+async func measure(job: Int) Int => job
+func keep(running: editable List[Task[Int]], t: owned Task[Int]) {
+  running.push(move t)
+}
+async func main(console: Console) {
+  scope tasks {
+    let mut running: List[Task[Int]] = List.default()
+    keep(editable running, tasks.launch(measure(1)))
+    console.print("${running.count()} running")
+    for task in move running {
+      move task.abandon()
+    }
+  }
+}

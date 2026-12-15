@@ -1,0 +1,43 @@
+// reject: E-OBL-001, E-OBL-003, E-OBL-005 (at the marked lines)
+// covers: LANG-10-01, LANG-10-02
+// X-1160, D-1677 (X-1400): `replace` hands back the value it displaces, and at a linear type that value is consumed like
+// any other: dropped as a statement, discarded, destroyed by `_`, consumed on one path only or live across an `await`
+// is refused. `set` still drops what it replaces, and a map's `replace` still drops a linear key it is given.
+import fortis.host { Clock }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int {
+  fail Bad()
+}
+func dropped(m: editable Map[Int, Outcome[Int]]) {
+  m.replace(1, failer())  // reject: E-OBL-001
+}
+func discarded(m: editable OrderedMap[Int, Outcome[Int]]) {
+  discard m.replace(2, failer())  // reject: E-OBL-001
+}
+func wildcard(m: editable Map[Int, Outcome[Int]]) {
+  match m.replace(3, failer()) {
+    present(_) => {}  // reject: E-OBL-001
+    null => {}
+  }
+}
+recovers func onePath(m: editable Map[Int, Outcome[Int]], flag: Bool) {
+  let old = m.replace(4, failer())  // reject: E-OBL-001
+  if flag {
+    discard (move old ?? Outcome.success(0)) or recover 0
+  }
+}
+async recovers func acrossAwait(m: editable Map[Int, Outcome[Int]], clock: Clock) {
+  let old = m.replace(5, failer())
+  await clock.sleep(1ms)  // reject: E-OBL-005
+  discard (move old ?? Outcome.success(0)) or recover 0
+}
+func stillSet(m: editable OrderedMap[Int, Outcome[Int]]) {
+  m.set(6, failer())  // reject: E-OBL-003
+}
+func linearKey[K](m: editable Map[K, Int], key: owned K) Int where K: linear, K implements Hashable {
+  return m.replace(move key, 7) ?? 0  // reject: E-OBL-003
+}
+func main() {
+}

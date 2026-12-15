@@ -1,0 +1,1 @@
+{"verdict": "execute", "expected": "Assets late 245 true false hello-world hello_world", "covers": ["LANG-09-08", "LANG-09-09"]}

@@ -1,0 +1,29 @@
+// reject: E-OWN-051 (at the marked lines)
+// covers: LANG-07-06
+// D-2979: a tuple or record the function builds is its own value where the result is declared `from` a parameter,
+// whether it is returned as the literal or through a binding the literal initialised: `return p` is the
+// `return (…)` that own_pair_of_views_from_bad.ft refuses. Both checkers accepted the binding, and native code
+// could not build the function (rustc E0308). One part of the binding, `p.0`, is a view and lends.
+import fortis.host { Console }
+
+pure func ends(line: StringView) (StringView, StringView) from line {
+  let p = (line.trimStart(), line.trimEnd())
+  return p                                                     // reject: E-OWN-051
+}
+
+pure func named(line: StringView) { a: StringView, b: StringView } from line {
+  let r = { a: line.trimStart(), b: line.trimEnd() }
+  return r                                                     // reject: E-OWN-051
+}
+
+pure func head(line: StringView) StringView from line {
+  let p = (line.trimStart(), line.trimEnd())
+  return p.0
+}
+
+func main(console: Console) {
+  let text = " x "
+  let pair = ends(alias text)
+  let rec = named(alias text)
+  console.print("[${pair.0}] [${rec.a}] [${head(alias text)}]")
+}

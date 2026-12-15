@@ -1,0 +1,44 @@
+// reject: E-LIM-001, E-TYP-040, E-TYP-090 (at the marked lines)
+// covers: LANG-06-11
+// 6.10 (X-134; D-2562, D-3051): a generic type that holds itself at an ever larger type argument has no last
+// instantiation, however the argument grows: by a list, by an optional, by a list with a length refinement. Where a
+// function owns a value of it, both checkers refuse it with E-LIM-001, naming the instantiation-depth budget (32). A
+// derived comparison or display of such a type follows its instantiations no further: E-LIM-001 there too, and the
+// type proves no `Equatable` or `Displayable` past the budget (E-TYP-040), where both checkers ran without end before.
+enum Chain[T] {
+  End
+  Link(value: T, next: Chain[T?])
+}
+
+func again(c: owned Chain[Int]) Chain[Int] {    // reject: E-LIM-001 — the owned parameter
+  return move c                                 // reject: E-LIM-001 — the value returned
+}
+
+enum Sized[T] {
+  End
+  Link(value: T, next: Sized[List[T]<length: 0..10>])
+}
+
+func keep(s: owned Sized[Int]) Sized[Int] {     // reject: E-LIM-001 — the owned parameter
+  return move s                                 // reject: E-LIM-001 — the value returned
+}
+
+class Box[T] {
+  item: T
+  next: Box[T?]?
+}
+
+func take(b: owned Box[Int]) {                  // reject: E-LIM-001 — the owned parameter
+  discard move b                                // reject: E-LIM-001 — the value discarded
+}
+
+enum Tree[T] derive Equatable, Displayable {    // reject: E-TYP-090 — a derived Displayable's fields must prove it (D-3066)
+  End
+  Link(value: T, next: Tree[List[T]])
+}
+
+func same(a: Tree[Int], b: Tree[Int]) Bool => a == b    // reject: E-LIM-001, E-TYP-040 — comparing one
+
+func shown(t: Tree[Int]) String => "${t}"                // reject: E-LIM-001, E-TYP-040 — displaying one
+
+func held(c: Chain[Int]) Bool => true

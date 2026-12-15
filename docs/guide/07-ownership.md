@@ -24,9 +24,16 @@ positions.
 ## Places and owners
 
 A **place** is a path to storage: a binding (`invoice`), a field path from a binding or from `self`
-(`invoice.lines`, `self.status`), or an `Array` element at a literal index (`grid[3]`). Nothing else is a place:
-a call result, `a ?? b`, a literal or `list[i]` with a variable `i` are values (LR 7.2). The ownership markers
-`copy`, `alias`, `move` and `editable` apply only to places.
+(`invoice.lines`, `self.status`), or a `List`, `Array` or `FixedList` element whose index is a literal or a
+binding's name (`grid[3]`, `ts[i].name`). Nothing else is a place: a call result, `a ?? b`, a literal or `list[i + 1]`
+are values (LR 7.2). The ownership markers `copy`, `alias`, `move` and `editable` apply only to places.
+
+A list keeps its elements, so an element takes a marker wherever a field would: `let t = alias ts[i]` to read it, `copy ts[0]` for a value of its own (when its type is Copyable), and `editable ts[0]` for an
+`editable` argument. `let t = ts[0]` without one is `E-OWN-001`, and its correction writes the marker (LR 7.5;
+D-2369, D-2545). Its index is proved as a read's is, and is a binding's name or a literal: bind `i + 1` to a name
+before marking the element it reads. `ts.get(i)` lends the element too, as an optional. An element of a function type takes none. A method
+that changes its receiver (`ts[0].fill()`) needs a list that can change, as on a field, and one that consumes it takes
+a copy: `let c = copy ts[0]`, then `move c.take()`.
 
 A `let` binding owns the value it was initialised with until the value is moved out, and drops it at the end
 of its block if it still owns it. A parameter is a binding that can never be reassigned: an `owned` parameter

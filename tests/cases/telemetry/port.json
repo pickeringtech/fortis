@@ -1,0 +1,1360 @@
+[
+ {
+  "name": "the_initialiser",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {},
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://127.0.0.1:8080/metrics",
+   "port_from": "initialiser",
+   "notes": [
+    "port 8080: the configuration's initialiser; APP__PORT is not set here"
+   ]
+  }
+ },
+ {
+  "name": "the_view_s_environment",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown",
+    "APP__PORT": "9000"
+   },
+   "files": {},
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://127.0.0.1:9000/metrics",
+   "port_from": "environment",
+   "notes": [
+    "port 9000: APP__PORT in this view's environment"
+   ]
+  }
+ },
+ {
+  "name": "base_yaml_in_the_development_root",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {
+    "config/base.yaml": "port: 9001\nsession_key: nope\n"
+   },
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://127.0.0.1:9001/metrics",
+   "port_from": "config/base.yaml",
+   "notes": [
+    "port 9001: config/base.yaml in the development root"
+   ]
+  }
+ },
+ {
+  "name": "the_stage_file_over_base_yaml",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown",
+    "FORTIS_STAGE": "test"
+   },
+   "files": {
+    "config/base.yaml": "port: 9001\n",
+    "config/test.yaml": "port: 9002\n"
+   },
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://127.0.0.1:9002/metrics",
+   "port_from": "config/test.yaml",
+   "notes": [
+    "port 9002: config/test.yaml in the development root"
+   ]
+  }
+ },
+ {
+  "name": "a_stage_file_of_another_stage_is_not_read",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {
+    "config/base.yaml": "port: 9001\n",
+    "config/test.yaml": "port: 9002\n"
+   },
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://127.0.0.1:9001/metrics",
+   "port_from": "config/base.yaml",
+   "notes": [
+    "port 9001: config/base.yaml in the development root"
+   ]
+  }
+ },
+ {
+  "name": "dotenv_in_development",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {
+    ".env": "APP__SESSION_KEY=CANARY-7f3a9c-never-shown\nAPP__API_TOKEN=CANARY-7f3a9c-never-shown\nAPP__PORT=9003\n"
+   },
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://127.0.0.1:9003/metrics",
+   "port_from": ".env",
+   "notes": [
+    "port 9003: APP__PORT in the development root's .env"
+   ]
+  }
+ },
+ {
+  "name": "the_environment_over_dotenv",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown",
+    "APP__PORT": "9000"
+   },
+   "files": {
+    ".env": "APP__SESSION_KEY=CANARY-7f3a9c-never-shown\nAPP__API_TOKEN=CANARY-7f3a9c-never-shown\nAPP__PORT=9003\n"
+   },
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://127.0.0.1:9000/metrics",
+   "port_from": "environment",
+   "notes": [
+    "port 9000: APP__PORT in this view's environment"
+   ]
+  }
+ },
+ {
+  "name": "dotenv_in_production_stops_the_service",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown",
+    "FORTIS_STAGE": "production"
+   },
+   "files": {
+    ".env": "APP__SESSION_KEY=CANARY-7f3a9c-never-shown\nAPP__API_TOKEN=CANARY-7f3a9c-never-shown\n"
+   },
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "problem": "cannot tell the service's port: the configuration does not load: config.env_file in .env: is present in stage production; `.env` is read only in development and test; give its address with --url"
+  }
+ },
+ {
+  "name": "dotenv_readable_by_everyone_stops_the_service",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {
+    ".env": "APP__SESSION_KEY=CANARY-7f3a9c-never-shown\nAPP__API_TOKEN=CANARY-7f3a9c-never-shown\n"
+   },
+   "dotenv_world_readable": true
+  },
+  "expect": {
+   "problem": "cannot tell the service's port: the configuration does not load: config.env_file in .env: is readable by every user; give its address with --url"
+  }
+ },
+ {
+  "name": "a_port_out_of_range",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown",
+    "APP__PORT": "70000"
+   },
+   "files": {},
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "problem": "cannot tell the service's port: the configuration does not load: config.invalid port in environment: is outside 1..65535; give its address with --url"
+  }
+ },
+ {
+  "name": "a_port_that_is_not_a_number",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {
+    "config/base.yaml": "port: \"8080\"\n"
+   },
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "problem": "cannot tell the service's port: the configuration does not load: config.invalid port in config/base.yaml: is not an integer; give its address with --url"
+  }
+ },
+ {
+  "name": "a_file_that_does_not_parse",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {
+    "config/base.yaml": "- port\n"
+   },
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "problem": "cannot tell the service's port: the configuration does not load: config.syntax in config/base.yaml: line 1 is not a supported `key: value` line; give its address with --url"
+  }
+ },
+ {
+  "name": "another_key_s_bad_value_and_a_missing_secret_are_ignored",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown",
+    "APP__PORT": "9004",
+    "APP__DEBUG": "maybe"
+   },
+   "files": {
+    "config/base.yaml": "debug: perhaps\ncolour: blue\n"
+   },
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://127.0.0.1:9004/metrics",
+   "port_from": "environment",
+   "notes": [
+    "port 9004: APP__PORT in this view's environment"
+   ]
+  }
+ },
+ {
+  "name": "an_unknown_key_is_ignored",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown",
+    "APP__COLOUR": "blue"
+   },
+   "files": {
+    "config/base.yaml": "colour: blue\n"
+   },
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://127.0.0.1:8080/metrics",
+   "port_from": "initialiser",
+   "notes": [
+    "port 8080: the configuration's initialiser; APP__PORT is not set here"
+   ]
+  }
+ },
+ {
+  "name": "a_literal_port",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "literal",
+     "value": 9090
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {},
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://127.0.0.1:9090/metrics",
+   "port_from": "literal",
+   "notes": [
+    "port 9090: written in the source"
+   ]
+  }
+ },
+ {
+  "name": "the_host_s_default",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "default",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {},
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://127.0.0.1:8080/metrics",
+   "port_from": "default",
+   "notes": [
+    "port 8080: the host's default: main passes no port:"
+   ]
+  }
+ },
+ {
+  "name": "a_port_computed_when_it_runs",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": null,
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {},
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "problem": "cannot tell the service's port: the port is computed when the service runs; give its address with --url"
+  }
+ },
+ {
+  "name": "an_initialiser_computed_when_it_runs",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "Defaults . port ( )"
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port"
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {},
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "problem": "cannot tell the service's port: the port's initialiser is computed when the service runs; give its address with --url"
+  }
+ },
+ {
+  "name": "a_field_of_a_type_the_view_does_not_read",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Port",
+     "8080"
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {},
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "problem": "cannot tell the service's port: the port comes from main.Settings.port, which the view cannot read; give its address with --url"
+  }
+ },
+ {
+  "name": "an_address_from_the_configuration",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "address",
+     "setting": "APP__ADDRESS",
+     "flag": "--address",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown",
+    "APP__ADDRESS": "10.1.2.3"
+   },
+   "files": {},
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://10.1.2.3:8080/metrics",
+   "port_from": "initialiser",
+   "notes": [
+    "port 8080: the configuration's initialiser; APP__PORT is not set here; address 10.1.2.3: APP__ADDRESS in this view's environment"
+   ]
+  }
+ },
+ {
+  "name": "every_ipv4_address_is_read_on_loopback",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "address",
+     "setting": "APP__ADDRESS",
+     "flag": "--address",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {
+    "config/base.yaml": "address: 0.0.0.0\n"
+   },
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://127.0.0.1:8080/metrics",
+   "port_from": "initialiser",
+   "notes": [
+    "port 8080: the configuration's initialiser; APP__PORT is not set here; address 0.0.0.0: config/base.yaml in the development root"
+   ]
+  }
+ },
+ {
+  "name": "every_ipv6_address_is_read_on_loopback",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "address",
+     "setting": "APP__ADDRESS",
+     "flag": "--address",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {
+    "config/base.yaml": "address: \"::\"\n"
+   },
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://[::1]:8080/metrics",
+   "port_from": "initialiser",
+   "notes": [
+    "port 8080: the configuration's initialiser; APP__PORT is not set here; address ::: config/base.yaml in the development root"
+   ]
+  }
+ },
+ {
+  "name": "a_literal_address",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "Int<1..65535>",
+     "8080"
+    ],
+    [
+     "address",
+     "String",
+     "\"127.0.0.1\""
+    ],
+    [
+     "sessionKey",
+     "Secret[String]",
+     null
+    ],
+    [
+     "debug",
+     "Bool",
+     "false"
+    ],
+    [
+     "apiToken",
+     "Secret[String]",
+     null
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "literal",
+     "value": "192.168.1.4"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown"
+   },
+   "files": {},
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://192.168.1.4:8080/metrics",
+   "port_from": "initialiser",
+   "notes": [
+    "port 8080: the configuration's initialiser; APP__PORT is not set here"
+   ]
+  }
+ },
+ {
+  "name": "a_sized_port",
+  "input": {
+   "fields": [
+    [
+     "port",
+     "UInt16",
+     "8080"
+    ]
+   ],
+   "listens": {
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 8080
+    },
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    }
+   },
+   "environment": {
+    "APP__SESSION_KEY": "CANARY-7f3a9c-never-shown",
+    "APP__API_TOKEN": "CANARY-7f3a9c-never-shown",
+    "APP__PORT": "8081"
+   },
+   "files": {},
+   "dotenv_world_readable": false
+  },
+  "expect": {
+   "url": "http://127.0.0.1:8081/metrics",
+   "port_from": "environment",
+   "notes": [
+    "port 8081: APP__PORT in this view's environment"
+   ]
+  }
+ }
+]

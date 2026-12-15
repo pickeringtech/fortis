@@ -1,7 +1,7 @@
 //! The syntax layer's judgement, a port of `try_parse` and `judge` in conformance/tools/run.py: lex (E-SYN-001 and
-//! lexical E-SYN-000), parse (E-SYN-002 for a keyword standing where an identifier is required, else E-SYN-000 at the
-//! furthest position any derivation reaches), E-SYN-004 for mixed operator families, then each interpolation parsed
-//! as an expression that may neither await nor handle an outcome (LANG-03-06).
+//! lexical E-SYN-000), parse (E-SYN-002 for each keyword standing where an identifier is required, then E-SYN-000 at
+//! the furthest position any derivation reaches when no keyword explains it), E-SYN-004 for mixed operator families,
+//! then each interpolation parsed as an expression that may neither await nor handle an outcome (LANG-03-06).
 
 use std::collections::BTreeSet;
 
@@ -85,7 +85,7 @@ fn correction_holds(src: &str, start: &'static str, line: usize, col: usize, end
     next.map_or(true, |n| failed > n)
 }
 
-fn edit(file: &str, line: usize, col: usize, end_line: usize, end_col: usize, replacement: &str) -> Json {
+pub(crate) fn edit(file: &str, line: usize, col: usize, end_line: usize, end_col: usize, replacement: &str) -> Json {
     Json::obj([
         ("file", Json::str(file)),
         ("line", Json::Int(line as i64)),
@@ -97,7 +97,7 @@ fn edit(file: &str, line: usize, col: usize, end_line: usize, end_col: usize, re
 }
 
 /// Parse with the generated parser; on failure, the reference's position comes from the recogniser.
-fn parse_tokens(toks: &[Token], start: &'static str) -> Result<Node, (usize, BTreeSet<String>)> {
+pub(crate) fn parse_tokens(toks: &[Token], start: &'static str) -> Result<Node, (usize, BTreeSet<String>)> {
     match Parser::new(toks).parse(start) {
         Ok((node, _, _)) => Ok(node),
         Err(e) => match Recogniser::new(toks).recognise(start) {
@@ -114,8 +114,12 @@ fn recognise_index(toks: &[Token], start: &'static str) -> usize {
     }
 }
 
-/// E-SYN-002 (LR 3.4): the first keyword of the failing statement that stands where an identifier is required.
-fn keyword_as_identifier(toks: &[Token], fail_idx: usize, start: &'static str) -> Option<usize> {
+/// E-SYN-002 (LR 3.4): the keywords of the failing statement that stand where an identifier is required, as (their
+/// indices in source order, the tokens with each of them read as an identifier), or `None` when no keyword explains the
+/// failure. Keywords in the statement are read as identifiers of their case, one at a time from the failure backwards,
+/// until the parse completes or passes the end of the statement; a statement may contain several offending keywords,
+/// so reclassification is cumulative (bounded). conformance/tools/run.py's `_keyword_as_identifier`.
+fn keyword_as_identifier(toks: &[Token], fail_idx: usize, start: &'static str) -> Option<(Vec<usize>, Vec<Token>)> {
     let stmt_end = (fail_idx..toks.len()).find(|&k| matches!(toks[k].kind, Kind::Nl | Kind::Eof)).unwrap_or(toks.len() - 1);
     let mut stmt_start = fail_idx;
     while stmt_start > 0 && toks[stmt_start - 1].kind != Kind::Nl {
@@ -148,9 +152,55 @@ fn keyword_as_identifier(toks: &[Token], fail_idx: usize, start: &'static str) -
             return None;
         }
         if idx > stmt_end {
-            return reclassified.iter().min().copied();
+            reclassified.sort_unstable();
+            return Some((reclassified, alt));
         }
     }
+}
+
+/// The most `E-SYN-002` records one source gets (D-2975): each costs the source's parse again, so a file that uses a
+/// keyword as a name everywhere is judged in bounded time; conformance/tools/run.py's `MAX_KEYWORD_RECORDS`.
+pub const MAX_KEYWORD_RECORDS: usize = 100;
+
+/// E-SYN-002 (LR 3.4; D-2975): every keyword that stands where an identifier is required, not only the first. The
+/// failing statement's keywords are read as identifiers (`keyword_as_identifier`), and the parse starts again with them
+/// read so, statement by statement, until it completes, stops on a statement that no keyword explains, or has found
+/// `MAX_KEYWORD_RECORDS`. Returns the keywords' indices in source order, the failure that stopped it (the index and the
+/// expected tokens, as `parse_tokens` gives them) if any, and the tokens as finally read. conformance/tools/run.py's
+/// `keyword_collisions` is the same judgement.
+pub(crate) fn keyword_collisions(toks: &[Token], failure: (usize, BTreeSet<String>), start: &'static str) -> (Vec<usize>, Option<(usize, BTreeSet<String>)>, Vec<Token>) {
+    let mut found: Vec<usize> = Vec::new();
+    let mut alt: Vec<Token> = toks.to_vec();
+    let mut failure = Some(failure);
+    while found.len() < MAX_KEYWORD_RECORDS {
+        let Some((idx, _)) = &failure else { break };
+        let Some((indices, read)) = keyword_as_identifier(&alt, *idx, start) else { break };
+        found.extend(indices);
+        alt = read;
+        failure = parse_tokens(&alt, start).err();
+    }
+    found.sort_unstable();
+    if found.len() >= MAX_KEYWORD_RECORDS {
+        // the bound ends the list: what follows is not judged
+        found.truncate(MAX_KEYWORD_RECORDS);
+        failure = None;
+    }
+    (found, failure, alt)
+}
+
+/// The `E-SYN-000` record of a parse that stops at `toks[idx]` (LR 3.2): a call-site `try` (D-57.10) and an `error`
+/// without its `code` (10.3; X-1364) have messages of their own; conformance/tools/run.py's `unexpected_record`.
+fn unexpected_record(file: &str, src: &str, toks: &[Token], idx: usize, expected: BTreeSet<String>, start: &'static str, line_offset: usize) -> Record {
+    let t = &toks[idx];
+    let exp: Vec<String> = expected.into_iter().take(12).collect();
+    // the token's text quoted as every message quotes source text (`characters::quote`; X-1298)
+    let message = if call_site_try(toks, idx) { CALL_SITE_TRY.to_string() } else { format!("unexpected {} {}", t.kind.as_str(), crate::characters::quote(&t.text)) };
+    // an `error` without its `code` (10.3; X-1364): the message says what is missing, and the correction writes it
+    let unnamed = crate::error_codes::missing(file, src, toks, idx, line_offset, start, &crate::error_codes::file_module(file), &crate::error_codes::declared(toks));
+    let (message, correction) = unnamed.unwrap_or((message, None));
+    let mut r = rec(file, "E-SYN-000", message, "LANG-03-02", t.line + line_offset, t.col, exp, &t.text);
+    r.correction = correction;
+    r
 }
 
 const STOP: &[&str] = &["primaryExpr", "block", "argList", "headBody"];
@@ -228,7 +278,8 @@ fn operator_mixing(node: &Node, toks: &[Token]) -> Option<(usize, usize)> {
 }
 
 /// LR 8.1: the single-word modifiers in their canonical order (the grammar's `modifiers` reads them in any order).
-pub const MODIFIER_ORDER: [&str; 6] = ["trusted", "pure", "noalloc", "async", "try", "recovers"];
+/// `coercion` is last, directly before `func` (LR 8.5, X-1413)
+pub const MODIFIER_ORDER: [&str; 7] = ["trusted", "pure", "noalloc", "async", "try", "recovers", "coercion"];
 
 /// LR 8.1 (D-59.4): the first `modifiers` whose single-word modifiers are out of the canonical order or written twice:
 /// (the first word out of place, the first word, the last word, the words in canonical order, whether that word is
@@ -336,24 +387,29 @@ fn try_parse_at(file: &str, src: &str, start: &'static str, line_offset: usize, 
     }
     let root = match parse_tokens(&toks, start) {
         Ok(n) => n,
-        Err((idx, expected)) => {
-            if let Some(kw) = keyword_as_identifier(&toks, idx, start) {
-                let t = &toks[kw];
-                let r = rec(file, "E-SYN-002", format!("keyword {} used as an identifier", py_repr(&t.text)), "LANG-03-04", t.line + line_offset, t.col, vec!["lowerIdent".into()], &t.text);
-                return fail("E-SYN-002", t.line + line_offset, t.col, vec![r]);
+        Err(failure) => {
+            // every keyword used as a name (D-2975), then the failure no keyword explains, if the tokens still stop there
+            let first = failure.0;
+            let (keywords, failure, read) = keyword_collisions(&toks, failure, start);
+            let mut records: Vec<Record> = keywords.iter().map(|&k| {
+                let t = &toks[k];
+                rec(file, "E-SYN-002", format!("keyword {} used as an identifier", py_repr(&t.text)), "LANG-03-04", t.line + line_offset, t.col, vec!["lowerIdent".into()], &t.text)
+            }).collect();
+            if let Some((idx, expected)) = failure {
+                records.push(unexpected_record(file, src, &read, idx, expected, start, line_offset));
             }
-            let t = &toks[idx];
-            let exp: Vec<String> = expected.into_iter().take(12).collect();
-            // the token's text quoted as every message quotes source text (`characters::quote`; X-1298)
-            let message = if call_site_try(&toks, idx) { CALL_SITE_TRY.to_string() } else { format!("unexpected {} {}", t.kind.as_str(), crate::characters::quote(&t.text)) };
-            let r = rec(file, "E-SYN-000", message, "LANG-03-02", t.line + line_offset, t.col, exp, &t.text);
-            return fail("E-SYN-000", t.line + line_offset, t.col, vec![r]);
+            let (code, at) = match keywords.first() {
+                Some(&k) => ("E-SYN-002", &toks[k]),
+                None => ("E-SYN-000", &toks[first]),
+            };
+            return fail(code, at.line + line_offset, at.col, records);
         }
     };
     if let Some(o) = judge_tree(file, &toks, &root, line_offset, block_hole) {
         return o;
     }
-    Outcome { ok: true, code: None, line: 0, col: 0, records: vec![], parsed: Some(Parsed { toks, root }), form: "module" }
+    // the tree the checks and backends read: each list literal as the call it means (LR 6.2, X-1379)
+    Outcome { ok: true, code: None, line: 0, col: 0, records: vec![], parsed: Some(crate::lists::read(Parsed { toks, root }, start)), form: "module" }
 }
 
 /// A parsed package module judged as a lone file is, after its grammar (D-1764, D-1767): operator families

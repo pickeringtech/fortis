@@ -5,7 +5,7 @@
       <div>
         <p class="thesis">Fortis is a statically checked, compiled language for software written mostly by AI agents. The person who approves a change can see who owns a value, what may change it, what can fail and what a function may do. The source says so, and the compiler checks it.</p>
         <p class="actions"><a class="button" href="/docs/">Read the docs</a><a class="button second" href="/examples/">See {{number}} examples</a></p>
-        <p class="latest"><a href="docs/releases/v1.0.1.md">Latest: Say where it can connect (v1.0.1)</a></p>
+        <p class="latest"><a href="docs/releases/v1.1.0.md">Latest: Build the whole service (v1.1.0)</a></p>
       </div>
     </div>
     <p class="reading-say">The first line of a function already tells a reviewer this much. <a href="/examples/mean/">Read the whole program</a></p>
@@ -14,7 +14,7 @@
 
   <section class="band" id="why" aria-labelledby="why-title"><div class="wrap">
     <h2 id="why-title">Why Fortis</h2>
-    <p class="lead">AI agents write code faster than anyone can read it. Fortis puts what a reviewer needs on the line where it happens, and the compiler makes sure that it is true.</p>
+    <p class="lead">AI agents write code faster than anyone can read it. Reviewing it by feel, skimming the diff and running the happy path once, stops working long before the code stops coming. Fortis puts what a reviewer needs on the line where it happens, and the toolchain checks that it is true.</p>
     <ul class="reasons">
       <li><pre tabindex="0" role="region" aria-label="A line of shop.ft">{{line database 50 "editable tx"}}</pre><h3>See what a call may change</h3><p>Here, <code>save</code> may change <code>tx</code>, and a failure goes up to the caller. A value that may change is declared <code>let mut</code>, and passing it to be changed says <code>editable</code>, so you need not trace the whole program to read one line. <a href="/examples/database/">See it in a database transaction</a></p></li>
       <li><pre tabindex="0" role="region" aria-label="A line of mean.ft">{{line mean 22 "catch e"}}</pre><h3>Failures cannot hide</h3><p>A call that can fail has to be handled: passed up, reported or recovered from. The compiler checks that it is, so the unhappy path is as easy to review as the happy one. <a href="/examples/outcomes/">See the ways to handle one</a></p></li>
@@ -59,9 +59,9 @@
 
   <section class="band" id="status" aria-labelledby="status-title"><div class="wrap">
     <div class="grow"><div><h2 id="status-title">Every version of Fortis, and what it changed</h2>
-    <p class="lead">Fortis has had fourteen versions. One page goes through them in order: what each one added, and the code that shows it, with the new lines marked. Where a version changed how a program is written, you see it before and after.</p>
+    <p class="lead">Fortis has had fifteen versions. One page goes through them in order: what each one added, and the code that shows it, with the new lines marked. Where a version changed how a program is written, you see it before and after.</p>
     <p class="lead">Here is one of them: the same program in v0.0.1, and two days later in v0.0.2.</p>
-    <p class="onward"><a class="button" href="/versions/">See how Fortis grew, version by version</a><a href="docs/releases/v1.0.1.md">What is new in v1.0.1</a></p></div>
+    <p class="onward"><a class="button" href="/versions/">See how Fortis grew, version by version</a><a href="docs/releases/v1.1.0.md">What is new in v1.1.0</a></p></div>
     {{change v0.0.2}}</div>
   </div></section>
 
@@ -80,11 +80,12 @@
 
   <section class="band start" id="start" aria-labelledby="start-title"><div class="wrap">
     <h2 id="start-title">Run your first program</h2>
-    <p class="lead">You need Git, Python 3.12 or later and Rust, from rustup.rs. <code>make</code> builds Fortis, which takes a few minutes the first time, and <code>make hello</code> runs a first program.</p>
-    <div class="quick"><pre class="cmd" tabindex="0" role="region" aria-label="Commands to get and build Fortis"><code class="sh" id="get">git clone https://github.com/pickeringtech/fortis
-cd fortis
-make
-make hello</code></pre>
+    <p class="lead">On Linux or a Mac with Apple silicon, with Python 3.12 or later. This installs Fortis, writes a small program with its test, and runs it.</p>
+    <div class="quick"><pre class="cmd" tabindex="0" role="region" aria-label="Commands to install Fortis and run a first program"><code class="sh" id="get">curl -fsSL https://fortis.picktech.co.uk/install.sh | sh
+export PATH="$HOME/.fortis/bin:$PATH"
+fortis new hello
+cd hello
+fortis run .</code></pre>
     <p class="onward"><a class="button" href="/start/">Get started</a><button class="copy" type="button" data-copy-from="get" hidden>Copy the commands</button></p></div>
   </div></section>
 

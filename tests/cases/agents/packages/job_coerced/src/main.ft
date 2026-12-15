@@ -1,0 +1,45 @@
+// A job whose payload a coercion turns into another type.
+import fortis.host { Clock, Network }
+import fortis.http.server { PublicApi, post }
+import fortis.jobs { Queue, TaskContext, job }
+
+export error BadId {
+  code: "fixture.bad_id"
+}
+
+export class RawMsg derive Codec {
+  export id: Int
+}
+
+export class CleanMsg derive Codec {
+  export id: Int<1..>
+}
+
+export try coercion func cleanMsg(raw: RawMsg) CleanMsg {
+  if raw.id < 1 {
+    fail BadId()
+  }
+  return CleanMsg(id: raw.id)
+}
+
+export class Svc {
+  @post("/send", status: 204)
+  export PublicApi try func send(self, q: Queue[RawMsg], id: Int) {
+    q.enqueue(RawMsg(id: id)) or fail
+  }
+
+  @job
+  export try func handle(self, msg: CleanMsg coerced by cleanMsg, run: TaskContext) {
+    run.log.info("handled", id: msg.id)
+  }
+}
+
+application App {
+  state: Svc
+  routes: [Svc.send]
+  jobs: [Svc.handle]
+}
+
+try func main(network: Network, clock: Clock) {
+  App.run(network, clock, state: Svc()) or fail
+}

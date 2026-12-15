@@ -1,0 +1,12 @@
+// D-1608's neighbour: a class field that is a record holding a closure (`{ step: fn(Int) Int }`).
+// Both checkers accept it and the interpreter and the VM run it; native code refuses it by name with E-INT-001 (it gave E-INT-002). The outside review's follow-up, 10 December 2026.
+// native-refusal: D-1608
+import fortis.host { Console }
+func inc(x: Int) Int => Int.wrappingAdd(x, 1)
+class Rec {
+  f: { step: fn(Int) Int }
+}
+func main(console: Console) {
+  let r = Rec(f: { step: move inc })
+  console.print("${r.f.step(2)}")
+}

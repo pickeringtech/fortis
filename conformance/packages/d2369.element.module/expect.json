@@ -1,0 +1,4 @@
+{"verdict": "reject", "code": "E-OWN-001", "covers": ["LANG-07-01"], "records": [
+  {"file": "app.ft", "line": 11, "column": 13, "code": "E-OWN-001", "message": "`let a =`: `names[0]` is an existing ownership-bearing place, kept by the list `names`: write `copy names[0]` or `alias names[0]`"},
+  {"file": "app.ft", "line": 12, "column": 13, "code": "E-OWN-001", "message": "`let b =`: `vals.names[0]` is an existing ownership-bearing place, kept by the list `vals.names`: write `copy vals.names[0]` or `alias vals.names[0]`"}
+]}

@@ -1,0 +1,15 @@
+// The service's endpoints, whose parameters another module's coercions coerce (Platform 4.1, LR 8.5; X-1413).
+import fortis.http.server { PublicApi, get, post }
+import exec.coerce.http.orders { Order, orderOf }
+import exec.coerce.http.orders as orders
+
+export class Shop {
+  @post("/orders", status: 201)
+  export PublicApi try func place(self, order: Order coerced by orderOf) String => "${order.quantity} x ${order.item}"
+
+  @get("/orders")
+  export PublicApi func list(self, page: Int<1..100> coerced by orders.pageOf) String => "page ${page}"
+}
+
+@get("/double/{n}")
+export PublicApi func double(n: Int<2..100> coerced by orders.doubled) String => "${n}"

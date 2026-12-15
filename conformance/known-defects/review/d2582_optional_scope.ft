@@ -1,0 +1,20 @@
+// D-2582's neighbour: an optional `Scope` parameter.
+// Both checkers accept it and the interpreter and the VM run it; native code refuses it by name with E-INT-001 (it gave E-INT-002). The outside review's follow-up, 10 December 2026.
+// native-refusal: D-2582
+import fortis.host { Console }
+async func measure(job: Int) Int => job
+async func go(tasks: Scope?) {
+  match tasks {
+    present(s) => {
+      let t = s.launch(measure(2))
+      discard await t
+    }
+    null => {}
+  }
+}
+async func main(console: Console) {
+  scope tasks {
+    await go(tasks)
+  }
+  console.print("ok")
+}

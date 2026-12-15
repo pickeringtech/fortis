@@ -1,0 +1,65 @@
+// execute: 5 5 8 7 3 9 4 9|0 0 1|0
+// requires: runtime
+// covers: LANG-06-02, LANG-06-04
+// P0 (6.4, 6.13; X-1402): a handler on a checked region the interval rules prove, an `as` into a refinement the value
+// is proved within, and a handler on a proved newtype wrap never run. Each is accepted with the warning E-REF-004 and
+// typed as though unproved, an outcome with the same failures, its operators and conversions the checked ones, which
+// cannot fail: every backend runs them as the checked operations and gives the proved value.
+import fortis.host { Console }
+
+type Pence = Int<0..>
+
+try func next(step: Int<0..10>) Int {
+  return step + 1 or fail
+}
+
+recovers func nextOr(step: Int<0..10>) Int {
+  return step + 1 or recover 0
+}
+
+recovers func doubled(n: Int<0..10>) Int {
+  return n * 2 catch problem {
+    recover -1
+  }
+}
+
+try func narrowed(x: Int) Int<0..100> {
+  if x >= 0 && x <= 10 {
+    return x as Int<0..100> or fail
+  }
+  return 0
+}
+
+try func wrapped(x: Int) Pence {
+  if x >= 0 {
+    return x as Pence or fail
+  }
+  return 0 as Pence
+}
+
+recovers func range(x: Int) Int<0..100> {
+  if x >= 0 && x <= 10 {
+    let checked = x as Int<0..100>
+    return checked or recover 0
+  }
+  return x as Int<0..100> or recover 0
+}
+
+try func sized(a: Int32<0..10>) Int32 {
+  return a + a or fail
+}
+
+recovers func main(console: Console) {
+  let a = next(4) or recover -1
+  let b = nextOr(4)
+  let c = doubled(4)
+  let d = narrowed(7) or recover 0
+  let e = wrapped(3) or recover 0 as Pence
+  let f = range(9)
+  let g = sized(2) or recover 0
+  let h = narrowed(9) or recover 0
+  console.print("${a} ${b} ${c} ${d} ${e as Int} ${f} ${g} ${h}")
+  let n = narrowed(-3) or recover 0
+  console.print("${n} ${range(-1)} ${range(1)}")
+  console.print("${range(140)}")
+}

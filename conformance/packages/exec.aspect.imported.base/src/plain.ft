@@ -1,0 +1,6 @@
+// A module with no aspect named `capped`, which neither declares nor imports one.
+import exec.aspect.imported.base.mid { half }
+import fortis.host { Console }
+
+@half("plain")
+export func plain(console: Console) Int => 2

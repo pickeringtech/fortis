@@ -1,0 +1,28 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-05-03, LANG-06-08
+// X-1414: `if let present(x) = e` tests an optional, so a scrutinee that is not one is a single E-TYP-040 at the
+// pattern, naming its type: the `null` arm the reading adds and the match's coverage give no record of their own. A
+// test joined with `&&` belongs to the scrutinee, a `Bool`, and its message says to test the condition in the block.
+func overInt(n: Int) Int {
+  if let present(x) = n {               // reject: E-TYP-040
+    return x
+  }
+  return 0
+}
+
+func joined(o: Int?, ready: Bool) Int {
+  if let present(x) = o != null && ready {    // reject: E-TYP-040
+    return 1
+  }
+  return 0
+}
+
+func looped(n: Int) Int {
+  while let present(x) = n {            // reject: E-TYP-040
+    return x
+  }
+  return 0
+}
+
+func main() {
+}

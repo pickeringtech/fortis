@@ -1,0 +1,37 @@
+// execute: 2|3|h|ell|he
+// requires: runtime
+// covers: LANG-06-06
+// 6.6 (review Q7): a `String`'s slice is a view of the string on every backend, bound to a local, passed on or
+// returned as a loan of its owner, and made without allocating (the reviews of 10 December: native code copied it).
+import fortis.host { Console }
+
+pure noalloc try func headLength(s: String) Int {
+  let v = s.slice(0, 2) or fail
+  return v.byteCount()
+}
+
+func length(x: StringView) Int => x.byteCount()
+
+try func first(text: String) StringView from text {
+  let h = text.slice(0, 1) or fail
+  return h
+}
+
+try func inner(text: String) StringView from text {
+  let v = text.slice(1, 4) or fail
+  return v
+}
+
+try func main(console: Console) {
+  let s = String.from("hello")
+  let n = headLength(s) or fail
+  console.print("${n}")
+  let three = length(s.slice(0, 3) or fail)
+  console.print("${three}")
+  let f = first(alias s) or fail
+  console.print("${f}")
+  let i = inner(alias s) or fail
+  console.print("${i}")
+  let he = s.slice(0, 2) or fail
+  console.print("${he}")
+}

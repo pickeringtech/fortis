@@ -8,6 +8,7 @@ import fortis.host { Console }
 
 export class Counter {
   export value: Int
+
   export func bump(editable self, by: Int) {
     self.value = Int.wrappingAdd(self.value, by)
   }
@@ -16,6 +17,7 @@ export class Counter {
 export class Resource {
   export id: Int
   export console: Shared[Console]
+
   cleanup(editable self) {
     self.console.print("release ${self.id}")
   }
@@ -35,10 +37,12 @@ func main(out: Console) {
   let console = Shared.create(move out)
   let mut a = Counter(value: 1)
   let mut b = Counter(value: 10)
+
   a.bump(2)
   b.bump(5)
   console.print("total ${total(a, b)}")
   console.print("consumed ${consume(move a)}")
+
   run(console)
   console.print("done")
 }

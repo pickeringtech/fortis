@@ -1,0 +1,25 @@
+// execute: 11|30|9|13|2
+// requires: runtime
+// covers: LANG-08-04
+// 8.4 (the owner's decision of 9 December 2026; D-2572): a `List` binding annotated with a declared `fn` element type
+// and initialised with one lambda, by a list literal or `List.of`, takes a different lambda by `push` later, as one
+// made empty does: the first lambda does not fix the element's closure. Every backend gives the same results.
+import fortis.host { Console }
+
+func main(console: Console) {
+  let k = 3
+  let mut fs: List[fn(Int) Int] = [fn(x: Int) Int => Int.wrappingAdd(x, 1)]
+  fs.push(fn[copy k](x: Int) Int => Int.wrappingMul(x, k))
+  let mut gs: List[fn(Int) Int] = List.of(fn(x: Int) Int => Int.wrappingSub(x, 1))
+  gs.push(fn[copy k](x: Int) Int => Int.wrappingAdd(x, k))
+  let mut m: Map[String, fn(Int) Int] = Map.default()
+  m.set("inc", fn(x: Int) Int => Int.wrappingAdd(x, 1))
+  m.set("by", fn[copy k](x: Int) Int => Int.wrappingMul(x, k))
+  for f in fs {
+    console.print("${f(10)}")
+  }
+  for g in gs {
+    console.print("${g(10)}")
+  }
+  console.print("${m.count()}")
+}

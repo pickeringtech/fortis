@@ -2960,7 +2960,7 @@
           "code": "E-EMB-001",
           "line": 1,
           "column": 23,
-          "message": "block tag `html` names no imported binding; import fortis.web.ssr for html",
+          "message": "block tag `html` names no installed binding; import fortis.web.ssr for html, fortis.regex for regex or fortis.data.sqlite for sqlite",
           "fields": {
             "binding": "html",
             "context": "html block"
@@ -2983,10 +2983,10 @@
           "code": "E-EMB-001",
           "line": 2,
           "column": 27,
-          "message": "block tag `other` names no imported binding; import fortis.web.ssr for html",
+          "message": "block tag `other` names no installed binding; import fortis.web.ssr for html, fortis.regex for regex or fortis.data.sqlite for sqlite",
           "fields": {
             "binding": "other",
-            "context": "html block"
+            "context": "other block"
           }
         }
       ]
@@ -3332,6 +3332,46 @@
           "fields": {
             "context": "html block",
             "binding": "html"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_unknown_name",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\npure func page() Html[Flow] => ```html <p>${missing}</p>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004",
+        "E-NAM-001"
+      ],
+      "records": [
+        {
+          "code": "E-NAM-001",
+          "line": 2,
+          "column": 45,
+          "message": "`missing` is not declared",
+          "fields": {
+            "name": "missing",
+            "candidates": [
+              "Map",
+              "Must",
+              "Mutex",
+              "MutexDeadlock",
+              "MutexGuard"
+            ]
+          }
+        },
+        {
+          "code": "E-EMB-004",
+          "line": 2,
+          "column": 43,
+          "message": "a text hole takes scalars, strings, optionals, lists, a fitting Html category or CsrfToken",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
           }
         }
       ]

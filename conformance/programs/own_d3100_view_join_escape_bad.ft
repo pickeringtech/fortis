@@ -1,0 +1,149 @@
+// reject: E-OWN-050, E-OWN-051 (at the marked lines)
+// covers: LANG-07-05, LANG-07-06
+// D-3100 (LR 7.3, 7.6, 7.7): a view holds every loan any path gave it. D-3070 kept one loan per binding, and a join
+// kept the last branch's, so a view of a local or of the wrong parameter assigned on one path (an `if` branch, an
+// `else if`, a `match` arm, before a loop, a path out through `or fail`, `break` or `continue`) escaped when another
+// path assigned a sound one: both checkers accepted these, and the interpreter and the VM printed the ended local's
+// text. So did a view given out of a branch, and one drawn from a view, which kept no loan of that view's owner.
+import fortis.host { Console }
+
+func bypassSecondSwapped(a: String, b: String) StringView from a {
+  let mut outer: StringView = ""
+  if a.byteCount() > 2 {
+    outer = b.trim()
+  } else {
+    outer = a.trim()
+  }
+  return outer                                             // reject: E-OWN-050
+}
+
+func makeDangling(a: String) StringView from a {
+  let local = String.from(" LEAKED_LOCAL_${a.byteCount()} ")
+  let mut outer: StringView = ""
+  if a.byteCount() > 0 {
+    outer = local.trim()
+  } else {
+    outer = a.trim()
+  }
+  return outer                                             // reject: E-OWN-051
+}
+
+func elseIf(a: String, b: String) StringView from a {
+  let mut outer: StringView = ""
+  if a.byteCount() > 2 {
+    outer = a.trim()
+  } else if a.byteCount() > 1 {
+    outer = b.trim()
+  } else {
+    outer = a.trimStart()
+  }
+  return outer                                             // reject: E-OWN-050
+}
+
+func arms(a: String, n: Int) StringView from a {
+  let local = String.from(" arm ")
+  let mut outer: StringView = ""
+  match n {
+    0 => {
+      outer = local.trim()
+    }
+    _ => {
+      outer = a.trim()
+    }
+  }
+  return outer                                             // reject: E-OWN-051
+}
+
+func looped(a: String, b: String, n: Int) StringView from a {
+  let mut outer: StringView = ""
+  outer = b.trim()
+  let mut i = 0
+  while i < n {
+    outer = a.trim()
+    i = i + 1
+  }
+  return outer                                             // reject: E-OWN-050
+}
+
+export error Bad {
+  code: "probe.bad"
+}
+
+try func gate(c: Bool) Int {
+  if c {
+    fail Bad()
+  }
+  return 1
+}
+
+try func viaTry(a: String, b: String, c: Bool) StringView from a {
+  let mut outer: StringView = ""
+  if c {
+    outer = b.trim()
+    discard gate(c) or fail
+  } else {
+    outer = a.trim()
+  }
+  return outer                                             // reject: E-OWN-050
+}
+
+func viaBreak(a: String, b: String, n: Int) StringView from a {
+  let mut outer: StringView = ""
+  outer = a.trim()
+  loop {
+    outer = b.trim()
+    if n > 0 {
+      break
+    }
+    outer = a.trim()
+    break
+  }
+  return outer                                             // reject: E-OWN-050
+}
+
+func viaContinue(a: String, b: String, n: Int) StringView from a {
+  let mut outer: StringView = ""
+  outer = a.trim()
+  let mut i = 0
+  while i < n {
+    i = i + 1
+    outer = b.trim()
+    if i > 1 {
+      continue
+    }
+    outer = a.trim()
+  }
+  return outer                                             // reject: E-OWN-050
+}
+
+func given(a: String, b: String, c: Bool) StringView from a {
+  let x: StringView = if c {
+    give a.trim()
+  } else {
+    give b.trim()
+  }
+  return x                                                 // reject: E-OWN-050
+}
+
+func drawn(a: String) StringView from a {
+  let local = String.from(" drawn ")
+  let outer = local.trim()
+  let w = outer.trimStart()
+  return w                                                 // reject: E-OWN-051
+}
+
+func drawnReturned(a: String) StringView from a {
+  let local = String.from(" returned ")
+  let outer = local.trim()
+  return outer.trimEnd()                                   // reject: E-OWN-051
+}
+
+func main(console: Console) {
+  let a = String.from("hello")
+  let b = String.from(" world ")
+  let v1 = bypassSecondSwapped(alias a, b)
+  let v2 = makeDangling(alias a)
+  console.print("1=[${v1}] 2=[${v2}]")
+  console.print("[${elseIf(alias a, b)}] [${arms(alias a, 0)}] [${looped(alias a, b, 0)}]")
+  console.print("[${given(alias a, b, false)}] [${drawn(alias a)}] [${drawnReturned(alias a)}]")
+}

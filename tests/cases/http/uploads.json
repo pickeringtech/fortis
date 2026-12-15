@@ -1,0 +1,969 @@
+[
+ {
+  "name": "uploads_on_the_reference_service",
+  "input": {
+   "program": "conformance/programs/v11_upload_served.ft",
+   "run": "Uploads.run(network, state: Shelf())",
+   "connections": [
+    {
+     "name": "a_good_upload_is_bound",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u01\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 180\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"cat.gif\"\r\nContent-Type: image/gif\r\n\r\nGIF89a\u0000ÿþ\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_file_name_that_is_a_path_is_its_last_segment",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u02\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 164\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"..\\..\\x/../../etc/passwd\"\r\n\r\nx\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_file_name_of_dots_is_empty",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u03\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 144\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"a/..\"\r\n\r\nx\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_file_name_with_escaped_controls_loses_them",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u04\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 197\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"a%0D%0Ab%22.txt\"\r\nContent-Type: Text/Plain; charset=latin1\r\n\r\nx\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_file_name_that_is_not_utf8_is_400",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u05\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 146\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"ÿþ.png\"\r\n\r\nx\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_field_name_that_is_not_utf8_is_400",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u06\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 147\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"capÿtion\"\r\n\r\nA\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"a.gif\"\r\n\r\nGIF89a\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_file_name_in_utf8_is_kept_in_nfc",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u07\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 155\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"cafeÌ.gif\"\r\n\r\nGIF87a\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "content_that_is_not_utf8_is_kept",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u08\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 154\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"a.bin\"\r\n\r\nPNG\r\n\u001a\n\u0000\u0000\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_text_field_that_is_not_utf8_is_400",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u09\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 146\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nÿ\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"a.gif\"\r\n\r\nGIF89a\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_missing_boundary_is_400",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u10\r\nContent-Type: multipart/form-data\r\nContent-Length: 150\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"a.gif\"\r\n\r\nGIF89a\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_malformed_boundary_is_400",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u11\r\nContent-Type: multipart/form-data; boundary=\"a b \"\r\nContent-Length: 150\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"a.gif\"\r\n\r\nGIF89a\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "another_media_type_is_415",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u12\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 9\r\n\r\ncaption=A"
+     ]
+    },
+    {
+     "name": "a_nested_multipart_part_is_content",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u13\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 236\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"both.mime\"\r\nContent-Type: multipart/mixed; boundary=Y\r\n\r\n--Y\r\nContent-Type: image/gif\r\n\r\nGIF89a\r\n--Y--\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_file_past_its_limit_is_a_field_error",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u14\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 252\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"big.gif\"\r\n\r\nGIF89axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_missing_file_is_a_field_error",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u15\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 69\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "an_empty_file_input_is_missing",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u16\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 179\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_part_cut_short_is_400",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u17\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 60\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat"
+     ]
+    },
+    {
+     "name": "a_head_past_8_kib_is_400",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u18\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 8274\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\nX-Pad: pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\r\n\r\nA\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "257_parts_are_400",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u19\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 13114\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p\"\r\n\r\n\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_body_past_the_routes_limit_is_413_before_it_is_read",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: u20\r\nContent-Type: multipart/form-data; boundary=X\r\nExpect: 100-continue\r\nContent-Length: 20000\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_body_past_one_mib_to_a_route_without_uploads_is_413",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: u21\r\nContent-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: 2000000\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_json_route_is_unchanged",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: u22\r\nContent-Type: application/json\r\nContent-Length: 14\r\n\r\n{\"name\":\"tea\"}"
+     ]
+    },
+    {
+     "name": "a_json_body_that_is_not_utf8_is_still_400",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: u23\r\nContent-Length: 2\r\n\r\nÿþ"
+     ]
+    },
+    {
+     "name": "a_url_encoded_form_that_does_not_decode_is_400_and_closes",
+     "send": [
+      "POST /notes HTTP/1.1\r\nHost: t\r\nX-Request-Id: u24\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 7\r\n\r\ntext=%G"
+     ]
+    },
+    {
+     "name": "a_url_encoded_form_still_binds",
+     "send": [
+      "POST /notes HTTP/1.1\r\nHost: t\r\nX-Request-Id: u25\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 8\r\n\r\ntext=Hi+"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "connections": {
+    "a_good_upload_is_bound": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "u01",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"A cat|cat.gif|image/gif|9|image/gif\""
+      }
+     ],
+     "closed": false
+    },
+    "a_file_name_that_is_a_path_is_its_last_segment": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "u02",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"A cat|passwd|application/octet-stream|1|none\""
+      }
+     ],
+     "closed": false
+    },
+    "a_file_name_of_dots_is_empty": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "u03",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"A cat||application/octet-stream|1|none\""
+      }
+     ],
+     "closed": false
+    },
+    "a_file_name_with_escaped_controls_loses_them": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "u04",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"A cat|ab\\\".txt|text/plain|1|none\""
+      }
+     ],
+     "closed": false
+    },
+    "a_file_name_that_is_not_utf8_is_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "u05",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"u05\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_field_name_that_is_not_utf8_is_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "u06",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"u06\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_file_name_in_utf8_is_kept_in_nfc": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "u07",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"A cat|café.gif|application/octet-stream|6|image/gif\""
+      }
+     ],
+     "closed": false
+    },
+    "content_that_is_not_utf8_is_kept": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "u08",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"A cat|a.bin|application/octet-stream|10|image/png\""
+      }
+     ],
+     "closed": false
+    },
+    "a_text_field_that_is_not_utf8_is_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "u09",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"u09\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_missing_boundary_is_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "u10",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"u10\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_malformed_boundary_is_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "u11",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"u11\"}"
+      }
+     ],
+     "closed": true
+    },
+    "another_media_type_is_415": {
+     "responses": [
+      {
+       "status": 415,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "u12",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unsupported Media Type\",\"status\":415,\"code\":\"http.unsupported_media_type\",\"requestId\":\"u12\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_nested_multipart_part_is_content": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "u13",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"A cat|both.mime|multipart/mixed|45|none\""
+      }
+     ],
+     "closed": false
+    },
+    "a_file_past_its_limit_is_a_field_error": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "u14",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"invalid||Choose a file of at most 64 bytes\""
+      }
+     ],
+     "closed": false
+    },
+    "a_missing_file_is_a_field_error": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "u15",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"invalid||Choose a file\""
+      }
+     ],
+     "closed": false
+    },
+    "an_empty_file_input_is_missing": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "u16",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"invalid||Choose a file\""
+      }
+     ],
+     "closed": false
+    },
+    "a_part_cut_short_is_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "u17",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"u17\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_head_past_8_kib_is_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "u18",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"u18\"}"
+      }
+     ],
+     "closed": true
+    },
+    "257_parts_are_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "u19",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"u19\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_body_past_the_routes_limit_is_413_before_it_is_read": {
+     "responses": [
+      {
+       "status": 413,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "u20",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Content Too Large\",\"status\":413,\"code\":\"http.too_large\",\"requestId\":\"u20\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_body_past_one_mib_to_a_route_without_uploads_is_413": {
+     "responses": [
+      {
+       "status": 413,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "u21",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Content Too Large\",\"status\":413,\"code\":\"http.too_large\",\"requestId\":\"u21\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_json_route_is_unchanged": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "u22",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"tea\""
+      }
+     ],
+     "closed": false
+    },
+    "a_json_body_that_is_not_utf8_is_still_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "u23",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"u23\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_url_encoded_form_that_does_not_decode_is_400_and_closes": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "u24",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"u24\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_url_encoded_form_still_binds": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "u25",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"Hi \""
+      }
+     ],
+     "closed": false
+    }
+   },
+   "access": [
+    [
+     "u01",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "u02",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "u03",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "u04",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "u05",
+     "POST",
+     "/pictures",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "u06",
+     "POST",
+     "/pictures",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "u07",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "u08",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "u09",
+     "POST",
+     "/pictures",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "u10",
+     "POST",
+     "/pictures",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "u11",
+     "POST",
+     "/pictures",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "u12",
+     "POST",
+     "/pictures",
+     415,
+     "http.unsupported_media_type"
+    ],
+    [
+     "u13",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "u14",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "u15",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "u16",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "u17",
+     "POST",
+     "/pictures",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "u18",
+     "POST",
+     "/pictures",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "u19",
+     "POST",
+     "/pictures",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "u20",
+     "POST",
+     "/pictures",
+     413,
+     "http.too_large"
+    ],
+    [
+     "u21",
+     "POST",
+     "/items",
+     413,
+     "http.too_large"
+    ],
+    [
+     "u22",
+     "POST",
+     "/items",
+     200,
+     null
+    ],
+    [
+     "u23",
+     "POST",
+     "/items",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "u24",
+     "POST",
+     "/notes",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "u25",
+     "POST",
+     "/notes",
+     200,
+     null
+    ]
+   ],
+   "exit": 0
+  }
+ },
+ {
+  "name": "uploads_over_https",
+  "input": {
+   "program": "conformance/programs/v11_upload_served.ft",
+   "run": "try func main(network: Network) {\n  Uploads.run(network, state: Shelf()) or fail\n}",
+   "served": "try func main(network: Network, files: FileSystem) {\n  Uploads.run(network, port: {port}, tls: Tls.load(files, Path.parse(\"server.pem\") or fail, Path.parse(\"server.key\") or fail) or fail, state: Shelf()) or fail\n}",
+   "replace": [
+    [
+     "import fortis.host { Network }",
+     "import fortis.host { FileSystem, Network, Path }\nimport fortis.runtime { Tls }"
+    ]
+   ],
+   "tls": true,
+   "environment": {
+    "FORTIS_DEV_ROOT": "tests/fixtures/tls"
+   },
+   "connections": [
+    {
+     "name": "a_good_upload_is_bound_over_https",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: s01\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 180\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"cat.gif\"\r\nContent-Type: image/gif\r\n\r\nGIF89a\u0000ÿþ\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_file_name_that_is_a_path_is_its_last_segment_over_https",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: s02\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 164\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"..\\..\\x/../../etc/passwd\"\r\n\r\nx\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_file_name_that_is_not_utf8_is_400_over_https",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: s03\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 146\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"ÿþ.png\"\r\n\r\nx\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "content_that_is_not_utf8_is_kept_over_https",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: s04\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 154\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"a.bin\"\r\n\r\nPNG\r\n\u001a\n\u0000\u0000\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_missing_boundary_is_400_over_https",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: s05\r\nContent-Type: multipart/form-data\r\nContent-Length: 150\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"a.gif\"\r\n\r\nGIF89a\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_file_past_its_limit_is_a_field_error_over_https",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: s06\r\nContent-Type: multipart/form-data; boundary=X\r\nContent-Length: 252\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"big.gif\"\r\n\r\nGIF89axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n--X--\r\n"
+     ]
+    },
+    {
+     "name": "a_body_past_the_routes_limit_is_413_before_it_is_read_over_https",
+     "send": [
+      "POST /pictures HTTP/1.1\r\nHost: t\r\nX-Request-Id: s07\r\nContent-Type: multipart/form-data; boundary=X\r\nExpect: 100-continue\r\nContent-Length: 20000\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_body_past_one_mib_to_a_route_without_uploads_is_413_over_https",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: s08\r\nContent-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: 2000000\r\n\r\n"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "connections": {
+    "a_good_upload_is_bound_over_https": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "s01",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"A cat|cat.gif|image/gif|9|image/gif\""
+      }
+     ],
+     "closed": false
+    },
+    "a_file_name_that_is_a_path_is_its_last_segment_over_https": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "s02",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"A cat|passwd|application/octet-stream|1|none\""
+      }
+     ],
+     "closed": false
+    },
+    "a_file_name_that_is_not_utf8_is_400_over_https": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "s03",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"s03\"}"
+      }
+     ],
+     "closed": true
+    },
+    "content_that_is_not_utf8_is_kept_over_https": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "s04",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"A cat|a.bin|application/octet-stream|10|image/png\""
+      }
+     ],
+     "closed": false
+    },
+    "a_missing_boundary_is_400_over_https": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "s05",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"s05\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_file_past_its_limit_is_a_field_error_over_https": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "s06",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"invalid||Choose a file of at most 64 bytes\""
+      }
+     ],
+     "closed": false
+    },
+    "a_body_past_the_routes_limit_is_413_before_it_is_read_over_https": {
+     "responses": [
+      {
+       "status": 413,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "s07",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Content Too Large\",\"status\":413,\"code\":\"http.too_large\",\"requestId\":\"s07\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_body_past_one_mib_to_a_route_without_uploads_is_413_over_https": {
+     "responses": [
+      {
+       "status": 413,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "s08",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Content Too Large\",\"status\":413,\"code\":\"http.too_large\",\"requestId\":\"s08\"}"
+      }
+     ],
+     "closed": true
+    }
+   },
+   "access": [
+    [
+     "s01",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "s02",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "s03",
+     "POST",
+     "/pictures",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "s04",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "s05",
+     "POST",
+     "/pictures",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "s06",
+     "POST",
+     "/pictures",
+     200,
+     null
+    ],
+    [
+     "s07",
+     "POST",
+     "/pictures",
+     413,
+     "http.too_large"
+    ],
+    [
+     "s08",
+     "POST",
+     "/items",
+     413,
+     "http.too_large"
+    ]
+   ],
+   "exit": 0
+  }
+ }
+]

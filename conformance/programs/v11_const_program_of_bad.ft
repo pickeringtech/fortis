@@ -1,0 +1,32 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-04-02
+// D-3023: a constant, a field default and a parameter default call only constructors, enum variants, the library's
+// `Type.of` constructors and a derived `Type.default()` (5.1). A program's own `of`, and a `default()` it writes by
+// hand, run its code: both checkers read the owner as a type node, found no declaration and accepted every type's
+// `of` and `default`, and every backend ran them at each read of the constant.
+class Box implements Default {
+  n: Int
+
+  func of(s: String) Box {
+    let parts = s.split(",")
+    return Box(n: parts.count())
+  }
+
+  pure func default() Box => Box(n: 7)
+}
+
+const big = Box.of("a,b")             // reject: E-TYP-040 — Box.of is the program's
+const start = Box.default()           // reject: E-TYP-040 — Box's default is written by hand
+
+class Holder {
+  box: Box = Box.of("c")              // reject: E-TYP-040 — so is a field default's
+}
+
+func sized(box: Box = Box.of("d")) Int => box.n     // reject: E-TYP-040 — and a parameter default's
+
+func main() {
+  discard big
+  discard start
+  discard Holder()
+  discard sized()
+}

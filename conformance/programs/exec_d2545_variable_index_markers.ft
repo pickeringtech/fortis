@@ -1,0 +1,97 @@
+// execute: alias 1|after 0|alias 2|after 1|held 11 j 1|cell 3|cell 4|closure 12 generic 2|copy 5 2|copy 5 1|kept 1 1|kept 2 0|none 0|some 7 7|edited 11|edited 12|end|drop 3|drop 4|drop 11|drop 12
+// requires: runtime
+// covers: LANG-07-01, LANG-07-07
+// D-2545: the marked forms of an element at a variable index run alike on the interpreter, the VM and natively. A
+// loan (`alias ts[i]`) destroys nothing when it ends, so each `cleanup` runs once, when the list ends; `editable ts[i]`
+// changes the list's element; a copy (`copy rows[i]`) is a value of its own, which a change does not reach the list
+// through. The index is read where the marker stands: a later change to it does not move the loan.
+import fortis.host { Console }
+
+class Res {
+  export n: Int
+  export console: Shared[Console]
+
+  cleanup(editable self) {
+    self.console.print("drop ${self.n}")
+  }
+}
+
+class Row {
+  export n: Int
+  export tags: List[String]
+}
+
+func bump(r: editable Res) {
+  r.n = Int.wrappingAdd(r.n, 10)
+}
+
+func seen[T](xs: List[T]) Int {
+  let mut count = 0
+  for i in 0..<xs.count() {
+    let x = alias xs[i]
+    discard x
+    count = Int.wrappingAdd(count, 1)
+  }
+  return count
+}
+
+func main(console: Console) {
+  let c = Shared.create(move console)
+  let mut ts = List.of(Res(n: 1, console: c.retain()), Res(n: 2, console: c.retain()))
+  for i in 0..<ts.count() {
+    {
+      let t = alias ts[i]
+      c.print("alias ${t.n}")
+    }
+    c.print("after ${i}")
+  }
+  let mut k = 0
+  while 0 <= k && k < ts.count() {
+    bump(editable ts[k])
+    k = Int.wrappingAdd(k, 1)
+  }
+  let mut j = 0
+  if j < ts.count() {
+    let held = alias ts[j]
+    j = 1
+    c.print("held ${held.n} j ${j}")
+  }
+  let grid = List.of(List.of(Res(n: 3, console: c.retain()), Res(n: 4, console: c.retain())))
+  for a in 0..<grid.count() {
+    let row = alias grid[a]
+    for b in 0..<row.count() {
+      let cell = alias row[b]
+      c.print("cell ${cell.n}")
+    }
+  }
+  let f = fn[alias ts](at: Int) Int {
+    if 0 <= at && at < ts.count() {
+      let t = alias ts[at]
+      return t.n
+    }
+    return 0
+  }
+  c.print("closure ${f(1)} generic ${seen(ts)}")
+  let rows = List.of(Row(n: 1, tags: List.of("x")), Row(n: 2, tags: List.default()))
+  let opts: List[Row?] = List.of(null, Row(n: 7, tags: List.default()))
+  for i in 0..<rows.count() {
+    let mut r = copy rows[i]
+    r.n = 5
+    r.tags.push("y")
+    c.print("copy ${r.n} ${r.tags.count()}")
+  }
+  for r in rows {
+    c.print("kept ${r.n} ${r.tags.count()}")
+  }
+  for i in 0..<opts.count() {
+    let o = copy opts[i] ?? Row(n: 0, tags: List.default())
+    match opts[i] {
+      null => { c.print("none ${o.n}") }
+      present(p) => { c.print("some ${p.n} ${o.n}") }
+    }
+  }
+  for t in ts {
+    c.print("edited ${t.n}")
+  }
+  c.print("end")
+}

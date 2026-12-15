@@ -26,15 +26,26 @@ libsqlite3-sys = { version = "=0.39.1", optional = true, default-features = fals
 
 [features]
 data = ["dep:rusqlite", "dep:libsqlite3-sys"]
+# PostgreSQL for `fortis.data` (X-1407): the data kit's second engine, a wire client of our own on the vendored rustls
+# and ring, with no crate beyond them (the owner's decision of 9 December, P-Q1). A native build turns it on only for a
+# program that imports `fortis.data.postgres`, so a SQLite program's runtime is unchanged.
+postgres = ["data", "dep:rustls", "dep:rustls-pki-types", "dep:ring"]
 # the HTTP server, client and HTTPS of `fortis.http`; off by default
 http = ["dep:tokio", "dep:hyper", "dep:rustls", "dep:rustls-pki-types", "dep:tokio-rustls", "tokens"]
 # the token verifiers' signatures (`fortis.security`, v0.3 R19): ring alone. The toolchain turns it on for the VM, and
 # native code has it with `http` (X-926)
 tokens = ["dep:ring", "dep:scrypt"]
+# `fortis.security.testing`'s local issuer (X-1417): the VM's toolchain and native test builds alone, never a program's
+testing = ["tokens"]
 
 # the shared token table needs the signatures
 [[test]]
 name = "auth_tokens"
+required-features = ["tokens"]
+
+# an issuer's discovery, key set and rotation tables (X-1417)
+[[test]]
+name = "issuers"
 required-features = ["tokens"]
 
 [dev-dependencies]
@@ -51,6 +62,25 @@ required-features = ["http"]
 name = "client"
 required-features = ["http"]
 
+# the client's pool, against the scripted server's keep-alive listeners (Platform 4.6.1; X-1420)
+[[test]]
+name = "pool"
+# the mail kit's SMTP session against the scripted SMTP server, over plain TCP and TLS (X-1419)
+[[test]]
+name = "smtp"
+required-features = ["http"]
+
 [[test]]
 name = "data_values"
 required-features = ["data"]
+
+# sign-in through an OpenID Connect issuer: its return and its provider's tables (X-1418)
+[[test]]
+name = "openid"
+required-features = ["http", "data"]
+
+# PostgreSQL's shared tables, its wire transcripts against the scripted server, and, when a server is given
+# (FORTIS_POSTGRES_URL), the engine itself (X-1407)
+[[test]]
+name = "postgres"
+required-features = ["postgres"]

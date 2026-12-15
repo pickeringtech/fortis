@@ -1,0 +1,472 @@
+{
+  "about": "The v0.5.0 shop against its OpenAPI document: pages, forms with their CSRF token (as a field and as the X-CSRF-Token header), a session cookie, the sign-in rate limit, a write held open (data.busy), bad rows (data.bad_row) and the database file made a directory (data.unavailable). The sign-in route allows five requests a minute from one address, so the steps sign in five times and then try six more, each of which may be refused.",
+  "package": "examples/showcase/v0.5.0-shop",
+  "document": "tests/cases/openapi/samples/showcase.shop.json",
+  "environment": {
+    "APP__SESSION_KEY": "0123456789abcdef0123456789abcdef"
+  },
+  "files": {
+    "migrations/0001_orders_by_owner.sql": "examples/showcase/v0.5.0-shop/migrations/0001_orders_by_owner.sql"
+  },
+  "credentials": {
+    "session": {
+      "scheme": "session",
+      "headers": {
+        "Cookie": "__Host-fortis-session=${cookie:__Host-fortis-session}"
+      }
+    }
+  },
+  "steps": [
+    {
+      "method": "GET",
+      "path": "/health",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/ready",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/signup",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/signup",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=x&name=Ada&password=p&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/signup",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=ada%40example.com&name=Ada&password=correct+horse+battery&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 303
+    },
+    {
+      "method": "GET",
+      "path": "/orders",
+      "credential": "session",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/orders",
+      "credential": "session",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "product=Tea&quantity=2&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 303
+    },
+    {
+      "method": "POST",
+      "path": "/orders",
+      "credential": "session",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "product=Tea&quantity=99&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/orders",
+      "credential": "session",
+      "headers": {
+        "Content-Type": "application/json",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}",
+        "X-CSRF-Token": "${cookie:__Host-fortis-csrf}"
+      },
+      "body": "{}",
+      "status": 415
+    },
+    {
+      "method": "POST",
+      "path": "/orders",
+      "credential": "session",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}",
+        "X-CSRF-Token": "${cookie:__Host-fortis-csrf}"
+      },
+      "body": "product=%zz",
+      "status": 400
+    },
+    {
+      "method": "POST",
+      "path": "/orders",
+      "credential": "session",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "product=Tea&quantity=2&_csrf=wrong",
+      "status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/orders?x=%zz",
+      "credential": "session",
+      "status": 400
+    },
+    {
+      "method": "GET",
+      "path": "/orders",
+      "status": 303
+    },
+    {
+      "method": "POST",
+      "path": "/orders",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "product=Tea&quantity=2&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/orders",
+      "credential": "session",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/logout",
+      "credential": "session",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 303
+    },
+    {
+      "method": "GET",
+      "path": "/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=ada%40example.com&password=wrong&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=ada%40example.com&password=correct+horse+battery&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 303
+    },
+    {
+      "method": "GET",
+      "path": "/orders",
+      "credential": "session",
+      "status": 200
+    },
+    {
+      "do": "lock",
+      "path": "shop.db"
+    },
+    {
+      "method": "POST",
+      "path": "/orders",
+      "credential": "session",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "product=Tea&quantity=2&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 503
+    },
+    {
+      "method": "POST",
+      "path": "/logout",
+      "credential": "session",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 503
+    },
+    {
+      "do": "unlock",
+      "path": "shop.db"
+    },
+    {
+      "method": "GET",
+      "path": "/login",
+      "status": 200
+    },
+    {
+      "do": "lock",
+      "path": "shop.db"
+    },
+    {
+      "method": "POST",
+      "path": "/signup",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=cy%40example.com&name=Cy&password=correct+horse+battery&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 503
+    },
+    {
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=ada%40example.com&password=correct+horse+battery&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 503
+    },
+    {
+      "do": "unlock",
+      "path": "shop.db"
+    },
+    {
+      "method": "GET",
+      "path": "/signup",
+      "status": 200
+    },
+    {
+      "do": "directory",
+      "path": "shop.db"
+    },
+    {
+      "method": "POST",
+      "path": "/signup",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=dee%40example.com&name=Dee&password=correct+horse+battery&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 503
+    },
+    {
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=ada%40example.com&password=correct+horse+battery&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 503
+    },
+    {
+      "do": "restore",
+      "path": "shop.db"
+    },
+    {
+      "method": "GET",
+      "path": "/orders",
+      "credential": "session",
+      "status": 200
+    },
+    {
+      "do": "sql",
+      "path": "shop.db",
+      "statements": [
+        "UPDATE orders SET quantity = 99",
+        "UPDATE accounts SET name = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' WHERE email = 'ada@example.com'"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/orders",
+      "credential": "session",
+      "status": 500
+    },
+    {
+      "method": "POST",
+      "path": "/orders",
+      "credential": "session",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "product=Tea&quantity=99&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 500
+    },
+    {
+      "method": "GET",
+      "path": "/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=ada%40example.com&password=correct+horse+battery&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": 500
+    },
+    {
+      "do": "directory",
+      "path": "shop.db"
+    },
+    {
+      "method": "GET",
+      "path": "/orders",
+      "credential": "session",
+      "status": 500
+    },
+    {
+      "do": "restore",
+      "path": "shop.db"
+    },
+    {
+      "method": "GET",
+      "path": "/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=bob%40example.com&password=wrong&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": [
+        200,
+        429
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=bob%40example.com&password=wrong&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": [
+        200,
+        429
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=bob%40example.com&password=wrong&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": [
+        200,
+        429
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=bob%40example.com&password=wrong&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": [
+        200,
+        429
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=bob%40example.com&password=wrong&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": [
+        200,
+        429
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/login",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "__Host-fortis-csrf=${cookie:__Host-fortis-csrf}"
+      },
+      "body": "email=bob%40example.com&password=wrong&_csrf=${cookie:__Host-fortis-csrf}",
+      "status": [
+        200,
+        429
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/nothing",
+      "status": 404
+    },
+    {
+      "method": "DELETE",
+      "path": "/",
+      "status": 405
+    },
+    {
+      "method": "GET",
+      "path": "/metrics",
+      "status": 200
+    }
+  ],
+  "unreached": {
+    "GET /login 303": "the sign-in page always answers its page and never redirects",
+    "GET /orders 409 data.conflict": "a read cannot conflict",
+    "GET /orders 503 data.busy": "SQLite in WAL mode lets a read run beside a held write, so a read is never busy",
+    "GET /orders 503 data.unavailable": "it needs a session, which the host reads from the database before the handler runs: with the file made a directory the host answers 500 http.internal_error",
+    "GET /signup 303": "the sign-up page always answers its page and never redirects",
+    "POST /login 409 data.conflict": "it reads an account and starts a session under a fresh random ID",
+    "POST /login 503 data.busy": "its 5 s deadline is no longer than SQLite's busy timeout, which the deadline bounds, so a held write ends the request with 503 http.timeout first",
+    "POST /logout 200": "signing out always redirects",
+    "POST /logout 503 data.unavailable": "it needs a session, which the host reads from the database before the handler runs",
+    "POST /orders 409 data.conflict": "the order's key is drawn by the database",
+    "POST /orders 503 data.unavailable": "it needs a session, which the host reads from the database before the handler runs",
+    "POST /signup 409 data.conflict": "the email is counted first and the account's key is drawn by the database",
+    "POST /signup 500 data.bad_row": "it counts rows and writes one; it reads no row back"
+  }
+}

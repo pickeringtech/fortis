@@ -1,0 +1,45 @@
+// parallel: in-turn
+// order: a arrives|a leaves
+// order: b arrives|b leaves
+// result: met 2
+// meet_blocking_shared.ft on every backend: each task waits for the other at `checkpoint()`, where a backend that runs
+// one task at a time lets the other run (LR 12.4, 12.7). The results, each task's own order and the cleanup's
+// one run are fixed; how the tasks' lines interleave is not.
+import fortis.host { Console }
+
+// The arrivals so far, after counting this one in when `arriving`.
+func arrivals(arrived: Shared[Mutex[Int]], arriving: Bool) Int {
+  let g = arrived.lockBlocking() catch e {
+    report e
+    return 0
+  }
+  if arriving {
+    g.set(Int.wrappingAdd(g.get(), 1))
+  }
+  return g.get()
+}
+
+func meet(out: owned Shared[Console], name: String, arrived: owned Shared[Mutex[Int]]) Int {
+  out.print("${name} arrives")
+  discard arrivals(arrived, true)
+  while arrivals(arrived, false) < 2 {
+    checkpoint()
+  }
+  out.print("${name} leaves")
+  return 1
+}
+
+async func main(console: Console) {
+  let out = Shared.create(move console)
+  let arrived = Shared.create(Mutex.create(0))
+  let outA = out.retain()
+  let arrivedA = arrived.retain()
+  let outB = out.retain()
+  let arrivedB = arrived.retain()
+  scope tasks {
+    let first = tasks.launchBlocking(fn once[move outA, move arrivedA]() Int => meet(move outA, "a", move arrivedA))
+    let second = tasks.launchBlocking(fn once[move outB, move arrivedB]() Int => meet(move outB, "b", move arrivedB))
+    let met = Int.wrappingAdd(await first, await second)
+    out.print("met ${met}")
+  }
+}

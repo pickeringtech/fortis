@@ -232,16 +232,44 @@ pub const INT_TYPE_NAMES: &[&str] = &["Int", "Int64", "Int32", "Int16", "Int8", 
 pub fn is_int_type(name: &str) -> bool {
     int_types(name).is_some()
 }
+/// The integer types that declare the checked, wrapping and saturating families, whose operators a checked region
+/// makes the checked operation (6.4; X-345, X-1377). `Byte`, which names `UInt8` (6.2), declares none (X-1377, for
+/// review). The Python checker's `FAMILY_TYPES`.
+pub const FAMILY_TYPES: &[&str] = &["Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "UInt"];
+pub fn has_families(name: &str) -> bool {
+    FAMILY_TYPES.contains(&name)
+}
 pub const FLOAT_TYPES: &[&str] = &["Float", "Float32"];
 pub fn is_trivial_builtin(name: &str) -> bool {
     matches!(name, "Void" | "Never" | "Bool" | "Float32" | "Float" | "Decimal" | "Byte" | "Duration" | "Instant" | "Timestamp" | "Scalar" | "Ordering") || is_int_type(name)
 }
 pub const COPYABLE_HEAP: &[&str] = &["String", "Bytes", "BigInt"];
 pub const COPYABLE_CONTAINERS: &[&str] = &["List", "Array", "Map", "OrderedMap", "Set", "FixedList", "FixedMap"];
+/// The library's single-owner handles: each holds a resource outside the program that its end releases (a file it
+/// closes, a task set it joins, a server or a test issuer it stops), so a copy's end would release what the original
+/// still uses, and none is copyable whatever its signature declares (6.11; D-2984, D-3078, D-3113). Every other library
+/// handle is shared, and a copy is another owner of the same value on every backend: `Client` and `Mailer` (their
+/// settings; the connection pool and the transport are the runtime's), `Outbox`, `Issuer` and `OpenIdProvider`
+/// (reference-counted registries), `Tls` (one immutable server context), `Path`, `Secret` and `Html` (values); native
+/// code has `Clone` for each. `Authenticator` is not copyable by its own fields (a closure). One table for both
+/// copyability judgements, kept with checker/types.py's `SINGLE_OWNER_HANDLES`; a program's own class of the same name
+/// is judged as itself.
+pub const SINGLE_OWNER_HANDLES: &[(&str, &str)] = &[("fortis.host", "File"), ("fortis.prelude", "Scope"), ("fortis.runtime", "RunningServer"), ("fortis.security.testing", "TestIssuer")];
 pub const NOT_COPYABLE: &[&str] = &["Shared", "Weak", "Mutex", "MutexGuard", "AtomicInt", "AtomicBool", "Future", "Task", "Outcome", "Failure", "Must", "StringView", "BytesView", "ListView"];
 /// The sharing types: they never hand their value back to be consumed, so they cannot hold a linear one (X-868).
 pub const SHARING_TYPES: &[&str] = &["Shared", "Weak", "Mutex", "MutexGuard"];
 pub const LINEAR_BUILTINS: &[&str] = &["Outcome", "Failure", "Future", "Task", "Must"];
+/// A generic class, enum or newtype is copyable or shareable at its type arguments (6.11, 12.7; X-1381, D-2556). The
+/// two answers the owner may still change, each kept here and in checker/types.py.
+/// Q2.1: a type that reaches the same instantiation again through its own fields (`enum Tree { Leaf, Node(left: Tree,
+/// right: Tree) }`) is not copyable, as v1.0 judged it; `true` would judge it co-inductively.
+pub const SELF_HOLDING_COPYABLE: bool = false;
+/// Q2.2: `Shareable` is judged at the type arguments too; `false` keeps generic types unshareable, a declaration's own
+/// parameter in a field never shareable, which still closes D-2556's capture.
+pub const SHAREABLE_AT_ARGUMENTS: bool = true;
+/// The deepest chain of instantiations a judgement follows (6.10's instantiation budget, X-134): a type that holds
+/// itself at an ever larger argument (`Chain[T]` holding `Chain[List[T]]`) is not copyable or shareable.
+pub const INSTANTIATION_BUDGET: usize = 32;
 
 pub fn base_name(t: &Type) -> Option<&str> {
     match t {
@@ -270,6 +298,35 @@ pub fn int_bounds(t: &Type) -> Option<(Int, Int)> {
         Type::Named(n) if n.package.is_empty() => int_types(&n.name),
         _ => None,
     }
+}
+
+/// How many types a type is built of (`Int` 1, `List[Int]` 2, `Chain[Int?]` 3): an instantiation that holds a larger
+/// argument is larger, through an optional and a refinement too. checker/typer.py's `type_size`.
+pub fn type_size(t: &Type) -> usize {
+    match strip(t) {
+        Type::Optional(inner) => 1 + type_size(inner),
+        Type::Refined { base, .. } => 1 + type_size(&Type::Named(base.clone())),
+        Type::Named(n) => 1 + n.args.iter().map(type_size).sum::<usize>(),
+        Type::Tuple(items) => 1 + items.iter().map(type_size).sum::<usize>(),
+        Type::Record(fields) => 1 + fields.iter().map(|(_, v)| type_size(v)).sum::<usize>(),
+        Type::Fn { params, ret, .. } => 1 + params.iter().chain(std::iter::once(ret.as_ref())).map(type_size).sum::<usize>(),
+        _ => 1,
+    }
+}
+
+/// Whether a walk of a type's parts at its type arguments, following one path, has met INSTANTIATION_BUDGET smaller
+/// instantiations of `n`'s declaration on the way to `s`: a type that holds itself at an ever larger argument (`Chain[T]`
+/// holding `Chain[List[T]]`, `Chain[T?]` or `Chain[List[T]<length: 0..10>]`) meets them, and a written type never does,
+/// however deep it nests, since each instantiation inside it is smaller than the one that holds it (6.10, X-134; D-2562,
+/// D-3051). `path` holds the types the walk has entered. The one guard every such walk takes, the drop analyses' and the
+/// declaration walks' alike (D-3110). checker/types.py's `past_budget`.
+pub fn past_budget(s: &Type, n: &NamedT, path: &[Type]) -> bool {
+    let same: Vec<&Type> = path.iter().filter(|x| matches!(x, Type::Named(m) if m.name == n.name && m.package == n.package)).collect();
+    if same.len() < INSTANTIATION_BUDGET {
+        return false; // sizes are compared only on a path that long
+    }
+    let size = type_size(s);
+    same.iter().filter(|x| type_size(x) < size).count() >= INSTANTIATION_BUDGET
 }
 
 pub fn strip(t: &Type) -> &Type {

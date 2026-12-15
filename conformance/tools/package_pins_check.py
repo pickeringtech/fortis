@@ -89,6 +89,12 @@ def main(argv):
                 if kind == 'compiler_digest':
                     warned = [r['code'] for r in result[1] if r['severity'] == 'warning']
                     expect(kind + label + ' warns', warned == ['E-NAM-021'], repr(warned))
+            if kind == 'compiler_digest':
+                # the warning judges no module: a wrong one is still refused when it is checked on its own (D-2362)
+                right = (app / 'src/main.ft').read_bytes()
+                (app / 'src/main.ft').write_text('export pure func value() Int => "a"\n', encoding='utf-8', newline='')
+                agree(kind + ' file check of a wrong module', 'check', '--format', 'json', app / 'src/main.ft', codes=['E-TYP-040'])
+                (app / 'src/main.ft').write_bytes(right)
             agree(kind + ' lock --check', 'lock', '--format', 'json', '--check', app,
                   codes=['E-NAM-020'] if kind == 'absent' else expected)
         if path.exists(): path.unlink()

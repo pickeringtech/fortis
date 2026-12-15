@@ -1,0 +1,31 @@
+// reject: E-JOB-002 (at the marked lines)
+// covers: PLAT-05-06
+// A job takes exactly one payload, a class or enum of the program deriving Codec, besides `self`, one TaskContext and
+// its queues; a schedule takes none; a job returns nothing and is not a route (Platform 5.5; X-1410).
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+import fortis.jobs { job, schedule }
+
+export class Plain {
+  export order: Int
+}
+
+export class Receipt derive Codec {
+  export order: Int
+}
+
+@job                                     // reject: E-JOB-002 — Plain does not derive Codec
+func send(plain: Plain) {
+}
+
+@schedule(every: 1h)                     // reject: E-JOB-002 — a schedule takes no capability
+func tick(network: Network) {
+}
+
+@job                                     // reject: E-JOB-002 — a job returns nothing
+func count(receipt: Receipt) Int => 1
+
+@post("/file")                           // reject: E-JOB-002 — a job is not a route
+@job
+export PublicApi func file(receipt: Receipt) {
+}

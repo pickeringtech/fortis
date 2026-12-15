@@ -1,0 +1,30 @@
+// accept
+// covers: LANG-06-04
+// 6.3, 6.4 (X-1378): an integer function's value has the interval the function gives on its arguments' intervals:
+// `clamp` within constant bounds is refined to them, `min` and `max` to the lesser and the greater bounds, and `abs`'s
+// success value to the absolute interval, clipped to the type's range. `pow`'s exponent is an `Int<0..>`, which a
+// literal, a ranged index or a test proves.
+try func shapes(n: Int, small: Int8<-5..3>, u: UInt16, k: Int) Int<0..100> {
+  let percent: Int<0..100> = Int.clamp(n, 0, 100)
+  let low: Int8<-5..0> = Int8.min(small, 0)
+  let high: Int8<0..3> = Int8.max(small, 0)
+  let size: Int8<0..5> = Int8.abs(small) or fail
+  let capped: UInt16<10..20> = UInt16.clamp(u, 10, 20)
+  let open = Int.max(k, Int.min(n, 100))
+  let cube = Int.pow(n, 3) or fail
+  for i in 0..10 {
+    let p = Int32.pow(2, i) or fail
+    discard p
+  }
+  if k >= 0 {
+    let q = UInt8.pow(2, k) or fail
+    discard q
+  }
+  discard low
+  discard high
+  discard size
+  discard capped
+  discard open
+  discard cube
+  return percent
+}

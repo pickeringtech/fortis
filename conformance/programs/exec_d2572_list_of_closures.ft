@@ -1,0 +1,50 @@
+// execute: 11 30|9|13|11 30
+// requires: runtime
+// covers: LANG-08-04
+// 8.4 (the owner's decision of 9 December 2026; D-2572): where a declared `fn` element type is expected, `List.of` of
+// different lambdas is accepted, and so is a list literal of them, as a collection given them one `set` or `push` at
+// a time is; each element keeps its own closure and is called through the list. Every backend gives the same results.
+import fortis.host { Console }
+
+func steps(k: Int) List[fn(Int) Int] {
+  let fs: List[fn(Int) Int] = List.of(fn(x: Int) Int => Int.wrappingAdd(x, 1), fn[copy k](x: Int) Int => Int.wrappingMul(x, k))
+  return fs
+}
+
+func literal(k: Int) List[fn(Int) Int] {
+  let fs: List[fn(Int) Int] = [fn(x: Int) Int => Int.wrappingSub(x, 1), fn[copy k](x: Int) Int => Int.wrappingAdd(x, k)]
+  return fs
+}
+
+func table(k: Int) Map[String, fn(Int) Int] {
+  let mut m: Map[String, fn(Int) Int] = Map.default()
+  m.set("inc", fn(x: Int) Int => Int.wrappingAdd(x, 1))
+  m.set("by", fn[copy k](x: Int) Int => Int.wrappingMul(x, k))
+  return m
+}
+
+func main(console: Console) {
+  let fs = steps(3)
+  let a = match fs.get(0) {
+    present(f) => f(10)
+    null => -1
+  }
+  let b = match fs.get(1) {
+    present(f) => f(10)
+    null => -1
+  }
+  console.print("${a} ${b}")
+  for f in literal(3) {
+    console.print("${f(10)}")
+  }
+  let m = table(3)
+  let c = match m.get("inc") {
+    present(f) => f(10)
+    null => -1
+  }
+  let d = match m.get("by") {
+    present(f) => f(10)
+    null => -1
+  }
+  console.print("${c} ${d}")
+}

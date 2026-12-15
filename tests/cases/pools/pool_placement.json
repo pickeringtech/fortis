@@ -1,0 +1,277 @@
+[
+ {
+  "name": "pooled_parallel_work_is_named_by_none",
+  "input": {
+   "source": "async func step(n: Int) Int {\n  checkpoint()\n  return n\n}\nasync func work(n: Int, items: owned List[Int]) Int {\n  return await step(Int.wrappingAdd(n, items.count()))\n}\nasync func main() {\n  scope tasks {\n    let t = tasks.launchParallel(work(1, List.of(1, 2)))\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": []
+  }
+ },
+ {
+  "name": "a_scope_two_awaits_down",
+  "input": {
+   "source": "async func one() Int => 1\nasync func deep() Int {\n  scope inner {\n    let t = inner.launch(one())\n    return await t\n  }\n}\nasync func outer() Int {\n  checkpoint()\n  return await deep()\n}\nasync func main() {\n  scope tasks {\n    let t = tasks.launchParallel(outer())\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     14,
+     "parallel",
+     "`deep` opens a `scope`, whose tasks run on the scheduler's executor"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "a_scope_wins_over_an_await_in_the_same_body",
+  "input": {
+   "source": "async func one() Int => 1\nasync func both() Int {\n  let f = one()\n  discard await f\n  scope inner {\n    let t = inner.launch(one())\n    return await t\n  }\n}\nasync func main() {\n  scope tasks {\n    let t = tasks.launchParallel(both())\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     12,
+     "parallel",
+     "`both` opens a `scope`, whose tasks run on the scheduler's executor"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "a_bound_future_is_not_followed",
+  "input": {
+   "source": "async func one() Int => 1\nasync func bound() Int {\n  let f = one()\n  return await f\n}\nasync func main() {\n  scope tasks {\n    let t = tasks.launchParallel(bound())\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     8,
+     "parallel",
+     "`bound` awaits a future the build does not follow to a declared `async` function, which may suspend on the scheduler's executor"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "blocking_work_capturing_a_function_value",
+  "input": {
+   "source": "func twice(n: Int) Int => Int.wrappingAdd(n, n)\nasync func main() {\n  let f: fn(Int) Int = twice\n  scope tasks {\n    let t = tasks.launchBlocking(fn once[move f]() Int => f(2))\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     5,
+     "blocking",
+     "its capture `f` natively holds a value bound to the program's thread (a function value, a `dynamic` value, a type parameter's value, a `Random`, or a kit's per-request or transaction handle)"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "blocking_work_capturing_failure_and_cleanup_values_is_named_by_none",
+  "input": {
+   "source": "error Late {\n  code: \"pool.late\"\n}\nclass Note {\n  export label: String\n  cleanup(editable self) {}\n}\ntry func late() Int {\n  fail Late()\n}\nasync func main() {\n  let r = late()\n  let note = Note(label: \"a\")\n  scope tasks {\n    let b = tasks.launchBlocking(fn once[move r]() Int => move r catch e {\n      report e\n      recover -1\n    })\n    let c = tasks.launchBlocking(fn once[move note]() Int => note.label.scalarCount())\n    discard await b\n    discard await c\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": []
+  }
+ },
+ {
+  "name": "parallel_work_holding_a_shared_handle",
+  "input": {
+   "source": "async func work(counter: owned Shared[AtomicInt]) Int {\n  discard counter.fetchAdd(1)\n  return counter.load()\n}\nasync func main() {\n  let counter = Shared.create(AtomicInt.create(0))\n  scope tasks {\n    let t = tasks.launchParallel(work(counter.retain()))\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     8,
+     "parallel",
+     "its argument `counter` holds a `Shared`, `Weak` or `Mutex` handle, whose shared value pooled tasks running at once would not meet in the interpreter's order"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "blocking_work_capturing_a_mutex_handle",
+  "input": {
+   "source": "async func main() {\n  let lock = Shared.create(Mutex.create(0))\n  scope tasks {\n    let held = lock.retain()\n    let t = tasks.launchBlocking(fn once[move held]() Int {\n      let g = held.lockBlocking() catch e {\n        report e\n        return 0\n      }\n      return g.get()\n    })\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     5,
+     "blocking",
+     "its capture `held` holds a `Shared`, `Weak` or `Mutex` handle, whose shared value pooled tasks running at once would not meet in the interpreter's order"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "parallel_work_holding_a_mailer_or_an_outbox",
+  "input": {
+   "source": "import fortis.host { Clock }\nimport fortis.mail { Mailer, Outbox }\nasync func send(m: owned Mailer) Int {\n  discard m\n  return 1\n}\nasync func keep(box: owned Outbox) Int {\n  discard box\n  return 1\n}\nasync func main(clock: Clock) {\n  let outbox = Outbox.create()\n  let m = outbox.mailer(clock)\n  scope tasks {\n    let t = tasks.launchParallel(send(move m))\n    let u = tasks.launchParallel(keep(move outbox))\n    discard await t\n    discard await u\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     15,
+     "parallel",
+     "its argument `m` holds a host authority other than a `Console` (a `FileSystem`, a `Network`, a `Clock`, a `Database`, an `Outbox` and the like), whose effects tasks running at once would make out of the interpreter's order"
+    ],
+    [
+     16,
+     "parallel",
+     "its argument `box` holds a host authority other than a `Console` (a `FileSystem`, a `Network`, a `Clock`, a `Database`, an `Outbox` and the like), whose effects tasks running at once would make out of the interpreter's order"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "a_type_parameter_inside_a_list_is_generic",
+  "input": {
+   "source": "async func last[T](xs: owned List[T]) T? {\n  let mut ys = move xs\n  return editable ys.pop()\n}\nasync func main() {\n  scope tasks {\n    let t = tasks.launchParallel(last(List.of(1, 2)))\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     7,
+     "parallel",
+     "`last` is generic"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "a_method_is_judged_by_its_receiver",
+  "input": {
+   "source": "import fortis.host { Random }\nclass Worker {\n  export rng: Random\n  async func run(owned self) Int {\n    return self.rng.below(10)\n  }\n}\nasync func main(rng: Random) {\n  scope tasks {\n    let t = tasks.launchParallel(Worker(rng: move rng).run())\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     10,
+     "parallel",
+     "its argument `self` natively holds a value bound to the program's thread (a function value, a `dynamic` value, a type parameter's value, a `Random`, or a kit's per-request or transaction handle)"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "a_lambda_the_work_never_calls_is_not_its_body",
+  "input": {
+   "source": "async func one() Int => 1\nasync func work(n: Int) Int {\n  let later = async fn() Int {\n    let f = one()\n    return await f\n  }\n  discard later\n  return n\n}\nasync func main() {\n  scope tasks {\n    let t = tasks.launchParallel(work(1))\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": []
+  }
+ },
+ {
+  "name": "a_shared_receiver_is_judged_before_its_dereference",
+  "input": {
+   "source": "class Worker {\n  n: Int\n  async func run(self) Int {\n    checkpoint()\n    return self.n\n  }\n}\nasync func main() {\n  let w = Shared.create(Worker(n: 42))\n  scope tasks {\n    let t = tasks.launchParallel(w.retain().run())\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     11,
+     "parallel",
+     "its argument `self` holds a `Shared`, `Weak` or `Mutex` handle, whose shared value pooled tasks running at once would not meet in the interpreter's order"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "a_field_capture_is_judged_by_its_field",
+  "input": {
+   "source": "class Holder {\n  n: Int\n  c: Shared[AtomicInt]\n}\nasync func main() {\n  let c = Shared.create(AtomicInt.create(0))\n  let h = Holder(n: 5, c: c.retain())\n  scope tasks {\n    let t = tasks.launchBlocking(fn once[copy h.n]() Int => 1)\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": []
+  }
+ },
+ {
+  "name": "parallel_work_holding_a_file_system",
+  "input": {
+   "source": "import fortis.host { FileSystem }\nasync func work(fs: owned FileSystem, n: Int) Int {\n  discard fs\n  return n\n}\nasync func main(fs: FileSystem) {\n  scope tasks {\n    let t = tasks.launchParallel(work(move fs, 1))\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     8,
+     "parallel",
+     "its argument `fs` holds a host authority other than a `Console` (a `FileSystem`, a `Network`, a `Clock`, a `Database`, an `Outbox` and the like), whose effects tasks running at once would make out of the interpreter's order"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "a_mixin_method_is_followed_in_its_class",
+  "input": {
+   "source": "async func one() Int => 1\n\nmixin Nester {\n  async func nest(self) Int {\n    scope inner {\n      let t = inner.launch(one())\n      return await t\n    }\n  }\n}\n\nclass Worker with Nester {\n  n: Int\n}\n\nasync func main() {\n  scope tasks {\n    let t = tasks.launchParallel(Worker(n: 1).nest())\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     18,
+     "parallel",
+     "`nest` opens a `scope`, whose tasks run on the scheduler's executor"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "a_type_parameter_inside_a_parameter_s_type_is_generic",
+  "input": {
+   "source": "async func genOpt[T](x: T?) Int {\n  checkpoint()\n  return if x != null { give 1 } else { give 0 }\n}\nasync func main() {\n  scope tasks {\n    let t = tasks.launchParallel(genOpt(1))\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     7,
+     "parallel",
+     "`genOpt` is generic"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "blocking_work_capturing_a_mail_message_is_named_by_none",
+  "input": {
+   "source": "import fortis.mail { Address, Message }\nasync func main() {\n  let sender = Address.parse(\"a@example.com\") catch e {\n    report e\n    return\n  }\n  let msg = Message(sender: copy sender, to: List.of(copy sender), subject: \"s\", text: \"t\")\n  scope tasks {\n    let t = tasks.launchBlocking(fn once[move msg]() Int => msg.subject.scalarCount())\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": []
+  }
+ },
+ {
+  "name": "a_launch_in_a_mixin_method_is_named_from_its_class",
+  "input": {
+   "source": "import fortis.host { Clock }\n\nasync func nap(clock: owned Clock) Int {\n  await clock.sleep(1ms)\n  return 1\n}\n\nmixin Runner {\n  export async func runNap(self, clock: owned Clock) Int {\n    scope tasks {\n      let t = tasks.launchParallel(nap(move clock))\n      return await t\n    }\n  }\n}\n\nclass App with Runner {\n  n: Int\n}\n\nasync func main(clock: Clock) {\n  let app = App(n: 1)\n  discard await app.runNap(move clock)\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     11,
+     "parallel",
+     "its argument `clock` holds a host authority other than a `Console` (a `FileSystem`, a `Network`, a `Clock`, a `Database`, an `Outbox` and the like), whose effects tasks running at once would make out of the interpreter's order"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "blocking_work_that_is_not_the_lambda_written_at_the_launch",
+  "input": {
+   "source": "func wrap(w: owned fn once() Int) fn once() Int => move w\nasync func main() {\n  scope tasks {\n    let t = tasks.launchBlocking(wrap(fn once() Int => 3))\n    discard await t\n  }\n}\n"
+  },
+  "expect": {
+   "warnings": [
+    [
+     4,
+     "blocking",
+     "its work is not a lambda written at the launch"
+    ]
+   ]
+  }
+ }
+]

@@ -1,0 +1,38 @@
+// reject: E-OBL-001, E-OBL-005 (at the marked lines)
+// covers: LANG-05-03, LANG-10-01, LANG-12-03
+// X-1414: the binding of `if let present(x) = e` owns a fresh value as a match arm's binding does, so an owned linear
+// value bound to it is consumed on every path through the first block (E-OBL-001 at the binding when one path drops
+// it) and is not live across `await` (E-OBL-005). The absent case holds nothing, so the `else` and the path that skips
+// the first block owe nothing.
+error Bad {
+  code: "iflet.bad"
+}
+
+try func parse(n: Int) Int {
+  if n < 0 {
+    fail Bad()
+  }
+  return n
+}
+
+async func measure(n: Int) Int => n
+
+recovers func dropped(results: editable List[Outcome[Int]], wanted: Bool) Int {
+  if let present(r) = results.pop() {   // reject: E-OBL-001
+    if wanted {
+      return move r or recover 0
+    }
+  }
+  return -1
+}
+
+async recovers func across(results: editable List[Outcome[Int]]) Int {
+  if let present(r) = results.pop() {
+    let waited = await measure(1)       // reject: E-OBL-005
+    return Int.wrappingAdd(waited, move r or recover 0)
+  }
+  return 0
+}
+
+func main() {
+}

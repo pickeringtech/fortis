@@ -1,0 +1,283 @@
+[
+ {
+  "name": "shop",
+  "input": {
+   "source": "import fortis.data.sqlite { Sqlite }\nimport fortis.security { PasswordHash }\n\nexport type AccountId = Int<1..>\nexport type OrderId = Int<1..>\nexport type ReadingId = Int<1..>\nexport type UserId = Int<1..>\nexport type Sku = String<scalars: 1..12>\n\nexport enum Product derive Codec, Equatable, Hashable, Comparable {\n  Tea\n  Coffee\n  Cocoa\n}\n\nexport class Money derive Codec {\n  export cents: Int\n}\n\nexport model Account {\n  table: \"accounts\"\n  key id: AccountId\n  email: String<scalars: 3..254>\n  name: String<scalars: 1..80>\n  closedOn: String?\n}\n\nexport model Order {\n  table: \"orders\"\n  key id: OrderId\n  owner: AccountId\n  product: Product\n  quantity: Int<1..20>\n}\n\nexport model Item {\n  table: \"items\"\n  key name: String<scalars: 1..40>\n  stock: Int<0..>\n  sku: Sku?\n}\n\nexport model Reading {\n  table: \"readings\"\n  key id: ReadingId\n  sensor: String\n  value: Float\n  valid: Bool = true\n  level: Int32\n  note: String?\n}\n\nexport model User {\n  table: \"users\"\n  key id: UserId\n  login: String\n  password: PasswordHash\n}\n\nexport class ProductTotal derive Codec {\n  export product: Product\n  export total: Int\n}\n\nexport class OrderLine derive Codec {\n  export id: OrderId\n  export customer: String\n  export quantity: Int<1..20>\n}\n\nexport class Closing derive Codec {\n  export email: String\n  export closedOn: String\n}\n\nexport class Opening derive Codec {\n  export email: String\n  export closedOn: String?\n}\n\nexport class Summary derive Codec {\n  export count: Int<0..>\n  export average: Float?\n}\n\nexport class Purchase derive Codec {\n  export email: String\n  export product: Product?\n}\n\nexport class Most derive Codec {\n  export owner: AccountId\n  export product: Product\n  export most: Int<1..20>\n}\n\nexport class Latest derive Codec {\n  export product: Product\n  export owner: AccountId\n}\n\nexport class Level derive Codec {\n  export name: String\n  export level: String\n}\n\nexport class Stock derive Codec {\n  export name: String\n  export stock: Int<0..>\n  export note: String = \"\"\n}\n"
+  },
+  "expect": {
+   "types": {
+    "AccountId": {
+     "kind": "nominal",
+     "type": "Int<1..>"
+    },
+    "OrderId": {
+     "kind": "nominal",
+     "type": "Int<1..>"
+    },
+    "ReadingId": {
+     "kind": "nominal",
+     "type": "Int<1..>"
+    },
+    "UserId": {
+     "kind": "nominal",
+     "type": "Int<1..>"
+    },
+    "Sku": {
+     "kind": "nominal",
+     "type": "String<scalars: 1..12>"
+    },
+    "Product": {
+     "kind": "enum",
+     "variants": [
+      "Tea",
+      "Coffee",
+      "Cocoa"
+     ]
+    },
+    "PasswordHash": {
+     "kind": "password"
+    },
+    "Money": {
+     "kind": "unsupported"
+    }
+   },
+   "tables": [
+    {
+     "table": "accounts",
+     "model": "Account",
+     "columns": [
+      {
+       "name": "id",
+       "type": "AccountId",
+       "key": true,
+       "generated": true
+      },
+      {
+       "name": "email",
+       "type": "String<scalars: 3..254>"
+      },
+      {
+       "name": "name",
+       "type": "String<scalars: 1..80>"
+      },
+      {
+       "name": "closedOn",
+       "type": "String?"
+      }
+     ]
+    },
+    {
+     "table": "orders",
+     "model": "Order",
+     "columns": [
+      {
+       "name": "id",
+       "type": "OrderId",
+       "key": true,
+       "generated": true
+      },
+      {
+       "name": "owner",
+       "type": "AccountId"
+      },
+      {
+       "name": "product",
+       "type": "Product"
+      },
+      {
+       "name": "quantity",
+       "type": "Int<1..20>"
+      }
+     ]
+    },
+    {
+     "table": "items",
+     "model": "Item",
+     "columns": [
+      {
+       "name": "name",
+       "type": "String<scalars: 1..40>",
+       "key": true
+      },
+      {
+       "name": "stock",
+       "type": "Int<0..>"
+      },
+      {
+       "name": "sku",
+       "type": "Sku?"
+      }
+     ]
+    },
+    {
+     "table": "readings",
+     "model": "Reading",
+     "columns": [
+      {
+       "name": "id",
+       "type": "ReadingId",
+       "key": true,
+       "generated": true
+      },
+      {
+       "name": "sensor",
+       "type": "String"
+      },
+      {
+       "name": "value",
+       "type": "Float"
+      },
+      {
+       "name": "valid",
+       "type": "Bool",
+       "default": true
+      },
+      {
+       "name": "level",
+       "type": "Int32"
+      },
+      {
+       "name": "note",
+       "type": "String?"
+      }
+     ]
+    },
+    {
+     "table": "users",
+     "model": "User",
+     "columns": [
+      {
+       "name": "id",
+       "type": "UserId",
+       "key": true,
+       "generated": true
+      },
+      {
+       "name": "login",
+       "type": "String"
+      },
+      {
+       "name": "password",
+       "type": "PasswordHash"
+      }
+     ]
+    }
+   ],
+   "rows": {
+    "ProductTotal": [
+     {
+      "name": "product",
+      "type": "Product"
+     },
+     {
+      "name": "total",
+      "type": "Int"
+     }
+    ],
+    "OrderLine": [
+     {
+      "name": "id",
+      "type": "OrderId"
+     },
+     {
+      "name": "customer",
+      "type": "String"
+     },
+     {
+      "name": "quantity",
+      "type": "Int<1..20>"
+     }
+    ],
+    "Closing": [
+     {
+      "name": "email",
+      "type": "String"
+     },
+     {
+      "name": "closedOn",
+      "type": "String"
+     }
+    ],
+    "Opening": [
+     {
+      "name": "email",
+      "type": "String"
+     },
+     {
+      "name": "closedOn",
+      "type": "String?"
+     }
+    ],
+    "Summary": [
+     {
+      "name": "count",
+      "type": "Int<0..>"
+     },
+     {
+      "name": "average",
+      "type": "Float?"
+     }
+    ],
+    "Purchase": [
+     {
+      "name": "email",
+      "type": "String"
+     },
+     {
+      "name": "product",
+      "type": "Product?"
+     }
+    ],
+    "Most": [
+     {
+      "name": "owner",
+      "type": "AccountId"
+     },
+     {
+      "name": "product",
+      "type": "Product"
+     },
+     {
+      "name": "most",
+      "type": "Int<1..20>"
+     }
+    ],
+    "Latest": [
+     {
+      "name": "product",
+      "type": "Product"
+     },
+     {
+      "name": "owner",
+      "type": "AccountId"
+     }
+    ],
+    "Level": [
+     {
+      "name": "name",
+      "type": "String"
+     },
+     {
+      "name": "level",
+      "type": "String"
+     }
+    ],
+    "Stock": [
+     {
+      "name": "name",
+      "type": "String"
+     },
+     {
+      "name": "stock",
+      "type": "Int<0..>"
+     },
+     {
+      "name": "note",
+      "type": "String",
+      "init": true
+     }
+    ]
+   }
+  }
+ }
+]

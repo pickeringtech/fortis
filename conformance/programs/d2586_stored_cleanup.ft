@@ -1,0 +1,31 @@
+// execute: stored|cleanup 2|cleanup 9|refused|cleanup 1|cleanup 4|cleanup 3|cleanup 9|done
+// requires: runtime
+// covers: LANG-11-01, LANG-10-02
+// D-2586: values that `replace`, `add` and `of` store are the map's or the set's, not temporaries of the statement:
+// the interpreter ran their cleanup at the end of the statement that stored them, where the VM and native code
+// run it when the value leaves the collection. A value `replace` displaces is the caller's, and one `add` refuses
+// is destroyed in the call.
+import fortis.host { Console }
+class Resource {
+  console: Shared[Console]
+  id: Int
+  cleanup(editable self) { self.console.print("cleanup ${self.id}") }
+}
+func open(console: Shared[Console], id: Int) Resource => Resource(console: console.retain(), id)
+recovers func main(out: Console) {
+  let console = Shared.create(move out)
+  let mut held: Map[Int, Resource] = Map.of((1, open(console, 1)), (2, open(console, 2)))
+  discard held.replace(3, open(console, 3))
+  console.print("stored")
+  discard held.replace(2, open(console, 4))
+  held.add(5, open(console, 9)) or recover Void
+  held.add(1, open(console, 9)) catch e {
+    console.print("refused")
+    recover Void
+  }
+  for entry in move held {
+    let (id, held_one) = move entry
+    discard move held_one
+  }
+  console.print("done")
+}

@@ -39,6 +39,44 @@ struct Module {
     branches: BTreeMap<(u32, u32, u8, u32), bool>,
     failures: BTreeMap<(String, String), bool>,
     failure_sites: BTreeMap<(u32, u32, String), (String, String)>,
+    /// an elaborated module's source line for each line of its text, and the lines past which the text is generated
+    /// (fortis-di `origins`, `source_lines`): its report names the source's lines only (D-3016)
+    origins: Vec<u32>,
+    source_lines: u32,
+}
+
+impl Module {
+    /// A site's line at the source's, or None for a line in code a kit generated (D-3016); interpreter/coverage.py
+    /// through conformance/tools/elaboration.py's `coverage_lines`.
+    fn source_line(&self, line: u32) -> Option<u32> {
+        if self.origins.is_empty() {
+            return Some(line);
+        }
+        if self.source_lines > 0 && line > self.source_lines {
+            return None;
+        }
+        Some(line.checked_sub(1).and_then(|i| self.origins.get(i as usize)).copied().unwrap_or(line))
+    }
+    /// The module's line sites at the source's lines: two that land on one line are one, hit when either is.
+    fn source_lines_hit(&self) -> BTreeMap<u32, bool> {
+        let mut out = BTreeMap::new();
+        for (l, h) in &self.lines {
+            if let Some(l) = self.source_line(*l) {
+                *out.entry(l).or_default() |= *h;
+            }
+        }
+        out
+    }
+    /// The module's branch sites at the source's lines, likewise.
+    fn source_branches(&self) -> BTreeMap<(u32, u32, u8, u32), bool> {
+        let mut out = BTreeMap::new();
+        for ((l, c, k, o), h) in &self.branches {
+            if let Some(l) = self.source_line(*l) {
+                *out.entry((l, *c, *k, *o)).or_default() |= *h;
+            }
+        }
+        out
+    }
 }
 fn rules() -> &'static Json {
     static RULES: OnceLock<Json> = OnceLock::new();
@@ -122,6 +160,7 @@ impl Coverage {
             label: label.into(),
             file: file.into(),
             source_file: file.into(),
+            origins: prog.origins.get(module).cloned().unwrap_or_default(),
             ..Default::default()
         };
         let mut scope = BTreeMap::<String, (String, String)>::new();
@@ -350,6 +389,13 @@ impl Coverage {
             m.source_file = path.into();
         }
     }
+    /// An elaborated module's last line of source (fortis-di `source_lines`): its lines past it are generated, and its
+    /// report leaves them out (D-3016).
+    pub fn source_lines(&self, module: &str, lines: usize) {
+        if let Some(m) = self.data.lock().unwrap().modules.get_mut(module) {
+            m.source_lines = lines as u32;
+        }
+    }
     pub fn merge(&self, other: &Self) {
         if Arc::ptr_eq(&self.data, &other.data) {
             return;
@@ -387,11 +433,12 @@ impl Coverage {
         let mut modules: Vec<_> = data.modules.values().collect();
         modules.sort_by_key(|m| &m.label);
         for m in modules {
+            let (lines, branches) = (m.source_lines_hit(), m.source_branches());
             let cs = [
-                (m.lines.values().filter(|h| **h).count(), m.lines.len()),
+                (lines.values().filter(|h| **h).count(), lines.len()),
                 (
-                    m.branches.values().filter(|h| **h).count(),
-                    m.branches.len(),
+                    branches.values().filter(|h| **h).count(),
+                    branches.len(),
                 ),
                 (
                     m.failures.values().filter(|h| **h).count(),
@@ -412,13 +459,13 @@ impl Coverage {
                 ("failures", counts(cs[2].0, cs[2].1)),
                 (
                     "line_hits",
-                    arr(m.lines.iter().map(|(n, h)| {
+                    arr(lines.iter().map(|(n, h)| {
                         Json::obj([("line", integer(*n as usize)), ("hit", Json::Bool(*h))])
                     })),
                 ),
                 (
                     "branch_hits",
-                    arr(m.branches.iter().map(|((l, c, k, o), h)| {
+                    arr(branches.iter().map(|((l, c, k, o), h)| {
                         Json::obj([
                             ("line", integer(*l as usize)),
                             ("column", integer(*c as usize)),
@@ -461,21 +508,22 @@ impl Coverage {
         modules.sort_by_key(|m| &m.label);
         for m in modules {
             out += &format!("TN:\nSF:{}\n", m.source_file);
-            for (n, h) in &m.lines {
+            let (lines, branches) = (m.source_lines_hit(), m.source_branches());
+            for (n, h) in &lines {
                 out += &format!("DA:{n},{}\n", *h as u8);
             }
             let mut sites = BTreeMap::new();
-            for ((l, c, k, o), h) in &m.branches {
+            for ((l, c, k, o), h) in &branches {
                 let next = sites.len();
                 let block = sites.entry((l, c, k)).or_insert(next);
                 out += &format!("BRDA:{l},{block},{o},{}\n", *h as u8);
             }
             out += &format!(
                 "LF:{}\nLH:{}\nBRF:{}\nBRH:{}\nend_of_record\n",
-                m.lines.len(),
-                m.lines.values().filter(|h| **h).count(),
-                m.branches.len(),
-                m.branches.values().filter(|h| **h).count()
+                lines.len(),
+                lines.values().filter(|h| **h).count(),
+                branches.len(),
+                branches.values().filter(|h| **h).count()
             );
         }
         out

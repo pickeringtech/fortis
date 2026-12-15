@@ -1,0 +1,30 @@
+// reject: E-OWN-001, E-OWN-010 (at the marked lines)
+// covers: LANG-05-03, LANG-07-05, LANG-09-06
+// X-1414: `if let present(x) = p` over a place lends the place for the statement and binds a read loan, as `match p`
+// does, so moving the binding out is E-OWN-001, whose message names the form written and the one that owns,
+// `if let present(x) = move p`; and the map a lookup lends cannot be written in the first block (E-OWN-010), while the
+// statement after it can.
+class Conn {
+  export name: String
+}
+
+func keep(c: owned Conn) Int => c.name.scalarCount()
+
+func moveOut(slot: Conn?) Int {
+  if let present(c) = slot {
+    return keep(move c)                 // reject: E-OWN-001
+  }
+  return 0
+}
+
+func writeWhileLent(names: editable Map[Int, String]) Int {
+  if let present(name) = names.get(1) {
+    names.set(2, "b")                   // reject: E-OWN-010
+    return name.scalarCount()
+  }
+  names.set(1, "a")
+  return 0
+}
+
+func main() {
+}

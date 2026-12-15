@@ -1,5 +1,6 @@
 // accept
 // D-1310: the host wrapper must preserve the caller's failure origin.
+// D-1735: and its line is the one written here, not the elaborated text's.
 import fortis.host { Network, Environment, FileSystem }
 import fortis.config { Config }
 import fortis.http.server { PublicApi, get }

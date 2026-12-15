@@ -1,0 +1,18 @@
+// reject: E-REF-002 (at the marked lines)
+// covers: LANG-06-02
+// R5-i (6.3; X-1402): a comparison with a count narrows the place by the count's interval: `i < xs.count()` gives
+// `i <= Int.MAX - 1`, but `i <= xs.count()` gives only `i <= Int.MAX`, and the else branch of `i > xs.count()` puts
+// `i` at most at the count, never below it (D-70).
+pure func next(xs: ListView[Int], i: Int) Int {
+  if i <= xs.count() {
+    return i + 1                             // reject: E-REF-002 — i may be Int.MAX
+  }
+  return 0
+}
+
+pure func at(xs: ListView[Int], i: Int<0..1000>) Int {
+  if i > xs.count() {
+    return 0
+  }
+  return xs[i]                               // reject: E-REF-002 — i may equal the count
+}

@@ -48,7 +48,9 @@ pub fn dir_digest(dir: &Path) -> Result<String, crate::project::ManifestError> {
     files.sort();
     let mut h = Sha256::new();
     for (rel, path) in files {
-        let bytes = std::fs::read(&path).map_err(|_| crate::project::ManifestError(format!("{}/project.yaml: cannot read package entry", shown(&dir))))?;
+        let mut bytes = Vec::new();
+        let read = crate::project::open_regular(&path).and_then(|mut f| std::io::Read::read_to_end(&mut f, &mut bytes));
+        read.map_err(|_| crate::project::ManifestError(format!("{}/project.yaml: cannot read package entry", shown(&dir))))?;
         h.update(rel.as_bytes());
         h.update(&[0]);
         h.update(&(bytes.len() as u64).to_be_bytes());
@@ -104,9 +106,10 @@ pub fn stdlib_digest() -> String {
     format!("fortis {STDLIB_SET} sha256:{}", h.finish())
 }
 
-/// The Rust toolchain's digest: `rustc -vV`, or `none` when no toolchain is installed.
+/// The Rust toolchain's digest: `rustc -vV`, or `none` when no toolchain is installed. It is the Rust that a build runs, not
+/// the one that a `rust-toolchain.toml` in the project names: `fortis build` never reads that file (D-2430).
 pub fn rust_digest() -> String {
-    match std::process::Command::new("rustc").arg("-vV").output() {
+    match crate::toolchain::rust_tool("rustc", &crate::toolchain::rust_folder()).arg("-vV").output() {
         Ok(o) if o.status.success() => {
             let text = String::from_utf8_lossy(&o.stdout).to_string();
             let release = text.lines().find_map(|l| l.strip_prefix("release: ")).unwrap_or("?").to_string();

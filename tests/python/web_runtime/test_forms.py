@@ -43,8 +43,19 @@ class Forms(unittest.TestCase):
             self.assertFalse(web.local_path(url), url)
 
 
+def parts(rows):
+    """A table's parts (X-1408): a text field, or a file with its name, declared type and content."""
+    from interpreter.multipart import Part
+    return [Part(r['name'], None, None, r['text'].encode(), r['text']) if 'text' in r else
+            Part(r['name'], r['fileName'], r.get('contentType'), r['content'].encode()) for r in rows]
+
+
 def check(self, inp, expected):
-    got = web.decode(inp['fields'], inp['body'])
+    if 'parts' in inp:
+        got = web.decode_parts(inp['fields'], parts(inp['parts']), inp.get('fileLimit'))
+        got['values'] = [dict(name=v['name'], mediaType=v['mediaType'], content=v['bytes'].decode()) if isinstance(v, dict) else v for v in got['values']]
+    else:
+        got = web.decode(inp['fields'], inp['body'])
     if 'markup' in expected:
         got['markup'] = web.input_markup(got['state'], 'x', 'Field')
     self.assertEqual({k: got[k] for k in expected}, expected)
@@ -81,3 +92,14 @@ def check_media_type(self, value, expected):
 
 
 table_tests(Responses, 'forms/media_types.json', check_media_type)
+
+
+def check_download(self, inp, expected):
+    self.assertEqual([f'{k}: {v}' for k, v in web.download_headers(inp['mediaType'], inp['name'])], expected)
+
+
+class Downloads(unittest.TestCase):
+    pass
+
+
+table_tests(Downloads, 'http/downloads.json', check_download)       # Platform 4.2, Downloads (X-1408)

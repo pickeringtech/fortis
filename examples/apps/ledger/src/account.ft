@@ -1,5 +1,6 @@
 // Account names: colon-separated paths such as `assets:bank:current`, whose first segment names one of the five
 // classes of account in double-entry bookkeeping.
+import pilot.ledger.errors { BadAccountName }
 import pilot.ledger.scan { splitOn }
 import pilot.ledger.order { sortedBy }
 
@@ -22,13 +23,6 @@ export enum AccountProblem derive Equatable {
   TooDeep
 }
 
-// An account name is malformed.
-export error BadAccountName {
-  code: "ledger.account.bad_name"
-  payload { problem: AccountProblem, position: Int }
-  message: "malformed account name (problem at position ${position})"
-}
-
 // The most segments an account name may have.
 export const maxDepth = 8
 
@@ -39,27 +33,42 @@ export class AccountName derive Equatable {
   accountClass: AccountClass
 
   // An account name from its text: segments of lower-case letters, digits, `-` and `_`, each starting with a
-  // letter, separated by single colons, the first naming an account class.
+  // letter, separated by single colons, the first naming an account class. Fails `BadAccountName` otherwise,
+  // with the `AccountProblem` and the scalar position where the text went wrong.
   export pure try func parse(text: StringView) AccountName {
     if text.scalarCount() == 0 {
       fail BadAccountName(problem: Empty, position: 0)
     }
+
     let pieces = splitOn(text, Scalar.of(":")) or fail
     if pieces.count() > maxDepth {
       fail BadAccountName(problem: TooDeep, position: 0)
     }
+
     let mut position = 0
     for piece in pieces {
       checkSegment(piece, position) or fail
       position = position + piece.scalarCount() or fail
       position = position + 1 or fail
     }
+
     let first = pieces.at(0) or fail
     let found = classNamed(first)
     if found == null {
       fail BadAccountName(problem: UnknownClass, position: 0)
     }
+
     return AccountName(full: text as String, parts: move pieces, accountClass: found)
+  }
+  examples {
+    test "a current account" {
+      let name = AccountName.parse("assets:bank:current")
+      expect name.kind() == Assets
+      expect name.depth() == 3
+    }
+    test "an unknown class" {
+      expect AccountName.parse("stuff:cash") fails BadAccountName
+    }
   }
 
   // The full name, `assets:bank:current`.
@@ -80,8 +89,7 @@ export class AccountName derive Equatable {
     }
   }
 
-  // The names of this account and every account above it, outermost first:
-  // `assets`, `assets:bank`, `assets:bank:current`.
+  // The names of this account and every account above it, outermost first.
   export pure func lineage(self) List[String] {
     let mut out: List[String] = List.default()
     let mut path = Builder.create()
@@ -94,7 +102,14 @@ export class AccountName derive Equatable {
       out.push(path.finish())
       first = false
     }
+
     return out
+  }
+  examples {
+    test "outermost first" {
+      let lineage = AccountName.parse("assets:bank:current").lineage()
+      expect lineage == ["assets", "assets:bank", "assets:bank:current"]
+    }
   }
 
   // The name of the account directly above this one, or null for a top-level account.
@@ -104,6 +119,7 @@ export class AccountName derive Equatable {
     if n < 2 {
       return null
     }
+
     return match names.get(Int.saturatingSub(n, 2)) {
       present(parent) => copy parent
       null => null
@@ -138,6 +154,7 @@ export pure func classNamed(text: StringView) AccountClass? {
   if text == "expenses" {
     return AccountClass.Expenses
   }
+
   return null
 }
 
@@ -186,12 +203,14 @@ pure try func isSegmentScalar(s: Scalar, first: Bool) Bool {
       return true
     }
   }
+
   if first {
     return false
   }
   if Scalar.digitValue(s) != null {
     return true
   }
+
   return s == Scalar.of("-") || s == Scalar.of("_")
 }
 
@@ -201,6 +220,7 @@ pure try func checkSegment(segment: StringView, offset: Int) {
   if n == 0 {
     fail BadAccountName(problem: EmptySegment, position: offset)
   }
+
   for i in 0..<n {
     let s = segment.scalarAt(i) or fail
     let allowed = isSegmentScalar(s, i == 0) or fail
@@ -241,6 +261,7 @@ pure func segmentsPrecede(a: ListView[String], b: ListView[String]) Bool {
     }
     i = Int.saturatingAdd(i, 1)
   }
+
   return na < nb
 }
 
@@ -296,10 +317,12 @@ test "classes of accounts" {
   let cash = AccountName.parse("assets:cash")
   expect cash.kind() == Assets
   expect isDebitNormal(cash.kind())
+
   let salary = AccountName.parse("income:salary")
   expect !isDebitNormal(salary.kind())
   expect isIncomeStatementClass(salary.kind())
   expect !isIncomeStatementClass(cash.kind())
+
   expect classLabel(Equity) == "Equity"
   expect classRank(Assets) < classRank(Expenses)
 }
@@ -312,8 +335,10 @@ test "lineage and parents" {
   expect lineage.at(1) == "assets:bank"
   expect lineage.at(2) == "assets:bank:current"
   expect name.parentText() == "assets:bank"
+
   let top = AccountName.parse("assets")
   expect top.parentText() == null
+
   expect name.isWithin("assets:bank")
   expect name.isWithin("assets:bank:current")
   expect !name.isWithin("assets:ban")
@@ -325,6 +350,7 @@ test "report order of accounts" {
   for text in texts {
     names.push(AccountName.parse(text))
   }
+
   let ordered = sortedAccountNames(names).map(pure fn(n: AccountName) String => n.text())
   expect ordered.at(0) == "assets:bank"
   expect ordered.at(1) == "assets:cash"
@@ -340,6 +366,7 @@ test "a subtree stays together" {
   for text in texts {
     names.push(AccountName.parse(text))
   }
+
   let ordered = sortedAccountNames(names).map(pure fn(n: AccountName) String => n.text())
   expect ordered.at(0) == "assets"
   expect ordered.at(1) == "assets:bank"
@@ -362,8 +389,10 @@ property "a parent always precedes its child" forall (depth: Int<1..6>) {
     text = "${text}:level${i}"
     i = i + 1
   }
+
   let child = AccountName.parse("${text}:leaf")
   let parent = AccountName.parse(text)
+
   expect accountPrecedes(parent, child)
   expect !accountPrecedes(child, parent)
   expect child.parentText() == parent.text()

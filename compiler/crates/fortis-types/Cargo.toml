@@ -11,5 +11,9 @@ fortis-diag = { path = "../fortis-diag" }
 fortis-di = { path = "../fortis-di" }
 fortis-names = { path = "../fortis-names" }
 
+[features]
+# SP-18's apparatus check: the interval rules' fault switches (`intervals::fault`); never in a default build (X-1402)
+interval-faults = []
+
 [dev-dependencies]
 fortis-testkit = { path = "../fortis-testkit" }

@@ -1,0 +1,514 @@
+[
+ {
+  "name": "job_with_its_payload",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job\nexport try func send(receipt: Receipt) {\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "job_with_everything",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job(retry: { attempts: 5, backoff: 2s, maxBackoff: 1min }, timeout: 10s, concurrency: 4, queue: 50)\nexport async try func send(receipt: Receipt, run: TaskContext, more: Queue[Receipt]) {\n  run.log.info(\"sent\")\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "retry_by_constructor",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job(retry: Retry(attempts: 2, backoff: 5s))\nexport func send(receipt: Receipt) {\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "retry_constructor_backoff_above_max",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job(retry: Retry(attempts: 2, backoff: 5s, maxBackoff: 1s))\nexport func send(receipt: Receipt) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     9,
+     41,
+     "backoff"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "every_not_a_constant",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@schedule(every: Duration.hours(1))\nexport func tick() {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     9,
+     18,
+     "every"
+    ],
+    [
+     "E-TYP-150",
+     9,
+     27,
+     ""
+    ]
+   ]
+  }
+ },
+ {
+  "name": "cron_not_a_literal",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nconst hour: Int = 3\n\n@schedule(cron: \"0 ${hour} * * *\")\nexport func tick() {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     11,
+     17,
+     "cron"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "schedule_every_and_cron",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nconst nightly: StringView = \"0 3 * * MON-FRI\"\nconst hourly: Duration = 1h\n\n@schedule(every: hourly)\nexport func a() {\n}\n\n@schedule(cron: nightly)\nexport func b(run: TaskContext) {\n}\n\n@schedule(cron: \"*/15 * * * *\")\nexport func c() {\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "schedule_both_timings",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@schedule(every: 1h, cron: \"0 3 * * *\")\nexport func tick() {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     9,
+     28,
+     "schedule"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "schedule_neither_timing",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@schedule\nexport func tick() {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     9,
+     2,
+     "schedule"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "every_not_whole_seconds",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@schedule(every: 1500ms)\nexport func tick() {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     9,
+     18,
+     "every"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "every_below_a_second",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@schedule(every: 500ms)\nexport func tick() {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     9,
+     18,
+     "every"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "cron_never_fires",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@schedule(cron: \"0 0 31 2 *\")\nexport func tick() {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     9,
+     17,
+     "cron"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "cron_field_out_of_range",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@schedule(cron: \"0 25 * * *\")\nexport func tick() {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     9,
+     17,
+     "cron"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "cron_both_days",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@schedule(cron: \"0 0 1 * MON\")\nexport func tick() {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     9,
+     17,
+     "cron"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "cron_seconds_field",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@schedule(cron: \"0 0 3 * * *\")\nexport func tick() {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     9,
+     17,
+     "cron"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "timeout_not_positive",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job(timeout: 0s)\nexport func send(receipt: Receipt) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     9,
+     15,
+     "timeout"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "backoff_above_max",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job(retry: { attempts: 3, backoff: 20min })\nexport func send(receipt: Receipt) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     9,
+     37,
+     "backoff"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "backoff_not_positive",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job(retry: { attempts: 3, backoff: 0s, maxBackoff: 0s })\nexport func send(receipt: Receipt) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-001",
+     9,
+     37,
+     "backoff"
+    ],
+    [
+     "E-JOB-001",
+     9,
+     53,
+     "maxBackoff"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "retry_unknown_field",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job(retry: { attempts: 3, jitter: 1s })\nexport func send(receipt: Receipt) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-TYP-150",
+     9,
+     36,
+     ""
+    ]
+   ]
+  }
+ },
+ {
+  "name": "retry_attempts_out_of_range",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job(retry: { attempts: 0 })\nexport func send(receipt: Receipt) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-001",
+     9,
+     25,
+     ""
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_without_payload",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job\nexport func send() {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-002",
+     9,
+     2,
+     "payload"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_payload_not_codec",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Plain {\n  export order: Int\n}\n\n@job\nexport func send(plain: Plain) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-002",
+     13,
+     2,
+     "payload"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_payload_from_the_library",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job\nexport func send(text: String) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-002",
+     9,
+     2,
+     "payload"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_two_payloads",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job\nexport func send(receipt: Receipt, second: Receipt) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-002",
+     9,
+     2,
+     "parameter"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "schedule_with_payload",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@schedule(every: 1h)\nexport func tick(receipt: Receipt) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-002",
+     9,
+     2,
+     "parameter"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_takes_a_capability",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@schedule(every: 1h)\nexport func tick(network: Network) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-002",
+     9,
+     2,
+     "parameter"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_takes_a_request_context",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@schedule(every: 1h)\nexport func tick(request: RequestContext) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-002",
+     9,
+     2,
+     "parameter"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_takes_two_task_contexts",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@schedule(every: 1h)\nexport func tick(a: TaskContext, b: TaskContext) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-002",
+     9,
+     2,
+     "parameter"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_returns_a_value",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job\nexport func send(receipt: Receipt) Int => 1\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-002",
+     9,
+     2,
+     "result"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_takes_editable_self",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\nexport class Book {\n  n: Int\n\n  @job\n  export func send(editable self, receipt: Receipt) {\n  }\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-002",
+     12,
+     4,
+     "receiver"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "both_job_aspects",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job\n@schedule(every: 1h)\nexport func send(receipt: Receipt) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-002",
+     10,
+     2,
+     "aspects"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_and_route",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@post(\"/send\")\n@job\nexport PublicApi func send(receipt: Receipt) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-JOB-002",
+     9,
+     2,
+     "aspects"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "job_aspect_argument_of_wrong_type",
+  "input": {
+   "source": "import fortis.jobs { Queue, TaskContext, Retry, job, schedule }\nimport fortis.http.server { RequestContext, Logger, PublicApi, get, post }\nimport fortis.host { Network }\n\nexport class Receipt derive Codec {\n  export order: Int\n}\n\n@job(concurrency: 100)\nexport func send(receipt: Receipt) {\n}\n"
+  },
+  "expect": {
+   "records": [
+    [
+     "E-REF-001",
+     9,
+     19,
+     ""
+    ]
+   ]
+  }
+ }
+]

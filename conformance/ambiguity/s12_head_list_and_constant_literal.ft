@@ -1,0 +1,30 @@
+// accept — S12: an `application` entry's `[` is the head's own list (P3: tried before a constant list literal), and a
+// constant, a field's default and a range pattern's bound read a `[` as a constant list literal (X-1379)
+const primes: List[Int] = [2, 3, 5]
+
+class Basket {
+  counts: List[Int] = []
+}
+
+export class OrderBook {
+  count: Int
+
+  export func getOrder(self) Int => self.count
+}
+
+application Orders {
+  state: OrderBook
+  routes: [OrderBook.getOrder]
+  readiness: []
+}
+
+func bound(n: Int) Int {
+  match n {
+    [1]..9 => {
+      return 1
+    }
+    otherwise => {
+      return 0
+    }
+  }
+}

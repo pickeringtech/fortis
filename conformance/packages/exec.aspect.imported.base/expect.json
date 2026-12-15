@@ -1,0 +1,1 @@
+{"verdict": "execute", "expected": "app own 99|rules half 5|rules tight 2|rules quarter 5|rules plain 5|other 7|rules importer 5|rules aliased 5|1 1 1 1 2 3 other", "covers": ["LANG-11-09", "LANG-04-03"]}

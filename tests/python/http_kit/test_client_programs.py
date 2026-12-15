@@ -84,23 +84,24 @@ table_tests(Programs, "http/client_programs.json", _row)
 
 class Constructed(unittest.TestCase):
     def test_d2330_a_client_a_program_constructs_never_exists(self):
-        """Both checkers accept `Client()`, a client made from no `Network`; the interpreter stops there."""
-        fixture = os.path.join(str(ROOT), "conformance", "known-defects", "d2330_handle_constructed.ft")
+        """`Client()`, a client made from no `Network`, is E-NAM-004 (LR 9.2; D-2330): the interpreter runs nothing."""
+        fixture = os.path.join(str(ROOT), "tests", "fixtures", "http", "kit_handle_constructed.ft")
         p = subprocess.run(INTERPRETER + [fixture], cwd=str(ROOT), capture_output=True, text=True, timeout=300, encoding="utf-8")
         self.assertNotEqual(p.returncode, 0)
-        self.assertEqual(p.stdout.splitlines()[:1], ["before"])
-        self.assertNotIn("constructed", p.stdout)
+        self.assertIn("E-NAM-004", p.stdout + p.stderr)
+        self.assertNotIn("before", p.stdout)
 
 
     def test_d2331_no_request_supplies_a_capability(self):
-        """An endpoint that takes a capability (D-2332) never runs: the interpreter stops before it, and the request's
-        text is never read as one."""
-        fixture = os.path.join(str(ROOT), "conformance", "known-defects", "d2332_endpoint_capability.ft")
+        """An endpoint that takes a capability (D-2332) is refused before anything runs (E-HTTP-002), so no request's
+        text is ever read as one (D-2331)."""
+        fixture = os.path.join(str(ROOT), "conformance", "programs", "d2332_endpoint_capability_bad.ft")
         p = subprocess.run([sys.executable, "-I", os.path.join(str(ROOT), "bin", "fortis"), "test", fixture],
                            cwd=str(ROOT), capture_output=True, text=True, timeout=300, encoding="utf-8")
         records = [json.loads(l) for l in (p.stdout + p.stderr).splitlines() if l.startswith("{")]
-        results = [(r["status"], r["evidence"].get("actual")) for r in records if r.get("kind") == "test-result"]
-        self.assertEqual(results, [("error", "Network is not Decodable")], p.stdout + p.stderr)
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("E-HTTP-002", {r.get("code") for r in records}, p.stdout + p.stderr)
+        self.assertFalse([r for r in records if r.get("kind") == "test-result"], p.stdout + p.stderr)
 
     def test_d2345_a_files_own_response_is_tested_as_any_class(self):
         """A file whose class has a kit's name runs its tests: the checker's implied `or fail` positions are the file's."""
@@ -144,11 +145,17 @@ class Started(unittest.TestCase):
     def test_v04_pages_and_forms_agree_over_loopback(self):
         self.passes("http_pages_forms.ft", 2)
 
+    def test_v11_upload_forms_agree_over_loopback(self):
+        self.passes("v11_upload_forms.ft", 3)
+
+    def test_v11_downloads_agree_over_loopback(self):
+        self.passes("v11_download.ft", 2)
+
     def test_r13_a_tests_started_server_answers_every_client(self):
         self.passes("http_start_tests.ft", 3)
 
     def test_d1061_a_tests_narrowed_network_and_a_started_servers_client(self):
-        self.passes("http_allowed_hosts_served.ft", 5)
+        self.passes("http_allowed_hosts_served.ft", 6)
 
     def test_x942_a_server_started_with_tls_answers_a_client_that_trusts_it(self):
         self.passes("http_tls_served.ft", 3)

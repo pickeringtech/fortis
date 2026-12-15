@@ -3,12 +3,14 @@
 //
 // The journal format:
 //
-//   ; a comment (also `#` or `//` at the start of a line)
-//   commodity GBP 2                      a commodity and its number of decimal places
-//   account assets:bank:current          an account that postings may use
-//   2026-01-03 * Groceries #food         a transaction: date, optional `*` or `!`, description, `#tags`
-//     expenses:food      42.50 GBP       indented postings: account, amount, commodity
-//     assets:bank:current                one posting per transaction may leave its amount out
+// ```text
+// ; a comment (also `#` or `//` at the start of a line)
+// commodity GBP 2                      a commodity and its number of decimal places
+// account assets:bank:current          an account that postings may use
+// 2026-01-03 * Groceries #food         a transaction: date, optional `*` or `!`, description, `#tags`
+//   expenses:food      42.50 GBP       indented postings: account, amount, commodity
+//   assets:bank:current                one posting per transaction may leave its amount out
+// ```
 //
 // A transaction ends at a blank line or at the next unindented line.
 //
@@ -18,9 +20,10 @@
 // `List[Failure]` the caller owns and must consume; `main` reports them.
 import fortis.text { Text }
 import pilot.ledger.scan { SourceLine, LineNo, containsText, isBlank, isBlankScalar, parseNatural, repeat, splitLines, startsWith }
-import pilot.ledger.date { Date, DateSyntax, DateRange }
-import pilot.ledger.account { AccountName, AccountProblem, BadAccountName }
-import pilot.ledger.amount { Amount, AmountSyntax, BadCommodityCode, Commodities, TooPrecise, parseAmount, parseCommodityCode }
+import pilot.ledger.date { Date }
+import pilot.ledger.account { AccountName, AccountProblem }
+import pilot.ledger.amount { Amount, Commodities, parseAmount, parseCommodityCode }
+import pilot.ledger.errors { AmountSyntax, BadAccountName, BadCommodityCode, DateRange, DateSyntax, EmptyNumber, NotANumber, TooPrecise }
 import pilot.ledger.journal { Flag, PostingDraft, TransactionDraft }
 import pilot.ledger.diagnostic { Diagnostics, Problem }
 import pilot.ledger.tests.fixtures { parsedForTest, parserSample, rendered }
@@ -85,31 +88,38 @@ export class Parser {
       self.skipping = false
       return
     }
+
     let first = firstScalar(line.text) or fail
     let commentStart = isCommentStart(line.text) or fail
     if commentStart {
       return
     }
+
     if isBlankScalar(first) {
       self.readPosting(line, editable sink) or fail
       return
     }
+
     self.closeOpen()
     self.skipping = false
+
     let words = Text.words(line.text)
     let keyword = wordAt(words, 0)
     if keyword == "commodity" {
       self.readCommodity(line.number, words, editable sink) or fail
       return
     }
+
     if keyword == "account" {
       self.readAccount(line.number, words, editable sink)
       return
     }
+
     if Scalar.digitValue(first) != null {
       self.readHeader(line.number, words, editable sink) or fail
       return
     }
+
     self.refuse(line.number, UnknownDirective, "\"${keyword}\" is not a directive or a date")
   }
 
@@ -150,6 +160,7 @@ export class Parser {
         postings: move postings,
       ))
     }
+
     self.openHeader = null
     self.openPostings = List.default()
     self.openBroken = false
@@ -161,20 +172,24 @@ export class Parser {
       self.refuse(line, MalformedDirective, "write `commodity CODE PLACES`, for example `commodity GBP 2`")
       return
     }
+
     let codeText = wordAt(words, 1)
     let code = parseCommodityCode(codeText) catch e {
       self.refuseWith(line, codeRefusal(e, codeText), move e, editable sink)
       return
     }
+
     let placesText = wordAt(words, 2)
     let places = parseNatural(placesText) catch e {
       self.refuseWith(line, placesRefusal(e, placesText), move e, editable sink)
       return
     }
+
     if places > 8 {
       self.refuse(line, MalformedDirective, "a commodity has 0 to 8 decimal places, not ${places}")
       return
     }
+
     let scale = places
     if !(self.commodities.declare(copy code, scale)) {
       self.refuse(line, DuplicateCommodity, "commodity ${code} is already declared")
@@ -187,15 +202,18 @@ export class Parser {
       self.refuse(line, MalformedDirective, "write `account NAME`, for example `account assets:cash`")
       return
     }
+
     let text = wordAt(words, 1)
     let name = AccountName.parse(text) catch e {
       self.refuseWith(line, accountRefusal(e, text), move e, editable sink)
       return
     }
+
     if !(self.accountTexts.add(name.text())) {
       self.refuse(line, DuplicateAccount, "account ${text} is already declared")
       return
     }
+
     self.accounts.push(move name)
   }
 
@@ -207,6 +225,7 @@ export class Parser {
       self.refuseWith(line, dateRefusal(e, dateText), move e, editable sink)
       return
     }
+
     let mut flag = Flag.Unmarked
     let mut next = 1
     let second = wordAt(words, 1)
@@ -217,6 +236,7 @@ export class Parser {
       flag = Pending
       next = 2
     }
+
     let mut description = Builder.create()
     let mut described = false
     let mut tags: List[String] = List.default()
@@ -239,12 +259,15 @@ export class Parser {
         description.append(word)
         described = true
       }
+
       next = next + 1
     }
+
     if !described {
       self.refuse(line, MalformedHeader, "a transaction needs a description after its date")
       return
     }
+
     self.skipping = false
     self.openHeader = Header(line, date, flag, description: description.finish(), tags: move tags)
   }
@@ -256,15 +279,18 @@ export class Parser {
     if n == 0 {
       return
     }
+
     if n != 1 && n != 3 {
       self.refuse(line.number, MalformedPosting, "a posting is an account, optionally followed by an amount and a commodity")
       return
     }
+
     let accountText = wordAt(words, 0)
     let account = AccountName.parse(accountText) catch e {
       self.refuseWith(line.number, accountRefusal(e, accountText), move e, editable sink)
       return
     }
+
     let mut amount: Amount? = null
     if n == 3 {
       let quantityText = wordAt(words, 1)
@@ -273,24 +299,30 @@ export class Parser {
         self.refuseWith(line.number, codeRefusal(e, codeText), move e, editable sink)
         return
       }
+
       let scale = self.commodities.scaleOf(copy code)
       if scale == null {
         self.refuse(line.number, UnknownCommodity, "commodity ${code} is not declared")
         return
       }
+
       let minor = parseAmount(quantityText, scale) catch e {
         self.refuseWith(line.number, amountRefusal(e, quantityText), move e, editable sink)
         return
       }
+
       amount = Amount(minor, code: move code)
     }
+
     if self.skipping {
       return
     }
+
     if self.openHeader == null {
       self.refuse(line.number, PostingOutsideTransaction, "a posting must follow a transaction header")
       return
     }
+
     self.openPostings.push(PostingDraft(line: line.number, account: move account, amount: move amount))
   }
 }
@@ -334,6 +366,7 @@ pure try func commentFreeCount(words: ListView[String]) Int {
     }
     n = n + 1 or fail
   }
+
   return n
 }
 
@@ -385,10 +418,10 @@ pure func codeRefusal(f: Failure, text: StringView) Refusal {
 
 // The refusal for a number of decimal places that did not parse. Its failures come from `parseNatural`.
 pure func placesRefusal(f: Failure, text: StringView) Refusal {
-  if f.code == "ledger.scan.not_a_number" || f.code == "ledger.scan.empty_number" {
-    return Refusal(problem: MalformedDirective, detail: "\"${text}\" is not a number of decimal places")
+  return match f {
+    is NotANumber | is EmptyNumber => Refusal(problem: MalformedDirective, detail: "\"${text}\" is not a number of decimal places")
+    otherwise(other) => unexpectedRefusal(other, text)
   }
-  return unexpectedRefusal(f, text)
 }
 
 // The refusal for an amount that did not parse at the commodity's scale.
@@ -400,14 +433,13 @@ pure func amountRefusal(f: Failure, text: StringView) Refusal {
   }
 }
 
-// The refusal for a failure without a declared error of this package: an overflow (`numeric.overflow` comes
-// from the standard library and has no declared error to match with `is`, so it is recognised by its code), or
+// The refusal for a failure without a declared error of this package: the standard library's overflow, or
 // anything else, shown by its code.
 pure func unexpectedRefusal(f: Failure, text: StringView) Refusal {
-  if f.code == "numeric.overflow" {
-    return Refusal(problem: Overflow, detail: "\"${text}\" is too large")
+  return match f {
+    is NumericOverflow => Refusal(problem: Overflow, detail: "\"${text}\" is too large")
+    otherwise(other) => Refusal(problem: Unexpected, detail: "\"${text}\" could not be read (${other.code})")
   }
-  return Refusal(problem: Unexpected, detail: "\"${text}\" could not be read (${f.code})")
 }
 
 test "a well-formed journal parses without problems" {
@@ -416,18 +448,22 @@ test "a well-formed journal parses without problems" {
   expect parsed.commodities.count() == 2
   expect parsed.accounts.count() == 4
   expect parsed.drafts.count() == 2
+
   let salary = parsed.drafts.at(0)
   expect salary.line == LineNo(9)
   expect salary.description == "Salary for January"
   expect salary.flag == Cleared
   expect salary.tags.count() == 1
   expect salary.postings.count() == 2
+
   let lunch = parsed.drafts.at(1)
   expect lunch.flag == Unmarked
   expect lunch.tags.count() == 2
+
   let cash = lunch.postings.at(1)
   expect cash.amount == null
   expect cash.account.text() == "assets:cash"
+
   let food = lunch.postings.at(0)
   let foodAmount = copy food.amount
   expect foodAmount != null
@@ -492,6 +528,7 @@ test "every malformed line is reported once and parsing goes on" {
   expect problems.at(1) == "line 22: error amount.malformed: \"x\" is not an amount (problem at position 0)"
   expect problems.at(2) == "line 23: error amount.malformed: \"y\" is not an amount (problem at position 0)"
   expect parsed.drafts.count() == 3
+
   let last = parsed.drafts.at(2)
   expect last.description == "Also fine"
 }

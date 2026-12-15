@@ -1,0 +1,19 @@
+http://10.0.0.5:9000: up, ready                     12:06:40
+  now: not measured (--once without --window); since start:
+    since 11:52:07, when this process began counting
+
+REQUESTS                since start    5xx      p50      p95
+  GET   /ac…ines/{line}           2     0%    38 ms    49 ms
+  /health, /ready and /metrics: 0 since start (--all lists
+    them)
+
+READINESS  ready: every readiness check passes
+           (service_ready 1)
+
+TRACING  off: the service exports no spans (set
+         OTEL_EXPORTER_OTLP_ENDPOINT where it runs)
+
+Drift is not checked: there is no package's definition to
+compare with (--url outside a package).
+p50 and p95 are estimated from the histogram's buckets, as
+the dashboard estimates them.

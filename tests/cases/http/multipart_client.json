@@ -1,0 +1,150 @@
+[
+ {
+  "name": "text_field",
+  "input": {
+   "parts": [
+    {
+     "name": "caption",
+     "text": "A cat"
+    }
+   ]
+  },
+  "expect": {
+   "contentType": "multipart/form-data; boundary=fortis-form-0",
+   "body": "--fortis-form-0\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--fortis-form-0--\r\n"
+  }
+ },
+ {
+  "name": "file_field",
+  "input": {
+   "parts": [
+    {
+     "name": "file",
+     "fileName": "contacts.csv",
+     "mediaType": "text/csv",
+     "content": "Ann,ann@example.com"
+    }
+   ]
+  },
+  "expect": {
+   "contentType": "multipart/form-data; boundary=fortis-form-0",
+   "body": "--fortis-form-0\r\nContent-Disposition: form-data; name=\"file\"; filename=\"contacts.csv\"\r\nContent-Type: text/csv\r\n\r\nAnn,ann@example.com\r\n--fortis-form-0--\r\n"
+  }
+ },
+ {
+  "name": "text_and_file_in_order",
+  "input": {
+   "parts": [
+    {
+     "name": "picture",
+     "fileName": "cat.gif",
+     "mediaType": "image/gif",
+     "content": "GIF89a"
+    },
+    {
+     "name": "caption",
+     "text": "Cat"
+    }
+   ]
+  },
+  "expect": {
+   "contentType": "multipart/form-data; boundary=fortis-form-0",
+   "body": "--fortis-form-0\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"cat.gif\"\r\nContent-Type: image/gif\r\n\r\nGIF89a\r\n--fortis-form-0\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nCat\r\n--fortis-form-0--\r\n"
+  }
+ },
+ {
+  "name": "no_parts",
+  "input": {
+   "parts": []
+  },
+  "expect": {
+   "contentType": "multipart/form-data; boundary=fortis-form-0",
+   "body": "--fortis-form-0--\r\n"
+  }
+ },
+ {
+  "name": "names_escaped",
+  "input": {
+   "parts": [
+    {
+     "name": "a\"b\r\nc",
+     "fileName": "x\"y\n.txt",
+     "mediaType": "text/plain",
+     "content": ""
+    }
+   ]
+  },
+  "expect": {
+   "contentType": "multipart/form-data; boundary=fortis-form-0",
+   "body": "--fortis-form-0\r\nContent-Disposition: form-data; name=\"a%22b%0D%0Ac\"; filename=\"x%22y%0A.txt\"\r\nContent-Type: text/plain\r\n\r\n\r\n--fortis-form-0--\r\n"
+  }
+ },
+ {
+  "name": "names_unicode_kept",
+  "input": {
+   "parts": [
+    {
+     "name": "名前",
+     "fileName": "東京.png",
+     "mediaType": "image/png",
+     "content": "x"
+    }
+   ]
+  },
+  "expect": {
+   "contentType": "multipart/form-data; boundary=fortis-form-0",
+   "body": "--fortis-form-0\r\nContent-Disposition: form-data; name=\"名前\"; filename=\"東京.png\"\r\nContent-Type: image/png\r\n\r\nx\r\n--fortis-form-0--\r\n"
+  }
+ },
+ {
+  "name": "boundary_in_content",
+  "input": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "x--fortis-form-0y"
+    }
+   ]
+  },
+  "expect": {
+   "contentType": "multipart/form-data; boundary=fortis-form-1",
+   "body": "--fortis-form-1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nx--fortis-form-0y\r\n--fortis-form-1--\r\n"
+  }
+ },
+ {
+  "name": "boundary_in_names_and_content",
+  "input": {
+   "parts": [
+    {
+     "name": "--fortis-form-0",
+     "text": "--fortis-form-1"
+    },
+    {
+     "name": "f",
+     "fileName": "--fortis-form-2",
+     "mediaType": "text/plain",
+     "content": ""
+    }
+   ]
+  },
+  "expect": {
+   "contentType": "multipart/form-data; boundary=fortis-form-3",
+   "body": "--fortis-form-3\r\nContent-Disposition: form-data; name=\"--fortis-form-0\"\r\n\r\n--fortis-form-1\r\n--fortis-form-3\r\nContent-Disposition: form-data; name=\"f\"; filename=\"--fortis-form-2\"\r\nContent-Type: text/plain\r\n\r\n\r\n--fortis-form-3--\r\n"
+  }
+ },
+ {
+  "name": "boundary_prefix_counts",
+  "input": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "--fortis-form-10"
+    }
+   ]
+  },
+  "expect": {
+   "contentType": "multipart/form-data; boundary=fortis-form-0",
+   "body": "--fortis-form-0\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n--fortis-form-10\r\n--fortis-form-0--\r\n"
+  }
+ }
+]

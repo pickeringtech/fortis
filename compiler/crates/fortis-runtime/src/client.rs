@@ -5,16 +5,21 @@
 //! in the same order of checks, which `tests/cases/http/client.json` checks in both languages against one scripted
 //! server. That module's docstring states the rules; each step below names the failure it gives.
 //!
-//! A call is one HTTP/1.1 exchange per request on a connection of its own (`Connection: close`), all of it within
-//! the client's deadline, and the calling thread waits for it (the `block` effect). `request` is the one seam every
-//! call goes through, so that a backend whose program thread must answer its own server's relayed requests while it
-//! waits (native `start`, X-924) can wrap it.
+//! A call is one HTTP/1.1 exchange per request, all of it within the client's deadline, and the calling thread waits
+//! for it (the `block` effect). A connection serves later requests to the same origin through the process's pool
+//! (pool.rs; Platform 4.6.1, X-1420): it goes back after a response read whole by its length or its last chunk, and a
+//! request that meets a kept connection the server has just closed is sent once more on a new one when that is safe.
+//! A client whose idle timeout is zero or less keeps none and writes `Connection: close`, as v1.0 did for every
+//! request. `request` is the one seam every call goes through, so that a backend whose program thread must answer its
+//! own server's relayed requests while it waits (native `start`, X-924) can wrap it, waiting for a connection included.
 
 use std::io::{Read, Write};
-use std::net::{IpAddr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Ipv6Addr, TcpStream};
 use std::time::{Duration, Instant};
 
+use crate::connect::{self as connecting, Failed};
 use crate::egress;
+use crate::pool::{self, Key, Pool, Taken};
 
 pub const BAD_REQUEST: &str = "http.bad_request";
 pub const UNREACHABLE: &str = "network.unreachable";
@@ -59,8 +64,9 @@ fn refused(code: &'static str, payload: Vec<(&'static str, String)>) -> Refused 
 }
 
 /// A client: where a path goes (a running server's client), whether its `Network` reaches loopback only (a test's),
-/// its limits, the authorities it trusts beside the system's (PEM text), and the hosts its `Network` was narrowed to
-/// (`allowHosts`; None for one that was not).
+/// its limits, the authorities it trusts beside the system's (PEM text), the hosts its `Network` was narrowed to
+/// (`allowHosts`; None for one that was not), and the connections it keeps (X-1420). Build one with
+/// `..Settings::default()`, so that a field added later keeps its default.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub base: Option<String>,
@@ -70,11 +76,15 @@ pub struct Settings {
     pub max_redirects: u32,
     pub trust: Vec<String>,
     pub hosts: Option<egress::Hosts>,
+    /// at most this many connections open to one origin at once (`withMaxConnections`)
+    pub max_connections: u32,
+    /// how long an idle connection is kept (`withIdleTimeout`); zero or less keeps none
+    pub idle_timeout_ns: i128,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { base: None, loopback: false, timeout_ns: DEFAULT_TIMEOUT_NS, max_body: DEFAULT_MAX_BODY, max_redirects: DEFAULT_MAX_REDIRECTS, trust: Vec::new(), hosts: None }
+        Settings { base: None, loopback: false, timeout_ns: DEFAULT_TIMEOUT_NS, max_body: DEFAULT_MAX_BODY, max_redirects: DEFAULT_MAX_REDIRECTS, trust: Vec::new(), hosts: None, max_connections: pool::DEFAULT_MAX_CONNECTIONS, idle_timeout_ns: pool::DEFAULT_IDLE_TIMEOUT_NS }
     }
 }
 
@@ -247,16 +257,22 @@ fn parse_url_inner(text: &str, base: Option<&Url>) -> Result<Url, Refused> {
     Ok(Url { target: format!("{directory}/{rest}"), ..base.clone() })
 }
 
-/// Whether a host is loopback: `localhost`, 127.0.0.0/8 or `::1`. An IPv4-mapped IPv6 address is the IPv4 address it
-/// maps, so `::ffff:127.0.0.1` is loopback and `::ffff:10.0.0.1` is not, as on the interpreter (D-1166;
+/// Whether a host is loopback: `localhost` or a name ending in `.localhost` (X-1420), in any case and with or without
+/// the dot that may end a name, as connect.rs's `localhost` reads one; 127.0.0.0/8 or `::1`. The whole name is read
+/// as a URL's host is, so `a-.localhost` is loopback and `[::1].localhost` is not. An IPv4-mapped IPv6 address is the
+/// IPv4 address it maps, so `::ffff:127.0.0.1` is loopback and `::ffff:10.0.0.1` is not, as on the interpreter (D-1166;
 /// tests/cases/http/loopback_hosts.json).
 pub fn loopback_host(host: &str) -> bool {
-    host == "localhost" || host.parse::<IpAddr>().is_ok_and(|a| a.to_canonical().is_loopback())
+    let lower = host.to_ascii_lowercase();
+    let name = lower.strip_suffix('.').unwrap_or(&lower);
+    let under = name.ends_with(".localhost") && host_of(name).is_some();
+    name == "localhost" || under || host.parse::<IpAddr>().is_ok_and(|a| a.to_canonical().is_loopback())
 }
 
 /// The request as sent: the request line, `Host`, the caller's headers in order, `Content-Length` when there is a
-/// body or the method is not GET, HEAD or DELETE, and `Connection: close`.
-pub fn request_bytes(method: &str, url: &Url, headers: &[(String, String)], body: &[u8]) -> Vec<u8> {
+/// body or the method is not GET, HEAD or DELETE, and `Connection: close` when the client keeps no idle connection
+/// (`keep` false; Platform 4.6.1, X-1420).
+pub fn request_bytes(method: &str, url: &Url, headers: &[(String, String)], body: &[u8], keep: bool) -> Vec<u8> {
     let mut head = format!("{method} {} HTTP/1.1\r\nHost: {}\r\n", url.target, url.authority());
     for (k, v) in headers {
         head.push_str(&format!("{k}: {v}\r\n"));
@@ -264,7 +280,10 @@ pub fn request_bytes(method: &str, url: &Url, headers: &[(String, String)], body
     if !body.is_empty() || !matches!(method, "GET" | "HEAD" | "DELETE") {
         head.push_str(&format!("Content-Length: {}\r\n", body.len()));
     }
-    head.push_str("Connection: close\r\n\r\n");
+    if !keep {
+        head.push_str("Connection: close\r\n");
+    }
+    head.push_str("\r\n");
     let mut out = head.into_bytes();
     out.extend_from_slice(body);
     out
@@ -326,26 +345,71 @@ impl Conn {
         Ok(())
     }
 
-    fn write_all(&mut self, b: &[u8]) -> std::io::Result<()> {
-        match self {
-            Conn::Plain(s) => s.write_all(b).and_then(|()| s.flush()),
-            #[cfg(feature = "http")]
-            Conn::Tls(t) => t.write_all(b).and_then(|()| t.flush()),
+    /// Writes all of `b`: nothing, or the error and how many bytes the connection had taken before it.
+    fn send(&mut self, b: &[u8]) -> Result<(), (std::io::Error, usize)> {
+        let mut n = 0;
+        while n < b.len() {
+            let wrote = match self {
+                Conn::Plain(s) => s.write(&b[n..]),
+                #[cfg(feature = "http")]
+                Conn::Tls(t) => t.write(&b[n..]),
+            };
+            match wrote {
+                Ok(0) => return Err((std::io::ErrorKind::WriteZero.into(), n)),
+                Ok(k) => n += k,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err((e, n)),
+            }
         }
+        let flushed = match self {
+            Conn::Plain(s) => s.flush(),
+            #[cfg(feature = "http")]
+            Conn::Tls(t) => t.flush(),
+        };
+        flushed.map_err(|e| (e, n))
     }
 
-    /// Some bytes, or none at the end of the connection; a TLS connection that ends without its closing alert ends
-    /// as a plain one does.
+    /// Some bytes, or none at the end of the connection: for TLS only after the server's `close_notify`. Every error
+    /// is the caller's, as a plain socket's are: a reset, a TLS record or alert that fails, and a TLS connection that
+    /// ends without `close_notify` (rustls's `UnexpectedEof`), so a body read to the end of the connection is never
+    /// one an attacker cut short (D-3130).
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         match self {
             Conn::Plain(s) => s.read(buf),
             #[cfg(feature = "http")]
-            Conn::Tls(t) => match t.read(buf) {
-                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(0),
-                Err(e) if !timed_out(&e) && e.kind() != std::io::ErrorKind::Interrupted => Ok(0),
-                r => r,
-            },
+            Conn::Tls(t) => t.read(buf),
         }
+    }
+}
+
+impl pool::Kept for Conn {
+    /// Without blocking: a connection the server has closed, or on which it has sent bytes no request asked for, is
+    /// not healthy. For TLS the check reads through rustls, so session tickets sent after the handshake are healthy and
+    /// a `close_notify` is a close.
+    fn healthy(&mut self) -> bool {
+        if self.socket().set_nonblocking(true).is_err() {
+            return false;
+        }
+        let quiet = |e: &std::io::Error| e.kind() == std::io::ErrorKind::WouldBlock;
+        let healthy = match self {
+            Conn::Plain(s) => {
+                let mut one = [0u8; 1];
+                matches!(s.peek(&mut one), Err(e) if quiet(&e))
+            }
+            #[cfg(feature = "http")]
+            Conn::Tls(t) => loop {
+                match t.conn.read_tls(&mut t.sock) {
+                    Ok(0) => break false,
+                    Ok(_) => match t.conn.process_new_packets() {
+                        Ok(io) if io.plaintext_bytes_to_read() == 0 && !io.peer_has_closed() => {}
+                        _ => break false,
+                    },
+                    Err(e) if quiet(&e) => break t.conn.process_new_packets().is_ok_and(|io| io.plaintext_bytes_to_read() == 0 && !io.peer_has_closed()),
+                    Err(_) => break false,
+                }
+            },
+        };
+        self.socket().set_nonblocking(false).is_ok() && healthy
     }
 }
 
@@ -355,6 +419,8 @@ struct Reader<'c> {
     deadline: &'c Deadline,
     buf: Vec<u8>,
     eof: bool,
+    /// bytes of the response received so far
+    received: usize,
 }
 
 impl Reader<'_> {
@@ -372,6 +438,7 @@ impl Reader<'_> {
                 }
                 Ok(n) => {
                     self.buf.extend_from_slice(&chunk[..n]);
+                    self.received += n;
                     return Ok(true);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
@@ -428,13 +495,14 @@ fn latin1(b: &[u8]) -> String {
     b.iter().map(|&c| c as char).collect()
 }
 
-/// The status and headers of the final (non-1xx) response.
-fn head(r: &mut Reader) -> Result<(u16, Vec<(String, String)>), Stop> {
+/// The status and headers of the final (non-1xx) response, and whether its status line was `HTTP/1.1`.
+fn head(r: &mut Reader) -> Result<(u16, Vec<(String, String)>, bool), Stop> {
     loop {
         let mut used = 0usize;
         let line = r.line(MAX_HEAD)?;
         used += line.len() + 2;
         let status = status_of(&line).ok_or(Stop::Bad)?;
+        let http11 = line.starts_with(b"HTTP/1.1 ");
         let mut headers = Vec::new();
         loop {
             let line = r.line(MAX_HEAD.saturating_sub(used))?;
@@ -458,7 +526,7 @@ fn head(r: &mut Reader) -> Result<(u16, Vec<(String, String)>), Stop> {
             headers.push((name, value.trim_matches([' ', '\t']).to_string()));
         }
         if status >= 200 {
-            return Ok((status, headers));
+            return Ok((status, headers, http11));
         }
     }
 }
@@ -473,10 +541,12 @@ fn status_of(line: &[u8]) -> Option<u16> {
     (100..=599).contains(&status).then_some(status)
 }
 
-fn read_body(r: &mut Reader, method: &str, status: u16, headers: &[(String, String)], limit: u64) -> Result<Vec<u8>, Stop> {
+/// The body, and whether it ended by its framing (a length, a last chunk, or none at all) rather than with the
+/// connection, so that the connection can carry another request.
+fn read_body(r: &mut Reader, method: &str, status: u16, headers: &[(String, String)], limit: u64) -> Result<(Vec<u8>, bool), Stop> {
     let too_large = || Stop::Refused(refused(TOO_LARGE, vec![("limit", limit.to_string())]));
     if method == "HEAD" || status == 204 || status == 304 {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), true));
     }
     let te: Vec<&str> = headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case("transfer-encoding")).map(|(_, v)| v.as_str()).collect();
     let mut lengths: Vec<&str> = headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case("content-length")).map(|(_, v)| v.as_str()).collect();
@@ -497,7 +567,7 @@ fn read_body(r: &mut Reader, method: &str, status: u16, headers: &[(String, Stri
             let size = u64::from_str_radix(size_text, 16).map_err(|_| Stop::Bad)?;
             if size == 0 {
                 while !r.line(MAX_HEAD)?.is_empty() {}
-                return Ok(out);
+                return Ok((out, true));
             }
             // a size near 2^64 must not wrap the sum past the limit (release builds have no overflow checks)
             if (out.len() as u64).checked_add(size).map_or(true, |total| total > limit) {
@@ -518,9 +588,9 @@ fn read_body(r: &mut Reader, method: &str, status: u16, headers: &[(String, Stri
         if n > limit {
             return Err(too_large());
         }
-        return r.exactly(n as usize);
+        return Ok((r.exactly(n as usize)?, true));
     }
-    r.rest(limit)
+    Ok((r.rest(limit)?, false))
 }
 
 /// Refuses a host the client's `Network` does not reach: one outside the list it was narrowed to (`allowHosts`,
@@ -537,34 +607,29 @@ fn check_host(url: &Url, settings: &Settings) -> Result<(), Stop> {
     Ok(())
 }
 
+/// A connection to the URL's host within the deadline and the `Network`'s rules (connect.rs, X-1420).
 fn connect(url: &Url, settings: &Settings, d: &Deadline) -> Result<TcpStream, Stop> {
     check_host(url, settings)?;
-    let unreachable = || Stop::Refused(refused(UNREACHABLE, vec![("host", url.authority())]));
-    let host = if url.host == "localhost" { "localhost".to_string() } else { url.host.clone() };
-    let addrs: Vec<SocketAddr> = match (host.as_str(), url.port).to_socket_addrs() {
-        Ok(a) => a.collect(),
-        Err(_) => return Err(unreachable()),
-    };
-    for addr in addrs {
-        match TcpStream::connect_timeout(&addr, d.left()?) {
-            Ok(s) => return Ok(s),
-            Err(e) if timed_out(&e) => return Err(Stop::Late),
-            Err(_) => continue,
-        }
-    }
-    Err(unreachable())
+    let named = |code| Stop::Refused(refused(code, vec![("host", url.authority())]));
+    connecting::connect(&url.host, url.port, d.0, settings.hosts.as_ref(), settings.loopback).map_err(|f| match f {
+        Failed::Late => Stop::Late,
+        Failed::NotAllowed => named(egress::NOT_ALLOWED),
+        Failed::Unreachable => named(UNREACHABLE),
+    })
 }
 
-#[cfg(feature = "http")]
-mod tls {
+/// The certificate authorities a TLS client trusts: the system's, read once, or PEM text a program gives (the HTTPS
+/// client's `trusting(...)`, and PostgreSQL's `certificates:`).
+#[cfg(any(feature = "http", feature = "postgres"))]
+mod roots {
     use super::*;
     use rustls::pki_types::pem::PemObject;
-    use rustls::pki_types::{CertificateDer, ServerName};
-    use std::sync::{Arc, OnceLock};
+    use rustls::pki_types::CertificateDer;
+    use std::sync::OnceLock;
 
     /// The system's certificate authorities, read once: the file `SSL_CERT_FILE` names, else the first bundle found
     /// where Linux distributions and macOS keep one.
-    fn system() -> &'static Vec<CertificateDer<'static>> {
+    pub fn system() -> &'static Vec<CertificateDer<'static>> {
         static ROOTS: OnceLock<Vec<CertificateDer<'static>>> = OnceLock::new();
         ROOTS.get_or_init(|| {
             let mut files: Vec<String> = std::env::var("SSL_CERT_FILE").into_iter().collect();
@@ -595,8 +660,36 @@ mod tls {
         }
         Ok(certs)
     }
+}
 
+#[cfg(any(feature = "http", feature = "postgres"))]
+pub use roots::{authorities as pem_authorities, system as system_authorities};
+
+#[cfg(feature = "http")]
+mod tls {
+    use super::*;
+    use super::roots::{authorities, system};
+    use rustls::pki_types::ServerName;
+    use std::sync::{Arc, OnceLock};
+
+    /// The configuration for a set of trusted authorities, built once for the process and kept with rustls's session
+    /// cache, so that a new connection to a server it has met resumes its session where the server allows (X-1420).
     fn config(trust: &[String]) -> Result<Arc<rustls::ClientConfig>, Stop> {
+        static KEPT: OnceLock<std::sync::Mutex<std::collections::BTreeMap<Vec<String>, Arc<rustls::ClientConfig>>>> = OnceLock::new();
+        let kept = KEPT.get_or_init(Default::default);
+        if let Some(c) = kept.lock().unwrap_or_else(|e| e.into_inner()).get(trust) {
+            return Ok(c.clone());
+        }
+        let built = build(trust)?;
+        let mut kept = kept.lock().unwrap_or_else(|e| e.into_inner());
+        if kept.len() >= 64 {
+            kept.clear();
+        }
+        kept.insert(trust.to_vec(), built.clone());
+        Ok(built)
+    }
+
+    fn build(trust: &[String]) -> Result<Arc<rustls::ClientConfig>, Stop> {
         let mut roots = rustls::RootCertStore::empty();
         roots.add_parsable_certificates(system().iter().cloned());
         for pem in trust {
@@ -613,12 +706,13 @@ mod tls {
         Ok(Arc::new(cfg))
     }
 
-    /// TLS over `sock`, the certificate verified for the URL's host.
+    /// TLS over `sock`, the certificate verified for the URL's host (a name without the dot that may end it,
+    /// `egress::tls_name`).
     pub fn wrap(sock: TcpStream, url: &Url, settings: &Settings, d: &Deadline) -> Result<Conn, Stop> {
         let host = || vec![("host", url.authority())];
         let name = match url.host.parse::<IpAddr>() {
             Ok(ip) => ServerName::IpAddress(ip.into()),
-            Err(_) => ServerName::try_from(url.host.clone()).map_err(|_| Stop::Refused(refused(TLS, host())))?,
+            Err(_) => ServerName::try_from(egress::tls_name(&url.host).to_string()).map_err(|_| Stop::Refused(refused(TLS, host())))?,
         };
         let conn = rustls::ClientConnection::new(config(&settings.trust)?, name).map_err(|_| Stop::Refused(refused(TLS, host())))?;
         let mut stream = rustls::StreamOwned::new(conn, sock);
@@ -635,15 +729,26 @@ mod tls {
                 }
             }
         }
+        let resumed = stream.conn.handshake_kind() == Some(rustls::HandshakeKind::Resumed);
+        HANDSHAKES[usize::from(resumed)].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(Conn::Tls(Box::new(stream)))
     }
+
+    /// The client's TLS handshakes in this process: full ones, then resumed ones (for tests).
+    pub static HANDSHAKES: [std::sync::atomic::AtomicU64; 2] = [std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0)];
+}
+
+/// The client's TLS handshakes in this process, full (`kind` 0) or resumed (1): for tests (X-1420).
+#[cfg(feature = "http")]
+pub fn tls_handshakes(kind: usize) -> u64 {
+    tls::HANDSHAKES[kind].load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// PEM text holding at least one certificate, each of which parses (`client.trusting(...)`).
 pub fn check_trust(pem: &str) -> Result<(), Refused> {
     #[cfg(feature = "http")]
     {
-        tls::authorities(pem).map(|_| ())
+        roots::authorities(pem).map(|_| ())
     }
     #[cfg(not(feature = "http"))]
     {
@@ -681,36 +786,159 @@ fn once(settings: &Settings, method: &str, url: &Url, headers: &[(String, String
     result
 }
 
-fn once_untraced(settings: &Settings, method: &str, url: &Url, headers: &[(String, String)], body: &[u8], d: &Deadline) -> Result<(u16, Vec<(String, String)>, Vec<u8>), Stop> {
-    let host = || vec![("host", url.authority())];
+/// A connection to the URL's origin: plain, or with TLS for `https`.
+fn open(url: &Url, settings: &Settings, d: &Deadline) -> Result<Conn, Stop> {
     let sock = connect(url, settings, d)?;
-    let mut conn = if url.scheme == "https" {
+    if url.scheme == "https" {
         #[cfg(feature = "http")]
         {
-            tls::wrap(sock, url, settings, d)?
+            tls::wrap(sock, url, settings, d)
         }
         #[cfg(not(feature = "http"))]
         {
             drop(sock);
-            return Err(Stop::Refused(refused(TLS, host())));
+            Err(Stop::Refused(refused(TLS, vec![("host", url.authority())])))
         }
     } else {
-        Conn::Plain(sock)
-    };
-    conn.timeout(d)?;
-    match conn.write_all(&request_bytes(method, url, headers, body)) {
-        Ok(()) => {}
-        Err(e) if timed_out(&e) => return Err(Stop::Late),
-        Err(_) => return Err(Stop::Refused(refused(UNREACHABLE, host()))),
+        Ok(Conn::Plain(sock))
     }
-    let mut r = Reader { conn: &mut conn, deadline: d, buf: Vec::new(), eof: false };
-    let (status, got) = head(&mut r)?;
-    let data = read_body(&mut r, method, status, &got, settings.max_body)?;
-    Ok((status, got, data))
+}
+
+/// The process's pool of the client's connections, which tells the metric registry what happens to them.
+fn connections() -> &'static Pool<Conn> {
+    static POOL: std::sync::OnceLock<Pool<Conn>> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| Pool::new(|host, event| crate::metrics::registry().connection(host, event)))
+}
+
+/// Which requests share a connection with this one (Platform 4.6.1).
+fn key(settings: &Settings, url: &Url) -> Key {
+    Key {
+        scheme: url.scheme.clone(),
+        host: url.host.clone(),
+        port: url.port,
+        trust: settings.trust.clone(),
+        hosts: settings.hosts.clone(),
+        loopback: settings.loopback,
+        max_connections: settings.max_connections,
+        idle_timeout_ns: settings.idle_timeout_ns,
+    }
+}
+
+/// RFC 9110's idempotent methods, which a kept connection that went stale may send once more (Q2.4).
+fn idempotent(method: &str) -> bool {
+    matches!(method, "GET" | "HEAD" | "OPTIONS" | "PUT" | "DELETE")
+}
+
+/// Whether a header's comma-separated value holds `token`, without regard to ASCII case.
+fn lists(headers: &[(String, String)], name: &str, token: &str) -> bool {
+    headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case(name)).any(|(_, v)| v.split(',').any(|t| t.trim().eq_ignore_ascii_case(token)))
+}
+
+/// How long the connection that carried this response may stay idle: the client's idle timeout, or one second less
+/// than the server's `Keep-Alive: timeout=N` when that is lower.
+fn idle_limit(settings: &Settings, headers: &[(String, String)]) -> Duration {
+    let own = Duration::from_nanos(settings.idle_timeout_ns.clamp(0, u64::MAX as i128) as u64);
+    let server = headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case("keep-alive")).flat_map(|(_, v)| v.split(',')).find_map(|part| {
+        let (k, v) = part.split_once('=')?;
+        (k.trim().eq_ignore_ascii_case("timeout")).then(|| v.trim().parse::<u64>().ok()).flatten()
+    });
+    server.map_or(own, |n| own.min(Duration::from_secs(n.saturating_sub(1))))
+}
+
+/// Why an exchange on a connection stopped: the stop, and whether the request may be sent again on a new connection
+/// (nothing of it written, or nothing of the response received).
+struct Broken {
+    stop: Stop,
+    written: usize,
+    received: usize,
+}
+
+/// One exchange on `conn`: the response, and whether the connection may carry another request.
+fn exchange_on(conn: &mut Conn, settings: &Settings, method: &str, url: &Url, headers: &[(String, String)], body: &[u8], d: &Deadline, keep: bool) -> Result<((u16, Vec<(String, String)>, Vec<u8>), bool), Broken> {
+    let broken = |stop, written, received| Broken { stop, written, received };
+    conn.timeout(d).map_err(|s| broken(s, 0, 0))?;
+    let bytes = request_bytes(method, url, headers, body, keep);
+    if let Err((e, written)) = conn.send(&bytes) {
+        let stop = if timed_out(&e) { Stop::Late } else { Stop::Refused(refused(UNREACHABLE, vec![("host", url.authority())])) };
+        return Err(broken(stop, written, 0));
+    }
+    let mut r = Reader { conn, deadline: d, buf: Vec::new(), eof: false, received: 0 };
+    let (status, got, http11) = head(&mut r).map_err(|s| Broken { stop: s, written: bytes.len(), received: r.received })?;
+    let (data, framed) = read_body(&mut r, method, status, &got, settings.max_body).map_err(|s| Broken { stop: s, written: bytes.len(), received: r.received })?;
+    let reusable = keep && http11 && framed && r.buf.is_empty() && !lists(&got, "connection", "close") && d.left().is_ok();
+    Ok(((status, got, data), reusable))
+}
+
+fn once_untraced(settings: &Settings, method: &str, url: &Url, headers: &[(String, String)], body: &[u8], d: &Deadline) -> Result<(u16, Vec<(String, String)>, Vec<u8>), Stop> {
+    if crate::tracing::suppressed() {
+        // the tracing exporter's own requests: a connection of their own, uncounted, as before (X-1420)
+        let mut conn = open(url, settings, d)?;
+        return exchange_on(&mut conn, settings, method, url, headers, body, d, false).map(|(r, _)| r).map_err(|b| b.stop);
+    }
+    let keep = settings.idle_timeout_ns > 0;
+    let key = key(settings, url);
+    let pool = connections();
+    let mut fresh = false;
+    loop {
+        let (mut conn, reused) = match pool.take(&key, d.0, fresh) {
+            None => return Err(Stop::Late),
+            Some(Taken::Idle(conn)) => (conn, true),
+            Some(Taken::Open) => match open(url, settings, d) {
+                Ok(conn) => {
+                    pool.opened(&key);
+                    (conn, false)
+                }
+                Err(stop) => {
+                    pool.unopened(&key);
+                    return Err(stop);
+                }
+            },
+        };
+        match exchange_on(&mut conn, settings, method, url, headers, body, d, keep) {
+            Ok((response, reusable)) => {
+                if reusable {
+                    pool.give_back(&key, conn, idle_limit(settings, &response.1));
+                } else {
+                    drop(conn);
+                    pool.closed(&key);
+                }
+                return Ok(response);
+            }
+            Err(Broken { stop, written, received }) => {
+                drop(conn);
+                pool.closed(&key);
+                // a kept connection the server closed as the request was sent: once more, on a new connection, when
+                // nothing of the request was written, or for an idempotent method that saw no byte of its response
+                let stale = matches!(stop, Stop::Bad | Stop::Refused(Refused { code: UNREACHABLE, .. }));
+                if reused && !fresh && stale && received == 0 && (written == 0 || idempotent(method)) {
+                    fresh = true;
+                    continue;
+                }
+                return Err(stop);
+            }
+        }
+    }
 }
 
 /// One call: the response, or the failure (the order of checks is interpreter/http_client.py's).
 pub fn request(settings: &Settings, method: &str, target: &str, headers: &[(String, String)], body: &str) -> Result<Response, Refused> {
+    request_bytes_of(settings, method, target, headers, body.as_bytes())
+}
+
+/// `postForm`: POST with the multipart form body of `parts` (Platform 4.6; X-1408). A file's media type is a header's
+/// value, and is refused as one is, before anything is sent.
+pub fn post_form(settings: &Settings, target: &str, parts: &[crate::multipart::Outgoing]) -> Result<Response, Refused> {
+    let kinds: Vec<(String, String)> = parts.iter().filter(|p| p.file_name.is_some()).map(|p| ("Content-Type".to_string(), p.media_type.clone())).collect();
+    if !valid_headers(&kinds) {
+        let base = match &settings.base { Some(b) => Some(parse_url(b, None)?), None => None };
+        return Err(refused(BAD_REQUEST, vec![("method", "POST".to_string()), ("target", failure_origin(target, base.as_ref()))]));
+    }
+    let (kind, body) = crate::multipart::encode(parts);
+    request_bytes_of(settings, "POST", target, &[("Content-Type".to_string(), kind)], &body)
+}
+
+/// `request` with a body of bytes.
+fn request_bytes_of(settings: &Settings, method: &str, target: &str, headers: &[(String, String)], body: &[u8]) -> Result<Response, Refused> {
     let base = match &settings.base {
         Some(b) => Some(parse_url(b, None)?),
         None => None,
@@ -727,7 +955,7 @@ pub fn request(settings: &Settings, method: &str, target: &str, headers: &[(Stri
         return Err(bad());
     }
     let mut method = method.to_string();
-    let mut data = body.as_bytes().to_vec();
+    let mut data = body.to_vec();
     let mut headers = headers.to_vec();
     let left = crate::request_limits::remaining();
     if left.is_some_and(|d| d.is_zero()) { return Err(refused(TIMEOUT_CODE, vec![("host", url.authority())])) }
@@ -921,8 +1149,9 @@ mod tests {
     #[test]
     fn the_request_bytes() {
         let url = parse_url("http://h:8/p?q", None).unwrap();
-        assert_eq!(request_bytes("POST", &url, &[("X-A".into(), "1".into())], b"{}"), b"POST /p?q HTTP/1.1\r\nHost: h:8\r\nX-A: 1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
-        assert_eq!(request_bytes("GET", &parse_url("https://h/", None).unwrap(), &[], b""), b"GET / HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n");
+        assert_eq!(request_bytes("POST", &url, &[("X-A".into(), "1".into())], b"{}", false), b"POST /p?q HTTP/1.1\r\nHost: h:8\r\nX-A: 1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        assert_eq!(request_bytes("GET", &parse_url("https://h/", None).unwrap(), &[], b"", false), b"GET / HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n");
+        assert_eq!(request_bytes("GET", &parse_url("https://h/", None).unwrap(), &[], b"", true), b"GET / HTTP/1.1\r\nHost: h\r\n\r\n");
     }
 
     #[test]
@@ -932,5 +1161,33 @@ mod tests {
         for bad in [&b"HTTP/2 200 OK"[..], b"HTTP/1.1 abc OK", b"HTTP/1.1 99 x", b"HTTP/1.1 600", b"HTTP/1.1 2000"] {
             assert_eq!(status_of(bad), None, "{:?}", String::from_utf8_lossy(bad));
         }
+    }
+}
+
+/// A connection to `host:port` for another kit's session (`fortis.mail`; X-1419): the host checked against the
+/// `Network`'s rules before any lookup, then looked up and connected to as a request's is, within `deadline`. Err holds
+/// the refusal's code and payload (`network.not_allowed`, `network.unreachable`), or None when the deadline passed.
+pub(crate) fn connect_for(host: &str, port: u16, loopback: bool, hosts: Option<&egress::Hosts>, deadline: Instant) -> Result<TcpStream, Option<(&'static str, Vec<(&'static str, String)>)>> {
+    let url = Url { scheme: "smtp".into(), host: host.into(), port, target: "/".into() };
+    let settings = Settings { loopback, hosts: hosts.cloned(), ..Settings::default() };
+    connect(&url, &settings, &Deadline(deadline)).map_err(|stop| match stop {
+        Stop::Refused(r) => Some((r.code, r.payload)),
+        Stop::Late | Stop::Bad => None,
+    })
+}
+
+/// TLS over `sock` for another kit's session (`fortis.mail`; X-1419), the certificate verified for `host` against the
+/// system's authorities and `trust`, as a request's is. Err holds whether the certificate was the fault (else no
+/// secure connection could be agreed), or None when the deadline passed.
+#[cfg(feature = "http")]
+pub(crate) fn tls_for(sock: TcpStream, host: &str, trust: &[String], deadline: Instant) -> Result<rustls::StreamOwned<rustls::ClientConnection, TcpStream>, Option<bool>> {
+    let url = Url { scheme: "smtp".into(), host: host.into(), port: 0, target: "/".into() };
+    let settings = Settings { trust: trust.to_vec(), ..Settings::default() };
+    match tls::wrap(sock, &url, &settings, &Deadline(deadline)) {
+        Ok(Conn::Tls(stream)) => Ok(*stream),
+        Ok(Conn::Plain(_)) => Err(Some(false)),
+        Err(Stop::Refused(r)) => Err(Some(r.code == UNTRUSTED)),
+        Err(Stop::Late) => Err(None),
+        Err(Stop::Bad) => Err(Some(false)),
     }
 }

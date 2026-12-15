@@ -1,5 +1,5 @@
-"""DEL-08 runner: executes every `// execute:` fixture tagged `// requires: runtime` on the
-definitional interpreter and compares its console output (lines joined by `|`) or its failure
+"""DEL-08 runner: executes every `// execute:` fixture tagged `// requires: runtime`, and every `// execute:` example
+of the specifications' corpus (conformance/corpus, extract.py), on the definitional interpreter and compares its console output (lines joined by `|`) or its failure
 (`fail:<code>`) with the marker. Writes conformance/execution/results.json (backend `interpreter`).
 A `// reject:` fixture tagged `requires: runtime` is refused by the harness (the kernel makes no
 static claims). `--negative` runs that refusal test. Every run also checks the interpreter's backstop (D-110): programs
@@ -22,6 +22,8 @@ from interpreter.values import FortisError
 from interpreter.executor import DefectSignal  # noqa: E402
 
 PROGRAMS = os.path.join(ROOT, "conformance", "programs")
+# the specifications' examples (extract.py): an `// execute:` one runs as a program fixture does, under its corpus ID
+CORPUS = os.path.join(ROOT, "conformance", "corpus")
 
 
 def rel(path):
@@ -51,7 +53,8 @@ def static_library():
 
 
 def static_records(path, src):
-    """The interpreter never evaluates a program the checker rejects (DEL-21 criterion 2)."""
+    """The interpreter never evaluates a program the checker rejects (DEL-21 criterion 2); a warning rejects nothing
+    (E-REF-004, X-1402)."""
     import lexer
     from checker import check
     static_library()
@@ -59,7 +62,8 @@ def static_records(path, src):
         tree = _LIB.rec.parse(lexer.lex(src), "module")
     except Exception as e:  # noqa: BLE001
         return [{"code": "E-SYN-000", "message": str(e)}]
-    return [r for r in check.check_tree(_LIB, tree, rel(path)) if r.get("code")]
+    # a warning (E-INT-004: pool work native code keeps on the scheduler's thread; X-1451) refuses nothing: the program runs
+    return [r for r in check.check_tree(_LIB, tree, rel(path)) if r.get("code") and r.get("severity", "error") == "error"]
 
 
 TESTS = re.compile(r"^//\s*tests:\s*(.*)$", re.M)
@@ -242,6 +246,7 @@ def main(argv):
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT, encoding="utf-8").stdout.strip()
     results, failures = [], 0
     fixtures = []           # (name, path, source, expected), or (name, path, source, None) for a reject fixture
+    ids = {}                # a corpus example's ID, its file's name; a program's is PRG- and its name
     for name in sorted(os.listdir(PROGRAMS)):
         if not name.endswith(".ft"):
             continue
@@ -259,6 +264,16 @@ def main(argv):
         if not m:
             continue
         fixtures.append((name, path, src, m.group(1).strip()))
+    if PROGRAMS == os.path.join(ROOT, "conformance", "programs"):
+        for name in sorted(os.listdir(CORPUS)):
+            path = os.path.join(CORPUS, name)
+            if not name.endswith(".ft"):
+                continue
+            src = open(path, encoding="utf-8").read()
+            m = MARK.match(src)
+            if m:
+                fixtures.append((name, path, src, m.group(1).strip()))
+                ids[path] = name[:-3]
     # the fixtures run in worker processes, at most `--jobs` (or the gate's FORTIS_JOBS) at once, each result taken in
     # the fixtures' order; forked workers share the checker's library, built here first
     jobs = parallel.jobs(argv)
@@ -278,7 +293,7 @@ def main(argv):
         ok = observed == expected
         failures += not ok
         print(f"{'PASS' if ok else 'FAIL'} {name:<36} {observed if not ok else ''}", flush=True)
-        results.append({"id": "PRG-" + name[:-3], "path": rel(path), "verdict": "execute", "status": "PASS" if ok else "FAIL",
+        results.append({"id": ids.get(path, "PRG-" + name[:-3]), "path": rel(path), "verdict": "execute", "status": "PASS" if ok else "FAIL",
                         "backend": "interpreter", "commit": commit, "sha256": hashlib.sha256(src.encode("utf-8")).hexdigest(),
                         "command": "python3 -I conformance/tools/execute_check.py", "expected": expected, "observed": observed,
                         "codes": [], "stage": "core", "packages": [], "reports": reports if reports is not None else [],

@@ -1,0 +1,17 @@
+// reject: E-REF-001 (at the marked line)
+extend Int<0..> {
+  // Calls body with 0, 1, … up to one less than this number; zero calls nothing.
+  export func times(self, body: fn(Int<0..>) Void) {
+    for i in 0..<self {
+      body(i)
+    }
+  }
+}
+
+func ticks(count: Int, known: Int<0..10>) {
+  known.times(fn(n) { })
+  if count >= 0 {
+    count.times(fn(n) { })
+  }
+  count.times(fn(n) { })         // reject: E-REF-001 — an Int is not proved within Int<0..>
+}

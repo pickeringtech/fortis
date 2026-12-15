@@ -1,0 +1,85 @@
+// execute: count 10 keys 30,31,32,33,34,35,36,37,38,39|walk 30,32,33,34,35,36,37,38,39,5 values 300,320,330,340,350,360,370,380,390,50|equal true {30: 300, 32: 320, 33: 330, 34: 340, 35: 350, 36: 360, 37: 370, 38: 380, 39: 390, 5: 50}|set 10 took 7 {1, 3, 5, 9, 11, 13, 15, 17, 19, 7}|tags 2
+// reports: runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone
+// requires: runtime
+// covers: LANG-06-16
+// D-543: removal in a loop, past the point where the holes it leaves outnumber the entries, keeps first-insertion
+// order on every backend: a walk, `keys`, `values` and the display skip the removed entries, a key set again after
+// its removal goes last, a key replaced keeps its place, equality ignores order, and each key is destroyed once.
+import fortis.host { Console }
+
+export error Gone {
+  code: "t.gone"
+  payload { n: Int }
+}
+
+func tell(n: Int) Int {
+  report Gone(n: n)
+  return n
+}
+
+class Tag derive Equatable, Hashable {
+  n: Int
+  cleanup(editable self) {
+    discard tell(self.n)
+  }
+}
+
+func joined(xs: ListView[Int]) String {
+  let mut out = String.empty()
+  for x in xs {
+    if out.byteCount() == 0 {
+      out = "${x}"
+    } else {
+      out = "${out},${x}"
+    }
+  }
+  return out
+}
+
+func main(console: Console) {
+  let mut m: Map[Int, Int] = Map.default()
+  for i in 0..<40 {
+    m.set(i, i * 10)
+  }
+  for i in 0..<30 {
+    discard m.remove(i)
+  }
+  console.print("count ${m.count()} keys ${joined(m.keys())}")
+  m.set(5, 50)
+  m.set(32, 320)
+  discard m.remove(31)
+  let mut walked: List[Int] = List.default()
+  for entry in m {
+    match entry {
+      (key, value) => {
+        walked.push(key)
+      }
+    }
+  }
+  console.print("walk ${joined(walked)} values ${joined(m.values())}")
+  let mut other: Map[Int, Int] = Map.default()
+  for key in walked.reversed() {
+    other.set(key, m.get(key) ?? 0)
+  }
+  console.print("equal ${m == other} ${m}")
+
+  let mut s: Set[Int] = Set.default()
+  for i in 0..<20 {
+    discard s.add(i)
+  }
+  for i in 0..<10 {
+    discard s.remove(i * 2)
+  }
+  let took = s.take(7) ?? -1
+  discard s.add(7)
+  console.print("set ${s.count()} took ${took} ${s}")
+
+  let mut tags: Map[Tag, Int] = Map.default()
+  for i in 0..<12 {
+    tags.set(Tag(n: i), i)
+  }
+  for i in 0..<10 {
+    discard tags.remove(Tag(n: i))
+  }
+  console.print("tags ${tags.count()}")
+}

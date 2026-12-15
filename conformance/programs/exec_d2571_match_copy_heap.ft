@@ -1,0 +1,82 @@
+// execute: 5 0 hello|4 0|3 2|1 hello short other hello|1 5
+// requires: runtime
+// covers: LANG-09-06
+// 7.5, 9.8 (D-2571, D-2811): `match copy p` owns its duplicate when the payload holds heap data too: a
+// `String`, a class with a `String` field and a list move on out of it, and `p` keeps its own value. A match of text
+// with literal arms binds the whole text, owned, in an arm that names it, after `copy` and after `move`, and a guard
+// reads it first. The VM's and native code's typed-IR validation take `copy p` as owned, as the checkers do.
+import fortis.host { Console }
+
+class Note {
+  export text: String
+}
+
+func keepText(s: owned String) Int => s.byteCount()
+
+func keepNote(n: owned Note) Int => n.text.byteCount()
+
+func keepList(xs: owned List[Int]) Int => xs.count()
+
+func text(x: String?) Int {
+  match copy x {
+    present(s) => {
+      return keepText(move s)
+    }
+    null => {
+      return 0
+    }
+  }
+}
+
+func note(x: Note?) Int {
+  match copy x {
+    present(n) => {
+      return keepNote(move n)
+    }
+    null => {
+      return 0
+    }
+  }
+}
+
+func pair(p: (List[Int], Int)) Int {
+  match copy p {
+    (xs, k) => {
+      return keepList(move xs)
+    }
+  }
+}
+
+func short(s: String) Int {
+  return match copy s {
+    "hi" => 1
+    other => keepText(move other)
+  }
+}
+
+func greet(s: String) String {
+  return match copy s {
+    "hi" => "short"
+    other when other.byteCount() > 3 => move other
+    _ => "other"
+  }
+}
+
+func moved(s: owned String) Int {
+  return match move s {
+    "hi" => 1
+    other => keepText(move other)
+  }
+}
+
+func main(console: Console) {
+  let x: String? = "hello"
+  console.print("${text(x)} ${text(null)} ${x ?? "-"}")
+  let n: Note? = Note(text: "four")
+  console.print("${note(n)} ${note(null)}")
+  let p = (List.of(1, 2, 3), 2)
+  console.print("${pair(p)} ${p.1}")
+  let s = "hello" as String
+  console.print("${short("hi")} ${greet(s)} ${greet("hi")} ${greet("yo")} ${s}")
+  console.print("${moved("hi")} ${moved("hello")}")
+}

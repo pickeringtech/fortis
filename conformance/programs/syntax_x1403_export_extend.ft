@@ -1,0 +1,6 @@
+// reject: E-SYN-000
+// covers: LANG-03-03, LANG-09-08
+// X-1403 (LR 9.9): an `extend` block has no `export` of its own; each member is exported as a class member is.
+export extend Int {
+  export pure func doubled(self) Int => self * 2 or recover 0
+}

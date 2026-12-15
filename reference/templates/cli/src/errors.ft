@@ -1,0 +1,8 @@
+// The errors this package exports, each with the stable `code` that callers, tests and logs match on. A package keeps
+// them here, in src/errors.ft, and a module that fails with one imports it.
+
+export error UnknownCommand {
+  code: "cli.unknown_command"
+  payload { name: String }
+  message: "there is no command `${name}`: `help` lists them"
+}

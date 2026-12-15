@@ -1,0 +1,31 @@
+// execute: true|false|5|--verbose|true|tea
+// requires: runtime
+// covers: LANG-08-05, LANG-11-04
+// 8.5 (X-1413): a coercion whose result is a loan `from` its parameter lends the caller's argument to the body, as a
+// read parameter is lent; a `noalloc` coercion may coerce a `noalloc` function's parameter. The standard library's
+// `Text.trim` is one.
+import fortis.host { Console }
+import fortis.text { Text }
+
+// The text without leading and trailing white space.
+noalloc coercion func trimmed(text: StringView) StringView from text => text.trim()
+
+noalloc func isFlag(arg: StringView coerced by trimmed) Bool => arg.startsWith("--") && !arg.endsWith("=")
+
+pure func width(word: StringView coerced by trimmed) Int => word.scalarCount()
+
+pure func firstFlag(arg: StringView coerced by trimmed) StringView from arg => arg
+
+noalloc func isLong(arg: StringView coerced by Text.trim) Bool => arg.startsWith("--") && arg.contains("-")
+
+pure func word(text: StringView coerced by Text.trim) String => String.from(text)
+
+func main(console: Console) {
+  console.print("${isFlag("  --verbose ")}")
+  console.print("${isFlag("--name=")}")
+  console.print("${width("  hello  ")}")
+  let line = "   --verbose  "
+  console.print("${firstFlag(line)}")
+  console.print("${isLong(" --x-y ")}")
+  console.print(word("  tea\n"))
+}

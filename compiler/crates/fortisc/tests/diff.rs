@@ -94,5 +94,5 @@ fn a_package_module_compared_as_files_keeps_its_path() {
         String::from_utf8_lossy(&o.stdout).lines().filter(|l| l.contains("\"guarantee\"")).map(str::to_string).collect()
     };
     assert_eq!(rows(&files), rows(&package));
-    assert!(rows(&files).iter().any(|r| r.contains("\"declaration\": \"pricing.total\"")));
+    assert!(rows(&files).iter().any(|r| r.contains("\"declaration\":\"pricing.total\"")));
 }

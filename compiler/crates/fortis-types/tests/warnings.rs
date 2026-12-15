@@ -70,7 +70,8 @@ local_nested,
 editable_is_not_local_binding,
 imported_contract,
 contract_versions_resolve_separately,
-strict_observed_noalloc
+strict_observed_noalloc,
+strict_generated_head
 );
 
 fn check_options(input: &Json, expect: &Json) {

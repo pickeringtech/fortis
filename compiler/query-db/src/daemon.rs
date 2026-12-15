@@ -147,7 +147,7 @@ pub fn serve(dir: &Path, mut input: impl BufRead, mut out: impl Write) -> std::i
         let line = match line {
             Ok(line) => line,
             Err(why) => {
-                writeln!(out, "{}", error(&format!("unreadable request: {why}")).to_line())?;
+                writeln!(out, "{}", error(&format!("unreadable request: {why}")).to_record_line())?;
                 out.flush()?;
                 continue;
             }
@@ -158,7 +158,7 @@ pub fn serve(dir: &Path, mut input: impl BufRead, mut out: impl Write) -> std::i
         let req = match Json::parse(&line) {
             Ok(j) => j,
             Err(e) => {
-                writeln!(out, "{}", error(&format!("unreadable request: {e}")).to_line())?;
+                writeln!(out, "{}", error(&format!("unreadable request: {e}")).to_record_line())?;
                 out.flush()?;
                 continue;
             }
@@ -248,7 +248,7 @@ pub fn serve(dir: &Path, mut input: impl BufRead, mut out: impl Write) -> std::i
         if closed {
             db = None;
         }
-        writeln!(out, "{}", reply.to_line())?;
+        writeln!(out, "{}", reply.to_record_line())?;
         out.flush()?;
     }
     Ok(())

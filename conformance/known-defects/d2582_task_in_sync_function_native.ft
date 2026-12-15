@@ -1,0 +1,28 @@
+// accept
+// requires: runtime
+// covers: LANG-12-03, LANG-12-05
+// D-2582: native build limitation. A function that takes a `Scope` (synchronous or async), or a synchronous one that
+// abandons a `Task`, is refused natively with E-INT-001 naming the function (it gave rustc E0425 for the scope's type,
+// E0728 for the abandon's wait, E-INT-002); the interpreter and the VM run it. Workaround: launch and abandon the tasks
+// in the async function that declares the scope.
+// native-refusal: D-2582
+import fortis.host { Console }
+async func measure(job: Int) Int => job
+func relaunch(tasks: Scope, running: editable Map[Int, Task[Int]], job: Int) {
+  match running.replace(job, tasks.launch(measure(job))) {
+    present(older) => move older.abandon()
+    null => {}
+  }
+}
+async func main(console: Console) {
+  scope tasks {
+    let mut running: Map[Int, Task[Int]] = Map.default()
+    relaunch(tasks, editable running, 1)
+    relaunch(tasks, editable running, 1)
+    console.print("${running.count()} running")
+    for entry in move running {
+      let (job, task) = move entry
+      move task.abandon()
+    }
+  }
+}

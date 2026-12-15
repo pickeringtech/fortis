@@ -203,6 +203,12 @@ pub fn ident(n: &str) -> String {
     if n.starts_with(|c: char| c.is_uppercase()) {
         return format!("__ft_{}", n.as_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>());
     }
+    // `_` is an ordinary Fortis name (`let _ = seven()` binds it until the end of its block, and it can be read), but
+    // Rust's `_` is a pattern that binds nothing, and `let mut _` does not parse (D-3019): it is written by its byte,
+    // as a type name is, which no uppercase name encodes to
+    if n == "_" {
+        return "__ft_5f".into();
+    }
     let mut base: String = n.chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' }).collect();
     if base.starts_with(|c: char| c.is_ascii_digit()) {
         base.insert(0, '_');
@@ -258,6 +264,11 @@ pub fn loan_is_value(t: &Type, prog: &Program) -> bool {
         }
         _ => false,
     }
+}
+
+/// A number or a Boolean, refined or not.
+pub fn scalar(t: &Type) -> bool {
+    matches!(name_of(t), Some("Int" | "Int64" | "Int32" | "Int16" | "Int8" | "UInt" | "UInt64" | "UInt32" | "UInt16" | "UInt8" | "Byte" | "Bool" | "Float" | "Float32" | "Decimal"))
 }
 
 /// A type the user's module declares (it shadows a runtime type of the same name).
@@ -496,6 +507,14 @@ fn rust_ty_in(t: &Type, prog: &Program, result: bool) -> String {
     if library && matches!(n, "Session" | "CsrfToken" | "Client" | "Response" | "Header" | "Tls" | "PublicProblem") {
         return format!("rt::http::{n}");
     }
+    // `fortis.mail`'s mailer and outbox are the runtime's (fortis-native `mail`; X-1419)
+    if library && matches!(n, "Mailer" | "Outbox") && !user_type(n, prog) {
+        return format!("rt::mail::{n}");
+    }
+    // a test's own issuer (`fortis.security.testing`; X-1417): the runtime's, which stops it when it is dropped
+    if library && n == "TestIssuer" {
+        return "rt::security_testing::TestIssuer".into();
+    }
     if user_type(n, prog) && !standard {
         let lts = prog.type_def(n).map_or(0, |d| d.lifetimes.len());
         let mut concrete = a.iter().map(|x| rust_ty_in(x, prog, result)).collect::<Vec<_>>();
@@ -554,6 +573,9 @@ fn rust_ty_in(t: &Type, prog: &Program, result: bool) -> String {
         "Capabilities" => "rt::host::Capabilities".into(),
         // the HTTP kit's per-activation authorities, which the host mints for a request (LR 11.6; X-923)
         "Logger" | "RequestContext" | "RunningServer" => format!("rt::http::{n}"),
+        // the jobs kit's per-activation authorities, which the host mints for a request or a run (Platform 5.5; X-1410)
+        "Queue" => format!("rt::jobs::Queue<{}>", arg(0)),
+        "TaskContext" => "rt::jobs::TaskContext".into(),
         "Console" | "Clock" | "Random" | "Network" | "Process" | "Environment" | "Supervisor" | "SecretAccess" | "RawSql" | "FileSystem" | "Path" | "File" => format!("rt::host::{n}"),
         "Secret" => format!("rt::host::Secret<{}>", arg(0)),
         // a task names its scope; a task stored in a declaration outlives every local scope (a parameter's is
@@ -665,7 +687,7 @@ fn trivial_seen(t: &Type, prog: &Program, seen: &mut Vec<String>) -> bool {
                 return false;
             }
             // the HTTP kit's request authorities hold the request's ID and route natively (fortis-native `http`)
-            if matches!(n, "Database" | "Db" | "Tx" | "Logger" | "RequestContext" | "RunningServer" | "Client" | "Response" | "Header" | "Tls") && !user_type(n, prog) {
+            if matches!(n, "Database" | "Db" | "Tx" | "Logger" | "RequestContext" | "RunningServer" | "Client" | "Response" | "Header" | "Tls" | "TestIssuer" | "Queue" | "TaskContext") && !user_type(n, prog) {
                 return false;
             }
             match prog.type_def(n) {

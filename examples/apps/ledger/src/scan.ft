@@ -1,6 +1,7 @@
 // Text scanning helpers for the journal parser: lines, trimming, splitting, padding and integers.
 // When the ledger was written, the standard library offered only scalar access (`scalarAt`, `slice`) and `Text.words`,
 // so everything line-oriented is built here on those operations. A `String` now has `lines`, `trim`, `split` and more.
+import pilot.ledger.errors { EmptyNumber, NotANumber }
 
 // A line number in a source file; the first line is 1.
 export type LineNo = Int<1..>
@@ -9,18 +10,6 @@ export type LineNo = Int<1..>
 export class SourceLine {
   export number: LineNo
   export text: String
-}
-
-// An integer was expected but the text holds something else.
-export error NotANumber {
-  code: "ledger.scan.not_a_number"
-  payload { position: Int }
-  message: "expected a digit at position ${position}"
-}
-
-// An integer was expected but the text is empty (or only a sign).
-export error EmptyNumber {
-  code: "ledger.scan.empty_number"
 }
 
 // True for the scalars that separate fields on a journal line.
@@ -51,6 +40,7 @@ pure try func trim(text: StringView) StringView from text {
     }
     start = start + 1
   }
+
   let mut end = n
   while end > start {
     let previous = end - 1
@@ -60,6 +50,7 @@ pure try func trim(text: StringView) StringView from text {
     }
     end = previous
   }
+
   return text.slice(start, end) or fail
 }
 
@@ -80,7 +71,7 @@ pure try func endsWith(text: StringView, suffix: StringView) Bool {
   if n > total {
     return false
   }
-  let startAt = total - n or fail
+  let startAt = total - n
   let tail = text.slice(startAt, total) or fail
   return tail == suffix
 }
@@ -104,7 +95,8 @@ export pure try func containsText(text: StringView, part: StringView) Bool {
   if m > n {
     return false
   }
-  let last = n - m or fail
+
+  let last = n - m
   for start in 0..last {
     let end = start + m or fail
     let window = text.slice(start, end) or fail
@@ -112,6 +104,7 @@ export pure try func containsText(text: StringView, part: StringView) Bool {
       return true
     }
   }
+
   return false
 }
 
@@ -141,12 +134,14 @@ export pure try func splitLines(text: StringView) List[SourceLine] {
       start = i + 1
     }
   }
+
   if start < n {
     let raw = text.slice(start, n) or fail
     let body = dropCarriageReturn(raw) or fail
     let number = count as LineNo or fail
     lines.push(SourceLine(number, text: body as String))
   }
+
   return lines
 }
 
@@ -156,11 +151,13 @@ pure try func dropCarriageReturn(text: StringView) StringView from text {
   if n == 0 {
     return text.slice(0, 0) or fail
   }
-  let lastAt = n - 1 or fail
+
+  let lastAt = n - 1
   let last = text.scalarAt(lastAt) or fail
   if last == Scalar.of("\r") {
     return text.slice(0, lastAt) or fail
   }
+
   return text.slice(0, n) or fail
 }
 
@@ -177,6 +174,7 @@ export pure try func splitOn(text: StringView, separator: Scalar) List[String] {
       start = i + 1
     }
   }
+
   let rest = text.slice(start, n) or fail
   pieces.push(rest as String)
   return pieces
@@ -208,6 +206,7 @@ export pure try func parseNatural(text: StringView) Int<0..> {
   if n == 0 {
     fail EmptyNumber()
   }
+
   let mut value = 0
   for i in 0..<n {
     let s = text.scalarAt(i) or fail
@@ -218,6 +217,7 @@ export pure try func parseNatural(text: StringView) Int<0..> {
     value = value * 10 or fail
     value = value + d or fail
   }
+
   return value as Int<0..> or fail
 }
 
@@ -227,16 +227,19 @@ pure try func parseInteger(text: StringView) Int {
   if n == 0 {
     fail EmptyNumber()
   }
+
   let first = text.scalarAt(0) or fail
   if first == Scalar.of("-") {
     let digits = text.slice(1, n) or fail
     let magnitude = parseNatural(digits) or fail
     return 0 - magnitude
   }
+
   if first == Scalar.of("+") {
     let digits = text.slice(1, n) or fail
     return parseNatural(digits) or fail
   }
+
   return parseNatural(text) or fail
 }
 
@@ -327,13 +330,17 @@ test "substrings" cases {
 test "split lines" {
   let lines = splitLines("first\nsecond\r\n\nfourth\n")
   expect lines.count() == 4
+
   let first = lines.at(0)
   expect first.number == LineNo(1)
   expect first.text == "first"
+
   let second = lines.at(1)
   expect second.text == "second"
+
   let third = lines.at(2)
   expect third.text == ""
+
   let fourth = lines.at(3)
   expect fourth.number == LineNo(4)
   expect fourth.text == "fourth"
@@ -353,8 +360,10 @@ test "split on a separator" {
   expect pieces.count() == 3
   let middle = pieces.at(1)
   expect middle == "bank"
+
   let empties = splitOn("a::b", Scalar.of(":"))
   expect empties.count() == 3
+
   let single = splitOn("plain", Scalar.of(":"))
   expect single.count() == 1
 }
@@ -405,8 +414,10 @@ test "padding" {
   expect padRight("ab", 4) == "ab  "
   expect padLeft("ab", 4) == "  ab"
   expect padLeft("abcdef", 4) == "abcdef"
+
   expect repeat("-", 3) == "---"
   expect repeat("ab", 0) == ""
+
   expect twoDigits(7) == "07"
   expect twoDigits(42) == "42"
 }

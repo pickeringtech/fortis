@@ -28,7 +28,9 @@ impl<'t, 'a> Builder<'t, 'a> {
                 // judged the form (E-MAT-005, E-TYP-040), so the MIR keeps the folded inclusive interval, its open
                 // ends clipped to the base's own range (a value of the type always lies inside it, and every
                 // backend then holds one closed interval)
-                let base = match base_name(&s) {
+                // an arithmetic newtype is matched as its representation (9.8, 6.9; X-1404)
+                let view = self.ty.int_view(&s);
+                let base = match base_name(&view) {
                     Some(b) if int_types(b).is_some() => b,
                     _ => return err(line, "a range pattern over a non-integer type"),
                 };

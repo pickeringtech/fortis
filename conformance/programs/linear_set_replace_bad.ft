@@ -1,0 +1,20 @@
+// reject: E-OBL-001, E-OBL-003 (at the marked lines)
+// covers: LANG-10-01, LANG-10-02
+// X-1160, D-1677 (X-1400): `Set.replace` hands back the equal member it displaces, which is consumed like any linear
+// value; `add` still drops an item when an equal member is present, so it stays refused at a linear member, and its
+// message names `replace`.
+class Lease implements Equatable, Hashable {
+  export id: Int
+  token: Must
+  export pure func equals(self, other: Lease) Bool => self.id == other.id
+  export pure func hash(self, into: editable Hasher) {
+  }
+}
+func dropped(s: editable Set[Lease], lease: owned Lease) {
+  s.replace(move lease)  // reject: E-OBL-001
+}
+func added(s: editable Set[Lease], lease: owned Lease) {
+  discard s.add(move lease)  // reject: E-OBL-003
+}
+func main() {
+}

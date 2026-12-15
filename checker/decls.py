@@ -17,6 +17,7 @@ from typing import Dict, List, Optional, Set, Tuple
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "conformance", "tools"))
+import bindings  # noqa: E402
 import diagnostics  # noqa: E402
 import lexer  # noqa: E402
 import names  # noqa: E402
@@ -28,9 +29,14 @@ from tree import children, name, direct_tokens, find, find_all, tokens  # noqa: 
 from checker import conversions as conv_table  # noqa: E402
 from checker.effects import AUTHORITIES, PURE_FORBIDS, ROOT, contract_contradictions, standard_packages  # noqa: E402
 from checker.literals import assignable, decimal_literal_problem, is_strlit, known, strip, origin_clash  # noqa: E402
-from checker.types import (MAX_CAPACITY, capacity_value, shown_capacities, FailureSet, BOOL, COPYABLE_CONTAINERS, COPYABLE_HEAP, FLOAT_TYPES, INT, INT_TYPES, LINEAR_BUILTINS,  # noqa: E402
-                           NOT_COPYABLE, STRING, STRING_VIEW, TRIVIAL_BUILTINS, VOID, DynamicT, FnT, LoanT, Named, OptionalT, RecordT,
+from checker.types import (MAX_CAPACITY, capacity_value, shown_capacities, type_size, past_budget, FailureSet, BOOL, COPYABLE_CONTAINERS, COPYABLE_HEAP, FLOAT_TYPES, INT, INT_TYPES, LINEAR_BUILTINS,  # noqa: E402
+                           NOT_COPYABLE, SINGLE_OWNER_HANDLES, STRING, STRING_VIEW, TRIVIAL_BUILTINS, VOID, INSTANTIATION_BUDGET, SELF_HOLDING_COPYABLE,
+                           SHAREABLE_AT_ARGUMENTS, DynamicT, FnT, LoanT, Named, OptionalT, RecordT,
                            Refined, TupleT, Type, TypeParam, Unknown, base_name, diagnostic_types)
+
+
+# the single-word modifiers in their canonical order (8.1; parser.MODIFIER_ORDER): `coercion` last (8.5, X-1413)
+MODIFIER_WORDS = ("trusted", "pure", "noalloc", "async", "try", "recovers", "coercion")
 
 
 def root_relative(path: str) -> str:
@@ -94,6 +100,40 @@ def standard(name: str) -> bool:
     return name == "fortis" or name.startswith("fortis.") or name.startswith("fortis@")
 
 
+# the package the toolchain reads its own standard library as (names.Library): a user package's identity is always
+# `name@version`, so no user declaration carries it (D-3020)
+STANDARD_PACKAGE = "fortis"
+
+
+def library_decl(d) -> bool:
+    """Whether a declaration is the standard library's, by its identity rather than its spelling: a module of the
+    `fortis` namespace that the toolchain read from its own library (the package `fortis`) or checks as one of its
+    modules (no package). A user package's module carries the package's `name@version` and a single file is the module
+    `main`, so a user's `fortissimo` or `fortis.tools` is never one (D-3020; fortis-types `library_decl`)."""
+    return d is not None and standard(d.module) and d.package in (STANDARD_PACKAGE, "")
+
+
+@dataclass
+class Coerced:
+    """A coerced parameter, `name: T coerced by c` (Language Reference 8.5, X-1413). Until it is resolved, the
+    signature's parameter has the written type `T`; once `c` resolves to a coercion, the parameter has `c`'s parameter
+    type and mode (the accepted type, what callers pass) and `body` stays the type the body sees."""
+    param: str                              # the parameter's name
+    body: Type                              # the written type, which the body, its hooks and `needs` see
+    node: object                            # the coercionName node
+    tok: Token                              # the `coerced` token: records about the coercion point here
+    written_mode: str = ""                  # `owned` or `editable` written on the parameter (E-TYP-186)
+    target: Optional["Sig"] = None          # the coercion's signature, once resolved
+    owner: Optional["Decl"] = None          # its function's declaration, or the type of an associated function
+    label: str = ""                         # its effect summary's label: `function c`, `method T.c`
+    resolved: bool = False                  # resolution has run (whatever it found)
+    body_mode: str = "owned"                # the body owns the coercion's result, or holds a loan `from` the argument
+
+    @property
+    def name(self) -> str:
+        return "".join(t.text for t in tokens(self.node))
+
+
 @dataclass
 class Sig:
     """A function or method signature."""
@@ -113,6 +153,16 @@ class Sig:
     aspects: list = field(default_factory=list)     # a method's aspectUse nodes (11.8; v0.3 X-900): an endpoint may be a method
 
     failures: Optional[FailureSet] = None
+    coerced: Dict[str, Coerced] = field(default_factory=dict)   # the coerced parameters by name (8.5, X-1413)
+
+    def body_params(self) -> List[Tuple[str, Type, str]]:
+        """The parameters as the body sees them: a resolved coerced parameter has its written type, owned by the body or
+        a loan of the argument, as the coercion's result is (8.5, X-1413); every other is as callers see it."""
+        out = []
+        for pn, pt, pm in self.params:
+            c = self.coerced.get(pn)
+            out.append((pn, c.body, c.body_mode) if c is not None and c.target is not None else (pn, pt, pm))
+        return out
 
     def show(self, types=None) -> str:
         types = types or [t.show() for _, t, _ in self.params] + [self.ret.show()]
@@ -153,6 +203,22 @@ class Convert:
         return self.sig.name
 
 
+ARITHMETIC_NUMBERS = ("Decimal", "Float", "Float32")       # the representations beside the integer types that may derive `Arithmetic` (6.9)
+
+
+def arithmetic_rep(t: Optional[Type]) -> Optional[Named]:
+    """The base type of a representation that may derive `Arithmetic` (6.9, X-1404): an integer type of 6.2 or a range
+    refinement of one, `Decimal`, `Float` or `Float32`. None for any other."""
+    if t is None:
+        return None
+    t = strip(t)
+    if isinstance(t, Refined) and t.kind == "range" and not t.base.package and t.base.name in INT_TYPES:
+        return t.base
+    if isinstance(t, Named) and not t.package and (t.name in INT_TYPES or t.name in ARITHMETIC_NUMBERS) and not t.args:
+        return t
+    return None
+
+
 @dataclass
 class Decl:
     kind: str                                 # class | enum | type | interface | mixin | error | func | const
@@ -176,6 +242,7 @@ class Decl:
     trivial: bool = False
     lifetime: Optional[str] = None
     alias: Optional[Type] = None              # for `type` newtypes: the representation
+    newtype_derive: Optional[Token] = None    # for `type` newtypes: the name a `derive` writes (6.9, X-1404)
     where: List[Tuple[str, Named]] = field(default_factory=list)
     code: str = ""                            # errors
     payload: Dict[str, Type] = field(default_factory=dict)
@@ -191,20 +258,72 @@ class Decl:
     @property
     def type_identity(self) -> str:
         """A type's nominal identity (LANG-04-04): its declaring package@version and module, so two modules' types of
-        one name are different types. A single-file program has its own identity too (D-592)."""
-        return "" if standard(self.package) or standard(self.module) else f"{self.package or '<single>'}/{self.module}"
+        one name are different types. A single-file program has its own identity too (D-592). Only the core library's
+        types have none, which `library_decl` knows by identity: a package or module merely named `fortis…` keeps its
+        own (D-3020)."""
+        return "" if library_decl(self) else f"{self.package or '<single>'}/{self.module}"
 
     def as_named(self, args: Tuple[Type, ...] = ()) -> Named:
         """The type this declaration is. A non-prelude core type keeps its module as origin, the stamp `named_of`
         gives a type reference, so a constructor, a variant and a signature name one type. A prelude declaration
         of a name one other standard module also declares carries that module (`core_home`): the two are one type."""
-        if self.kind != "unknown" and not self.type_identity and self.module.startswith("fortis") and self.module != "fortis.prelude":
+        if self.kind != "unknown" and library_decl(self) and self.module != "fortis.prelude":
             origin = self.module
         elif self.module == "fortis.prelude":
             origin = self.core_home
         else:
             origin = ""
         return Named(self.name, tuple(args), self.type_identity, origin)
+
+
+@dataclass
+class Extension:
+    """An extension method (LR 9.9; X-1403): a member of an `extend` block. It is a method of its `target` written in its
+    `module`, not a member of the target's declaration: it is in scope in its module and where a braced import names it.
+    `block` is the block's index among its module's `extend` blocks, which, with the name, names the function every
+    backend calls. `via` is the braced import that brought an imported one into the module (its record's place)."""
+    target: Type
+    sig: Sig
+    module: str
+    package: str
+    block: int
+    file: str = ""                 # the declaring module's source file, which the backends key its function by
+    via: Optional[Token] = None
+    via_path: str = ""
+
+    @property
+    def label(self) -> str:
+        """The label of its effect summary, in its own module and in every caller's (11.3)."""
+        return f"method {self.target.show()}.{self.sig.name}"
+
+
+def extension_base(t: Type) -> Type:
+    """An extension target or a receiver type with its refinement removed (9.9)."""
+    t = strip(t)
+    return t.base if isinstance(t, Refined) else t
+
+
+# the view an owning core type lends to a read receiver (9.9): a `String` reaches a `StringView` extension
+VIEW_OWNERS = {"StringView": "String", "BytesView": "Bytes", "ListView": "List"}
+
+
+def extension_same(a: Type, b: Type) -> bool:
+    """Two targets or a receiver and a target that name one type once refinements are removed, type arguments compared
+    invariantly (6.3, 9.9)."""
+    a, b = extension_base(a), extension_base(b)
+    return isinstance(a, Named) and isinstance(b, Named) and a == b and not origin_clash(a, b)
+
+
+def extension_view_reach(owner: Type, view: Type) -> bool:
+    """A `String`, `Bytes` or `List[T]` reaching a `StringView`, `BytesView` or `ListView[T]` target (9.9)."""
+    o, v = extension_base(owner), extension_base(view)
+    return (isinstance(o, Named) and isinstance(v, Named) and not o.package and not v.package
+            and VIEW_OWNERS.get(v.name) == o.name and o.args == v.args)
+
+
+def extensions_overlap(a: Type, b: Type) -> bool:
+    """Whether one receiver could reach extensions of both targets (9.9)."""
+    return extension_same(a, b) or extension_view_reach(a, b) or extension_view_reach(b, a)
 
 
 class DeclMap(dict):
@@ -272,6 +391,13 @@ class Table:
         # implement blocks whose target is not a named type (`implement I for Int?`): rejected in 1.0 (E-TYP-171)
         self.other_implement_targets: List[Tuple[Type, str, object]] = []      # (target, module, node)
         self.module_of: Dict[str, str] = {}
+        # the extension methods in scope in the module (9.9; X-1403): its own and those a braced import names
+        self.extensions: List[Extension] = []
+        # the module's own `extend` blocks: (index, target, module, node)
+        self.extend_blocks: List[Tuple[int, Type, str, object]] = []
+        # name -> module path of each name a braced import lists from a test-only module (4.3): a build without the
+        # test modules does not load the module, and a call of an extension method of that name is still E-TYP-120
+        self.test_only_imports: Dict[str, str] = {}
 
     def get(self, n: str) -> Optional[Decl]:
         return self.decls.get(n)
@@ -295,6 +421,17 @@ SHARING_TYPES = {"Shared", "Weak", "Mutex", "MutexGuard"}   # never hand their v
 # meet (6.9; X-916, D-943). Codec's are not among them: the canonical formats encode both (conformance/codec/FORMAT.md),
 # pending the owner's ruling
 STRUCTURAL_REFUSED = ("Equatable", "Hashable", "Comparable", "Displayable")
+
+
+def holds_type_param(t) -> bool:
+    """Whether a declared type still names a type parameter, as the typer's `has_free` asks (fortis-types `has_free`)."""
+    if isinstance(t, TypeParam): return True
+    if isinstance(t, Named): return any(holds_type_param(a) for a in t.args)
+    if isinstance(t, (OptionalT, LoanT)): return holds_type_param(t.inner)
+    if isinstance(t, TupleT): return any(holds_type_param(x) for x in t.items)
+    if isinstance(t, FnT): return any(holds_type_param(x) for x in t.params) or holds_type_param(t.ret)
+    if isinstance(t, RecordT): return any(holds_type_param(x) for _, x in t.fields)
+    return False
 
 
 def structural_part(t):
@@ -392,7 +529,7 @@ class DeclChecker:
                     "end_column": col + len(lit.text), "replacement": replacement}]}
 
     def load(self, mtree, is_library=False):
-        self.html_binding = any(i["path"] == ["fortis", "web", "ssr"] for i in tree.imports(mtree))
+        self.block_bindings = bindings.installed(i["path"] for i in tree.imports(mtree))
         """Load prelude + imports (as library declarations), then this module's declarations. The first part, the
         library's, is the same for every check of a process that has the same library, imports and settings: it is
         made once and each later check starts from a copy of it (`_library_part`; D-2238)."""
@@ -445,7 +582,7 @@ class DeclChecker:
         return (not self.table.decls and not self.table.implement_blocks and not self.table.other_implement_targets
                 and not self.table.module_of and not self.records and not self.prelude_decls and not self.pending_heads
                 and not self.loading_contracts and not self.type_params and not self.tparam_bounds and not self.linear_params
-                and self.loading_module == "" and set(vars(self)) | {"html_binding"} == _FRESH_ATTRIBUTES
+                and self.loading_module == "" and set(vars(self)) | {"block_bindings"} == _FRESH_ATTRIBUTES
                 and set(vars(ses)) == _FRESH_SESSION and not ses.loaded and not ses.loading and not ses.inferred_consts
                 and not ses.field_closures and not ses.standard_tables)
 
@@ -466,11 +603,16 @@ class DeclChecker:
     def _load_library_part(self, mtree):
         if self.lib.prelude is not None and self.module_name != "fortis.prelude":   # the prelude does not import itself
             self.loading_module = "fortis.prelude"
+            # its heads are pending while it loads, as an imported standard module's are: a `fails` clause names a
+            # failure kind the prelude declares after the operation (`Int.add ... fails NumericOverflow`; X-1401)
+            saved_heads = self.pending_heads
+            self.pending_heads = {**heads(self.lib.prelude.tree, "fortis.prelude", "fortis").decls, **saved_heads}
             try:
                 self.load_module_tree(self.lib.prelude.tree, "fortis.prelude", "fortis", library=True)
                 self.prelude_decls = dict(self.table.decls)
             finally:
                 self.loading_module = ""
+                self.pending_heads = saved_heads
         for imp in tree.imports(mtree):
             path = ".".join(imp["path"])
             lm = self.lib.modules.get(path)
@@ -490,6 +632,10 @@ class DeclChecker:
                 for blk in sub.implement_blocks:
                     if blk not in self.table.implement_blocks:
                         self.table.implement_blocks.append(blk)
+                # a braced import brings the exported extension methods of each name it lists (4.3, 9.9)
+                for ext in sub.extensions:
+                    if ext.module == path and ext.sig.exported and only is not None and ext.sig.name in only:
+                        self.table.extensions.append(replace(ext, via=imp["token"], via_path=".".join(imp["path"])))
             elif lm is not None:
                 # a standard-library module is loaded into this table, not as its own checker, so its heads are not
                 # pending. A method parsed before its class is inserted would otherwise name that class with no
@@ -511,6 +657,11 @@ class DeclChecker:
                     self.table.decls.setdefault(m, Decl("unknown", m, True, path, path))
 
     def _load_module_part(self, mtree, is_library):
+        for imp in tree.imports(mtree):
+            path = ".".join(imp["path"])
+            if imp["members"] and path in getattr(self.lib, "test_modules", ()):
+                for m in imp["members"]:
+                    self.table.test_only_imports.setdefault(m, path)
         self.pending_heads = dict(heads(mtree, self.module_name, self.package).decls)
         saved_loading = self.loading_module
         self.loading_module = self.module_name
@@ -519,8 +670,12 @@ class DeclChecker:
         finally:
             self.pending_heads = {}
             self.loading_module = saved_loading
+        self.resolve_module_coercions(not is_library)
         if not is_library:
             self.check_trusted_closures(mtree)
+            self.check_coercions(mtree)
+            self.check_variadics(mtree)
+            self.check_declaration_aspects(mtree)
         self.check_decimal_literals(mtree)
 
     def check_trusted_closures(self, mtree):
@@ -532,6 +687,57 @@ class DeclChecker:
         if self.standard_module():
             return
         self.trusted_in(mtree)
+
+    def check_variadics(self, mtree):
+        """A variadic parameter (`...items: T`) is a form of the standard library's own signatures (6.2), which the
+        library's modules alone may write, by identity as `trusted` is (D-146): a program's is E-TYP-187 at its `...`,
+        with the correction, a `List[T]` parameter and a list literal at the call. A program's was accepted, then the
+        interpreter stopped the call and the VM passed only the first argument (D-3027). Opening variadics to programs
+        is the owner's to decide. fortis-types' `check_variadics`."""
+        if self.standard_module():
+            return
+        for p in find_all(mtree, "param"):
+            ts = direct_tokens(p)
+            pt = find(p, "paramType")
+            if not ts or ts[0].text != "..." or pt is None:
+                continue                     # an aspect's `...rest` has no type, and is E-TYP-150's (11.8)
+            nm = next((t for t in ts if t.kind == "LOWER"), ts[0])
+            before = len(self.records)
+            element = self.type_of(find(pt, "type")).show() if find(pt, "type") is not None else "T"
+            del self.records[before:]     # the type as written, read again for its words: its own records are the signature's
+            written = f"...{nm.text}: {element}"
+            self.rec("E-TYP-187", f"`{written}` is a variadic parameter, which only the standard library's own signatures declare (6.2): "
+                     f"take `{nm.text}: List[{element}]` and call with a list literal, `[a, b]`", "LANG-08-01", ts[0],
+                     {"expected_type": f"List[{element}]", "actual_type": written, "primary_span": nm.text})
+
+    # what an aspect written above a declaration or a class member that is not a function or a method stands above
+    ASPECT_PLACES = {"constDecl": "a constant", "typeDecl": "a type", "classDecl": "a class", "enumDecl": "an enum",
+                     "errorDecl": "an error", "interfaceDecl": "an interface", "implementDecl": "an implement block",
+                     "mixinDecl": "a mixin", "contractDecl": "a contract", "aspectDecl": "an aspect",
+                     "observationDecl": "an observation", "testDecl": "a test", "propertyDecl": "a property",
+                     "headBlock": "a declaration head", "fieldDecl": "a field", "convertDecl": "a conversion",
+                     "injectDecl": "an injection"}
+
+    def check_declaration_aspects(self, mtree):
+        """An aspect applies to a function or a method (11.8): one written above another declaration or class member
+        (a class, an enum, a constant, a field...) applies to nothing, so it is E-TYP-150 at its `@`, naming what it
+        stands above, whatever aspect it names (D-3028). Both checkers accepted and ignored it. fortis-types'
+        `check_declaration_aspects`."""
+        for node in tree.walk(mtree):
+            if name(node) not in ("declaration", "classMember"):
+                continue
+            uses = [c for c in children(node) if name(c) == "aspectUse"]
+            if not uses:
+                continue
+            kinds = [name(c) for c in children(node) if isinstance(c, tuple) and name(c) != "aspectUse"]
+            if "funcDecl" in kinds or "methodHead" in kinds:
+                continue
+            place = next((self.ASPECT_PLACES[k] for k in kinds if k in self.ASPECT_PLACES), "a declaration")
+            for u in uses:
+                at, shown = direct_tokens(u)[0], "@" + direct_tokens(u)[1].text
+                self.rec("E-TYP-150", f"`{shown}` is written above {place}, which no aspect applies to: an aspect applies to a function or a method "
+                         f"(11.8); apply it to the methods it is meant for", "LANG-11-09", at,
+                         {"expected_type": "a function or a method", "actual_type": place, "primary_span": shown})
 
     def trusted_in(self, mtree):
         """`check_trusted_closures` over one tree: its nodes, then the tree of each hole of its string tokens, at the
@@ -586,12 +792,18 @@ class DeclChecker:
                 local_aspects[d["name"]] = self.load_decl(d, module, package)
         for a in local_aspects.values():
             if a.aspect.get("base") is not None:
-                a.aspect["base_decl"] = local_aspects.get(a.aspect["base"][0])
+                a.aspect["base_decl"] = local_aspects.get(a.aspect["base"][0]) or self.imported_aspect(module, a.aspect["base"][0])
         # `@ignorable` is the core aspect only where the name resolves to the prelude's: a module that declares or
         # imports an aspect `ignorable` applies its own, which exempts no result (5.5, 11.8; D-314)
         core_ignorable = module == "fortis.prelude" or ("ignorable" not in local_aspects and not any(
             ".".join(imp["path"]) != "fortis.prelude" and "ignorable" in (imp["members"] or []) for imp in tree.imports(mtree)))
+        block_index = -1
         for d in all_decls:
+            if d["kind"] == "extend":
+                block_index += 1          # every `extend` block of the module is counted, in order (9.9)
+                if alias is None:         # a plain import brings no extension method (4.3, 9.9)
+                    self.load_extend(d["node"], module, package, block_index, only)
+                continue
             if d["kind"] in ("head", "test", "implement") or (library and d["kind"] == "property"):
                 if d["kind"] == "implement":
                     # a package module loaded as a library keeps its blocks too, so its importers see them (D-132)
@@ -787,6 +999,8 @@ class DeclChecker:
                     decl.methods[sig.name] = sig
         elif kind == "type":
             decl.alias = self.type_of(find(node, "type"))
+            dts = direct_tokens(node)
+            decl.newtype_derive = next((dts[i + 1] for i, t in enumerate(dts[:-1]) if t.kind == "KW" and t.text == "derive"), None)
             if isinstance(decl.alias, Refined) and not decl.alias.base.package and decl.alias.base.name in FLOAT_TYPES:
                 self.rec("E-TYP-020", f"float refinement in `type {nm}`", "LANG-06-05", d["token"], {"expected_type": "an integer, text, byte or collection base", "actual_type": decl.alias.show(), "primary_span": nm})
         elif kind == "error":
@@ -807,6 +1021,73 @@ class DeclChecker:
             decl.alias = self.type_of(t) if t is not None else Unknown("inferred const")
         self.type_params = set()
         return decl
+
+    def load_extend(self, node, module: str, package: str, index: int, only: Optional[Set[str]]):
+        """An `extend` block (9.9; X-1403): its target, and each member that is a method with a receiver as an extension
+        method of the module. A member of another kind is E-TYP-191 (`check_extensions`), and enters nothing. With
+        `only`, the names a braced import lists: their exported members alone."""
+        target = self.type_of(tree.child(node, "type"))
+        if module == self.module_name:
+            self.table.extend_blocks.append((index, target, module, node))
+        if self.extension_target_problem(target) is not None:
+            return
+        for m in children(node):
+            if name(m) != "extendMember":
+                continue
+            head = tree.child(m, "funcHead")
+            if head is None or any(name(c) == "aspectUse" for c in children(m)):
+                continue
+            exp = any(isinstance(c, Token) and c.text == "export" for c in children(m))
+            sig = self.signature(head, exp, tree.child(m, "funcBody"))
+            if sig.receiver is None:
+                continue
+            if only is not None and (sig.name not in only or not exp):
+                continue
+            sig.ignorable = ignorable_use(m)
+            file = os.path.abspath(self.file) if module == self.module_name and self.file else ""
+            self.table.extensions.append(Extension(target, sig, module, package, index, file))
+
+    def extension_target_problem(self, target: Type) -> Optional[str]:
+        """What a type is that 9.9 does not admit as an extension's target, or None when it is a target (or unknown: an
+        unresolved name has its own record)."""
+        t = target
+        if isinstance(t, Unknown):
+            return None
+        if isinstance(t, LoanT):
+            return f"a loan type ({t.mode} … from {t.origin})"
+        if isinstance(t, OptionalT):
+            return "an optional type"
+        if isinstance(t, DynamicT):
+            return "a `dynamic` interface type"
+        if isinstance(t, TypeParam):
+            return "a type parameter"
+        if isinstance(t, TupleT):
+            return "a tuple type"
+        if isinstance(t, RecordT):
+            return "an anonymous record type"
+        if isinstance(t, FnT):
+            return "a function type"
+        if isinstance(t, Refined):
+            t = t.base
+        if not isinstance(t, Named):
+            return "not a named type"
+        if t.name == "Self" and not t.package:
+            return "`Self`"
+        d = self.resolve_type(t)
+        if d is None or d.kind == "unknown":
+            return None
+        if standard(d.module) and d.name in ("Void", "Never", "Outcome", "Future", "Task"):
+            return f"the core type {d.name}"
+        if d.kind == "interface":
+            return "an interface"
+        if d.kind == "error":
+            return "an error declaration"
+        if d.kind not in ("class", "enum", "type"):
+            return f"a declaration of kind `{d.kind}`"
+        for a in t.args:
+            if any(isinstance(x, TypeParam) for x in [a]):
+                return "a generic type written with a type parameter"
+        return None
 
     def load_implement(self, node, module):
         ts = [c for c in children(node) if name(c) == "type"]
@@ -836,7 +1117,7 @@ class DeclChecker:
                 spelling = k.text
                 owner = self.pending_heads.get(lookup) or self.table.get(lookup)
                 if qualified or (owner is not None and spelling in DERIVABLE):
-                    spelling = owner.name if owner is not None and standard(owner.module) else lookup + " (not prelude)"
+                    spelling = owner.name if owner is not None and library_decl(owner) else lookup + " (not prelude)"
                 out.append((spelling, args))
             i += 1
         return out
@@ -878,6 +1159,10 @@ class DeclChecker:
         saved = set(self.type_params)
         self.type_params |= set(tparams)
         params, receiver = [], None
+        coerced: Dict[str, Coerced] = {}
+        if "coercion" in modifiers and "pure" not in modifiers:
+            # `coercion` implies `pure` (8.5, X-1413): the body is checked as a pure body and callers rely on the claim
+            modifiers = tuple(m for m in MODIFIER_WORDS if m in modifiers or m == "pure")
         pl = find(sig, "paramList")
         if pl is not None:
             for p in [c for c in children(pl) if name(c) == "param"]:
@@ -894,6 +1179,9 @@ class DeclChecker:
                 variadic = ts[0].text == "..."
                 nm = next(t for t in ts if t.kind == "LOWER")
                 params.append((nm.text, self.type_of(find(pt, "type")), ("..." + mode) if variadic else mode))
+                cb = tree.child(p, "coercedBy")
+                if cb is not None:
+                    coerced[nm.text] = Coerced(nm.text, params[-1][1], find(cb, "coercionName"), tokens(cb)[0], mode)
         rt = find(sig, "returnType")
         ret = self.type_of(find(rt, "type")) if rt is not None or sig is None else VOID   # no return type: Void (8.1, X-345)
         self.type_params = saved
@@ -901,10 +1189,198 @@ class DeclChecker:
         where = tuple(self.where_of(wc)) if wc is not None else ()
         linear = tuple(self.linear_of(wc)) if wc is not None else ()
         result = Sig(fname, params, ret, receiver, modifiers, contracts, exported, head, body, tparams, where, linear, failures=self.failure_clause(tree.child(sig, "failureClause")))
+        result.coerced = coerced
         if contracts:
             expanded = self.claims(result, self.loading_module or self.module_name)[0]
             result.modifiers += tuple(sorted(expanded - set(modifiers)))
+        if coerced and not self.loading_module:
+            self.resolve_coercions(result)        # a signature made after loading (an implement block's member): the table is whole
         return result
+
+    # ---- parameter coercions (8.5, X-1413) -------------------------------------
+    def coercion_of(self, c: Coerced, sig: Sig) -> Tuple[Optional[Sig], Optional[Decl], str, Optional[str]]:
+        """What `coerced by c` names: (the coercion's signature, its function's declaration or its type's, its summary
+        label, why it cannot be one). (None, None, "", None) when the name resolves to nothing, which the name
+        resolver reports (E-NAM-001)."""
+        kids = children(c.node)
+        if name(kids[0]) == "typeRef":
+            owner_t = self.named_of(kids[0])
+            d = self.resolve_type(owner_t) if isinstance(owner_t, Named) else None
+            member = tokens(kids[2])[0].text
+            if d is None:
+                return None, None, "", None
+            m = d.methods.get(member)
+            if m is None:
+                return None, d, "", f"`{c.name}` is not a function"
+            if m.receiver is not None:
+                return None, d, "", f"`{c.name}` is a method, which a parameter cannot name; a coercion is a free or associated function"
+            label = f"method {d.name}.{member}" if d.module == self.module_name or library_decl(d) else f"method {d.module}::{d.name}.{member}"
+            return m, d, label, None
+        written = "".join(t.text for t in tokens(c.node))
+        d = self.table.decls.get(written)
+        if d is None:
+            if "." not in written and any(pn == written for pn, _, _ in sig.params):
+                return None, None, "", f"`{written}` is a parameter, not a function"
+            return None, None, "", None
+        if d.kind != "func" or d.sig is None:
+            return None, d, "", f"`{written}` is not a function"
+        label = f"function {d.name}" if d.module == self.module_name or library_decl(d) or d.kind == "unknown" else f"function {d.module}::{d.name}"
+        return d.sig, d, label, None
+
+    def resolve_coercions(self, sig: Sig, report: bool = True, api: Optional[bool] = None):
+        """Resolve each coerced parameter of `sig` once: the parameter takes the coercion's parameter type and mode (8.5,
+        X-1413). A name that cannot be a coercion is E-TYP-186 when `report` holds; the parameter then keeps its written
+        type, so callers are judged against it. `api`: the function is part of its module's API (exported, and a
+        method of an exported type), so its coercions must be exported too; by default, whether it is exported."""
+        api = sig.exported if api is None else api
+        for i, (pn, pt, pm) in enumerate(sig.params):
+            c = sig.coerced.get(pn)
+            if c is None or c.resolved:
+                continue
+            c.resolved = True
+            target, owner, label, why = self.coercion_of(c, sig)
+            if target is not None and "coercion" not in target.modifiers:
+                why = f"`{c.name}` is not marked `coercion`: mark its head `coercion func` to let a parameter name it"
+            if why is not None:
+                if report:
+                    self.rec("E-TYP-186", f"parameter `{pn}` cannot be coerced by `{c.name}`: {why} (8.5)", "LANG-08-05", c.tok,
+                             {"expected_type": "a coercion", "actual_type": c.name, "primary_span": pn})
+                continue
+            if target is None or len(target.params) != 1 or target.receiver is not None:
+                continue                      # nothing found (E-NAM-001), or a coercion its own declaration refuses (E-TYP-185)
+            if report and api and not (target.exported if owner is None or owner.kind != "func" else owner.exported) \
+                    and owner is not None and owner.module == self.module_name:
+                self.rec("E-TYP-186", f"parameter `{pn}` of an exported function is coerced by `{c.name}`, which is not exported: export it, so a reader of the API can follow it (8.5)",
+                         "LANG-08-05", c.tok, {"expected_type": "an exported coercion", "actual_type": c.name, "primary_span": pn})
+            c.target, c.owner, c.label = target, owner, label
+            ap, at, am = target.params[0]
+            # the body owns an owned result, and holds a loan of the argument when the result is `from` it; a trivial value
+            # is read as a read parameter is, so the hooks of its aspects may name it (7.6, 11.8)
+            c.body_mode = "" if isinstance(target.ret, LoanT) or self.is_trivial(c.body) else "owned"
+            sig.params[i] = (pn, at, am.lstrip("."))
+
+    def coercion_problem(self, sig: Sig, owner: Optional[Decl]) -> Optional[str]:
+        """Why a function marked `coercion` cannot be one, or None (8.5, X-1413): one parameter, read or owned, without a
+        default or a coercion of its own; no receiver, no type parameter (its own or its type's); never `async` or
+        `recovers`, nor `trusted` outside the standard packages; a written result that is no `Outcome`, `Void` or
+        `Never`, and a loan only `from` its parameter."""
+        head = sig.node
+        fs = find(head, "funcSignature") if head is not None else None
+        if "trusted" in sig.modifiers and not self.standard_module():
+            return "a `trusted` signature outside the standard packages"
+        if sig.receiver is not None:
+            return "it is a method with a receiver; make it an associated function or a free function"
+        if len(sig.params) != 1:
+            return f"it takes {len(sig.params)} parameters, and a coercion takes exactly one"
+        pn, pt, pm = sig.params[0]
+        if pm.startswith("..."):
+            return "its parameter is variadic"
+        if pm == "editable":
+            return "its parameter is `editable`"
+        pl = find(fs, "paramList") if fs is not None else None
+        p = next((c for c in children(pl) if name(c) == "param"), None) if pl is not None else None
+        if p is not None and tree.child(p, "constExpr") is not None:
+            return "its parameter has a default"
+        if sig.coerced:
+            return "its parameter is coerced itself, and coercions never chain"
+        if sig.type_params or (owner is not None and owner.kind != "func" and owner.type_params):
+            return "it is generic"
+        for word in ("async", "recovers"):
+            if word in sig.modifiers:
+                return f"it is `{word}`"
+        if fs is not None and find(fs, "returnType") is None:
+            return "it writes no result type"
+        ret = sig.ret
+        if isinstance(ret, LoanT):
+            if ret.origin != pn:
+                return f"its result is a loan from `{ret.origin}`, and a coercion lends only from its parameter"
+            ret = ret.inner
+        rs = ret.base if isinstance(ret, Refined) else ret
+        if isinstance(rs, Named) and not rs.package and rs.name == "Outcome":
+            return "its result is an Outcome: write `try` on the coercion and return the success value"
+        if isinstance(rs, Named) and not rs.package and rs.name in ("Void", "Never"):
+            return f"its result is {rs.name}"
+        return None
+
+    def check_coercions(self, mtree):
+        """Each `coercion` modifier and each `coerced by` of this module, where it stands (8.5, X-1413): E-TYP-185 for a
+        declaration that cannot be a coercion, E-TYP-186 for a coerced parameter in a position that allows none."""
+        sigs = {}
+        for d in self.table.decls.values():
+            if d.module == self.module_name:
+                for sig in ([d.sig] if d.sig is not None else []) + list(d.methods.values()):
+                    if sig.node is not None:
+                        sigs[id(sig.node)] = (sig, d)
+
+        def visit(node, stack):
+            n = name(node)
+            if n == "modifiers":
+                word = next((t for t in direct_tokens(node) if t.text == "coercion"), None)
+                if word is not None:
+                    self.check_coercion_mark(node, stack, word, sigs)
+            elif n == "coercedBy":
+                self.check_coerced_position(stack, tokens(node)[0])
+            for c in children(node):
+                if not isinstance(c, Token):
+                    visit(c, stack + [c])
+
+        visit(mtree, [mtree])
+
+    def check_coercion_mark(self, mods, stack, word: Token, sigs):
+        parent = name(stack[-2]) if len(stack) >= 2 else None
+        why = None
+        if parent in ("lambda", "fnType"):
+            what = "a lambda" if parent == "lambda" else "a function type"
+            self.rec("E-TYP-185", f"{what} cannot be a coercion: a coercion is a named function, which a parameter names (8.5)", "LANG-08-05", word,
+                     {"expected_type": "a pure function of one parameter", "actual_type": what, "primary_span": "coercion"})
+            return
+        else:
+            head = stack[-2]
+            outer = next((name(x) for x in reversed(stack[:-2]) if name(x) in ("interfaceMember", "mixinMember", "implementMember", "classMember", "enumMember", "modelMethod", "declaration")), None)
+            found = sigs.get(id(head))
+            sig, owner = found if found is not None else (None, None)
+            if outer in ("interfaceMember", "mixinMember"):
+                why = f"a member of {'an interface' if outer == 'interfaceMember' else 'a mixin'} cannot be a coercion"
+            elif sig is None:
+                sig = self.signature(head, True, None)
+            label = sig.name if sig is not None else "fn"
+            if why is None and sig is not None:
+                why = self.coercion_problem(sig, owner)
+        if why is not None:
+            self.rec("E-TYP-185", f"`{label}` cannot be a coercion: {why} (8.5)", "LANG-08-05", word,
+                     {"expected_type": "a pure function of one parameter", "actual_type": label, "primary_span": "coercion"})
+
+    def check_coerced_position(self, stack, at: Token):
+        names_ = [name(x) for x in stack]
+        p = next((x for x in reversed(stack) if name(x) == "param"), None)
+        pname = next((t.text for t in direct_tokens(p) if t.kind == "LOWER"), "") if p is not None else ""
+        why = None
+        if "aspectParams" in names_:
+            why = "an aspect's parameter is never coerced"
+        elif "testDecl" in names_ or "propertyDecl" in names_:
+            why = "a test's or property's parameter is never coerced; call the coercion in the body"
+        elif "headBlock" in names_:
+            why = "a head's parameter is never coerced"
+        elif "interfaceMember" in names_ or "mixinMember" in names_:
+            why = "an interface's or mixin's member writes no coercion; its implementations may"
+        elif p is not None and any(t.text == "..." for t in direct_tokens(p)):
+            why = "a variadic parameter is never coerced"
+        elif p is not None and any(t.text in ("owned", "editable") for t in direct_tokens(find(p, "paramType"))):
+            mode = next(t.text for t in direct_tokens(find(p, "paramType")) if t.text in ("owned", "editable"))
+            why = f"a coerced parameter writes no mode: drop `{mode}`, since the coercion's parameter decides how callers pass it"
+        if why is not None:
+            self.rec("E-TYP-186", f"parameter `{pname}` cannot be coerced: {why} (8.5)", "LANG-08-05", at,
+                     {"expected_type": "a coerced parameter of a function or method", "actual_type": pname, "primary_span": pname})
+
+    def resolve_module_coercions(self, report: bool):
+        """After a module's declarations are loaded: resolve the coerced parameters of its functions and methods in its own
+        scope (8.5, X-1413), so an importer sees the accepted types."""
+        for d in list(self.table.decls.values()):
+            if d.module != self.module_name:
+                continue
+            for sig in ([d.sig] if d.sig is not None else []) + list(d.methods.values()):
+                if sig.coerced:
+                    self.resolve_coercions(sig, report and d.kind not in ("interface", "mixin"), sig.exported and d.exported)
 
     def convert_of(self, node, exported, decl) -> Convert:
         """A `convert` member as the method signature its body is checked with (6.13, X-551): `convert to T` has the
@@ -1051,8 +1527,8 @@ class DeclChecker:
         if index is None:
             found: Dict[str, Set[str]] = {}
             for path, lm in getattr(self.lib, "modules", {}).items():
-                pkg = getattr(lm, "package", "fortis").split("@")[0]
-                if pkg != "fortis" or not str(path).startswith("fortis"):
+                # the toolchain's own library, by identity: a user package named `fortis` is `fortis@version` (D-3020)
+                if getattr(lm, "package", STANDARD_PACKAGE) != STANDARD_PACKAGE or getattr(lm, "library", None) is not None or not standard(str(path)):
                     continue
                 for d in tree.declarations(lm.tree):
                     if d["name"] and d["kind"] in ("class", "enum", "error", "interface", "mixin", "observation", "type"):
@@ -1068,7 +1544,7 @@ class DeclChecker:
     def origin_of(self, d: Decl) -> str:
         """The core module a declaration's type carries. A user type and a prelude-only type carry none. A name the
         prelude and exactly one other standard module both declare carries that other module on both copies."""
-        if d.kind == "unknown" or d.type_identity or not d.module.startswith("fortis"):
+        if d.kind == "unknown" or not library_decl(d):
             return ""
         if d.module != "fortis.prelude":
             return d.module
@@ -1118,7 +1594,7 @@ class DeclChecker:
             canonical, pkg = nm, ""
             # the prelude names Supervisor before fortis.host is loaded. Only a core module being parsed may take
             # that module from the standard library; a user annotation that has not bound the name stays unresolved.
-            origin = self.core_module(nm) if "." not in nm and self.loading_module.startswith("fortis") else ""
+            origin = self.core_module(nm) if "." not in nm and self.std_module_name(self.loading_module) else ""
         args = self.written_arity(tr, d, nm, args, base_tok, receiver)
         named = Named(canonical, args, pkg, origin)
         ref = next((c for c in children(tr) if name(c) == "refinement"), None)
@@ -1135,7 +1611,7 @@ class DeclChecker:
                 kind = rkids[0].text
             rg = find(rb, "range")
             lo, hi, bound_why = self.range_of(rg, refinement_name)
-            declared = d is not None and d.kind != "unknown" and not (d.module or "").startswith("fortis")   # a program's own type
+            declared = d is not None and d.kind != "unknown" and not library_decl(d)   # a program's own type (D-3020)
             why = self.refinement_why(refinement_name, kind, lo, hi, bound_why, declared)
             if why is not None:
                 # not a refinement of this base (6.3, X-510): the type is read as its base, so one record names the form
@@ -1247,7 +1723,7 @@ class DeclChecker:
             if isinstance(kids[0], Token) and kids[0].text == "-" and len(kids) == 2:
                 v = self.const_int(kids[1], seen, bases)
                 return None if v is None else -v
-            if isinstance(kids[0], Token) and kids[0].text == "(" and len(kids) >= 2:
+            if isinstance(kids[0], Token) and kids[0].text == "(" and len(kids) == 3:
                 return self.const_int(kids[1], seen, bases)
             if isinstance(kids[0], Token) and kids[0].kind == "LOWER":
                 return self.const_value("".join(t.text for t in ts), seen, bases)
@@ -1295,6 +1771,11 @@ class DeclChecker:
             if name(tr) != "typeRef": continue
             t = self.type_of_ref(tr)
             d = self.resolve_type(t)
+            if d is None and isinstance(t, Named) and not t.package:
+                # a standard module's failure kind that it declares after the operation naming it: its head is
+                # pending while the module loads (`Int.add ... fails NumericOverflow`; X-1401)
+                h = self.pending_heads.get(t.name)
+                d = h if h is not None and h.kind == "error" and standard(h.module) else None
             if d is None or d.kind != "error" or tree.child(tr, "typeArgs") is not None or tree.child(tr, "refinement") is not None:
                 self.rec("E-TYP-040", "a `fails` clause names error declarations", "LANG-10-01", tokens(tr)[0],
                          {"expected_type": "error declaration", "actual_type": t.show(), "primary_span": "fails"})
@@ -1472,7 +1953,7 @@ class DeclChecker:
 
         An alias-qualified core type (D-140) and a core class found in a loaded module carry that module, the
         same stamp a type reference gets. A declaration that already carries a package identity is unchanged."""
-        if d.type_identity or not d.module.startswith("fortis"):
+        if not library_decl(d):
             return d
         module = self.origin_of(d) or d.module
         return self.decl_by_module(d.name, module, home) or d
@@ -1500,7 +1981,7 @@ class DeclChecker:
         # a core type reached only through a module alias (`import fortis.host`, then `host.Host`; D-140),
         # in the module whose table is being read. The declaration is the core one, stamped with its module.
         entries = table.decls.by_name().get(t.name, ()) if type(table.decls) is DeclMap else table.decls.items()   # D-2237
-        found = next((x for k, x in entries if "." in k and x.name == t.name and not x.type_identity and x.module.startswith("fortis") and x.kind in self._TYPE_KINDS), None)
+        found = next((x for k, x in entries if "." in k and x.name == t.name and library_decl(x) and x.kind in self._TYPE_KINDS), None)
         if found is not None:
             return self._stamped_core(found, table)
         loaded = self.decl_from_loaded(t.name, "")
@@ -1538,7 +2019,7 @@ class DeclChecker:
         if d is None or d.kind != "type" or d.alias is None:
             return False
         rd = self.resolve_type(d.alias)
-        return rd is not None and standard(rd.module) and rd.name == "ListView"
+        return rd is not None and library_decl(rd) and rd.name == "ListView"
 
     def loan_carrying_inner(self, t: Type) -> bool:
         if self.view_newtype(t):
@@ -1615,7 +2096,7 @@ class DeclChecker:
             return False
         if isinstance(t, Named):
             d = self.resolve_type(t)
-            if d is not None and not standard(d.module):
+            if d is not None and not library_decl(d):
                 key = self._fact_key(t, d)
                 if key in seen:
                     return True
@@ -1632,13 +2113,36 @@ class DeclChecker:
     def is_copyable(self, t: Type, seen=()) -> bool:
         return self._copyable(t, seen, None)
 
+    def _instance_key(self, t: Named, d: Decl):
+        """The identity of one instantiation, a declaration with its type arguments: `Pair[Pair[Int, Int], Int]` reaches
+        `Pair[Int, Int]`, another instantiation, while `Tree` reaches `Tree` again (6.11; X-1381)."""
+        return self._fact_key(t, d) + (t.args,)
+
+    def _instance_fields(self, t: Named, d: Decl, keep_params=True):
+        """`d`'s field, payload or representation types with `t`'s type arguments put in place of its type parameters
+        (6.11, 12.7; X-1381, D-2556). A parameter the instantiation does not fix, and every parameter when
+        `keep_params` is False (Q2.2's narrower answer), becomes a type no judgement accepts, so no type parameter of
+        the declaration is ever judged against the bounds of the body being checked, whose own parameters may have
+        the same names."""
+        sub = {p: (a if keep_params else Unknown()) for p, a in zip(d.type_params, t.args)}
+        for p in d.type_params:
+            sub.setdefault(p, Unknown())
+        if d.kind == "type":
+            return [self.subst(d.alias, sub)] if d.alias is not None else []
+        if d.kind == "enum":
+            return [self.subst(ft, sub) for v in d.variants.values() for _, ft in v]
+        if d.kind == "class":
+            return [self.subst(ft, sub) for ft, _, _ in d.fields.values()]
+        return []
+
     def _copyable(self, t: Type, seen, home: Optional[Table]) -> bool:
         if self._linear(t, (), home): return False
-        if self._trivial(t, seen, home if home is not None else self.table): return True
+        if self._trivial(t, (), home if home is not None else self.table): return True
         if isinstance(t, OptionalT): return self._copyable(t.inner, seen, home)
         if isinstance(t, TupleT): return all(self._copyable(x, seen, home) for x in t.items)
         if isinstance(t, RecordT): return all(self._copyable(x, seen, home) for _, x in t.fields)
         if isinstance(t, Refined): return self._copyable(t.base, seen, home)
+        # only the body's own parameters reach here: a declaration's are replaced by its arguments first (X-1381)
         if isinstance(t, TypeParam): return "Copyable" in self.tparam_bounds.get(t.name, ())
         if isinstance(t, (FnT, LoanT, DynamicT, Unknown)): return False
         if isinstance(t, Named):
@@ -1646,16 +2150,21 @@ class DeclChecker:
             if not t.package and t.name in COPYABLE_HEAP: return True
             if not t.package and t.name in COPYABLE_CONTAINERS: return all(self._copyable(a, seen, home) for a in t.args if not (isinstance(a, Named) and a.name.startswith("#")))
             d = self.resolve_type(t, home)
-            key = self._fact_key(t, d)
-            if d is None or key in seen: return False
+            if d is None: return False
+            key = self._instance_key(t, d)
+            if key in seen: return SELF_HOLDING_COPYABLE      # Q2.1: a type that holds itself (F3)
+            if len(seen) >= INSTANTIATION_BUDGET: return False
             nxt, seen2 = self._next_home(d, home), seen + (key,)
-            if d.kind == "type": return self._copyable(d.alias, seen2, nxt)
-            if d.kind == "enum": return all(self._copyable(ft, seen2, nxt) for v in d.variants.values() for _, ft in v)
             if d.kind == "class":
                 if (not d.type_identity and d.name == "Capabilities") or self.implements_core_authority(d): return False
                 # 6.11 lists no `VariantMap` among the copyable types (X-1173): its fields are not the language's
                 if d.name == "VariantMap" and self.std_module_name(d.module): return False
-                return all(self._copyable(ft, seen2, nxt) for ft, _, _ in d.fields.values())
+                # a library handle on something outside the program that its end releases (an open file, a task set, a
+                # running server, a test issuer) is a resource, which 6.11 never copies; it declares no field that says
+                # so, so the structural rule alone would (D-2984, D-3078, D-3113)
+                if library_decl(d) and (d.module, d.name) in SINGLE_OWNER_HANDLES: return False
+            if d.kind in ("type", "enum", "class") and not (d.kind == "type" and d.alias is None):
+                return all(self._copyable(ft, seen2, nxt) for ft in self._instance_fields(t, d))
         return False
 
     def is_linear(self, t: Type, seen=()) -> bool:
@@ -1770,6 +2279,69 @@ class DeclChecker:
                             or self._block_implements(t, "Default"))
         return self._implements(t, "Default", (), home)
 
+    def hand_default(self, t: Type, seen=(), home: Optional[Table] = None) -> Optional[str]:
+        """The program's declaration whose hand-written `default()` a derived `default()` of `t` runs, for a field written
+        without an initialiser, at any depth; None when it runs none (5.1; D-3022). An optional field is null, and the
+        library's types and the built-in ones build their own. fortis-types' `hand_default`."""
+        if isinstance(t, Refined):
+            return self.hand_default(t.base, seen, home)
+        if not isinstance(t, Named):
+            return None
+        d = self.resolve_type(t, home)
+        if d is None or d.kind == "unknown" or library_decl(d):
+            return None
+        key = (self._fact_key(t, d), repr(t.args))
+        # past the instantiation budget a field grows without end (`next: Grow[List[T]]`), which no derived default
+        # builds: `default_cycle` refuses the declaration (D-3110)
+        if key in seen or past_budget(t, seen):
+            return None
+        seen, nxt = seen + (key, t), self._next_home(d, home)
+        if d.kind == "type":
+            return self.hand_default(d.alias, seen, nxt) if d.alias is not None else None
+        if not any(n == "Default" for n, _ in d.derives):
+            hand = any(i.interface_key() == "Default" for i in d.implements) or self._block_implements(t, "Default") or "default" in d.methods
+            return d.name if hand else None
+        sub = dict(zip(d.type_params, t.args))
+        for f, _, has_default in d.fields.values():
+            hit = None if has_default else self.hand_default(self.subst(f, sub), seen, nxt)
+            if hit is not None:
+                return hit
+        return None
+
+    def hand_display(self, t: Type, seen=(), home: Optional[Table] = None) -> Optional[str]:
+        """The program's declaration whose `display` written by hand showing a value of `t` runs, at any depth, or None
+        (5.1; D-3111): a derived `Displayable` shows its fields and payloads at the type's arguments, a newtype its
+        representation, an optional its value and a standard container its elements, so each is followed; the library's
+        own displays run no code of the program. A `${…}` hole of a constant's string shows only a value whose display
+        runs none. fortis-types' `hand_display`."""
+        if isinstance(t, Refined):
+            return self.hand_display(t.base, seen, home)
+        if isinstance(t, OptionalT):
+            return self.hand_display(t.inner, seen, home)
+        if not isinstance(t, Named):
+            return None
+        d = self.resolve_type(t, home)
+        if d is None or d.kind == "unknown":
+            return None
+        if library_decl(d):
+            if t.package or t.name not in COPYABLE_CONTAINERS:
+                return None
+            args = [a for a in t.args if not (isinstance(a, Named) and a.name.startswith("#"))]
+            return next((hit for hit in (self.hand_display(a, seen, home) for a in args) if hit is not None), None)
+        key = (self._fact_key(t, d), repr(t.args))
+        if key in seen or past_budget(t, seen):
+            return None         # met again, or growing: its parts are judged at a smaller instance (D-3110)
+        seen, nxt = seen + (key, t), self._next_home(d, home)
+        if any(i.interface_key() == "Displayable" for i in d.implements) or self._block_implements(t, "Displayable") or "display" in d.methods:
+            return d.name
+        sub = dict(zip(d.type_params, t.args))
+        if d.kind == "type":
+            return self.hand_display(self.subst(d.alias, sub), seen, nxt) if d.alias is not None else None
+        if not any(n == "Displayable" for n, _ in d.derives):
+            return None
+        parts = [f for f, _, _ in d.fields.values()] + [f for v in d.variants.values() for _, f in v]
+        return next((hit for hit in (self.hand_display(self.subst(f, sub), seen, nxt) for f in parts) if hit is not None), None)
+
     def default_cycle(self, t: Type, path: Tuple[Tuple[Tuple[str, str], str], ...], home: Optional[Table] = None) -> Optional[List[str]]:
         """The declarations a derived default would build again before it finished (6.10; D-335, D-336), or None. `path`
         holds the classes and newtypes whose defaults are being built, each as ((module, name), name): a newtype is
@@ -1817,6 +2389,10 @@ class DeclChecker:
                 needs = [r.interface_key() for r in d.requires] if d is not None else IFACE_REQUIRES.get(have, [])
                 return any(grants(r, path + (have,)) for r in needs)
             return any(grants(b) for b in self.tparam_bounds.get(t.name, ()))
+        # a tuple or a record satisfies no interface (6.9; X-916), wherever it stands: a field a derivation reaches
+        # through a type argument (`Box[{ x: Int }]`) or a container's element, as the key rule judges it (D-2982)
+        if isinstance(t, (TupleT, RecordT)) and iface in ("Equatable", "Hashable", "Comparable"):
+            return False
         if not self._implements(t, iface, (), home):
             return False
         if isinstance(t, Refined):
@@ -1828,18 +2404,30 @@ class DeclChecker:
             return all(self.proves_interface(v, iface, seen, home) for v in items)
         if isinstance(t, Named):
             d = self.resolve_type(t, home)
-            if (d is None or standard(d.module)) and t.name in COPYABLE_CONTAINERS:
+            if (d is None or library_decl(d)) and t.name in COPYABLE_CONTAINERS:
                 return iface == "Default" or all(self.proves_interface(a, iface, seen, home) for a in t.args if not (isinstance(a, Named) and a.name.startswith("#")))
             if d is not None:
                 key = (d.module, t.show(), iface)
-                if key in seen: return True
+                if any(k[:3] == key for k in seen): return True
+                # a type whose instantiations grow along its fields (`Chain[T]` holding `Chain[List[T]]`) proves
+                # nothing once DROP_BUDGET smaller instantiations of its declaration are on the path, as copyability
+                # does not; a finite chain of declarations never gets there (6.10, 6.11; X-1381, D-3051)
+                same = [k for k in seen if k[0] == d.module and k[3] == t.name and k[2] == iface]
+                size = type_size(t)
+                if len(same) >= INSTANTIATION_BUDGET and sum(1 for k in same if k[4] < size) >= INSTANTIATION_BUDGET:
+                    return False
+                key = key + (t.name, size)
                 nxt = self._next_home(d, home)
                 if d.kind == "type":
                     return self.proves_interface(d.alias, iface, seen + (key,), nxt)
-                if iface != "Default" and any(n == iface or (n == "Codec" and iface in ("Encodable", "Decodable")) for n, _ in d.derives):
+                hand_codec = iface in ("Encodable", "Decodable", "Codec") and d.kind in ("class", "enum") and not library_decl(d) and d.model_key is None
+                if d.model_key is not None and iface in ("Encodable", "Decodable", "Codec"):
+                    return True       # a model's codec is the data kit's, generated over its columns (`models.codec_allowed`)
+                if iface != "Default" and (hand_codec or any(n == iface or (n == "Codec" and iface in ("Encodable", "Decodable")) for n, _ in d.derives)):
                     sub = dict(zip(d.type_params, t.args))
                     fields = [f for f, _, _ in d.fields.values()] + [f for v in d.variants.values() for _, f in v]
-                    return all(self.proves_interface(self.subst(f, sub), iface, seen + (key,), nxt) for f in fields)
+                    wants = ("Encodable", "Decodable") if iface == "Codec" else (iface,)
+                    return all(self.proves_interface(self.subst(f, sub), w, seen + (key,), nxt) for f in fields for w in wants)
         return True
 
     def _block_implements(self, t: Type, iface: str) -> bool:
@@ -1895,6 +2483,13 @@ class DeclChecker:
         if iface in ("Encodable", "Decodable", "Codec", "Default") and self.implements_core_authority(d): return False
         if iface in ("Encodable", "Decodable", "Codec") and d.kind in ("class", "enum") and self.off_the_wire(t, (), home) is not None:
             return False    # 6.10: nothing that holds a secret, an authority, a closure... is encodable, however it implements it
+        # 6.10 (D-3025, D-3066): every backend encodes a class or an enum by its fields, so a derived or a hand-written
+        # codec holds only what is itself encodable, its type arguments substituted (`Box[ApiKey]`); a derived
+        # `Displayable` shows its fields too, so it holds only what is itself `Displayable` (`ShowBox[PasswordHash]`).
+        # A model's codec is the data kit's, generated and judged where it is elaborated (`models.codec_allowed`)
+        if d.kind in ("class", "enum") and not library_decl(d) and d.model_key is None and (iface in ("Encodable", "Decodable", "Codec")
+                or (iface == "Displayable" and any(n == iface for n, _ in d.derives))) and self.uncodable_part(t, iface, home) is not None:
+            return False
         if d.kind == "type":
             if iface in ("Encodable", "Decodable", "Codec", "Equatable", "Hashable", "Comparable", "Displayable", "Default"):
                 return self._implements(d.alias, iface, seen, nxt)
@@ -1927,7 +2522,7 @@ class DeclChecker:
         if not isinstance(t, Named): return None
         if not t.package and t.name in NOT_ENCODABLE: return t
         d = self.resolve_type(t, home)
-        if (d is None or standard(d.module)) and not t.package and t.name in COPYABLE_CONTAINERS:
+        if (d is None or library_decl(d)) and not t.package and t.name in COPYABLE_CONTAINERS:
             args = [a for a in t.args if not (isinstance(a, Named) and a.name.startswith("#"))]
             return next((hit for hit in (self.off_the_wire(a, seen, home) for a in args) if hit is not None), None)
         if d is None: return None
@@ -1941,6 +2536,77 @@ class DeclChecker:
         sub = dict(zip(d.type_params, t.args))
         parts = [f for f, _, _ in d.fields.values()] + [f for v in d.variants.values() for _, f in v] if d.kind in ("class", "enum") else []
         return next((hit for hit in (self.off_the_wire(self.subst(f, sub), seen, nxt) for f in parts) if hit is not None), None)
+
+    def uncodable_part(self, t: Type, iface: str, home: Optional[Table] = None) -> Optional[Type]:
+        """The first field or payload type of the class or enum `t`, its arguments substituted, that does not implement
+        `iface` (for `Codec`, either half), or None (6.10; D-3025). Every backend encodes a class or an enum by its
+        fields, so a hand-written implementation holds only what is itself encodable: a program's own class that
+        implements no codec stays off the wire inside one that claims a codec by hand. A type met again while its own
+        parts are being judged holds, so a recursive type is judged by its other parts. A type whose parts keep naming new
+        instances of it (`Nest[T] { next: Nest[List[T]]? }`) is judged with the drop analyses' budget: past
+        INSTANTIATION_BUDGET instances at once it is not proved, and is the part returned (D-3065). fortis-types'
+        `uncodable_part`."""
+        d = self.resolve_type(t, home) if isinstance(t, Named) else None
+        if d is None or d.kind not in ("class", "enum"):
+            return None
+        key = (self._fact_key(t, d), repr(t.args), iface)
+        progress = self.__dict__.setdefault("_codable_progress", set())
+        if key in progress:
+            return None
+        if len(progress) >= INSTANTIATION_BUDGET:
+            return t
+        progress.add(key)
+        try:
+            nxt = self._next_home(d, home)
+            sub = dict(zip(d.type_params, t.args))
+            wants = ("Encodable", "Decodable") if iface == "Codec" else (iface,)
+            for f in [f for f, _, _ in d.fields.values()] + [f for v in d.variants.values() for _, f in v]:
+                part = self.subst(f, sub)
+                if any(not self._implements(part, want, (), nxt) for want in wants):
+                    return part
+            return None
+        finally:
+            progress.discard(key)
+
+    def secret_part(self, t: Type, seen=(), home: Optional[Table] = None) -> Optional[Type]:
+        """The first `Secret[T]` or the security kit's `PasswordHash` inside `t`, at any depth: through fields, payloads,
+        type arguments, newtypes, optionals, tuples and records; None when there is none (10.3; D-3067). A library class
+        is read like a program's, its private fields included: the mail kit's `SmtpLogin` holds its password as a
+        `Secret[String]` (D-3112). fortis-types' `secret_part`."""
+        if isinstance(t, Refined): return self.secret_part(t.base, seen, home)
+        if isinstance(t, OptionalT): return self.secret_part(t.inner, seen, home)
+        if isinstance(t, (TupleT, RecordT)):
+            items = t.items if isinstance(t, TupleT) else [x for _, x in t.fields]
+            return next((hit for hit in (self.secret_part(x, seen, home) for x in items) if hit is not None), None)
+        if not isinstance(t, Named): return None
+        if not t.package and t.name == "Secret": return t
+        d = self.resolve_type(t, home)
+        if d is not None and d.module == "fortis.security" and d.name == "PasswordHash" and library_decl(d): return t
+        hit = next((h for h in (self.secret_part(a, seen, home) for a in t.args) if h is not None), None)
+        if hit is not None or d is None: return hit
+        key = (self._fact_key(t, d), repr(t.args))
+        # a type that holds itself at an ever larger argument (`Grow[T]` holding `Grow[List[T]]`) names a new instance
+        # at each step: past the instantiation budget its parts are its declaration's, searched already at a smaller
+        # instance, and its arguments, searched above, so it holds no secret those did not (D-3110)
+        if key in seen or past_budget(t, seen): return None
+        seen, nxt = seen + (key, t), self._next_home(d, home)
+        if d.kind == "type":
+            return self.secret_part(d.alias, seen, nxt) if d.alias is not None else None
+        sub = dict(zip(d.type_params, t.args))
+        parts = [f for f, _, _ in d.fields.values()] + [f for v in d.variants.values() for _, f in v] if d.kind in ("class", "enum") else []
+        return next((hit for hit in (self.secret_part(self.subst(f, sub), seen, nxt) for f in parts) if hit is not None), None)
+
+    def check_error_payload(self, d: Decl):
+        """A failure record writes its error's payload, and its message's holes, wherever it is reported (10.3), so a
+        payload field holds no secret: a field whose type holds a `Secret[T]` or a `PasswordHash` is E-TYP-090 at the
+        error (D-3067). fortis-types' `check_error_payload`."""
+        for fname, ft in d.payload.items():
+            hit = self.secret_part(ft) if known(ft) else None
+            if hit is not None:
+                shown = ft.show()
+                self.rec("E-TYP-090", f"error {d.name}: payload field `{fname}: {shown}` holds {hit.show()}, a secret, which a failure record would write and its message show; "
+                         f"keep the secret out of the failure, or carry a value that names it without revealing it (10.3)", "LANG-06-10", self.tok_of(d),
+                         {"expected_type": "a payload that holds no secret", "actual_type": shown, "primary_span": fname})
 
     def is_shareable(self, t: Type, seen=()) -> bool:
         return self._shareable(t, seen, None)
@@ -1958,7 +2624,8 @@ class DeclChecker:
         return any(self._requires_shareable(r, seen + (iface.interface_key(),), nxt) for r in d.requires if isinstance(r, Named))
 
     def _shareable(self, t: Type, seen, home: Optional[Table]) -> bool:
-        if self._trivial(t, seen, home if home is not None else self.table): return True
+        if self._trivial(t, (), home if home is not None else self.table): return True
+        # only the body's own parameters reach here: a declaration's are replaced by its arguments first (X-1381)
         if isinstance(t, TypeParam): return "Shareable" in self.tparam_bounds.get(t.name, ())
         if isinstance(t, DynamicT): return self._requires_shareable(t.iface, (), home)
         if isinstance(t, (LoanT, Unknown)): return False
@@ -1971,17 +2638,18 @@ class DeclChecker:
             if not t.package and t.name in ("Shared", "Weak", "Mutex"): return all(self._shareable(a, seen, home) for a in t.args)
             if not t.package and t.name in ("AtomicInt", "AtomicBool"): return True
             d = self.resolve_type(t, home)
-            key = self._fact_key(t, d)
-            if d is None or key in seen: return False
+            if d is None: return False
+            key = self._instance_key(t, d)
+            if key in seen or len(seen) >= INSTANTIATION_BUDGET: return False
             nxt, seen2 = self._next_home(d, home), seen + (key,)
             if d.kind == "class":
                 if d.lifetime: return False
                 # The data kit's connection belongs to one activation, unlike its shared Database (X-970).
                 if d.module == "fortis.data" and d.name in ("Db", "Tx") and self.std_module_name(d.module): return False
                 # Authority never hides a thread-bound field (D-1180); opaque capabilities have no fields here.
-                return all(self._shareable(ft, seen2, nxt) for ft, _, _ in d.fields.values())
-            if d.kind == "enum": return all(self._shareable(ft, seen2, nxt) for v in d.variants.values() for _, ft in v)
-            if d.kind == "type": return self._shareable(d.alias, seen2, nxt)
+            if d.kind in ("class", "enum", "type") and not (d.kind == "type" and d.alias is None):
+                # judged at the type arguments, as copyability is (12.7, 6.11; X-1381, D-2556; Q2.2)
+                return all(self._shareable(ft, seen2, nxt) for ft in self._instance_fields(t, d, SHAREABLE_AT_ARGUMENTS))
         if isinstance(t, (TupleT,)): return all(self._shareable(x, seen, home) for x in t.items)
         if isinstance(t, RecordT): return all(self._shareable(x, seen, home) for _, x in t.fields)
         if isinstance(t, FnT): return t.kind in ("fn", "fn once")    # captures are a value property; `fn mut` never
@@ -1998,8 +2666,12 @@ class DeclChecker:
                         self.rec("E-OBS-012", f"observation {d.name}: String field `{fname}` must declare a scalar bound (`String<scalars: 0..n>`) so the frame stays bounded (13)", "LANG-13-03", self.tok_of(d), {"frame_field": fname, "exit_path": "declaration"})
                     if known(ft) and not self.encodable(ft):
                         self.rec("E-TYP-090", f"observation {d.name}: field `{fname}: {ft.show()}` is not Encodable; secrets, authorities, loans, resources, closures, futures and tasks cannot be captured (13)", "LANG-13-01", self.tok_of(d), {"expected_type": "Encodable", "actual_type": ft.show(), "primary_span": fname})
+            if d.kind == "error":
+                self.check_error_payload(d)
             if d.kind in ("class", "enum"):
                 self.check_type_decl(d)
+            elif d.kind == "type" and d.newtype_derive is not None:
+                self.check_newtype_derive(d)
             elif d.kind == "interface":
                 self.check_interface(d)
             self.check_value_types(d)
@@ -2009,7 +2681,138 @@ class DeclChecker:
         self.check_trusted_blocks()
         self.check_coherence()
         self.check_conversions()
+        self.check_extensions()
         return self.records
+
+    def target_member_names(self, target: Type) -> Set[str]:
+        """The names a receiver of `target` finds as members before any extension (9.9): the methods (a mixin's and an
+        interface's included), fields, associated functions and constants of its declaration whatever their visibility,
+        the methods a collection newtype forwards, the members the codec and comparison interfaces give it, `to`, and
+        for a view the members of the owning type that lends it."""
+        out: Set[str] = {"to"}
+        t = extension_base(target)
+        if not isinstance(t, Named):
+            return out
+        decls = []
+        d = self.resolve_type(t)
+        if d is not None:
+            decls.append(d)
+            if d.kind == "type" and d.alias is not None:
+                rep = self.resolve_type(d.alias)
+                if rep is not None and standard(rep.module) and rep.name in ("List", "Array", "ListView", "Map", "Set", "OrderedMap", "FixedList", "FixedMap", "Deque", "Queue", "SortedSet"):
+                    decls.append(rep)
+        if not t.package and t.name in VIEW_OWNERS:
+            owner = self.resolve_type(Named(VIEW_OWNERS[t.name]))
+            if owner is not None:
+                decls.append(owner)
+        for x in decls:
+            out |= set(x.methods) | set(x.fields) | set(x.constants)
+            out |= {m.split(":", 1)[1] for m in x.methods if m.startswith("requires:")}
+            for mx in x.mixins:
+                md = self.resolve_type(mx)
+                if md is not None:
+                    out |= {m for m in md.methods if not m.startswith("requires:")}
+            ifaces = list(x.implements) + [i for i, tt, _, _ in self.table.implement_blocks if self.resolve_type(tt) is x]
+            for iface in ifaces:
+                idecl = self.resolve_type(iface)
+                if idecl is not None:
+                    out |= set(idecl.methods) | set(idecl.constants)
+            if any(n == "Default" for n, _ in x.derives):
+                out.add("default")
+        if self.implements(t, "Encodable"):
+            out |= {"toText", "toBytes", "encode"}
+        if self.implements(t, "Equatable") or self.implements(t, "Encodable") or self.implements(t, "Displayable"):
+            out |= {"equals", "compare", "hash", "display", "encode"}
+        return out
+
+    def check_extensions(self):
+        """The module's `extend` blocks (9.9, LANG-09-08; X-1403): each target is a type 9.9 admits (E-TYP-190), each
+        member a method with a receiver and a body (E-TYP-191), named apart from every member of its target, whatever
+        its visibility, and from every overlapping extension method of the module (E-TYP-070); an `editable self` member
+        of a length-refined target is E-REF-003. A braced import that brings an extension name overlapping one already in
+        scope is E-NAM-001 at the import."""
+        found = []
+        own = [e for e in self.table.extensions if e.module == self.module_name and e.via is None]
+        for index, target, module, node in self.table.extend_blocks:
+            if module != self.module_name:
+                continue
+            tnode = tree.child(node, "type")
+            ttok = tokens(tnode)[0]
+            why = self.extension_target_problem(target)
+            if why is not None:
+                hint = (": declare the method in the classes that implement it, or take a type parameter bounded by the interface"
+                        if why == "an interface" else "")
+                shown = target.show()
+                found.append((ttok.line, ttok.col, "E-TYP-190",
+                              f"`extend {shown}`: {why} cannot be extended; an extension's target is a built-in type, a refinement of one, "
+                              f"a class, an enum, a newtype, or a generic type with concrete type arguments (9.9){hint}",
+                              "LANG-09-08", ttok, {"expected_type": "a type an extension may target", "actual_type": shown, "primary_span": shown}))
+            have = self.target_member_names(target) if why is None else set()
+            for m in children(node):
+                if name(m) != "extendMember":
+                    continue
+                head = tree.child(m, "funcHead")
+                use = next((c for c in children(m) if name(c) == "aspectUse"), None)
+                what = None
+                at = tokens(m)[0]
+                if use is not None:
+                    what, at = "an aspect", tokens(use)[0]
+                elif head is None:
+                    kinds = (("fieldDecl", "a field"), ("constDecl", "a constant"), ("convertDecl", "a conversion"),
+                             ("cleanupDecl", "a `cleanup`"), ("injectDecl", "an `inject`"))
+                    what = next((w for r, w in kinds if tree.child(m, r) is not None), "not a method")
+                    at = next((t for t in tokens(m) if t.text != "export"), at)
+                else:
+                    sig = self.signature(head, False, None)
+                    ntok = direct_tokens(head)[[t.text for t in direct_tokens(head)].index("func") + 1]
+                    if sig.receiver is None:
+                        what, at = "an associated function (a method head with no `self`)", ntok
+                if what is not None:
+                    found.append((at.line, at.col, "E-TYP-191",
+                                  f"an `extend` block adds methods only, and this member is {what} (9.9): an associated function belongs at "
+                                  f"the module's top level, and a constant is a module constant",
+                                  "LANG-09-08", at, {"expected_type": "a method with `self`", "actual_type": what, "primary_span": at.text}))
+                    continue
+                if why is not None:
+                    continue
+                if sig.name in have:
+                    shown = extension_base(target).show()
+                    found.append((ntok.line, ntok.col, "E-TYP-070",
+                                  f"extension method `{sig.name}` of {target.show()}: {shown} already has a member `{sig.name}`, which a call "
+                                  f"always finds first; rename the extension method (9.9)",
+                                  "LANG-09-08", ntok, {"expected_type": "one member", "actual_type": "two", "primary_span": sig.name}))
+                    continue
+                if sig.receiver == "editable self" and isinstance(target, Refined) and target.kind == "length":
+                    found.append((ntok.line, ntok.col, "E-REF-003",
+                                  f"extension method `{sig.name}` takes `editable self` of the length-refined {target.show()}, which may not be "
+                                  f"loaned editable (6.3): take `self` by read loan and return a new value",
+                                  "LANG-06-02", ntok, {"required_range": target.show(), "proved_interval": "", "widening_point": ""}))
+                    continue
+                earlier = next((e for e in own if e.sig.name == sig.name and e.sig.node is not head
+                                and (e.block, tokens(e.sig.node)[0].line) < (index, ntok.line) and extensions_overlap(e.target, target)), None)
+                if earlier is not None:
+                    found.append((ntok.line, ntok.col, "E-TYP-070",
+                                  f"extension method `{sig.name}` of {target.show()} is declared twice: it overlaps `{sig.name}` of "
+                                  f"{earlier.target.show()} at line {tokens(earlier.sig.node)[0].line}, which the same receivers reach (9.9)",
+                                  "LANG-09-08", ntok, {"expected_type": "one member", "actual_type": "two", "primary_span": sig.name}))
+        # an import that brings an overlapping extension name (4.3, 9.9)
+        seen: List[Extension] = list(own)
+        reported = set()
+        for e in self.table.extensions:
+            if e.via is None:
+                continue
+            clash = next((x for x in seen if x.sig.name == e.sig.name and not (x.module == e.module and x.block == e.block)
+                          and extensions_overlap(x.target, e.target)), None)
+            if clash is not None and (e.via.line, e.via.col, e.sig.name) not in reported:
+                reported.add((e.via.line, e.via.col, e.sig.name))
+                where = "this module" if clash.via is None else clash.via_path
+                found.append((e.via.line, e.via.col, "E-NAM-001",
+                              f"import brings the extension method `{e.sig.name}` of {e.target.show()} from {e.via_path}, which overlaps "
+                              f"`{e.sig.name}` of {clash.target.show()} from {where}: one receiver would reach both (9.9)",
+                              "LANG-04-03", e.via, {"name": e.sig.name, "candidates": [where]}))
+            seen.append(e)
+        for _, _, code, msg, rule, tok, fields in sorted(found, key=lambda x: (x[0], x[1])):
+            self.rec(code, msg, rule, tok, fields)
 
     def std_module_name(self, module: str) -> bool:
         """Is `module` one of the toolchain's standard library modules, of a package the published compatibility set
@@ -2021,6 +2824,12 @@ class DeclChecker:
             return False
         std = tuple(os.path.join(ROOT, d) + os.sep for d in ("library", os.path.join("reference", "library")))
         return os.path.realpath(lm.path).startswith(std)
+
+    def checks_library(self) -> bool:
+        """The module being checked is one of the standard library's, by identity as `library_decl` judges its
+        declarations: a `fortis` module of the package `fortis`, or one checked with no package. A user package's module
+        spelt `fortis…` is not (D-3020; fortis-types `checks_library`)."""
+        return standard(self.module_name) and self.package in (STANDARD_PACKAGE, "")
 
     def standard_module(self) -> bool:
         """The module being checked is a standard library module, checked from the standard library's own sources (the
@@ -2072,7 +2881,7 @@ class DeclChecker:
         if isinstance(t, TupleT): return any(self.contains_authority(x, seen) for x in t.items)
         if isinstance(t, RecordT): return any(self.contains_authority(x, seen) for _, x in t.fields)
         if not isinstance(t, Named): return False
-        if t in seen: return False
+        if t in seen or past_budget(t, seen): return False     # a growing instance holds what a smaller one did (D-3110)
         seen = seen | {t}
         if any(self.contains_authority(x, seen) for x in t.args): return True
         d = self.resolve_type(t)
@@ -2196,14 +3005,16 @@ class DeclChecker:
             if not isinstance(x, Named):
                 return False
             d = self.resolve_type(x, home)
-            core = d is None or standard(d.module)
+            core = d is None or library_decl(d)
             if core and x.name in COPYABLE_CONTAINERS:
                 return all(holds(a, iface, seen, home) for a in x.args if not (isinstance(a, Named) and a.name.startswith("#")))
             key = (d.module if d else "", x.show(), iface)
             if key in seen:
                 return d is not None and any(n == iface for n, _ in d.derives)
+            if past_budget(x, seen):
+                return False      # a type growing along its fields is not proved, as `proves_interface` judges it (D-3051, D-3110)
             if d is not None and d.kind == "type":
-                return holds(d.alias, iface, seen + (key,), self._next_home(d, home))
+                return holds(d.alias, iface, seen + (key, x), self._next_home(d, home))
             if d is not None and not core:
                 # A user declaration named Int/Set is not a built-in implementation.
                 if not (any(i.interface_key() == iface for i in d.implements) or any(n == iface for n, _ in d.derives) or self._block_implements(x, iface)):
@@ -2211,7 +3022,7 @@ class DeclChecker:
                 if any(n == iface for n, _ in d.derives):
                     sub = dict(zip(d.type_params, x.args))
                     fields = [f for f, _, _ in d.fields.values()] + [f for v in d.variants.values() for _, f in v]
-                    return all(holds(self.subst(f, sub), iface, seen + (key,), self._next_home(d, home)) for f in fields)
+                    return all(holds(self.subst(f, sub), iface, seen + (key, x), self._next_home(d, home)) for f in fields)
                 return True
             return self._implements(x, iface, (), home)
 
@@ -2247,7 +3058,7 @@ class DeclChecker:
                     if isinstance(capacity, Unknown):
                         problem = None
                     elif isinstance(capacity, TypeParam):
-                        problem = None if standard(self.module_name) else CAPACITY_PARAM
+                        problem = None if self.checks_library() else CAPACITY_PARAM
                     elif isinstance(capacity, Named) and capacity.name.startswith("#"):
                         v = capacity_value(capacity)
                         problem = None if v is not None and 0 <= v <= MAX_CAPACITY else CAPACITY_RANGE
@@ -2257,11 +3068,11 @@ class DeclChecker:
                         out.append((x.show(), capacity.show(), problem))
                 if x.name in ("Set", "Map", "FixedMap") and x.args:
                     d = self.resolve_type(x)
-                    if d is None or standard(d.module):
+                    if d is None or library_decl(d):
                         require(x, x.args[0])
                 if x.name == "OrderedMap" and x.args:
                     d = self.resolve_type(x)
-                    if d is None or standard(d.module):
+                    if d is None or library_decl(d):
                         ordered(x, x.args[0])
                 for a in x.args:
                     walk(a)
@@ -2459,6 +3270,31 @@ class DeclChecker:
                 self.rec("E-MIX-001", f"{d.name} declares `{member}`, which the core codec provides and cannot be overridden", "LANG-09-04", tok,
                          {"expected_type": "one source of the member", "actual_type": "canonical and declared", "primary_span": member})
 
+    def check_newtype_derive(self, d: Decl):
+        """A newtype's `derive` (6.9, X-1404): it takes only `Arithmetic`, and only on an integer representation; anything
+        else is `E-TYP-090` at the derived name. fortisc's `check_newtype_derive` gives the same records."""
+        tok = d.newtype_derive
+        if tok.text != "Arithmetic":
+            self.rec("E-TYP-090", f"a newtype derives only Arithmetic, not `{tok.text}`: {d.name} already has Equatable, Hashable, Comparable, Displayable and the codec interfaces exactly when its representation does (6.9)",
+                     "LANG-06-17", tok, {"expected_type": "Arithmetic", "actual_type": tok.text, "primary_span": d.name})
+            return
+        if arithmetic_rep(d.alias) is None:
+            shown = d.alias.show() if d.alias is not None else "<unknown>"
+            self.rec("E-TYP-090", f"derive Arithmetic: {d.name}'s representation {shown} is not a number; the representation is an integer type, a refinement of one, Decimal, Float or Float32 (6.9)",
+                     "LANG-06-17", tok, {"expected_type": "an integer representation", "actual_type": shown, "primary_span": d.name})
+
+    def arithmetic_base(self, t: Type) -> Optional[Tuple[Decl, Type, Named]]:
+        """For a newtype that derives `Arithmetic` (6.9, X-1404): (its declaration, its representation, the
+        representation's base type). None for any other type. fortisc's `arithmetic_base`."""
+        t = strip(t)
+        if not isinstance(t, Named) or not t.package and t.name in INT_TYPES:
+            return None
+        d = self.resolve_type(t)
+        if d is None or d.kind != "type" or d.newtype_derive is None or d.newtype_derive.text != "Arithmetic":
+            return None
+        base = arithmetic_rep(d.alias)
+        return (d, strip(d.alias), base) if base is not None else None
+
     def check_type_decl(self, d: Decl):
         tok = self.tok_of(d)
         self_t = d.as_named(tuple(TypeParam(p) for p in d.type_params))
@@ -2538,7 +3374,9 @@ class DeclChecker:
                             what = "a tuple" if isinstance(part, TupleT) else "an anonymous record"
                             self.rec("E-TYP-090", f"derive {display_1}: field `{fname}: {display_0}` holds {what}, and tuples and anonymous records do not implement interfaces (6.9); give the field a class type",
                                      "LANG-06-07", tok, {"expected_type": display_1, "actual_type": display_0, "primary_span": fname})
-                        elif not self.implements(ft, need):
+                        elif not self.implements(ft, need) or (need in STRUCTURAL_REFUSED and not holds_type_param(ft) and not self.proves_interface(ft, need)):
+                            # a field whose type the declaration fixes is judged at its instantiation, as `==` and a key
+                            # judge it: `Box[{ x: Int }]` or a newtype over a tuple satisfies none (6.9; D-3063)
                             display_0, display_1 = diagnostic_types(ft, Named(need))
                             self.rec("E-TYP-090", f"derive {display_1}: field `{fname}: {display_0}` does not implement {display_1}", "LANG-06-07", tok, {"expected_type": display_1, "actual_type": display_0, "primary_span": fname})
                     if need in IFACE_REQUIRES:
@@ -2686,6 +3524,16 @@ class DeclChecker:
             elif not self.implements(arg, bound.interface_key()):
                 display_0, display_1, display_2 = diagnostic_types(iface, bound, arg)
                 self.rec("E-TYP-080", f"{d.name} implements {display_0}, whose `where` needs `{tp}` to implement {display_1}; {display_2} does not (9.5)", "LANG-09-03", tok, {"expected_type": display_1, "actual_type": display_2, "primary_span": d.name})
+
+    def imported_aspect(self, module: str, name: str) -> Optional[Decl]:
+        """The aspect `name` that `module` imports, as the base of a specialisation it declares (11.8; D-2371): read while
+        the module's own declarations load, after its imports, so that a module applying the specialisation follows
+        the base its author named, never an aspect of that name of its own. A standard module loaded into another
+        table has none here, and its bases are its own."""
+        if module != self.module_name:
+            return None
+        d = self.table.get(name)
+        return d if d is not None and d.kind == "aspect" and d.module != module else None
 
     def decl_in_module(self, module: str, name: str) -> Optional[Decl]:
         """The declaration `name` reaches in `module`'s own table: this table for this module, the loaded table of a
@@ -2954,7 +3802,7 @@ class DeclChecker:
         newtype and a generic class or enum, stand by the user's decision of 29 Oct 2026; the newtype exclusion may be
         relaxed for a block inside the declaring module if a newtype comes to expose its representation there (Q2), so
         the whole test lives here, in one place."""
-        core = tdecl.module == "fortis" or tdecl.module.startswith("fortis.")
+        core = library_decl(tdecl)
         if core:
             return "a core library type"
         if tdecl.kind in ("class", "enum"):
@@ -3080,13 +3928,13 @@ class DeclChecker:
                 out.append(Convert("from", source, False, False, d.exported, sig, d.node, True, True))
         for iface in d.implements:
             idecl = self.resolve_type(iface)
-            if iface.name == "From" and len(iface.args) == 1 and idecl is not None and standard(idecl.module):
+            if iface.name == "From" and len(iface.args) == 1 and idecl is not None and library_decl(idecl):
                 sig = d.methods.get("from")
                 if sig is not None:
                     out.append(Convert("from", iface.args[0], False, False, sig.exported, sig, sig.node, False, True))
         for iface, target, module, node in self.table.implement_blocks:
             idecl = self.resolve_type(iface)
-            if iface.name != "From" or len(iface.args) != 1 or idecl is None or not standard(idecl.module) or self.named_decl(target) is not d:
+            if iface.name != "From" or len(iface.args) != 1 or idecl is None or not library_decl(idecl) or self.named_decl(target) is not d:
                 continue
             for member in children(node):
                 if name(member) != "implementMember":
@@ -3203,8 +4051,8 @@ class DeclChecker:
                 # an imported module's block (D-132): it counts for overlap; that module reports its own records
                 seen.setdefault(key, module)
                 continue
-            local_iface = idecl is not None and idecl.package == self.package and idecl.module.split(".")[0] not in ("fortis",) and not idecl.module.startswith("fortis.")
-            local_type = tdecl is not None and tdecl.package == self.package and not tdecl.module.startswith("fortis.")
+            local_iface = idecl is not None and idecl.package == self.package and not library_decl(idecl)
+            local_type = tdecl is not None and tdecl.package == self.package and not library_decl(tdecl)
             if not (local_iface or local_type):
                 self.rec("E-TYP-100", f"`implement {iface.name} for {target.name}`: neither is declared in this package (coherence)", "LANG-06-10", tok, {"expected_type": "a local interface or type", "actual_type": f"{iface.name}/{target.name}", "primary_span": target.name})
             if key in seen or (tdecl is not None and (any(i == iface for i in tdecl.implements) or any(n == iface.interface_key() for n, _ in tdecl.derives))):
@@ -3229,8 +4077,8 @@ class DeclChecker:
 _LIBRARY_LOADS: Dict[tuple, dict] = {}
 _FILE_BOUND = {"file bound": True}        # the entry of a key whose library part recorded a finding (it names the file)
 LIBRARY_LOAD_VERIFY_ENV = "FORTIS_LIBRARY_LOAD_VERIFY"
-_CONFIG_ATTRIBUTES = frozenset({"lib", "session", "file", "module_name", "package", "entry_module", "html_binding"})
-# the attributes of a checker and a session as they are made, before anything is loaded (`load` sets html_binding first)
+_CONFIG_ATTRIBUTES = frozenset({"lib", "session", "file", "module_name", "package", "entry_module", "block_bindings"})
+# the attributes of a checker and a session as they are made, before anything is loaded (`load` sets block_bindings first)
 _FRESH_ATTRIBUTES = _CONFIG_ATTRIBUTES | {"records", "table", "type_params", "tparam_bounds", "linear_params", "pending_heads",
                                           "prelude_decls", "loading_module", "loading_contracts"}
 _FRESH_SESSION = frozenset({"loaded", "loading", "inferred_consts", "field_closures", "standard_tables"})

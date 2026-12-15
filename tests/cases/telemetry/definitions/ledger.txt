@@ -1,0 +1,17 @@
+pilot.ledger 0.1.0: no application head; the program runs and ends
+  serves nothing, exports no spans
+
+Records on standard error (JSON lines when it is not a terminal)
+  runtime-failure     reported by main, reportAll
+  defect              class, task
+  buffer-overflow     bound, dropped
+
+Exit status
+  0  main returned
+  1  main failed: the runtime-failure record with reported_by main
+  2  a dynamic check stopped it
+  3  a defect: its defect record
+
+To collect it
+  records      standard error, JSON lines when it is not a terminal
+  exit status  the scheduler that runs it: cron, a systemd timer, a CI job

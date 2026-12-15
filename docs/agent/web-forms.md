@@ -28,7 +28,41 @@ func main() {}
 
 `E-HTTP-002` on a form parameter (Platform 4.1; LR 11.8) means it must be the only body-bound parameter of `POST`, `PUT` or `PATCH`,
 and its class must have supported fields. The record names an unsupported field: use integers, strings and
-their refinements, `Bool`, payload-free enums, `Secret[String]`, or one optional layer around those types.
+their refinements, `Bool`, payload-free enums, `Secret[String]`, `Upload`, or one optional layer around those types.
+`List[Upload]` is refused in this version: take one file per field. `Upload` is not `Decodable`, so as a JSON body,
+query or path parameter, or a result, it is `E-HTTP-002` too.
+
+A form whose class has an `Upload` or `Upload?` field binds `multipart/form-data` (Platform 4.2, Uploads; X-1408):
+its HTML form needs `enctype="multipart/form-data"`, or the request is 415. `name` and `mediaType` are what the
+browser sent, made safe but not trusted; check `detectedType()` when only some kinds of file will do, and never use
+`name` as a path. Tests send files with `client.postForm(target, List.of(FormPart.text(...), FormPart.file(...)))`.
+A handler serves a kept file back by returning `Download.of(bytes, mediaType:, name:)` from `fortis.http.server`: an
+attachment with `nosniff` and a sandboxing policy, whose type is the files table's or `application/octet-stream`
+(Platform 4.2, Downloads). `Download` is a result only; as a parameter or inside another type it is `E-HTTP-002`.
+
+`E-HTTP-005` at `fileBytes` (Platform 4.1) means the endpoint binds no upload form, so the limit cannot apply. Remove
+it, or bind a form with an `Upload` field.
+
+```fortis
+// reject: E-HTTP-005
+import fortis.http.server { PublicApi, post }
+@post("/count", limits: { fileBytes: 1048576 }) // reject: E-HTTP-005
+export PublicApi func count(value: Int) Int => value
+func main() {}
+```
+
+```fortis
+// accept
+import fortis.http.server { PublicApi, post }
+import fortis.web.forms { Form, Upload }
+export class Picture { picture: Upload }
+@post("/pictures", limits: { bodyBytes: 10485760, fileBytes: 5242880 })
+export PublicApi func add(form: Form[Picture]) Int => match form {
+  Valid(entry) => entry.picture.size()
+  Invalid(_) => 0
+}
+func main() {}
+```
 
 `E-TYP-040` for `LocalPath` (LR 6.13; Platform 4.1) means the checker could not prove the literal local. Use
 `LocalPath.parse(text) or fail` for a runtime value, or correct the literal to start with one `/` and contain

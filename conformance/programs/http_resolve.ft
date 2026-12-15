@@ -1,0 +1,58 @@
+// accept
+// covers: PLAT-08-04
+// D-1062 (Platform 2.2, 4.6; X-1420): `network.resolve` and the client look a host up through one connect function, the
+// same on every backend. tests/cases/http/client_programs.json runs it against the scripted server
+// (tests/python/http_kit/scripted_server.py) on the interpreter, the VM and natively. Every host it names is an address,
+// `localhost`, a name ending in `.localhost`, or one its `Network` refuses before any lookup, so no resolver is asked.
+import fortis.host { Console, Network }
+import fortis.http.client { Client }
+
+const plain: String = "http://scripted.invalid"
+const secure: String = "https://scripted.invalid"
+const plainByName: String = "http://by-name.invalid"
+const authority: String = "no authority"
+
+recovers func show(console: Console, network: Network, host: StringView) {
+  let text = network.resolve(host) catch e {
+    recover "${e.code}"
+  }
+  console.print("${host}: ${text}")
+}
+
+try func fetched(client: Client, target: StringView) String {
+  let r = client.get(target) or fail
+  return "${r.status} ${r.body}"
+}
+
+recovers func get(console: Console, label: StringView, client: Client, target: StringView) {
+  let text = fetched(client, target) catch e {
+    recover "${e.code}"
+  }
+  console.print("${label}: ${text}")
+}
+
+try recovers func main(network: Network, console: Console) {
+  show(console, network, "localhost")
+  show(console, network, "LocalHost.")
+  show(console, network, "api.localhost")
+  show(console, network, "127.0.0.1")
+  show(console, network, "::1")
+  show(console, network, "[::1]")
+  show(console, network, "::ffff:127.0.0.1")
+  show(console, network, "203.0.113.10")
+  show(console, network, "example.com:80")
+
+  let few = network.allowHosts(List.of("localhost", "169.254.169.254")) or fail
+  show(console, few, "localhost")
+  show(console, few, "169.254.169.254")
+  show(console, few, "127.0.0.1")
+  show(console, few, "api.example.com")
+
+  let client = Client.create(few)
+  get(console, "a listed name", client, "${plainByName}/status/200")
+  get(console, "an address it is not", client, "${plain}/status/200")
+  let wide = Client.create(network).trusting(authority) or fail
+  get(console, "an address", wide, "${plain}/status/201")
+  get(console, "over TLS", wide, "${secure}/status/202")
+  get(console, "by name", wide, "${plainByName}/status/203")
+}

@@ -1,0 +1,17 @@
+// A package with two application heads: the part describes the one `--application` names.
+import fortis.host { Clock, Network }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Real {
+  @get("/real")
+  export PublicApi func real(self) Int => 2
+}
+
+application App {
+  state: Real
+  routes: [Real.real, operations]
+}
+
+try func main(network: Network, clock: Clock) {
+  App.run(network, clock, state: Real()) or fail
+}

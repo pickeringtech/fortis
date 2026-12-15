@@ -174,6 +174,7 @@ mod applied_corrections {
         move_of_reused_field_copies,
         move_of_reused_local_in_noalloc,
         move_of_reused_uncopyable_local,
+        copy_of_copyable_instantiation,
         move_of_last_use_moves,
         binding_of_reused_local_copies,
         editable_withheld_on_read_parameter,

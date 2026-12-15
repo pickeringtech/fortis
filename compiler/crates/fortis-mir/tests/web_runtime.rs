@@ -60,5 +60,6 @@ fn endpoint_limits_share_the_checked_constant_value() {
         assert_eq!(route.timeout_ns.map(|n| n as i64), expected[1].as_i64(), "{} timeout", row.name);
         let rate = expected[2].as_arr().map(|v| (v[0].as_i64().unwrap() as u32, v[1].as_i64().unwrap() as u64));
         assert_eq!(route.rate, rate, "{} rate", row.name);
+        if let Some(file) = expected.get(3) { assert_eq!(route.file_bytes.map(|n| n as i64), file.as_i64(), "{} file", row.name); }
     }
 }

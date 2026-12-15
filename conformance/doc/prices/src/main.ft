@@ -1,0 +1,19 @@
+// Ask three suppliers for a price and print the cheapest. The arguments are the path to ask for and the three
+// suppliers' base URLs.
+import fortis.host { Network, Console }
+import fortis.http.client { Client }
+import showcase.prices.quotes { cheapest, gather }
+
+async try func main(network: Network, console: Console, args: List[String]) {
+  let path = args.get(0) ?? "/price"
+  let north = args.get(1) ?? "http://127.0.0.1:8081"
+  let south = args.get(2) ?? "http://127.0.0.1:8082"
+  let east = args.get(3) ?? "http://127.0.0.1:8083"
+  let client = Client.create(network)
+  let quotes = await gather(client, "${north}${path}", "${south}${path}", "${east}${path}") or fail
+  for q in quotes {
+    console.print("${q.supplier}: ${q.pence} pence")
+  }
+  let best = cheapest(quotes) or fail
+  console.print("cheapest: ${best.supplier} at ${best.pence} pence")
+}

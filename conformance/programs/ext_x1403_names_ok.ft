@@ -1,0 +1,21 @@
+// accept
+// covers: LANG-09-08
+// X-1403 (LR 9.9; 4.8): `extend` is a contextual word. It opens an extension only as the first word of a top-level
+// declaration; a parameter, a binding, a field and a lambda's parameter may still be named `extend` (a function too:
+// `ext_x1403_accept.ft`).
+class Plan {
+  export extend: Int
+}
+
+pure func stretch(extend: Int) Int => extend
+
+pure func use(plan: Plan) Int {
+  let more = plan.extend
+  let twice = fn(extend: Int) Int => extend
+  return twice(more)
+}
+
+pure func local(plan: Plan) Int {
+  let extend = plan.extend
+  return extend
+}

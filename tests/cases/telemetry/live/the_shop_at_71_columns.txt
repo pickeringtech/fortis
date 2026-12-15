@@ -1,0 +1,37 @@
+Shop (showcase.shop 0.5.0) at http://127.0.0.1:8080: up, ready
+  port 8080: the configuration's initialiser; APP__PORT is not set here
+  now: the last 10 s, every 2 s; since start: since 11:52:07, when this
+    process began counting
+
+REQUESTS                          now    5xx      p50      p95
+  GET   /                       0.4/s     0%   2.5 ms   4.8 ms
+  POST  /login                  1.2/s     0%    80 ms   425 ms
+  GET   /orders                 0.3/s     0%    18 ms    24 ms
+  any   unmatched               0.1/s     0%   2.5 ms   4.8 ms
+  /health, /ready and /metrics: 1.0/s now, 1,393 since start (--all
+    lists them)
+
+FAILURES                                                   now
+  unmatched  http.not_found                              0.1/s
+  /login     data.busy                                       0
+  /login     http.rate_limited                               0
+
+READINESS  ready: every readiness check passes (service_ready 1)
+
+DATABASE (sqlite)                 now             p50      p95
+  CONNECT                       2.2/s          0.5 ms     1 ms
+  SELECT    accounts                0
+  REACHABLE                     0.5/s          0.5 ms     1 ms
+  INSERT    orders                  0
+  REACHABLE includes the readiness checks each read of /metrics makes,
+  this view's own included.
+
+COUNTED EVENTS (metrics:)                                  now
+  SignInAttempt valid=false                              0.2/s
+                valid=true                               1.0/s
+
+TRACING  on: 0 spans dropped since start
+
+Every series is in this folder's definition.
+p50 and p95 are estimated from the histogram's buckets, as the
+dashboard estimates them.

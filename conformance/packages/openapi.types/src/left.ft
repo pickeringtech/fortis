@@ -1,0 +1,4 @@
+// An item on the left: its name is the other module's too, so the document names both by their modules.
+export class Item derive Codec {
+  export name: String<scalars: 1..40>
+}

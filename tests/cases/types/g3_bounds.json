@@ -278,7 +278,7 @@
   {
     "name": "generic_class_copy",
     "input": {
-      "source": "class Bin[T] { values: List[T] }\nfunc use() { let b = Bin(values: List.of(1))\n let c = copy b }"
+      "source": "class Bin[T] { values: List[T] }\nfunc use() { let b = Bin(values: List.of(Shared.create(1)))\n let c = copy b }"
     },
     "expect": {
       "codes": [

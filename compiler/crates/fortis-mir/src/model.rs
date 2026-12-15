@@ -38,11 +38,20 @@ pub struct Program {
     pub impls: Vec<ImplDef>,
     /// the observation schemas the program's `application` head lists in `metrics:`, which `record` counts (X-930)
     pub metrics: Vec<String>,
-    /// the route table of the program's `application` head, which the VM and native code serve (v0.3 R5; X-923)
+    /// the route table of the program's `application` head, which the VM and native code serve (v0.3 R5; X-923); in a
+    /// program whose modules declare several, the first's
     pub http: Option<HttpApp>,
+    /// the route tables of the other applications, each declared by another module of the package, in the order the
+    /// program is assembled: each started application serves its own (D-2401)
+    pub http_others: Vec<HttpApp>,
     /// a module's own endpoints, each built where it is declared, for a head in another module of the package to
     /// route to: assembling the program puts each in the route table in place of the head's reference (D-1056)
     pub http_endpoints: Vec<HttpRoute>,
+    /// a module's own jobs, likewise, for a head in another module of the package to list (X-1410)
+    pub http_jobs: Vec<HttpJob>,
+    /// by a module's name, the source line of each line of the text it was built from, for a module that a kit
+    /// elaborated (an `application` head, the Dependency injection kit; fortis-di `origins`): what `source_line` reads
+    pub origins: std::collections::BTreeMap<String, Vec<u32>>,
 }
 
 /// What the host serves for an `application` head (Platform 2.3, 4.1; v0.3 R2, R5, R10; X-923): its routes, read from
@@ -55,6 +64,134 @@ pub struct HttpApp {
     pub routes: Vec<HttpRoute>,
     /// the head's `readiness:` checks: each the qualified function, and whether it is a method of the state's type
     pub readiness: Vec<(String, bool)>,
+    /// the folder the head's `files:` names (Platform 4.2; X-1366)
+    pub files: Option<HttpFiles>,
+    /// the head's `jobs:`, in the order listed: each job and schedule the host runs (Platform 5.5; v1.1, X-1410). Empty
+    /// for a head without `jobs:`, whose host runs no job and whose `/metrics` has no job family.
+    pub jobs: Vec<HttpJob>,
+}
+
+/// A job or a schedule the head's `jobs:` lists (Platform 5.5; v1.1, X-1410): a function or a method of the state's type
+/// carrying `fortis.jobs`' `@job` or `@schedule`, with its aspect's values read as constants. Both checkers have checked it
+/// (E-JOB-001, E-JOB-002, E-APP-005), so a runner takes every value as it is.
+///
+/// What the runner does with it (the host's part, Platform 5.5):
+/// - A `job` runs when a `Queue[T]` enqueues its payload: `Queue.enqueue` writes the payload's canonical JSON wire text
+///   into this job's queue at once, and the run decodes it into `payload`'s type on the program's thread, so no loan
+///   crosses into a run. At most `queue` runs wait (queued, or waiting to retry); past it `enqueue` fails `job.full`.
+///   At most `concurrency` runs of the job run at once, started in the order they were enqueued.
+/// - A `schedule` runs at each occurrence of `every_ns` (the instants that are whole multiples of it after the Unix
+///   epoch, UTC) or of `cron` (five fields, UTC; `fortis_runtime::cron` parses it and gives the next occurrence). The
+///   first occurrence is the first after the server starts; one that falls due while the previous is in progress is
+///   skipped (a `job` record with `outcome: skipped`), and a host behind by several runs the latest. Its
+///   concurrency is 1 and it has no queue (`queue` is 0).
+/// - A run that fails with attempts left (the n-th of `attempts`) runs again with the same payload after
+///   `min(backoff_ns × 2^(n − 1), max_backoff_ns)`; every failure counts, `job.timeout` at `timeout_ns` included; a
+///   defect is never retried.
+/// - The run's arguments are its `params` in order (after `self`, the state, when `on_state`): the decoded payload, a
+///   `TaskContext` minted for the run (`id`, `job` = `name`, `attempt` from 1, `log`), and for each `Queue[U]` the
+///   queue of `jobs[param.job]`. The function returns `Void`; it is `async` when its IR function is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HttpJob {
+    /// `job` or `schedule`
+    pub kind: String,
+    /// the qualified function, and whether it is a method of the state's type (`self` is the state, a read loan)
+    pub function: String,
+    pub on_state: bool,
+    /// the job's module-qualified name, as records, metrics (the label `name`), spans and `TaskContext.job` give it:
+    /// `shop.orders.OrderBook.sendReceipt`, or `main.OrderBook.sendReceipt` in a one-file program
+    pub name: String,
+    /// a `job`'s payload type, the class or enum of the program that names it (`Queue[T]` enqueues into the one job
+    /// whose payload is `T`); None for a schedule
+    pub payload: Option<Type>,
+    /// the parameters other than `self`, in order, each with its place: `payload` (scalar `json`: decoded from the wire
+    /// text), `task` (the run's `TaskContext`) or `queue` (a `Queue[U]`, with `job` the index in `HttpApp::jobs` of the
+    /// job whose payload is `U`)
+    pub params: Vec<HttpParam>,
+    /// `retry:`: `attempts` from 1 to 100 (1: no retry), `backoff_ns` and `max_backoff_ns` positive, the first at most
+    /// the second
+    pub attempts: u32,
+    pub backoff_ns: u64,
+    pub max_backoff_ns: u64,
+    /// `timeout:`, the run's deadline (Platform 4.1's rule for a route's): None for none
+    pub timeout_ns: Option<u64>,
+    /// `concurrency:` (1 to 64) and `queue:` (1 to 100,000) of a `job`; 1 and 0 for a schedule
+    pub concurrency: u32,
+    pub queue: u32,
+    /// a `schedule`'s timing: exactly one of `every_ns` (whole seconds, at least one) and `cron` (the text as written)
+    pub every_ns: Option<u64>,
+    pub cron: Option<String>,
+}
+
+/// The key a payload is known by: its type's package and name, whatever module or alias wrote it.
+fn payload_key(t: &Type) -> Option<(String, String)> {
+    match fortis_types::types::strip(t) {
+        Type::Named(n) => Some((n.package.clone(), n.name.clone())),
+        _ => None,
+    }
+}
+
+/// Sets the job of every `queue` parameter of the application's routes and jobs (X-1410): the index in `jobs` of the job
+/// whose payload is the queue's type argument. The checkers have made it exactly one (E-APP-005); a queue that names
+/// none keeps `None`.
+pub fn assign_queues(app: &mut HttpApp) {
+    let payloads: Vec<Option<(String, String)>> = app.jobs.iter().map(|j| j.payload.as_ref().and_then(payload_key)).collect();
+    let index = |p: &HttpParam| match fortis_types::types::strip(&p.ty) {
+        Type::Named(n) => n.args.first().and_then(payload_key).and_then(|k| payloads.iter().position(|x| x.as_ref() == Some(&k))),
+        _ => None,
+    };
+    let fix = |params: &mut Vec<HttpParam>| {
+        for p in params.iter_mut().filter(|p| p.place == "queue") {
+            p.job = index(p);
+        }
+    };
+    for r in app.routes.iter_mut() {
+        fix(&mut r.params);
+    }
+    for j in app.jobs.iter_mut() {
+        fix(&mut j.params);
+    }
+}
+
+/// The head's `files:`: the folder's name, and where the entry is written. The folder itself is no part of the IR: what
+/// `local` holds is neither printed nor compared.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HttpFiles {
+    pub folder: String,
+    pub line: u32,
+    pub column: u32,
+    pub local: LocalFiles,
+}
+
+/// Where a `files:` folder is on this machine, set when the program is assembled, and what it holds, read by the command
+/// that builds, runs or tests the program (fortisc's `with_files`).
+#[derive(Clone, Default)]
+pub struct LocalFiles {
+    /// the directory of the manifest, or of the one file, of the module that declares the head
+    pub base: std::path::PathBuf,
+    /// that module's file, as a record names it
+    pub module: String,
+    pub read: Option<std::sync::Arc<ReadFiles>>,
+}
+
+/// The files of the folder in the order of their paths, each (path, SHA-256 in hexadecimal, start, length), and their
+/// content, one after another.
+#[derive(Debug, Default)]
+pub struct ReadFiles {
+    pub files: Vec<(String, String, usize, usize)>,
+    pub content: std::sync::Arc<Vec<u8>>,
+}
+
+impl PartialEq for LocalFiles {
+    fn eq(&self, _: &LocalFiles) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for LocalFiles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LocalFiles")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -63,6 +200,8 @@ pub struct HttpRoute {
     pub rate: Option<(u32, u64)>,
     pub page: bool,
     pub body_bytes: Option<usize>,
+    /// `limits: { fileBytes }`, an upload form's largest file (Platform 4.2, Uploads; X-1408)
+    pub file_bytes: Option<usize>,
     pub method: String,
     pub template: String,
     /// `handler`, or the kit's `health`, `ready` or `metrics`; `elsewhere` while the handler is another module's,
@@ -80,6 +219,39 @@ pub struct HttpRoute {
     pub failures: Vec<(String, u16)>,
     /// the `auth:` rule, a constant expression
     pub auth: Option<Expr>,
+    /// `scopes:`, the scopes the request's credential must all hold, the literal's texts in order; empty without
+    /// `scopes:` or with `null` (Platform 4.1; X-1417)
+    pub scopes: Vec<String>,
+}
+
+impl HttpRoute {
+    /// The function a host calls for a request: the handler, or, when a parameter is coerced, the handler's body past
+    /// its coercions (`<handler>#coerced`, build/coerce.rs), whose coercions the host has run first, once each, and
+    /// answered 422 for (Language Reference 8.5; Platform 4.1; X-1413).
+    pub fn entry(&self) -> String {
+        if self.params.iter().any(|p| p.coercion.is_some()) {
+            format!("{}#coerced", self.function)
+        } else {
+            self.function.clone()
+        }
+    }
+}
+
+/// A coerced handler parameter's coercion (Language Reference 8.5; Platform 4.1; X-1413): the host decodes the
+/// parameter's `ty`, the accepted type, gives the value to `function`, and passes its result, of the type `body`, to
+/// the route's entry (`HttpRoute::entry`). Its failure answers 422 naming the parameter, unless `failures:` maps it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HttpCoercion {
+    /// the coercion as its declaration is named: its module, then its name (`orders.orderRequest`, `main.Text.lower`)
+    pub name: String,
+    /// the function that coerces one decoded value: `<handler>#coerce <param>`, over the accepted type
+    pub function: String,
+    /// the type the handler's body sees
+    pub body: Type,
+    /// the codes its failures carry, sorted, and whether it may fail with a code no declared error gives (an `as`
+    /// conversion's `refinement.out_of_range`, a library failure)
+    pub codes: Vec<String>,
+    pub open: bool,
 }
 
 /// A segment of a route template: literal text, or a parameter with its path-type domain (Platform 4.1).
@@ -97,20 +269,26 @@ pub enum HttpDomain {
     Str(Option<i128>, Option<i128>),
 }
 
-/// A handler parameter (Platform 4.1's one-place rule), other than `self`.
+/// A handler parameter (Platform 4.1's one-place rule), other than `self`, or a job's (`HttpJob::params`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HttpParam {
     pub name: String,
-    /// `context`, `who`, `path`, `query` or `body`
+    /// `context`, `who`, `path`, `query` or `body`; `queue` for a `Queue[T]`, which the host mints for each request and
+    /// run (Platform 5.5); a job's own are also `payload` and `task`
     pub place: String,
+    /// for place `queue`, the index in `HttpApp::jobs` of the job whose payload is `T` (X-1410); None otherwise
+    pub job: Option<usize>,
     /// the JSON form of a path segment's or query value's text: `int`, `bool`, `text` or `json`
     pub scalar: String,
     pub optional: bool,
     /// the handler's one body-bound parameter of a class type takes the whole body (X-904)
     pub whole: bool,
     pub lenient: bool,
-    /// the type a value is decoded to; a context parameter's is `RequestContext` or `Logger`
+    /// the type a value is decoded to; a context parameter's is `RequestContext` or `Logger`; a coerced parameter's is
+    /// its accepted type, the coercion's parameter type
     pub ty: Type,
+    /// the parameter's coercion, when it is coerced (LR 8.5)
+    pub coercion: Option<HttpCoercion>,
 }
 
 /// An `implement I for T { … }` block (9.5): in Language 1.0 its target is a class or enum the program declares
@@ -155,6 +333,46 @@ pub fn is_user_module(m: &str) -> bool {
 }
 
 impl Program {
+    /// The line of `module`'s source that line `line` of the text it was built from comes from: an elaborated module's
+    /// lines through its origins, every other line as it is. Every line a runtime record shows (a failure's origin, an
+    /// `expect`'s evidence) is read through it, as every check record's line is through fortis-di's `remap`, so a module
+    /// with an `application` head is not five lines off (D-1735). conformance/tools/elaboration.py's `source_line`.
+    pub fn source_line(&self, module: &str, line: u32) -> u32 {
+        match self.origins.get(module) {
+            Some(origins) if line >= 1 => origins.get(line as usize - 1).copied().unwrap_or(line),
+            _ => line,
+        }
+    }
+
+    /// A function's label as a runtime record shows it (`lambda@L:C`, an aspect hook's `before@L`): the line it names
+    /// moved to `module`'s source through `source_line`, so a failure's origin names one place (D-3015).
+    /// conformance/tools/elaboration.py's `label_lines`.
+    pub fn source_label(&self, module: &str, label: &str) -> String {
+        if !self.origins.contains_key(module) {
+            return label.to_string();
+        }
+        let chars: Vec<char> = label.chars().collect();
+        let mut out = String::with_capacity(label.len());
+        let mut i = 0;
+        while i < chars.len() {
+            if chars[i] == '@' {
+                let n = chars[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
+                let next = chars.get(i + 1 + n);
+                if n > 0 && matches!(next, None | Some(':') | Some(' ')) {
+                    if let Ok(line) = chars[i + 1..i + 1 + n].iter().collect::<String>().parse::<u32>() {
+                        out.push('@');
+                        out.push_str(&self.source_line(module, line).to_string());
+                        i += 1 + n;
+                        continue;
+                    }
+                }
+            }
+            out.push(chars[i]);
+            i += 1;
+        }
+        out
+    }
+
     pub fn function(&self, name: &str) -> Option<&Function> {
         self.functions.iter().find(|f| f.name == name)
     }
@@ -166,11 +384,43 @@ impl Program {
         self.types.iter().find(|t| t.name == name)
     }
 
-    /// Whether `function` (a qualified name) is the `run` or `start` the Runtime host kit generates for the program's
-    /// `application` head: a wrapper the program did not write, transparent to a failure's origin (D-1310, D-57.3).
+    /// Whether `function` (a qualified name) is the `run` or `start` the Runtime host kit generates for one of the
+    /// program's `application` heads: a wrapper the program did not write, transparent to a failure's origin (D-1310,
+    /// D-57.3).
     pub fn is_lifecycle_wrapper(&self, function: &str) -> bool {
-        self.http.as_ref().and_then(|app| self.type_def(&app.name))
-            .is_some_and(|ty| ty.methods.iter().any(|(method, f)| matches!(method.as_str(), "start" | "run") && f == function))
+        self.applications().any(|app| self.starts(app, function))
+    }
+
+    /// Every application the program declares, `http` first (D-2401).
+    pub fn applications(&self) -> impl Iterator<Item = &HttpApp> {
+        self.http.iter().chain(self.http_others.iter())
+    }
+
+    pub fn applications_mut(&mut self) -> impl Iterator<Item = &mut HttpApp> {
+        self.http.iter_mut().chain(self.http_others.iter_mut())
+    }
+
+    /// Whether `function` is the `run` or `start` of the class `app`'s head elaborates to.
+    fn starts(&self, app: &HttpApp, function: &str) -> bool {
+        self.type_def(&app.name).is_some_and(|ty| ty.methods.iter().any(|(method, f)| matches!(method.as_str(), "start" | "run") && f == function))
+    }
+
+    /// The application, and its place in `applications`, that a call of the Runtime host kit's `serve` or `start` made in
+    /// `caller` (a qualified name) serves, given the state's type: the one whose `run` or `start` makes the call, since
+    /// `main` starts an application by calling one (Platform 2.3; D-2401); for a call the program makes itself, the one
+    /// whose head's `state:` is the state's type, as the interpreter chooses (interpreter/http_host.py); else the first.
+    pub fn application_for(&self, caller: &str, state: Option<&str>) -> Option<(usize, &HttpApp)> {
+        let apps: Vec<&HttpApp> = self.applications().collect();
+        let held = |app: &HttpApp| {
+            let run = self.type_def(&app.name)?.methods.iter().find(|(m, _)| m == "run")?.1.clone();
+            let f = self.function(&run)?;
+            let p = f.params.iter().find(|p| p.name == "state")?;
+            fortis_types::types::base_name(&f.locals[p.local as usize].ty).map(str::to_string)
+        };
+        let by_caller = apps.iter().position(|a| self.starts(a, caller));
+        let by_state = || state.and_then(|s| apps.iter().position(|a| held(a).as_deref() == Some(s)));
+        let i = by_caller.or_else(by_state).unwrap_or(0);
+        apps.get(i).map(|a| (i, *a))
     }
 }
 
@@ -186,8 +436,14 @@ pub struct TypeDef {
     pub kind: TypeKind,
     /// a trivial type lowers to a `Copy` value (Appendix C.1)
     pub trivial: bool,
-    /// `copy p` is permitted (6.11)
+    /// v1.0's judgement of the declaration, its fields read without type arguments (D-548): the lowering chooses
+    /// between copying and moving by it (a field taken out of a temporary, the `??` fallback), so no accepted program
+    /// changes what it does (X-1381)
     pub copyable: bool,
+    /// `copy p` is permitted (6.11) at type arguments that are copyable: for a generic declaration, an instantiation
+    /// is copyable when this holds and its fields are, with its arguments put in (X-1381, D-2556); the validator and
+    /// the native `Clone` derivation read it
+    pub copyable_at_arguments: bool,
     pub implements: Vec<String>,
     /// the interfaces it derives (`class K derive Equatable, Hashable`): the native lowering generates their traits
     /// (`PartialOrd` for `Comparable`, `Eq` and `Hash` for `Hashable`) from the declaration order (6.10, X-516)
@@ -644,6 +900,8 @@ pub enum Proj {
     Tuple(u32),
     /// `[n]` with a literal index (a place form)
     Index(u32),
+    /// `[i]` with an index a local holds, read where the place is (a marked place's variable index; LR 7.2, D-2545)
+    IndexLocal(LocalId),
 }
 
 #[derive(Clone, Debug, PartialEq)]

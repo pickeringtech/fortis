@@ -1,0 +1,7 @@
+export error LocalWrong {
+  code: "fixture.depapp.local_wrong"
+}
+
+export try func work() {
+  fail LocalWrong()
+}

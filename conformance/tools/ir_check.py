@@ -107,8 +107,9 @@ def check_elaborations(source, entries, expanded):
     sites = {}
     for entry in entries:
         at = (entry['line'], entry['column'])
-        if blocks.get(at) != entry['block'] or lexer.scan_block(entry['block']).tag != 'html':
-            errors.append(f"elaboration at {at} does not name its source html block")
+        # an installed binding's block: html (LR 16.1), regex (16.2) or sqlite (16.3)
+        if blocks.get(at) != entry['block'] or lexer.scan_block(entry['block']).tag not in ('html', 'regex', 'sqlite'):
+            errors.append(f"elaboration at {at} does not name its source block")
             continue
         start = offsets[at[0] - 1] + at[1] - 1
         value = (start + len(entry['block']), entry['core'])

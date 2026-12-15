@@ -183,5 +183,222 @@
     "expect": {
       "text": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\n# HELP http_request_duration_seconds Time to answer a request, by method and route template.\n# TYPE http_request_duration_seconds histogram\n# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\n# HELP http_request_failures_total Requests that failed, by route template and failure code.\n# TYPE http_request_failures_total counter\n# HELP telemetry_spans_dropped_total Spans dropped before export.\n# TYPE telemetry_spans_dropped_total counter\ntelemetry_spans_dropped_total 5\n"
     }
+  },
+  {
+    "name": "connections_by_state_after_the_client_histogram",
+    "input": {
+      "events": [
+        {
+          "client": {
+            "method": "GET",
+            "host": "north.prices.example",
+            "status": "200",
+            "duration_ns": 4000000
+          }
+        },
+        {
+          "connection": {
+            "host": "north.prices.example",
+            "event": "opened"
+          }
+        },
+        {
+          "connection": {
+            "host": "north.prices.example",
+            "event": "idled"
+          }
+        },
+        {
+          "connection": {
+            "host": "north.prices.example",
+            "event": "reused"
+          }
+        },
+        {
+          "connection": {
+            "host": "north.prices.example",
+            "event": "opened"
+          }
+        },
+        {
+          "connection": {
+            "host": "north.prices.example",
+            "event": "idled"
+          }
+        },
+        {
+          "connection": {
+            "host": "api.example.com",
+            "event": "opened"
+          }
+        },
+        {
+          "connection": {
+            "host": "api.example.com",
+            "event": "closed"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "text": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\n# HELP http_request_duration_seconds Time to answer a request, by method and route template.\n# TYPE http_request_duration_seconds histogram\n# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\n# HELP http_request_failures_total Requests that failed, by route template and failure code.\n# TYPE http_request_failures_total counter\n# HELP http_client_request_duration_seconds Time for an HTTP client request, by method, server address and status.\n# TYPE http_client_request_duration_seconds histogram\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"north.prices.example\",status=\"200\",le=\"0.001\"} 0\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"north.prices.example\",status=\"200\",le=\"0.005\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"north.prices.example\",status=\"200\",le=\"0.01\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"north.prices.example\",status=\"200\",le=\"0.05\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"north.prices.example\",status=\"200\",le=\"0.1\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"north.prices.example\",status=\"200\",le=\"0.5\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"north.prices.example\",status=\"200\",le=\"1\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"north.prices.example\",status=\"200\",le=\"5\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"north.prices.example\",status=\"200\",le=\"10\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"north.prices.example\",status=\"200\",le=\"+Inf\"} 1\nhttp_client_request_duration_seconds_sum{method=\"GET\",server_address=\"north.prices.example\",status=\"200\"} 0.004\nhttp_client_request_duration_seconds_count{method=\"GET\",server_address=\"north.prices.example\",status=\"200\"} 1\n# HELP http_client_open_connections Connections the HTTP client holds open, by server address and state.\n# TYPE http_client_open_connections gauge\nhttp_client_open_connections{server_address=\"api.example.com\",state=\"active\"} 0\nhttp_client_open_connections{server_address=\"api.example.com\",state=\"idle\"} 0\nhttp_client_open_connections{server_address=\"north.prices.example\",state=\"active\"} 1\nhttp_client_open_connections{server_address=\"north.prices.example\",state=\"idle\"} 1\n# HELP http_client_connections_opened_total Connections the HTTP client opened, by server address.\n# TYPE http_client_connections_opened_total counter\nhttp_client_connections_opened_total{server_address=\"api.example.com\"} 1\nhttp_client_connections_opened_total{server_address=\"north.prices.example\"} 2\n"
+    }
+  },
+  {
+    "name": "connections_closed_and_never_negative",
+    "input": {
+      "events": [
+        {
+          "connection": {
+            "host": "a.example",
+            "event": "opened"
+          }
+        },
+        {
+          "connection": {
+            "host": "a.example",
+            "event": "idled"
+          }
+        },
+        {
+          "connection": {
+            "host": "a.example",
+            "event": "closed_idle"
+          }
+        },
+        {
+          "connection": {
+            "host": "a.example",
+            "event": "closed_idle"
+          }
+        },
+        {
+          "connection": {
+            "host": "a.example",
+            "event": "closed"
+          }
+        },
+        {
+          "connection": {
+            "host": "b.example",
+            "event": "reused"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "text": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\n# HELP http_request_duration_seconds Time to answer a request, by method and route template.\n# TYPE http_request_duration_seconds histogram\n# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\n# HELP http_request_failures_total Requests that failed, by route template and failure code.\n# TYPE http_request_failures_total counter\n# HELP http_client_open_connections Connections the HTTP client holds open, by server address and state.\n# TYPE http_client_open_connections gauge\nhttp_client_open_connections{server_address=\"a.example\",state=\"active\"} 0\nhttp_client_open_connections{server_address=\"a.example\",state=\"idle\"} 0\nhttp_client_open_connections{server_address=\"b.example\",state=\"active\"} 1\nhttp_client_open_connections{server_address=\"b.example\",state=\"idle\"} 0\n# HELP http_client_connections_opened_total Connections the HTTP client opened, by server address.\n# TYPE http_client_connections_opened_total counter\nhttp_client_connections_opened_total{server_address=\"a.example\"} 1\n"
+    }
+  },
+  {
+    "name": "connections_before_the_dropped_spans",
+    "input": {
+      "events": [
+        {
+          "tracing": true
+        },
+        {
+          "dropped": 2
+        },
+        {
+          "connection": {
+            "host": "a.example",
+            "event": "opened"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "text": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\n# HELP http_request_duration_seconds Time to answer a request, by method and route template.\n# TYPE http_request_duration_seconds histogram\n# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\n# HELP http_request_failures_total Requests that failed, by route template and failure code.\n# TYPE http_request_failures_total counter\n# HELP http_client_open_connections Connections the HTTP client holds open, by server address and state.\n# TYPE http_client_open_connections gauge\nhttp_client_open_connections{server_address=\"a.example\",state=\"active\"} 1\nhttp_client_open_connections{server_address=\"a.example\",state=\"idle\"} 0\n# HELP http_client_connections_opened_total Connections the HTTP client opened, by server address.\n# TYPE http_client_connections_opened_total counter\nhttp_client_connections_opened_total{server_address=\"a.example\"} 1\n# HELP telemetry_spans_dropped_total Spans dropped before export.\n# TYPE telemetry_spans_dropped_total counter\ntelemetry_spans_dropped_total 2\n"
+    }
+  },
+  {
+    "name": "mail_after_the_clients",
+    "input": {
+      "events": [
+        {
+          "client": {
+            "method": "GET",
+            "host": "api.example.com",
+            "status": "200",
+            "duration_ns": 2000000
+          }
+        },
+        {
+          "mail": {
+            "host": "smtp.shop.example",
+            "outcome": "sent",
+            "duration_ns": 40000000
+          }
+        },
+        {
+          "mail": {
+            "host": "smtp.shop.example",
+            "outcome": "deferred",
+            "duration_ns": 3000000000
+          }
+        },
+        {
+          "mail": {
+            "host": "outbox",
+            "outcome": "sent",
+            "duration_ns": 1
+          }
+        },
+        {
+          "mail": {
+            "host": "smtp.shop.example",
+            "outcome": "sent",
+            "duration_ns": 700000000
+          }
+        },
+        {
+          "tracing": true
+        }
+      ]
+    },
+    "expect": {
+      "text": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\n# HELP http_request_duration_seconds Time to answer a request, by method and route template.\n# TYPE http_request_duration_seconds histogram\n# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\n# HELP http_request_failures_total Requests that failed, by route template and failure code.\n# TYPE http_request_failures_total counter\n# HELP http_client_request_duration_seconds Time for an HTTP client request, by method, server address and status.\n# TYPE http_client_request_duration_seconds histogram\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"0.001\"} 0\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"0.005\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"0.01\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"0.05\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"0.1\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"0.5\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"1\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"5\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"10\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"+Inf\"} 1\nhttp_client_request_duration_seconds_sum{method=\"GET\",server_address=\"api.example.com\",status=\"200\"} 0.002\nhttp_client_request_duration_seconds_count{method=\"GET\",server_address=\"api.example.com\",status=\"200\"} 1\n# HELP mail_send_duration_seconds Time to send a message, by mail server and outcome.\n# TYPE mail_send_duration_seconds histogram\nmail_send_duration_seconds_bucket{server_address=\"outbox\",outcome=\"sent\",le=\"0.001\"} 1\nmail_send_duration_seconds_bucket{server_address=\"outbox\",outcome=\"sent\",le=\"0.005\"} 1\nmail_send_duration_seconds_bucket{server_address=\"outbox\",outcome=\"sent\",le=\"0.01\"} 1\nmail_send_duration_seconds_bucket{server_address=\"outbox\",outcome=\"sent\",le=\"0.05\"} 1\nmail_send_duration_seconds_bucket{server_address=\"outbox\",outcome=\"sent\",le=\"0.1\"} 1\nmail_send_duration_seconds_bucket{server_address=\"outbox\",outcome=\"sent\",le=\"0.5\"} 1\nmail_send_duration_seconds_bucket{server_address=\"outbox\",outcome=\"sent\",le=\"1\"} 1\nmail_send_duration_seconds_bucket{server_address=\"outbox\",outcome=\"sent\",le=\"5\"} 1\nmail_send_duration_seconds_bucket{server_address=\"outbox\",outcome=\"sent\",le=\"10\"} 1\nmail_send_duration_seconds_bucket{server_address=\"outbox\",outcome=\"sent\",le=\"+Inf\"} 1\nmail_send_duration_seconds_sum{server_address=\"outbox\",outcome=\"sent\"} 0.000000001\nmail_send_duration_seconds_count{server_address=\"outbox\",outcome=\"sent\"} 1\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"deferred\",le=\"0.001\"} 0\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"deferred\",le=\"0.005\"} 0\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"deferred\",le=\"0.01\"} 0\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"deferred\",le=\"0.05\"} 0\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"deferred\",le=\"0.1\"} 0\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"deferred\",le=\"0.5\"} 0\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"deferred\",le=\"1\"} 0\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"deferred\",le=\"5\"} 1\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"deferred\",le=\"10\"} 1\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"deferred\",le=\"+Inf\"} 1\nmail_send_duration_seconds_sum{server_address=\"smtp.shop.example\",outcome=\"deferred\"} 3\nmail_send_duration_seconds_count{server_address=\"smtp.shop.example\",outcome=\"deferred\"} 1\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"0.001\"} 0\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"0.005\"} 0\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"0.01\"} 0\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"0.05\"} 1\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"0.1\"} 1\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"0.5\"} 1\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"1\"} 2\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"5\"} 2\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"10\"} 2\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"+Inf\"} 2\nmail_send_duration_seconds_sum{server_address=\"smtp.shop.example\",outcome=\"sent\"} 0.74\nmail_send_duration_seconds_count{server_address=\"smtp.shop.example\",outcome=\"sent\"} 2\n# HELP telemetry_spans_dropped_total Spans dropped before export.\n# TYPE telemetry_spans_dropped_total counter\ntelemetry_spans_dropped_total 0\n"
+    }
+  },
+  {
+    "name": "mail_after_the_connections",
+    "input": {
+      "events": [
+        {
+          "client": {
+            "method": "GET",
+            "host": "api.example.com",
+            "status": "200",
+            "duration_ns": 2000000
+          }
+        },
+        {
+          "connection": {
+            "host": "api.example.com",
+            "event": "opened"
+          }
+        },
+        {
+          "connection": {
+            "host": "api.example.com",
+            "event": "idled"
+          }
+        },
+        {
+          "mail": {
+            "host": "smtp.shop.example",
+            "outcome": "sent",
+            "duration_ns": 40000000
+          }
+        },
+        {
+          "tracing": true
+        }
+      ]
+    },
+    "expect": {
+      "text": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\n# HELP http_request_duration_seconds Time to answer a request, by method and route template.\n# TYPE http_request_duration_seconds histogram\n# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\n# HELP http_request_failures_total Requests that failed, by route template and failure code.\n# TYPE http_request_failures_total counter\n# HELP http_client_request_duration_seconds Time for an HTTP client request, by method, server address and status.\n# TYPE http_client_request_duration_seconds histogram\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"0.001\"} 0\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"0.005\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"0.01\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"0.05\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"0.1\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"0.5\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"1\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"5\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"10\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"api.example.com\",status=\"200\",le=\"+Inf\"} 1\nhttp_client_request_duration_seconds_sum{method=\"GET\",server_address=\"api.example.com\",status=\"200\"} 0.002\nhttp_client_request_duration_seconds_count{method=\"GET\",server_address=\"api.example.com\",status=\"200\"} 1\n# HELP http_client_open_connections Connections the HTTP client holds open, by server address and state.\n# TYPE http_client_open_connections gauge\nhttp_client_open_connections{server_address=\"api.example.com\",state=\"active\"} 0\nhttp_client_open_connections{server_address=\"api.example.com\",state=\"idle\"} 1\n# HELP http_client_connections_opened_total Connections the HTTP client opened, by server address.\n# TYPE http_client_connections_opened_total counter\nhttp_client_connections_opened_total{server_address=\"api.example.com\"} 1\n# HELP mail_send_duration_seconds Time to send a message, by mail server and outcome.\n# TYPE mail_send_duration_seconds histogram\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"0.001\"} 0\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"0.005\"} 0\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"0.01\"} 0\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"0.05\"} 1\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"0.1\"} 1\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"0.5\"} 1\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"1\"} 1\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"5\"} 1\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"10\"} 1\nmail_send_duration_seconds_bucket{server_address=\"smtp.shop.example\",outcome=\"sent\",le=\"+Inf\"} 1\nmail_send_duration_seconds_sum{server_address=\"smtp.shop.example\",outcome=\"sent\"} 0.04\nmail_send_duration_seconds_count{server_address=\"smtp.shop.example\",outcome=\"sent\"} 1\n# HELP telemetry_spans_dropped_total Spans dropped before export.\n# TYPE telemetry_spans_dropped_total counter\ntelemetry_spans_dropped_total 0\n"
+    }
   }
 ]

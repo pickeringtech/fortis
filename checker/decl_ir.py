@@ -38,6 +38,8 @@ def dump(dc) -> str:
             lines.append(f"  const {c}: {t.show()}")
         if d.alias is not None:
             lines.append(f"  alias {d.alias.show()}")
+        if d.newtype_derive is not None:
+            lines.append(f"  derive {d.newtype_derive.text}")     # a newtype's derivation (6.9, X-1404)
         for tp, i in d.where:
             lines.append(f"  where {tp} implements {i.show()}")
         if d.code:

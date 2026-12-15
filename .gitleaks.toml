@@ -48,11 +48,12 @@ paths = ['''(^|/)tests/cases/auth/[^/]+\.json$''', '''(^|/)conformance/config/au
 description = """Test placeholders (D-2183): the session and API keys the tests, the showcase's tests, the guide's examples and
 the request-policy check write into a test's own .env or pass to a test server are fixed, obviously fake values
 (`0123456789abcdef` repeated, `test-key-0123456789`, `k-test-0123456789`, `k-orders-0123456789-test` and the wrong `k-orders-0123456789-testx` a test refuses,
+`bearer-key-0123456789`, the bearer key conformance/programs/d2871_authenticators_in_a_test.ft writes beside its API key,
 `canary-signing-key-0123456789abcdef`). Only a secret that is exactly one of them is allowed; any other value on
 those lines, or anywhere, is still scanned."""
 targetRules = ["generic-api-key"]
 regexTarget = "secret"
-regexes = ['''^(0123456789abcdef)+$''', '''^(test-key|k-test|k-orders)-0123456789(-testx?)?$''', '''^canary-signing-key-0123456789abcdef$''']
+regexes = ['''^(0123456789abcdef)+$''', '''^(test-key|k-test|k-orders|bearer-key)-0123456789(-testx?)?$''', '''^canary-signing-key-0123456789abcdef$''']
 
 [[allowlists]]
 description = """The acceptance applications' run logs (acceptance/*/run-log.json) record each input file's sha256 under its
@@ -72,7 +73,19 @@ paths = ['''(^|/)tests/cases/http/[^/]+\.json$''']
 
 [[allowlists]]
 description = """The TLS test fixtures: tests/fixtures/tls holds the keys of a test certificate authority's server, untrusted
-and wrong-name certificates (material.json says how they were made), and conformance/programs/http_tls_served.ft
-embeds the server's test key to serve TLS in a test. None protects anything (D-2183)."""
+and wrong-name certificates (material.json says how they were made), and conformance/programs/http_tls_served.ft and
+conformance/programs/own_d3113_tls_copy.ft (a copied `Tls` serves as the original does, D-3113) embed the server's test
+key to serve TLS in a test. None protects anything (D-2183)."""
 targetRules = ["private-key"]
-paths = ['''(^|/)tests/fixtures/tls/[^/]+\.key$''', '''(^|/)conformance/programs/http_tls_served\.ft$''']
+paths = ['''(^|/)tests/fixtures/tls/[^/]+\.key$''', '''(^|/)conformance/programs/(http_tls_served|own_d3113_tls_copy)\.ft$''']
+
+[[allowlists]]
+description = """An unsigned token a test sends to be refused (X-1417): conformance/programs/exec_x1417_issuer_tokens.ft checks
+that a token with no signature, header {"alg":"none"} and claims {"sub":"7","aud":"orders"}, is answered 401. With no
+signature it authorises nothing anywhere. Only that file, the jwt rule and a token whose header is exactly
+{"alg":"none"} and whose signature is empty are allowed; any other token there is still scanned."""
+targetRules = ["jwt"]
+paths = ['''(^|/)conformance/programs/exec_x1417_issuer_tokens\.ft$''']
+regexTarget = "secret"
+regexes = ['''^eyJhbGciOiJub25lIn0\.[A-Za-z0-9_-]+\.$''']
+condition = "AND"

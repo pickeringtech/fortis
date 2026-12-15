@@ -11,6 +11,17 @@
     }
   },
   {
+    "name": "map_clear_at_linear",
+    "input": {
+      "source": "func cleared(m: editable Map[Int, Outcome[Int]]) { m.clear() }"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
     "name": "discarded_pop_at_linear",
     "input": {
       "source": "func dropLast[T](xs: editable List[T]) { discard xs.pop() }\nfunc g(xs: editable List[Outcome[Int]]) { dropLast(editable xs) }"

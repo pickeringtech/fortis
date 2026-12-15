@@ -1,0 +1,17 @@
+// reject: E-TYP-150 (at the marked lines)
+// covers: PLAT-04-01, PLAT-08-07
+// X-1417: a page's caller comes from its session, which holds no scopes, so `scopes:` is for API endpoints; and with
+// `scopes:` alone an endpoint takes at most one caller.
+import fortis.http.server { PublicApi, get }
+import fortis.security { Identity }
+import fortis.web.ssr { Page }
+export class Caller implements Identity {
+  export account: Int
+}
+export class Other implements Identity {
+  export name: String
+}
+@get("/home", scopes: ["pages:read"])   // reject: E-TYP-150: a page
+export PublicApi func home(who: Caller) Page => Page.redirect("/done")
+@get("/two", scopes: ["orders:read"])   // reject: E-TYP-150: two callers
+export PublicApi func two(who: Caller, other: Other) Int => who.account

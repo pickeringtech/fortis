@@ -1,0 +1,89 @@
+// accept
+// covers: LANG-07-01, LANG-06-02
+// D-2545: an element at a variable index with its marker (LR 7.5, X-1380), in every position that asks one, its index
+// a binding's name proved as a read's is; a `ListView`'s element, which is no place, asks none.
+class Tag {
+  export n: Int
+  export name: String
+}
+
+class Cup {
+  export n: Int
+
+  export func drink(owned self) Int => self.n
+
+  export func fill(editable self) {
+    self.n = 1
+  }
+}
+
+func keep(t: owned Tag) Int => t.n
+
+func bump(t: editable Tag) {
+  t.n = 7
+}
+
+func pick(ts: List[Tag], i: Int) Tag {
+  if 0 <= i && i < ts.count() {
+    return copy ts[i]
+  }
+  return Tag(n: 0, name: "")
+}
+
+func firstAt[T](xs: List[T], i: Int, d: owned T) T where T implements Copyable {
+  if 0 <= i && i < xs.count() {
+    return copy xs[i]
+  }
+  return move d
+}
+
+func positions(ts: List[Tag], opts: List[Tag?], pairs: List[(Tag, Int)], grid: List[List[Tag]], vs: ListView[Tag]) Int {
+  let mut sum = 0
+  for i in 0..<ts.count() {
+    let t = alias ts[i]
+    let c = copy ts[i]
+    let nm = alias ts[i].name
+    sum = Int.wrappingAdd(sum, keep(copy ts[i]))
+    let l = List.of(copy ts[i])
+    let tup = (copy ts[i], 1)
+    let mut m = Tag(n: 2, name: "")
+    m = copy ts[i]
+    sum = Int.wrappingAdd(sum, Int.wrappingAdd(t.n, c.n))
+    discard nm
+    discard l
+    discard tup
+    discard m
+  }
+  for i in 0..<opts.count() {
+    let o = copy opts[i] ?? Tag(n: 0, name: "")
+    sum = Int.wrappingAdd(sum, o.n)
+  }
+  for i in 0..<pairs.count() {
+    let (a, k) = copy pairs[i]
+    sum = Int.wrappingAdd(sum, Int.wrappingAdd(a.n, k))
+  }
+  for i in 0..<grid.count() {
+    let row = alias grid[i]
+    for j in 0..<row.count() {
+      let cell = alias row[j]
+      sum = Int.wrappingAdd(sum, cell.n)
+    }
+  }
+  for i in 0..<vs.count() {
+    let w = vs[i]
+    sum = Int.wrappingAdd(sum, w.n)
+  }
+  return sum
+}
+
+func edit(ts: editable List[Tag], cs: editable List[Cup], i: Int) Int {
+  if 0 <= i && i < ts.count() {
+    bump(editable ts[i])
+  }
+  if 0 <= i && i < cs.count() {
+    cs[i].fill()
+    let c = copy cs[i]
+    return move c.drink()
+  }
+  return 0
+}

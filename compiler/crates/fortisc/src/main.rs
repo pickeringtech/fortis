@@ -3,10 +3,14 @@
 //!   fortisc check FILE.ft|DIR [--format json|text] [--api-baseline OLD] [--lint-level strict] [--lint no-local-mutation]
 //!                                         syntax, names, declarations and the typed walk; records to stdout as JSON
 //!                                         lines when stdout is not a terminal, text on one (PROG-DIA-07); `--json`
-//!                                         is the conformance harness's form (records grouped under `=== FILE`)
+//!                                         is the conformance harness's form (records grouped under `=== FILE`);
+//!                                         a package's modules on up to eight threads, at most FORTIS_JOBS, with the
+//!                                         one-thread check's records in its order (fortis_types::check)
 //!   fortisc build FILE.ft|DIR [--target TRIPLE] [--out PATH] [--format json|text]
 //!                                         check with the target's feature set, then lower and build a native
-//!                                         executable offline, with a build manifest (PATH.build.json)
+//!                                         executable offline, with a build manifest (PATH.build.json); PATH
+//!                                         defaults to build/bin/NAME in the package's folder, or beside a file
+//!                                         in no package (D-2410)
 //!   fortisc test FILE.ft|DIR [--test T] [--case C] [--seed S] [--cases N] [--fuzz [--budget N] [--corpus DIR]]
 //!                [--replay FILE] [--update-snapshots] [--format json|text]
 //!                                         check, then every test, table row and property on the VM; `--fuzz`
@@ -33,11 +37,15 @@
 mod build;
 mod deadline;
 mod diff;
+mod agents_cmd;
+mod doc;
 mod lsp;
 mod mcp;
 mod migrate_cmd;
 mod mutants;
 mod native_prod;
+mod new;
+mod openapi_cmd;
 mod review;
 mod runtime_store;
 mod trace;
@@ -713,6 +721,25 @@ fn lock_warnings(root: &Path) -> Vec<Record> {
     fortis_names::lock::load_records(root, search, fortis_names::lock::Pins::InProcess, false).into_iter().filter(|r| r.severity == "warning").collect()
 }
 
+/// `fortisc vm --program --held`, a round of `fortis run --vm --watch` (X-1370): the program is checked and built, and
+/// says so on its standard input, a socket whose other end the watcher holds. It starts when it reads one byte there,
+/// and never once the watcher has gone. The reference toolchain's program waits the same way (conformance/tools/watch.py,
+/// `hold`).
+#[cfg(unix)]
+fn told_to_start() -> bool {
+    use std::io::{Read, Write};
+    use std::os::fd::AsFd;
+    let Ok(line) = std::io::stdin().as_fd().try_clone_to_owned() else { return false };
+    let mut line = std::fs::File::from(line);
+    line.write_all(b"ready\n").is_ok() && matches!(line.read(&mut [0u8; 1]), Ok(1))
+}
+
+/// `--watch` needs Linux or macOS.
+#[cfg(not(unix))]
+fn told_to_start() -> bool {
+    false
+}
+
 fn plan_records(path: &Path) -> Vec<Record> {
     if path.is_dir() {
         fortis_types::plans::check_path(path)
@@ -1262,6 +1289,19 @@ fn shown_path(file: &Path, package: Option<&Path>) -> String {
 /// Source files for records, with module-qualified declaration identities for audit call sites. A module entry
 /// also covers its synthetic closures. Legacy short names remain for failure origins (D-302), excluding the entry
 /// module as before; reveal never uses them when the qualified module is present (D-1370).
+/// The `version:` of the package at `root`, the trace resource's `service.version` (Platform 6.6; X-1412); none for a
+/// program that is a single file, or a manifest without one.
+fn package_version(root: &std::path::Path) -> Option<String> {
+    if !root.is_dir() {
+        return None;
+    }
+    let entries = fortis_names::project::read_manifest(&root.join("project.yaml")).ok()?;
+    entries.into_iter().find_map(|(k, v)| match (k.as_str(), v) {
+        ("version", fortis_names::project::MValue::Str(v)) if !v.is_empty() => Some(v),
+        _ => None,
+    })
+}
+
 fn report_files(user: &str) -> (String, Vec<(String, String)>) {
     let unit = run_unit(user);
     let root = unit.root.as_path();
@@ -1348,6 +1388,86 @@ fn build_package_module_target(dir: &Path, module: &str, lib: &fortis_mir::build
         })
 }
 
+/// The program with the folder its head's `files:` names read into it (Platform 4.2; X-1366): the step `check` does not
+/// run, for every command that builds, runs or tests a program. A folder that cannot be served is `E-APP-001` at the
+/// entry, and the program is neither built nor started.
+fn with_files(mut prog: fortis_mir::model::Program, p: &Path) -> Result<fortis_mir::model::Program, (Vec<Record>, Vec<fortis_mir::build::BuildError>)> {
+    // each application's own folder (D-2401)
+    for app in prog.applications_mut() {
+        let name = app.name.clone();
+        let Some(files) = app.files.as_mut() else { continue };
+        if files.local.read.is_some() {
+            continue;
+        }
+        match fortis_runtime::files::read(&files.local.base, &files.folder, Default::default()) {
+            Ok(read) => {
+                let table = read.files.into_iter().map(|f| (f.path, f.digest, f.start, f.length)).collect();
+                files.local.read = Some(std::sync::Arc::new(fortis_mir::model::ReadFiles { files: table, content: std::sync::Arc::new(read.content) }));
+            }
+            Err(fault) => {
+                let problem = fortis_di::application::Problem {
+                    code: "E-APP-001",
+                    message: fault.message(&files.folder),
+                    line: files.line as usize,
+                    col: files.column as usize,
+                    application: name,
+                    entry: "files".into(),
+                    candidates: vec![],
+                };
+                let mut records = vec![problem.record(&files.local.module)];
+                with_di_records(&mut records, p);
+                return Err((records, vec![]));
+            }
+        }
+    }
+    Ok(prog)
+}
+
+/// `with_files` for the modules of one package, which `test` builds one program each for: they share what the first one's
+/// build read, so the folder is read once and held once.
+fn with_files_once(mut prog: fortis_mir::model::Program, p: &Path, kept: &mut Vec<fortis_mir::model::LocalFiles>) -> Result<fortis_mir::model::Program, (Vec<Record>, Vec<fortis_mir::build::BuildError>)> {
+    for files in prog.applications_mut().filter_map(|h| h.files.as_mut()) {
+        if let Some(k) = kept.iter().find(|k| (&files.local.base, &files.local.module) == (&k.base, &k.module)) {
+            files.local.read = k.read.clone();
+        }
+    }
+    let prog = with_files(prog, p)?;
+    for files in prog.applications().filter_map(|h| h.files.as_ref()) {
+        if !kept.iter().any(|k| (&files.local.base, &files.local.module) == (&k.base, &k.module)) {
+            kept.push(files.local.clone());
+        }
+    }
+    Ok(prog)
+}
+
+/// Write the generated crate's `src/files.bin`, the content of the files the program serves (X-1366), or remove one an
+/// earlier build left; true when it was written. The file is written aside and renamed, and then both it and `main.rs`,
+/// whose table says where each file is, are read back: a build whose crate is not what was generated stops here, since
+/// an executable made of one build's table and another's content would serve one file's bytes as another's.
+fn write_files(dir: &Path, lowered: &fortis_lower::Lowered) -> Result<bool, String> {
+    let at = dir.join("src").join("files.bin");
+    let Some(content) = &lowered.files else {
+        let _ = std::fs::remove_file(&at);
+        return Ok(false);
+    };
+    let holds = |path: &Path, wanted: &[u8]| std::fs::read(path).is_ok_and(|held| held == wanted);
+    let changed = !holds(&at, content);
+    if changed {
+        let part = at.with_extension(format!("part{}", std::process::id()));
+        if let Err(e) = std::fs::write(&part, &**content).and_then(|_| std::fs::rename(&part, &at)) {
+            let _ = std::fs::remove_file(&part);
+            return Err(format!("{}, the content of the files the application serves, could not be written ({e})", shown(&at)));
+        }
+    }
+    let main = dir.join("src").join("main.rs");
+    for (path, wanted) in [(&at, content.as_slice()), (&main, lowered.main_rs.as_bytes())] {
+        if !holds(path, wanted) {
+            return Err(format!("{} does not hold what the build wrote there, so the executable would serve the wrong files", shown(path)));
+        }
+    }
+    Ok(changed)
+}
+
 fn write_if_changed(path: &Path, content: &str) {
     if std::fs::read_to_string(path).map_or(true, |old| old != content) {
         let _ = std::fs::write(path, content);
@@ -1383,20 +1503,50 @@ fn target_records(p: &Path, target: &str) -> Vec<Record> {
 }
 
 /// Whether any module of the program at `p` (a module file, or a package with its dependencies) imports
-/// `fortis.http` or a module under it: such a program links the runtime with the vendored HTTP stack (X-898).
+/// `fortis.http` or a module under it, or `fortis.mail`, whose sessions use the same sockets and TLS: such a program
+/// links the runtime with the vendored HTTP stack (X-898, X-1419).
 fn imports_http(p: &Path) -> bool {
-    program_files(p).iter().any(|f| fortis_syntax::parse_module(&read_module(f)).map_or(false, |m| fortis_names::features::imports_http(&m) || fortis_names::features::imported_modules(&m).iter().any(|n| n == "fortis.security" || n.starts_with("fortis.security."))))
+    program_files(p).iter().any(|f| fortis_syntax::parse_module(&read_module(f)).map_or(false, |m| fortis_names::features::imports_http(&m) || fortis_names::features::imported_modules(&m).iter().any(|n| n == "fortis.security" || n.starts_with("fortis.security.") || n == "fortis.mail")))
 }
 
 /// Includes imported modules in dependency packages, just like HTTP runtime selection.
 fn imports_data(p: &Path) -> bool {
     program_files(p).iter().any(|f| fortis_syntax::parse_module(&read_module(f)).map_or(false, |m|
-        fortis_names::features::imported_modules(&m).iter().any(|n| n == "fortis.data" || n.starts_with("fortis.data.") || n == "fortis.security.sessions")))
+        fortis_names::features::imported_modules(&m).iter().any(|n| n == "fortis.data" || n.starts_with("fortis.data.") || n == "fortis.security.sessions" || n == "fortis.security.openid")))
+}
+/// Whether the program imports `fortis.data.postgres`: its data runtime adds PostgreSQL's client (X-1407).
+fn imports_postgres(p: &Path) -> bool {
+    program_files(p).iter().any(|f| fortis_syntax::parse_module(&read_module(f)).map_or(false, |m|
+        fortis_names::features::imported_modules(&m).iter().any(|n| n == "fortis.data.postgres")))
 }
 fn runtime_features(p: &Path) -> Vec<&'static str> {
     let mut features = vec![];
     if imports_http(p) { features.push("http"); }
     if imports_data(p) { features.push("data"); }
+    if imports_postgres(p) { features.push("postgres"); }
+    features
+}
+
+/// Whether any module of the program, its tests included, imports `fortis.security.testing` (X-1417).
+fn imports_security_testing(p: &Path) -> bool {
+    let directory = if p.is_dir() { Some(p.to_path_buf()) } else { package_dir_of(p) };
+    let files: Vec<PathBuf> = match directory {
+        None => vec![p.to_path_buf()],
+        Some(dir) => fortis_names::project::with_test_modules(true, || {
+            fortis_names::resolve::PackageSet::load(&dir, &fortis_names::project::search_dir(&dir))
+                .map(|ps| ps.packages.iter().flat_map(|(_, p)| p.modules.values().map(|m| m.file.clone())).collect())
+                .unwrap_or_default()
+        }),
+    };
+    files.iter().any(|f| fortis_syntax::parse_module(&read_module(f)).map_or(false, |m|
+        fortis_names::features::imported_modules(&m).iter().any(|n| n == "fortis.security.testing")))
+}
+
+/// The runtime's features for a native build: a test build whose tests import `fortis.security.testing` links its
+/// local issuer too (the `testing` feature), which no program's own build holds (X-1417).
+fn native_features(p: &Path, tests: bool) -> Vec<&'static str> {
+    let mut features = runtime_features(p);
+    if tests && imports_security_testing(p) { features.push("testing"); }
     features
 }
 
@@ -1421,7 +1571,7 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
     // a release build holds every toolchain pin of a lockfile, as `lock --check` does (LR 4.1; X-1326)
     fortis_names::lock::verify_toolchain_strictly();
     let root = fortis_names::library::repo_root();
-    let host = fortis_names::features::host_target();
+    let host = build::native_host();
     let target = flag("--target").unwrap_or_else(|| host.to_string());
     let features = fortis_names::features::features(&target).unwrap_or_default();
     // the core library's typed IR, read from build/library-mir when this toolchain built it for this library (D-2240)
@@ -1468,7 +1618,7 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
         }
         let src = if p.is_dir() { String::new() } else { read_module(p) };
         let build_at = if p.is_dir() { shown(&p) } else { f.to_string() };
-        let prog = match build_target(&build_at, &src, &lib) {
+        let prog = match build_target(&build_at, &src, &lib).and_then(|b| with_files(b, p)) {
             Ok(prog) => fortis_mir::link(prog, &core),
             Err((recs, errs)) => {
                 emit_records(&recs, as_json);
@@ -1515,15 +1665,27 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
             continue;
         }
         let frontend_ms = t0.elapsed().as_secs_f64() * 1e3;
-        // 3. lower: the generated crate, rewriting only the files that changed
         let stem = program_stem(p);
+        // where the executable goes, known before anything is compiled: by default build/bin/STEM in the package's folder, or
+        // beside a module file in no package (D-2410), by the host's executable name (STEM.exe on Windows, whose shells run
+        // `build\bin\STEM` only by that suffix; D-2224); `--out` names the file exactly
+        let out_path = match flag("--out").map_or_else(|| build::default_out(p, &stem), |o| Ok(std::path::PathBuf::from(o))) {
+            Ok(out) => out,
+            Err(why) if !emit_only => {
+                eprintln!("{f}: not built: {why}");
+                bad = true;
+                continue;
+            }
+            Err(_) => std::path::PathBuf::new(), // `--emit-only` writes no executable
+        };
+        // 3. lower: the generated crate, rewriting only the files that changed
         let crate_name = format!("fb_{}", stem.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect::<String>());
         // the generated Cargo.toml (a reproduction aid: `cargo build` in its directory) names the runtime relatively
         let (report_file, decl_files) = report_files(f);
         let opts = fortis_lower::Options { runtime: "../../../compiler/crates/fortis-native".into(), crate_name: crate_name.clone(), file: report_file, decl_files, tests: false };
         let t1 = Instant::now();
         let mut lowered = match fortis_lower::lower(&prog, &opts) {
-            Ok(l) => l,
+            Ok(l) => fortis_lower::with_service_version(l, package_version(p).as_deref()),
             Err(es) => {
                 let e = &es[0];
                 emit_records(&[internal_defect(f, e.line as usize, &format!("the lowering has no shape for {} ({})", e.function, e.message), "")], as_json);
@@ -1531,9 +1693,12 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
                 continue;
             }
         };
+        // with the check's records, the same way: a launch either names is named alike (deep review of 11 December; D-3166)
+        emit_records(&scheduled_records(f, &opts, &lowered), as_json);
         // a program that imports `fortis.http` links the runtime with the vendored HTTP stack (X-898)
         let http = imports_http(p);
         let data = imports_data(p);
+        let postgres = imports_postgres(p);
         lowered.cargo_toml = fortis_lower::cargo_manifest(&opts, &runtime_features(p));
         if !http && lowered.main_rs.contains("rt::tokens::") {
             // the token verifiers' signatures are ring's, in the HTTP runtime alone (X-926, X-930)
@@ -1559,11 +1724,20 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
                 rewritten.push(name.to_string());
             }
         }
+        match write_files(&dir, &lowered) {
+            Ok(true) => rewritten.push("src/files.bin".to_string()),
+            Ok(false) => {}
+            Err(e) => {
+                emit_records(&[build::toolchain_record(f, &e)], as_json);
+                bad = true;
+                continue;
+            }
+        }
         // `--emit-only` (R17, X-541): the crate is written where the build would compile it, and the build stops:
         // no runtime prebuild, no rustc, no executable, no build manifest (there is no build to record)
         if emit_only {
             if as_json {
-                outln!("{}", fortis_diag::Json::obj([("kind", fortis_diag::Json::str("emit")), ("program", fortis_diag::Json::str(f.as_str())), ("crate", fortis_diag::Json::str(&shown(&dir)))]).to_line());
+                outln!("{}", fortis_diag::Json::obj([("kind", fortis_diag::Json::str("emit")), ("program", fortis_diag::Json::str(f.as_str())), ("crate", fortis_diag::Json::str(&shown(&dir)))]).to_record_line());
             } else {
                 outln!("emitted the crate for {f}: {}", shown(&dir));
             }
@@ -1571,7 +1745,7 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
         }
         // 4. the runtime crates, vendored and prebuilt: their graph holds no build script and no registry crate, or,
         // for a program that imports `fortis.http`, adds the crates of compiler/vendor and their four build scripts
-        let (rlib, deps) = match build::prebuilt_runtime_with_data(&root, http, data) {
+        let (rlib, deps) = match build::prebuilt_runtime_with_data(&root, http, data, postgres) {
             Ok(x) => x,
             Err(build::RuntimeError::Graph(e)) => {
                 emit_records(&[build::build_script_record(&root.join("compiler").join("crates").join("fortis-native"), Path::new(&e))], as_json);
@@ -1593,14 +1767,16 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
         // beyond the one-time change of `-o`.
         let staged = dir.join(format!("{crate_name}.staged"));
         let rustc_args = build::rustc_args(&root, &crate_name, &dir.join("src").join("main.rs"), &staged, &rlib, &deps, &exe_self);
-        let stamp_want = fortis_names::sha256::sha256(format!("{}\n{}\n{}", sha_file(&dir.join("src").join("main.rs")), sha_file(&rlib), rustc_args.join(" ")).as_bytes());
+        // what the executable is made of: the files it serves are a part of it as `main.rs` is (X-1366)
+        let served = lowered.files.as_ref().map(|_| sha_file(&dir.join("src").join("files.bin"))).unwrap_or_default();
+        let stamp_want = fortis_names::sha256::sha256(format!("{}{served}\n{}\n{}", sha_file(&dir.join("src").join("main.rs")), sha_file(&rlib), rustc_args.join(" ")).as_bytes());
         let stamp = dir.join("stamp");
         let times = dir.join("link-times.txt");
         let _ = std::fs::remove_file(&times);
         let t2 = Instant::now();
         if !(built.exists() && std::fs::read_to_string(&stamp).map_or(false, |s| s.trim() == stamp_want)) {
             let _ = std::fs::remove_file(&staged);
-            let out = std::process::Command::new("rustc").args(&rustc_args).current_dir(&dir).env("FORTIS_LINK_TIMES", &times).output();
+            let out = fortis_names::toolchain::rust_tool("rustc", &dir).args(&rustc_args).env("FORTIS_LINK_TIMES", &times).output();
             match out {
                 Ok(o) if o.status.success() => match std::fs::metadata(&staged) {
                     Ok(m) if m.len() > 0 => {
@@ -1653,9 +1829,7 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
         }
         let cargo_ms = t2.elapsed().as_secs_f64() * 1e3;
         let link_ms: f64 = std::fs::read_to_string(&times).unwrap_or_default().lines().filter_map(|l| l.trim().parse::<f64>().ok()).fold(0.0, |a, b| a + b);
-        // 6. the executable and its manifest: by default build/bin/STEM, by the host's executable name (STEM.exe on
-        // Windows, whose shells run `build\bin\STEM` only by that suffix; D-2224); `--out` names the file exactly
-        let out_path = flag("--out").map(std::path::PathBuf::from).unwrap_or_else(|| root.join("build").join("bin").join(build::executable_name(&stem)));
+        // 6. the executable and its manifest
         if let Some(d) = out_path.parent() {
             let _ = std::fs::create_dir_all(d);
         }
@@ -1693,6 +1867,16 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
         for s in &sources {
             inputs.push((fortis_names::resolve::rel(s), fortis_names::sha256::sha256(read_source_or_exit(s).as_bytes())));
         }
+        // the files it serves are inputs too, each with the digest its `ETag` gives (X-1366)
+        let mut generated = vec![("Cargo.toml".into(), sha_file(&dir.join("Cargo.toml"))), ("src/main.rs".into(), sha_file(&dir.join("src").join("main.rs")))];
+        let served: Vec<_> = prog.applications().filter_map(|h| h.files.as_ref()).filter_map(|f| f.local.read.as_ref().map(|r| (f, r))).collect();
+        for (f, read) in &served {
+            let folder = f.local.base.join(&f.folder);
+            inputs.extend(read.files.iter().map(|(path, digest, _, _)| (fortis_names::resolve::rel(&folder.join(path)), digest.clone())));
+        }
+        if !served.is_empty() {
+            generated.push(("src/files.bin".into(), sha_file(&dir.join("src").join("files.bin"))));
+        }
         let mut effects = std::collections::BTreeMap::new();
         for func in prog.functions.iter().filter(|x| fortis_mir::model::is_user_module(&x.module) && x.body.is_some()) {
             effects.insert(func.name.clone(), (func.effects.effects.iter().map(|(e, _)| e.clone()).collect(), func.effects.authorities.iter().cloned().collect()));
@@ -1702,7 +1886,7 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
             target: target.clone(),
             features: features.clone(),
             inputs,
-            generated: vec![("Cargo.toml".into(), sha_file(&dir.join("Cargo.toml"))), ("src/main.rs".into(), sha_file(&dir.join("src").join("main.rs")))],
+            generated,
             rewritten,
             binary: Some((fortis_names::sha256::sha256(&bytes), bytes.len() as u64, build::elf_sections(&bytes))),
             allocation: build::allocation(&prog, &lowered.audit),
@@ -1715,9 +1899,9 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
         let mpath = std::path::PathBuf::from(format!("{}.build.json", shown(&out_path)));
         let previous = std::fs::read_to_string(&mpath).ok().and_then(|t| fortis_diag::Json::parse(&t).ok());
         let j = manifest.to_json(previous.as_ref());
-        let _ = std::fs::write(&mpath, format!("{}\n", j.to_line()));
+        let _ = build::write_new(&mpath, format!("{}\n", j.to_line()).as_bytes());
         if as_json {
-            outln!("{}", fortis_diag::Json::obj([("kind", fortis_diag::Json::str("build")), ("binary", fortis_diag::Json::str(&shown(&out_path))), ("manifest", fortis_diag::Json::str(&shown(&mpath)))]).to_line());
+            outln!("{}", fortis_diag::Json::obj([("kind", fortis_diag::Json::str("build")), ("binary", fortis_diag::Json::str(&shown(&out_path))), ("manifest", fortis_diag::Json::str(&shown(&mpath)))]).to_record_line());
         } else {
             let size = bytes.len();
             let delta = j.get("changes").and_then(|c| c.get("code_size")).and_then(|c| c.get("bytes")).map(|d| format!(" ({}{} bytes)", if matches!(d, fortis_diag::Json::Int(i) if *i >= 0) { "+" } else { "" }, d.to_line())).unwrap_or_default();
@@ -1752,6 +1936,69 @@ fn internal_defect(file: &str, line: usize, what: &str, reproduction: &str) -> R
     )
 }
 
+/// The warnings (`E-INT-004`) for the pool launches a native build runs on the scheduler's thread instead of a pool's
+/// threads, each with its reason (LR 12.5; D-1809, D-1810): never a silent fallback. A warning never changes the
+/// build's exit status.
+/// The build's `E-INT-004` records, each in the file of the function that launches, named as the check names it: a
+/// package's module file (`opts.decl_files`, else its entry module's), or the program's file as `user` gave it. The
+/// launches the check already named there are left out (D-3098).
+fn scheduled_records(user: &str, opts: &fortis_lower::Options, lowered: &fortis_lower::Lowered) -> Vec<Record> {
+    let mut warned = POOL_WARNED.with(|seen| std::mem::take(&mut *seen.borrow_mut()));
+    let file_of = |function: &str| {
+        if opts.decl_files.is_empty() {
+            return user.to_string();
+        }
+        let module = function.split_once("::").map(|(m, _)| format!("{m}::"));
+        let named = |key: &str| opts.decl_files.iter().find(|(k, _)| k == key).map(|(_, f)| f.clone());
+        let file = named(function).or_else(|| module.as_deref().and_then(named)).unwrap_or_else(|| opts.file.clone());
+        // below the package's folder as the command named it, as the check's records name a module's file
+        if Path::new(user).is_dir() { fortis_diag::paths::shown(Path::new(user).join(&file)) } else { file }
+    };
+    // the check names a file as its command was given it, absolute or not: a launch it named is matched by the file
+    // itself, found from the package's root
+    let root = run_unit(user).root;
+    // each check record stands for one launch: the build leaves out as many of its own with that file, line and reason
+    let mut named = |file: &str, line: usize, why: &str| {
+        let mut keys = vec![(file.to_string(), line, why.to_string()), (same_file(file, Some(&root)), line, why.to_string())];
+        keys.dedup();
+        if !keys.iter().any(|k| warned.get(k).is_some_and(|n| *n > 0)) {
+            return false;
+        }
+        // the same record may be counted under both ways of writing its file: take it from both
+        for k in &keys {
+            if let Some(n) = warned.get_mut(k) {
+                *n = n.saturating_sub(1);
+            }
+        }
+        true
+    };
+    lowered.audit.scheduled.iter().map(|(function, line, pool, reason)| (file_of(function), *line as usize, *pool, reason)).filter(|(file, line, _, reason)| !named(file, *line, reason)).map(|(file, line, pool, reason)| {
+        let mut r = Record::new(
+            "E-INT-004",
+            format!("{reason}; it runs correctly, one task at a time with the scheduler's other tasks"),
+            "LANG-12-05",
+            &file,
+            line.max(1),
+            1,
+            // the fields the checkers' record has (fortis-types pool_placement.rs, checker/pool_placement.py); an internal
+            // record names its reproduction, here what keeps the work on the scheduler's thread
+            fortis_diag::Json::obj([("pool", fortis_diag::Json::str(pool)), ("reproduction", fortis_diag::Json::str(reason))]),
+        );
+        r.severity = "warning";
+        r
+    }).collect()
+}
+
+/// The file `path` names, found from the current directory or else from `base`, as one text whatever way it is
+/// written; the path itself when it names none.
+fn same_file(path: &str, base: Option<&Path>) -> String {
+    let p = Path::new(path);
+    fortis_diag::paths::canonical(p)
+        .ok()
+        .or_else(|| base.and_then(|b| fortis_diag::paths::canonical(b.join(p)).ok()))
+        .map_or_else(|| path.to_string(), fortis_diag::paths::shown)
+}
+
 /// A backend error (`E-INT-002`, PROG-CMP-05): rustc rejected the generated Rust, which is always a compiler defect
 /// in the Rust-checked fragment; the error is mapped to the Fortis function it came from by the generated markers.
 fn backend_error(file: &str, crate_dir: &Path, stderr: &str, rustc_args: &[String]) -> Record {
@@ -1759,9 +2006,9 @@ fn backend_error(file: &str, crate_dir: &Path, stderr: &str, rustc_args: &[Strin
     let lines: Vec<&str> = main_rs.lines().collect();
     let first = stderr.lines().find(|l| l.starts_with("error")).unwrap_or("rustc failed").to_string();
     let at = stderr.lines().filter(|l| l.trim().starts_with("--> ")).find_map(|l| l.split("src/main.rs:").nth(1)).and_then(|r| r.split(':').next()).and_then(|n| n.parse::<usize>().ok());
-    let origin = at.and_then(|n| lines.iter().take(n).rev().find_map(|l| l.trim().strip_prefix("// fortis: "))).map(|s| s.to_string());
+    let (origin, statement) = at.map_or((None, None), |n| generated_origin(&lines, n));
     let (function, line) = match origin.as_deref().and_then(|o| o.rsplit_once(" line ")) {
-        Some((func, ln)) => (func.to_string(), ln.parse().unwrap_or(1)),
+        Some((func, ln)) => (func.to_string(), statement.unwrap_or_else(|| ln.parse().unwrap_or(1))),
         None => (String::new(), 1),
     };
     let repro = format!("in {}: rustc {}{}", shown(&crate_dir), rustc_args.join(" "), at.map(|n| format!(" (src/main.rs:{n})")).unwrap_or_default());
@@ -1785,6 +2032,56 @@ fn backend_error(file: &str, crate_dir: &Path, stderr: &str, rustc_args: &[Strin
         // rustc's whole message for the first error, not only its first line (D-57.10)
         fortis_diag::Json::obj([("reproduction", fortis_diag::Json::str(&repro)), ("rustc", fortis_diag::Json::str(&rustc_message(stderr)))]),
     )
+}
+
+/// Where the generated line `at` (1-based) came from: the marker of the function it is in (`main::function main line
+/// 17`), and the line of the statement it is in, from the nearest statement marker after that function's (`// fortis line
+/// 21`), if any (the triage's row 18). A line of the function's head has no statement.
+fn generated_origin(lines: &[&str], at: usize) -> (Option<String>, Option<usize>) {
+    let mut statement = None;
+    for l in lines.iter().take(at).rev() {
+        let l = l.trim();
+        if let Some(origin) = l.strip_prefix("// fortis: ") {
+            return (Some(origin.to_string()), statement);
+        }
+        if statement.is_none() {
+            statement = l.strip_prefix("// fortis line ").and_then(|n| n.parse().ok());
+        }
+    }
+    (None, None)
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::*;
+
+    /// The triage's row 18: rustc's line maps to the statement it is in, and to the function's head line where no
+    /// statement marker comes after the function's own.
+    #[test]
+    fn a_generated_line_maps_to_its_statement() {
+        let rs = "// fortis: main::function show line 5\npub fn show() {\n    // fortis line 6\n    a();\n}\n// fortis: main::function main line 17\npub fn main() {\n    // fortis line 18\n    let x = 1;\n    // fortis line 21\n    show(\n        &(y, 1));\n}\n";
+        let lines: Vec<&str> = rs.lines().collect();
+        assert_eq!(generated_origin(&lines, 12), (Some("main::function main line 17".to_string()), Some(21)));
+        assert_eq!(generated_origin(&lines, 9), (Some("main::function main line 17".to_string()), Some(18)));
+        // the head of a function: its own line, not the previous function's last statement
+        assert_eq!(generated_origin(&lines, 7), (Some("main::function main line 17".to_string()), None));
+        assert_eq!(generated_origin(&lines, 4), (Some("main::function show line 5".to_string()), Some(6)));
+        // before any function
+        assert_eq!(generated_origin(&["use rt;"], 1), (None, None));
+    }
+
+    #[test]
+    fn a_backend_error_names_the_statement_line() {
+        let dir = std::env::temp_dir().join(format!("fortisc-origin-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src").join("main.rs"), "// fortis: main::function main line 17\npub fn main() {\n    // fortis line 21\n    show(&(x, 1));\n}\n").unwrap();
+        let stderr = "error[E0308]: mismatched types\n  --> /fortis/build/native-build/fb_x/src/main.rs:4:10\n";
+        let record = backend_error("x.ft", &dir, stderr, &[]);
+        std::fs::remove_dir_all(&dir).ok();
+        let text = record.to_json_line();
+        assert!(text.contains("\"line\":21"), "{text}");
+        assert!(text.contains("the Rust generated for main::function main does not compile"), "{text}");
+    }
 }
 
 /// rustc's message for the first error in its standard error: the `error` line and every line after it up to the next
@@ -1853,6 +2150,14 @@ fn json_output(args: &[String]) -> bool {
 }
 
 thread_local! { static EMITTED_WARNINGS: std::cell::RefCell<std::collections::HashSet<String>> = Default::default(); }
+// the lines whose pool launch the check already named with `E-INT-004`: the build's own record of it is not given again
+// keyed by file (as written, and as found), line and reason, each counted: a line may hold two launches, one the check
+// named and one only the build sees (review findings of 11 December; D-3098)
+thread_local! { static POOL_WARNED: std::cell::RefCell<std::collections::HashMap<(String, usize, String), usize>> = Default::default(); }
+
+/// `check --short` (X-1374): each diagnostic record in its short form, its fields at the defaults its schema publishes
+/// left out (`Record::to_short_line`).
+static SHORT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn emit_records(recs: &[Record], json: bool) { emit_records_to(recs, json, false) }
 
@@ -1875,7 +2180,18 @@ fn emit_records_to(recs: &[Record], json: bool, to_stderr: bool) {
         if r.severity == "warning" && !EMITTED_WARNINGS.with(|seen| seen.borrow_mut().insert(r.to_json_line())) {
             continue;
         }
-        let line = if json { r.to_json_line() } else { coloured(r.render_text(), to_stderr) };
+        if r.code == "E-INT-004" {
+            let why = r.fields.get("reproduction").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+            POOL_WARNED.with(|seen| {
+                let mut seen = seen.borrow_mut();
+                *seen.entry((r.file.clone(), r.line, why.clone())).or_insert(0) += 1;
+                let found = same_file(&r.file, None);
+                if found != r.file {
+                    *seen.entry((found, r.line, why)).or_insert(0) += 1;
+                }
+            });
+        }
+        let line = if !json { coloured(r.render_text(), to_stderr) } else if SHORT.load(std::sync::atomic::Ordering::Relaxed) { r.to_short_line() } else { r.to_json_line() };
         if to_stderr { eprintln!("{line}"); } else { outln!("{}", line); }
     }
 }
@@ -2237,7 +2553,7 @@ fn main() -> ExitCode {
             let args: Vec<String> = std::env::args().skip(1).collect();
             // a toolchain option is read before `--` only: what follows is the program's, `--tests` included (D-924)
             let options = &args[..args.iter().position(|a| a == "--").unwrap_or(args.len())];
-            let include = !matches!(args.first().map(String::as_str), Some("build" | "run" | "vm" | "native")) || options.iter().any(|a| a == "--tests");
+            let include = !matches!(args.first().map(String::as_str), Some("build" | "run" | "vm" | "native" | "openapi")) || options.iter().any(|a| a == "--tests");
             fortis_names::project::with_test_modules(include, command_main)
         })
         .expect("start the command's thread")
@@ -2265,13 +2581,26 @@ fn command_main() -> ExitCode {
         outln!("fortisc {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+    // NAME is a name and never a path: it is judged as it was written, before any operand below is made one; `new`
+    // answers its own --help
+    if args.first().is_some_and(|command| command == "new") {
+        return new::main(&args[1..]);
+    }
     if args.iter().any(|a| a == "--help" || a == "-h") {
+        outln!("fortisc new NAME [--cli|--web|--data|--app]   a new folder NAME with a package to start from: what `fortis new` runs (`fortisc new --help`)");
+        outln!("fortisc new [PATH] --upgrade --data|--app     grow the package here, or at PATH, that --cli or --data started into that starter");
         outln!("fortisc check|test|run|build FILE|DIR [--lint-level baseline|strict] [--lint no-local-mutation]");
+        outln!("                                              a package's modules are checked on up to eight threads, at most the");
+        outln!("                                              cores this process may use and FORTIS_JOBS (1: one after another),");
+        outln!("                                              with the records, order and exit status of one thread");
+        outln!("fortisc check --format json --short FILE|DIR   each record in its short form: the fields at the defaults its schema publishes");
+        outln!("                                              (reference/schemas/diagnostic.schema.json) left out; fill them back for the record");
         outln!("fortisc vm FILE|DIR [--stdout] [-- ARGS...]   run main on the development VM; --stdout prints the console output verbatim, ARGS are the program's arguments");
         outln!("fortisc vm --program FILE|DIR [-- ARGS...]    only the program's console output on stdout and its records on stderr (`fortis run --vm`)");
         outln!("fortisc native FILE|DIR                       build and run through the native backend");
         outln!("fortisc test --mutants FILE|DIR [--mutants-min N] [--mutants-limit N]   mutation testing: change the program code one operator, constant or call statement at a time (reference/mutants.json), check and test each mutant, and report the ones no test kills; --mutants-min exits 1 below N% killed, --mutants-limit samples N");
         outln!("fortisc test|native --tests ... --update-snapshots   write each snapshot assertion's value to its file and pass it");
+        outln!("fortisc test|native --tests ... --env NAME   pass the variable NAME to every test's Environment, as a secret (repeatable)");
         outln!("fortisc effects FILE|DIR... [--format json|text]");
         outln!("                                              one row per function and method: its inferred effects, its written claims and");
         outln!("                                              the claims that would also hold (\"could be\"); JSON gives one record per row");
@@ -2283,19 +2612,53 @@ fn command_main() -> ExitCode {
         outln!("fortisc diff OLD NEW [--explain]              the guarantee records of a change between two files or two packages");
         outln!("fortisc review OLD NEW | BASE [--explain] [--records FILE]   the review view of a change: guarantees, then lines");
         outln!("fortisc view --review PATH | --spec ID [DIR] | --why FILE:LINE   markers, spec items and links (v0.9)");
+        outln!("fortisc openapi DIR|FILE.ft [--application NAME] [--out FILE | --check FILE]");
+        outln!("                                              the OpenAPI 3.1.1 document of the program's application head, after the check;");
+        outln!("                                              --check FILE exits 1 when FILE is not exactly that document");
+        outln!("fortisc view --card NAME [PATH] [--json] [--explain]   a declaration's summary card: authority, effects, failures, cost (P15)");
+        outln!("fortisc doc --model [DIR|FILE] [--private] [--lint-level baseline|strict]   the documentation model `fortis doc` renders, as JSON lines (P16)");
+        outln!("fortisc agents [DIR] [--application NAME] [--section NAME | --check | --write]   the generated part of DIR/AGENTS.md, a briefing for AI agents: print it, one section, compare the file's, or write it (X-1416)");
         outln!("fortisc trace [DIR] [FEATURE...]              feature tracing: each spec item, what implements and verifies it, and the E-TRC records");
         outln!("fortisc lsp                                   the language server over standard input and output: diagnostics, quick fixes,");
         outln!("                                              formatting and the outline (v0.9)");
         outln!("fortisc mcp [DIR]                             the read-only MCP subset over standard input and output: check, view and");
         outln!("                                              explain for the package directory DIR (v0.9)");
         outln!("project.yaml supplies package lint settings; explicit flags override the corresponding setting for this run.");
+        outln!("Records are JSON lines off a terminal and text on one; --format json|text chooses. A JSON line is compact, no space");
+        outln!("after `,` and `:`: read it as JSON, never match its text.");
         return ExitCode::SUCCESS;
     }
     let json = args.iter().any(|a| a == "--json");
+    // `check --short` (X-1374): only `check` takes it
+    SHORT.store(args.first().is_some_and(|c| c == "check") && args.iter().any(|a| a == "--short"), std::sync::atomic::Ordering::Relaxed);
     // flags that take a value: their value is not a file
-    let valued = ["--corrupt", "--runs", "--query", "--symbol", "--search", "--api-baseline", "--lint-level", "--lint", "--format", "--test", "--case", "--seed", "--cases", "--budget", "--corpus", "--replay", "--shrink-budget", "--target", "--out", "--script", "--events", "--metrics", "--frames", "--coverage-min", "--coverage-out", "--mutants-min", "--mutants-limit", "--spec", "--why"];
+    let valued = ["--corrupt", "--runs", "--query", "--symbol", "--search", "--api-baseline", "--lint-level", "--lint", "--format", "--test", "--case", "--seed", "--cases", "--budget", "--corpus", "--replay", "--shrink-budget", "--target", "--out", "--script", "--events", "--metrics", "--frames", "--coverage-min", "--coverage-out", "--mutants-min", "--mutants-limit", "--spec", "--why", "--env", "--card"];
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    // `test --env NAME` (and `native --tests --env NAME`), repeatable (LR 14; P-Q4, X-1407): the variables every test's Environment reads, passed to the
+    // VM's tests and to a native test program through FORTIS_TEST_ENV; without it a test's Environment reads none, so
+    // a variable of that name in the caller's environment is taken away first
+    if args.first().is_some_and(|c| c == "test" || c == "native" && args.iter().any(|a| a == "--tests")) {
+        let names: Vec<&String> = args.windows(2).filter(|w| w[0] == "--env").map(|w| &w[1]).collect();
+        if let Some(bad) = names.iter().find(|n| !fortis_runtime::test_capabilities::env_name(n)) {
+            eprintln!("fortisc test: --env takes a variable's name (ASCII letters, digits and `_`, not starting with a digit), not `{bad}`");
+            return ExitCode::from(2);
+        }
+        if args.last().is_some_and(|a| a == "--env") {
+            eprintln!("fortisc test: --env takes a variable's name");
+            return ExitCode::from(2);
+        }
+        let joined: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+        if joined.is_empty() {
+            std::env::remove_var(fortis_runtime::test_capabilities::TEST_ENV);
+        } else {
+            std::env::set_var(fortis_runtime::test_capabilities::TEST_ENV, joined.join(","));
+        }
+    }
     let as_json = json_output(&args);
+    // `openapi` (X-1409) reads its own operands: `--check` takes a file there
+    if args.first().map(String::as_str) == Some("openapi") {
+        return openapi_cmd::main(&args[1..], as_json);
+    }
     let files: Vec<&String> = args.iter().enumerate().skip(1).filter(|(i, a)| !a.starts_with("--") && !valued.contains(&args[i - 1].as_str())).map(|(_, a)| a).collect();
     if matches!(args.first().map(String::as_str), Some("check" | "run" | "vm" | "test" | "build" | "native" | "view" | "fmt" | "lock" | "effects" | "parse" | "mir" | "ir" | "syntax" | "elaborate" | "decls" | "cfg" | "summaries" | "validate" | "dev")) {
         for file in &files {
@@ -2345,7 +2708,10 @@ fn command_main() -> ExitCode {
             let configured = lint_policy_applies(path, &options);
             if !configured { continue; }
             let records = command_records(path, &options);
-            emit_records_to(&records, as_json, !matches!(args.first().map(String::as_str), Some("test")));
+            // where the command's records go (docs/agent/records.md): a program command's on standard error, so standard
+            // output stays the program's (D-906); `test`'s and `build`'s on standard output, beside their other records,
+            // a manifest's refusal included (D-1878)
+            emit_records_to(&records, as_json, matches!(args.first().map(String::as_str), Some("run" | "vm" | "native")));
             if records.iter().any(|r| r.severity == "error") {
                 // the line `fortis test` and `fortis run` write after a refusal's records (X-1296; D-1965); a manifest
                 // that does not load is its own record alone
@@ -2411,7 +2777,7 @@ fn command_main() -> ExitCode {
                 rows.extend(got);
             }
             if as_json {
-                for r in &rows { outln!("{}", r.json().to_line()); }
+                for r in &rows { outln!("{}", r.json().to_record_line()); }
             } else {
                 let text = fortis_types::effect_report::text(&rows);
                 if !text.is_empty() { outln!("{}", text.trim_end_matches('\n')); }
@@ -2452,6 +2818,8 @@ fn command_main() -> ExitCode {
         }
         // v0.9's commands (R3, R5, R9, R10, R11), each in its own file until its stream builds it
         Some("diff") => diff::main(&args[1..]),
+        Some("doc") => doc::main(&args[1..]),
+        Some("agents") => agents_cmd::main(&args[1..], as_json),
         Some("review") => review::main(&args[1..]),
         Some("trace") => trace::main(&args[1..]),
         Some("lsp") => lsp::main(&args[1..]),
@@ -2519,15 +2887,23 @@ fn command_main() -> ExitCode {
                 // a package is run module by module (src, then tests, by name), as `fortis test DIR` does, so the
                 // summary has the same per-module lines and one total on both runners (D-911)
                 let targets: Vec<(Option<String>, Result<fortis_mir::model::Program, (Vec<fortis_diag::Record>, Vec<fortis_mir::build::BuildError>)>)> = match (&module, p.is_dir()) {
-                    (Some((d, m)), _) => vec![(Some(m.clone()), build_package_module_target(d, m, &lib))],
+                    (Some((d, m)), _) => vec![(Some(m.clone()), build_package_module_target(d, m, &lib).and_then(|b| with_files(b, d)))],
                     (None, true) => {
                         let mut names = package_module_names(p);
                         names.sort();
-                        names.into_iter().map(|m| { let built = build_package_module_target(p, &m, &lib); (Some(m), built) }).collect()
+                        let mut kept = Vec::new();
+                        names.into_iter().map(|m| { let built = build_package_module_target(p, &m, &lib).and_then(|b| with_files_once(b, p, &mut kept)); (Some(m), built) }).collect()
                     }
-                    (None, false) => vec![(None, build_target(f, &src, &lib))],
+                    (None, false) => vec![(None, build_target(f, &src, &lib).and_then(|b| with_files(b, p)))],
                 };
                 let (mut passed, mut failed) = (0usize, 0usize);
+                // a `files:` folder that cannot be served stops every module of the package alike: said once (X-1366)
+                if let Some(Err((recs, _))) = targets.first().map(|t| &t.1).filter(|b| matches!(b, Err((recs, _)) if recs.iter().any(|r| r.code == "E-APP-001"))) {
+                    emit_records(recs, as_json);
+                    eprintln!("{named}: {}", findings_not_run(recs.len()));
+                    bad = true;
+                    continue;
+                }
                 for (label, built) in targets {
                 let prog = match built {
                     Ok(prog) => fortis_mir::link(prog, &core),
@@ -2794,7 +3170,7 @@ fn command_main() -> ExitCode {
                 } else {
                     build_target(&build_at, if check_at.is_dir() { "" } else { src.as_str() }, &lib)
                 };
-                let p = match built {
+                let p = match built.and_then(|b| with_files(b, check_at)) {
                     Ok(p) => fortis_mir::link(p, &core),
                     Err((recs, errs)) => {
                         emit_records_to(&recs, as_json, true);
@@ -2820,7 +3196,7 @@ fn command_main() -> ExitCode {
                 let runtime = fortis_diag::paths::shown(root.join("compiler").join("crates").join("fortis-native"));
                 let opts = fortis_lower::Options { runtime, crate_name: crate_name.clone(), file: report_file, decl_files, tests };
                 let mut lowered = match fortis_lower::lower(&p, &opts) {
-                    Ok(l) => l,
+                    Ok(l) => fortis_lower::with_service_version(l, package_version(check_at).as_deref()),
                     Err(es) => {
                         let e = &es[0];
                         println!("observed: unlowered:{}:{} {} ({} problems)", e.function, e.line, e.message, es.len());
@@ -2828,9 +3204,10 @@ fn command_main() -> ExitCode {
                         continue;
                     }
                 };
+                emit_records_to(&scheduled_records(f, &opts, &lowered), false, true);
                 // a program that imports `fortis.http` builds against the runtime with the vendored HTTP stack
                 // (X-898); Cargo, run in the crate's directory under this repository, takes it from compiler/vendor
-                lowered.cargo_toml = fortis_lower::cargo_manifest(&opts, &runtime_features(check_at));
+                lowered.cargo_toml = fortis_lower::cargo_manifest(&opts, &native_features(check_at, tests));
                 let dir = out_dir.join(&crate_name);
                 // one build of this crate at a time, until its program has run (D-2265)
                 let _held = match native_prod::lock_crate(&dir) {
@@ -2845,6 +3222,11 @@ fn command_main() -> ExitCode {
                 // unchanged files are not rewritten, so cargo's fingerprint finds nothing to rebuild
                 write_if_changed(&dir.join("Cargo.toml"), &lowered.cargo_toml);
                 write_if_changed(&dir.join("src").join("main.rs"), &lowered.main_rs);
+                if let Err(e) = write_files(&dir, &lowered) {
+                    println!("observed: build-error:{e}");
+                    bad = true;
+                    continue;
+                }
                 println!(
                     "audit: clones {} (unattributed 0), refcounts {}, boxed closures {}, boxed closure results {}, explicit dynamic closures {}",
                     lowered.audit.clones.len(),
@@ -2941,8 +3323,12 @@ fn command_main() -> ExitCode {
                         let stdout = String::from_utf8_lossy(&o.stdout).to_string();
                         let stderr = String::from_utf8_lossy(&o.stderr).to_string();
                         let mut lines: Vec<String> = stdout.lines().map(|l| l.to_string()).collect();
-                        let last_failure = stderr.lines().filter(|l| l.contains("\"kind\": \"runtime-failure\"")).last().and_then(|l| l.split("\"code\": \"").nth(1)).and_then(|r| r.split('"').next()).map(|c| c.to_string());
-                        let defect = stderr.lines().filter(|l| l.contains("\"kind\": \"defect\"")).last().and_then(|l| l.split("\"class\": \"").nth(1)).and_then(|r| r.split('"').next()).map(|c| c.to_string());
+                        // the last record of a kind, read as JSON whichever spacing it is written with
+                        let last_of = |kind: &str, field: &str| stderr.lines().filter_map(|l| fortis_diag::Json::parse(l).ok())
+                            .filter(|r| r.get("kind").and_then(fortis_diag::Json::as_str) == Some(kind)).last()
+                            .and_then(|r| r.get(field).and_then(fortis_diag::Json::as_str).map(str::to_string));
+                        let last_failure = last_of("runtime-failure", "code");
+                        let defect = last_of("defect", "class");
                         // a test run that stopped (a defect, a dynamic error, an abort) did not pass, whatever the
                         // observed line says: the command fails, as `fortisc test` and `fortis test` do (D-1148, D-55)
                         if tests && o.status.code() != Some(0) {
@@ -3010,7 +3396,7 @@ fn command_main() -> ExitCode {
                 if !kit_records.is_empty() {
                     return Err(kit_records.iter().map(|r| format!("{} {}:{} {}", r.code, r.line, r.column, r.message)).collect());
                 }
-                let p = match build_target(&f, &src, &lib) {
+                let p = match build_target(&f, &src, &lib).and_then(|b| with_files(b, path)) {
                     Ok(p) => fortis_mir::link(p, &core),
                     Err((recs, errs)) => return Err(recs.iter().map(|r| format!("{} {}:{} {}", r.code, r.line, r.column, r.message)).chain(errs.iter().map(|e| format!("E-INT-001 {}: {}", e.line, e.message))).collect()),
                 };
@@ -3145,6 +3531,13 @@ fn command_main() -> ExitCode {
                 }
                 // the lockfile's warnings, on standard error before the program runs, as `fortis run` gives them (X-1337)
                 emit_records_to(&lock_warnings(check_at), as_json, true);
+                // the check's `E-INT-004` warnings too, as `fortis run` gives them: pool work native code keeps on the
+                // scheduler's thread (deep review of 11 December; D-3166). Only a program with a pool launch can have one
+                if program && (check_at.is_dir() || src.contains("launchParallel") || src.contains("launchBlocking")) {
+                    let checked = if check_at.is_dir() { fortis_types::check::check_package_dir(check_at, &fortis_names::project::search_dir(check_at)) } else { check_file(f) };
+                    let pooled: Vec<Record> = checked.into_iter().filter(|r| r.code == "E-INT-004").collect();
+                    emit_records_to(&pooled, as_json, true);
+                }
                 let build_at = if check_at.is_dir() { shown(&check_at) } else { f.to_string() };
                 let built = if tests {
                     if let Some(m) = &unit.module {
@@ -3155,7 +3548,7 @@ fn command_main() -> ExitCode {
                 } else {
                     build_target(&build_at, if check_at.is_dir() { "" } else { src.as_str() }, &lib)
                 };
-                match built {
+                match built.and_then(|b| with_files(b, check_at)) {
                     Ok(p) => {
                         let mut p = fortis_mir::link(p, &core);
                         // a package whose manifest names no entry module has no program: `fortis run` says so, exit 2
@@ -3171,10 +3564,18 @@ fn command_main() -> ExitCode {
                         }
                         // the VM consumes only validated IR (DEL-45): a program the validator rejects is refused
                         let violations: Vec<fortis_validate::Violation> = fortis_validate::validate_selected(&p, &user_name);
+                        // the package's version names the service in its traces (X-1412); a single file has none
+                        if let Some(version) = package_version(check_at) {
+                            fortis_runtime::tracing::set_service_version(&version);
+                        }
                         if let Some(v) = violations.first() {
                             metadata(format!("observed: refused-ir:{} {}:{} {}", v.check, v.function, v.line, v.message));
                             // as `fortisc test` says it
                             not_run(format!("{f}: the typed IR is invalid ({} {}:{} {}): a compiler defect", v.check, v.function, v.line, v.message));
+                            worst = worse_exit(worst, 1);
+                            continue;
+                        }
+                        if program && args.iter().any(|a| a == "--held") && !told_to_start() {
                             worst = worse_exit(worst, 1);
                             continue;
                         }
@@ -3210,7 +3611,12 @@ fn command_main() -> ExitCode {
                             fortis_vm::run_tests_with_options(&p, &report_file, &fortis_vm::testing::Options::from_protocol(protocol, decl_files))
                         } else if program {
                             fortis_vm::run_main_with(&p, &report_file, &program_args, &decl_files, fortis_vm::Host::Live(fortis_vm::Live::standard(records_json)))
-                        } else { fortis_vm::run_main(&p, &report_file, &program_args, &decl_files) };
+                        } else {
+                            // the harness writes a kept run's records when it ends: a hosted service's handlers write
+                            // theirs when they report them, and the end skips those (D-1860, D-3087)
+                            fortis_vm::streamed::enable();
+                            fortis_vm::run_main(&p, &report_file, &program_args, &decl_files)
+                        };
                         if probe {
                             if let Some(w) = watcher {
                                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -3243,7 +3649,10 @@ fn command_main() -> ExitCode {
                             if !raw_stdout {
                                 metadata(format!("failure-record: {line}"));
                             }
-                            eprintln!("{line}");
+                            // a hosted service's handlers wrote theirs when they reported them (D-1860)
+                            if !fortis_vm::streamed::take(line) {
+                                eprintln!("{line}");
+                            }
                         }
                         worst = worse_exit(worst, o.exit_code);
                     }
@@ -3364,7 +3773,8 @@ fn command_main() -> ExitCode {
             for f in files {
                 let src = read_source_or_exit(Path::new(f));
                 println!("=== {f}");
-                match fortis_syntax::parse_module(&src) {
+                // the tree as written: a list literal stays a `listLit` node (X-1379)
+                match fortis_syntax::parse_written(&src) {
                     Ok(p) => {
                         let mut out = String::new();
                         fortis_syntax::tree::dump(&p.root, &p.toks, &mut out, 0);
@@ -3464,6 +3874,8 @@ fn command_main() -> ExitCode {
                 return ExitCode::from(2);
             }
             let (mut changed, mut failed, mut defect) = (0, 0, 0);
+            // each package's modules with nothing to rewrite, found by one check of it (D-2386)
+            let mut settled: std::collections::HashMap<std::path::PathBuf, fortis_fmt::Settled> = Default::default();
             for p in &paths {
                 if let Some(record) = path_refusal(p) {
                     emit_records(&[record], as_json);
@@ -3474,7 +3886,10 @@ fn command_main() -> ExitCode {
                 // the v0.0.2 reading migrations of the entry `main`, a test's `or fail` and a map lookup come first
                 // (`fortis_fmt::migrate`, X-345), unless `--no-migrate` or `--layout` asks for none: an entry module's
                 // `main` (a standalone file, or the manifest's `entry`) is the entry `main`
-                let layout = args.iter().any(|a| a == "--layout");
+                let layout = args.iter().any(|a| a == "--layout") || enclosing_package(p).is_some_and(|(dir, _)| {
+                    let migrating = !args.iter().any(|a| a == "--no-migrate");
+                    settled.entry(dir).or_insert_with_key(|dir| fortis_fmt::Settled::of(dir, None, migrating)).only_laid_out(p, &src, migratable_path(p))
+                });
                 let migrated = if layout || args.iter().any(|a| a == "--no-migrate") {
                     src.clone()
                 } else {
@@ -3524,6 +3939,9 @@ fn command_main() -> ExitCode {
                                     failed += 1;
                                 } else {
                                     changed += 1;
+                                    if !layout {
+                                        settled.clear(); // its package is judged again with what was rewritten
+                                    }
                                 }
                             }
                         } else {
@@ -3631,6 +4049,27 @@ fn command_main() -> ExitCode {
             if args.iter().any(|a| a == "--spec" || a == "--why") {
                 return trace::view(&args[1..]);
             }
+            // a declaration's summary card (P15; X-1411): from one check of its package
+            if let Some(name) = args.iter().position(|a| a == "--card").and_then(|i| args.get(i + 1)).cloned() {
+                if files.len() > 1 { eprintln!("fortisc view --card: expected one package directory or file"); return ExitCode::from(2); }
+                let path = Path::new(files.first().map(|s| s.as_str()).unwrap_or("."));
+                if !path.exists() { eprintln!("fortisc view --card: {}: no such file or directory", shown(&path)); return ExitCode::from(2); }
+                let explain = args.iter().any(|a| a == "--explain");
+                let all = fortis_view::model::Options { private: true, strict: false };
+                let model = match doc::model_of(path, all) {
+                    Ok(m) => m,
+                    Err(records) => { emit_records(&records, as_json); return ExitCode::FAILURE; }
+                };
+                let cards = model.cards(&name);
+                if cards.is_empty() {
+                    eprintln!("fortisc view --card: no function or type named `{name}` in {}", shown(&path));
+                    return ExitCode::FAILURE;
+                }
+                for c in cards {
+                    if json { outln!("{}", c.json(true, explain).to_record_line()); } else { outln!("{}", c.text(explain).trim_end()); }
+                }
+                return ExitCode::SUCCESS;
+            }
             if args.iter().any(|a| a == "--architecture") {
                 if files.len() > 1 { eprintln!("fortisc view --architecture: expected one package directory"); return ExitCode::from(2); }
                 let dir = Path::new(files.first().map(|s| s.as_str()).unwrap_or("."));
@@ -3648,7 +4087,7 @@ fn command_main() -> ExitCode {
             if args.iter().any(|a| a == "--queries") {
                 for (q, d) in fortis_view::QUERIES {
                     if json {
-                        outln!("{{\"description\": {}, \"kind\": \"query\", \"name\": {}}}", fortis_view::js(d), fortis_view::js(q));
+                        outln!("{{\"description\":{},\"kind\":\"query\",\"name\":{}}}", fortis_view::js(d), fortis_view::js(q));
                     } else {
                         outln!("{q:<16} {d}");
                     }
@@ -3684,7 +4123,7 @@ fn command_main() -> ExitCode {
                             Ok(ms) => {
                                 for m in ms {
                                     if json {
-                                        outln!("{{\"column\": {}, \"kind\": \"match\", \"line\": {}, \"path\": {}, \"query\": {}, \"text\": {}}}", m.col, m.line, fortis_view::js(&shown), fortis_view::js(q), fortis_view::js(&m.text));
+                                        outln!("{{\"column\":{},\"kind\":\"match\",\"line\":{},\"path\":{},\"query\":{},\"text\":{}}}", m.col, m.line, fortis_view::js(&shown), fortis_view::js(q), fortis_view::js(&m.text));
                                     } else {
                                         outln!("{shown}:{}:{}: {}", m.line, m.col, m.text);
                                     }
@@ -3708,14 +4147,14 @@ fn command_main() -> ExitCode {
                         };
                         let failure_label = if d.member_of.is_some() { format!("method {qualified}") } else { format!("function {}", d.name) };
                         let failure_set = failure_sets.get(&failure_label);
-                        let failure_json = failure_set.map_or("null".into(), |fs| format!("{{\"identities\": [{}], \"open\": {}}}", fs.identities.iter().map(|n| fortis_view::js(n)).collect::<Vec<_>>().join(", "), fs.open));
+                        let failure_json = failure_set.map_or("null".into(), |fs| format!("{{\"identities\":[{}],\"open\":{}}}", fs.identities.iter().map(|n| fortis_view::js(n)).collect::<Vec<_>>().join(","), fs.open));
                         if let Some(sym) = &symbol {
                             if *sym != qualified && *sym != d.name {
                                 continue;
                             }
                             let body: Vec<&str> = lines.iter().skip(d.start_line - 1).take(d.end_line + 1 - d.start_line).copied().collect();
                             if json {
-                                outln!("{{\"end_line\": {}, \"kind\": \"symbol\", \"line\": {}, \"name\": {}, \"path\": {}, \"text\": {}}}", d.end_line, d.start_line, fortis_view::js(&qualified), fortis_view::js(&shown), fortis_view::js(&body.join("\n")));
+                                outln!("{{\"end_line\":{},\"kind\":\"symbol\",\"line\":{},\"name\":{},\"path\":{},\"text\":{}}}", d.end_line, d.start_line, fortis_view::js(&qualified), fortis_view::js(&shown), fortis_view::js(&body.join("\n")));
                             } else {
                                 outln!("{shown}:{}:", d.start_line);
                                 for (k, l) in body.iter().enumerate() {
@@ -3726,9 +4165,9 @@ fn command_main() -> ExitCode {
                             continue;
                         }
                         if json {
-                            let list = |v: &[String]| format!("[{}]", v.iter().map(|x| fortis_view::js(x)).collect::<Vec<_>>().join(", "));
+                            let list = |v: &[String]| format!("[{}]", v.iter().map(|x| fortis_view::js(x)).collect::<Vec<_>>().join(","));
                             outln!(
-                                "{{\"aspects\": {}, \"column\": {}, \"contracts\": {}, \"declaration\": {}, \"doc\": {}, \"examples\": {}, \"exported\": {}, \"failures\": {}, \"head\": {}, \"kind\": \"declaration\", \"line\": {}, \"member_of\": {}, \"modifiers\": {}, \"name\": {}, \"path\": {}}}",
+                                "{{\"aspects\":{},\"column\":{},\"contracts\":{},\"declaration\":{},\"doc\":{},\"examples\":{},\"exported\":{},\"failures\":{},\"head\":{},\"kind\":\"declaration\",\"line\":{},\"member_of\":{},\"modifiers\":{},\"name\":{},\"path\":{}}}",
                                 list(&d.aspects), d.col, list(&d.contracts), fortis_view::js(&d.kind), fortis_view::js(&d.doc), fortis_view::js(&d.examples), d.exported, failure_json, fortis_view::js(&d.head), d.line,
                                 d.member_of.as_deref().map_or("null".to_string(), fortis_view::js), list(&d.modifiers), fortis_view::js(&d.name), fortis_view::js(&shown)
                             );
@@ -3750,8 +4189,8 @@ fn command_main() -> ExitCode {
                 }
                 for l in fortis_view::lines(&text) {
                     if json {
-                        let spans: Vec<String> = l.spans.iter().map(|(c, n, k)| format!("[{c}, {n}, {}]", fortis_view::js(k))).collect();
-                        outln!("{{\"kind\": \"line\", \"line\": {}, \"path\": {}, \"spans\": [{}], \"text\": {}}}", l.number, fortis_view::js(&shown), spans.join(", "), fortis_view::js(&l.text));
+                        let spans: Vec<String> = l.spans.iter().map(|(c, n, k)| format!("[{c},{n},{}]", fortis_view::js(k))).collect();
+                        outln!("{{\"kind\":\"line\",\"line\":{},\"path\":{},\"spans\":[{}],\"text\":{}}}", l.number, fortis_view::js(&shown), spans.join(","), fortis_view::js(&l.text));
                     } else if tty {
                         outln!("{}", fortis_view::highlight(&l));
                     } else {
@@ -3898,6 +4337,7 @@ fn test_coverage(user: &str, prog: &fortis_mir::Program) -> Result<fortis_vm::co
         let label=Path::new(&file).file_stem().unwrap_or_default().to_string_lossy();
         coverage.add_source("main",&label,&file,&read_module(user),prog)?;
         coverage.source_file("main",&canonical(user).map_err(|e|e.to_string())?.to_string_lossy());
+        coverage.source_lines("main",fortis_di::source_lines(Path::new(user)));
     } else {
         let root=canonical(&unit.root).map_err(|e|e.to_string())?;
         let ps=fortis_names::resolve::PackageSet::load(&root,&fortis_names::project::search_dir(&root)).map_err(|e|e.0)?;
@@ -3910,6 +4350,7 @@ fn test_coverage(user: &str, prog: &fortis_mir::Program) -> Result<fortis_vm::co
                 let key=format!("{}.{}{}",pkg.name,mpath,if versioned{format!("@{}",pkg.version)}else{String::new()});
                 coverage.add_source_with_imports(&key,&key,&shown_path(&m.file,Some(&pkg.dir)),&read_module(&m.file),prog,&imports)?;
                 coverage.source_file(&key,&m.file.to_string_lossy());
+                coverage.source_lines(&key,fortis_di::source_lines(&m.file));
             }
         }
     }

@@ -76,8 +76,12 @@ pub struct Parser<'a> {
     pub pos: usize,
     /// undocumented conflicts resolved by backtracking (must be 0)
     pub fallbacks: u32,
-    /// documented ordered-choice resolutions (policy P3)
+    /// documented ordered-choice resolutions (policy P3), each place of the source once
     pub ordered: u32,
+    /// how many branches being read have another to go back to
+    trying: u32,
+    /// (choice, position) -> the branch that parsed there, or None: the choices made while `trying` (D-2284)
+    known: HashMap<(usize, usize), Option<AltFn<'a>>>,
     stack: Vec<Frame>,
     furthest: usize,
     expected: BTreeSet<String>,
@@ -105,6 +109,8 @@ impl<'a> Parser<'a> {
             pos: 0,
             fallbacks: 0,
             ordered: 0,
+            trying: 0,
+            known: HashMap::new(),
             stack: Vec::new(),
             furthest: 0,
             expected: BTreeSet::new(),
@@ -243,6 +249,11 @@ impl<'a> Parser<'a> {
     /// Ordered choice over (table, branch) pairs; `exclusive` means the tables are disjoint (LL(k)). With `after`, the
     /// tokens that may follow the choice, a branch that stops before any other token has not parsed, and the next one is
     /// tried (D-1843); the last is taken as it is, and the end of a fragment ends any of them.
+    ///
+    /// What a choice takes depends on its position alone, so a choice made inside a branch that may be given up is
+    /// remembered, and reading the same text again for the next branch goes straight to what parsed (D-2284). Without
+    /// that a text nested n deep is read 2 to the n times. A failure met again adds nothing to `furthest` and
+    /// `expected`, which its first reading recorded.
     pub fn choose(&mut self, tries: &[(usize, AltFn<'a>)], exclusive: bool, documented: bool, after: Option<usize>) -> PResult {
         // the disjoint (LL(k)) case, the common one, needs no list of candidates
         if exclusive {
@@ -254,12 +265,16 @@ impl<'a> Parser<'a> {
             let exp: Vec<String> = tries.iter().map(|(t, _)| Self::first_key(*t)).collect();
             return self.fail(exp);
         }
+        let place = (tries[0].0, self.pos); // each choice has tables of its own
+        if let Some(took) = self.known.get(&place) {
+            return took.map_or(Err(Fail), |f| f(self));
+        }
         let cands: Vec<AltFn<'a>> = tries.iter().filter(|(t, _)| self.matches(*t)).map(|(_, f)| *f).collect();
         if cands.is_empty() {
             let exp: Vec<String> = tries.iter().map(|(t, _)| Self::first_key(*t)).collect();
             return self.fail(exp);
         }
-        if exclusive || cands.len() == 1 {
+        if cands.len() == 1 {
             return cands[0](self);
         }
         if documented {
@@ -267,13 +282,20 @@ impl<'a> Parser<'a> {
         } else {
             self.fallbacks += 1;
         }
+        let trying = self.trying;
         let save = self.pos;
         let depth = self.stack.len();
         let kept = self.stack.last().map_or(0, |f| f.children.len());
         let count = cands.len();
         for (n, f) in cands.into_iter().enumerate() {
+            let last = n + 1 == count;
+            self.trying = trying + u32::from(!last);
             let parsed = f(self).is_ok();
-            if parsed && (n + 1 == count || self.tok_kind() == Kind::Eof || after.map_or(true, |t| self.matches(t))) {
+            self.trying = trying;
+            if parsed && (last || self.tok_kind() == Kind::Eof || after.map_or(true, |t| self.matches(t))) {
+                if trying > 0 {
+                    self.known.insert(place, Some(f));
+                }
                 return Ok(());
             }
             self.pos = save;
@@ -281,6 +303,9 @@ impl<'a> Parser<'a> {
             if let Some(top) = self.stack.last_mut() {
                 top.children.truncate(kept);
             }
+        }
+        if trying > 0 {
+            self.known.insert(place, None);
         }
         Err(Fail)
     }

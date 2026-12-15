@@ -1,0 +1,38 @@
+// execute: 3|0
+// requires: runtime
+// covers: LANG-11-09
+// D-3028: the correction for an aspect written above a class: apply it to the class's methods, which it then guards on
+// every backend.
+import fortis.host { Console }
+
+export error Denied {
+  code: "demo.denied"
+}
+
+export aspect guard(limit: Int) {
+  before {
+    if limit > 10 {
+      fail Denied()
+    }
+  }
+  on failure(f: Failure) Int {
+    report f
+    return 0
+  }
+}
+
+class Box {
+  n: Int
+
+  @guard(limit: 5)
+  func size(self) Int => self.n
+
+  @guard(limit: 20)
+  func guarded(self) Int => self.n
+}
+
+func main(console: Console) {
+  let box = Box(n: 3)
+  console.print("${box.size()}")
+  console.print("${box.guarded()}")
+}

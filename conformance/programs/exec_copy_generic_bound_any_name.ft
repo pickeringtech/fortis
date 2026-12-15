@@ -1,0 +1,27 @@
+// execute: T 2 3|U 2 3
+// requires: runtime
+// covers: LANG-06-07
+// D-2560 (X-1381): whether `copy queue` is accepted no longer depends on what the enclosing function calls its type
+// parameter. Both checkers accepted `snapshotT`, whose `T` happened to share the name of `Deque`'s own parameter,
+// and refused the identical `snapshotU` (E-OWN-002). A generic class is judged at its type arguments (6.11), so both
+// are accepted under their `Copyable` bound, and both copy.
+import fortis.host { Console }
+import fortis.collections { Deque }
+
+func snapshotT[T](queue: Deque[T]) Deque[T] where T implements Copyable {
+  return copy queue
+}
+
+func snapshotU[U](queue: Deque[U]) Deque[U] where U implements Copyable {
+  return copy queue
+}
+
+func main(console: Console) {
+  let queue: Deque[Int] = Deque.fromList(List.of(1, 2))
+  let mut t = snapshotT(queue)
+  t.pushBack(3)
+  console.print("T ${queue.count()} ${t.count()}")
+  let mut u = snapshotU(queue)
+  u.pushBack(4)
+  console.print("U ${queue.count()} ${u.count()}")
+}

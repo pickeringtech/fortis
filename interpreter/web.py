@@ -66,6 +66,8 @@ def media_type(headers):
 
 def message(f):
     k, lo, hi = f['kind'], f.get('lo'), f.get('hi')
+    if k == 'upload':
+        return 'Choose a file'
     if k == 'int':
         if lo is not None and hi is not None:
             return f'Enter a whole number from {lo} to {hi}'
@@ -100,19 +102,55 @@ def blank(fields):
 
 
 def decode(fields, body):
-    ps = pairs(body)
+    return decode_pairs(fields, pairs(body))
+
+
+def multipart_form(headers):
+    """A multipart request's boundary, or the problem's (status, code) (Platform 4.2, Uploads; X-1408)."""
+    from interpreter import multipart
+    ok, b = multipart.boundary(headers)
+    if ok == multipart.UNSUPPORTED:
+        return None, (415, 'http.unsupported_media_type')
+    if ok != 'ok':
+        return None, (400, 'http.bad_body')
+    return b, None
+
+
+def decode_parts(fields, parts, file_limit=None):
+    """An upload form's fields from a multipart body's parts: text parts decode as URL-encoded values do, taken
+    literally; a file part binds an `Upload` field, as a dict of its name, media type and bytes (X-1408)."""
+    from interpreter import multipart
+    ps = [(p.name, p.text) for p in parts if p.file_name is None]
+    files = [(p.name, p) for p in parts if p.file_name is not None and not p.absent()]
+    return decode_pairs(fields, ps, files, file_limit)
+
+
+def decode_pairs(fields, ps, files=(), file_limit=None):
     values, text, errors = [], [], []
     fields = [dict(f) for f in fields]
     for f in fields:
         vs = [v for k, v in ps if k == f['name']]
+        fs = [p for k, p in files if k == f['name']]
         s = vs[0] if vs else ''
         k = f['kind']
         if k == 'bool':
             f['checked'] = bool(vs) and not (f.get('optional', False) and not s)
-        text.append('' if k == 'secret' else s)
+        text.append('' if k in ('secret', 'upload') else s)
         error, value = None, None
-        if len(vs) > 1:
+        if len(vs) + len(fs) > 1:
             error = 'Enter this field once'
+        elif k == 'upload':
+            from interpreter import multipart
+            if vs:
+                error = message(f)
+            elif not fs:
+                error = None if f.get('optional', False) else message(f)
+            elif file_limit is not None and len(fs[0].data) > file_limit:
+                error = 'Choose a file of at most ' + multipart.limit_text(file_limit)
+            else:
+                value = dict(name=multipart.file_name(fs[0].file_name), mediaType=multipart.media_type(fs[0].content_type), bytes=fs[0].data)
+        elif fs:
+            error = message(f)
         elif f.get('optional', False) and not s:
             pass
         elif k == 'bool':
@@ -167,14 +205,36 @@ def input_markup(saved, field, label):
             out += '<option value="' + a(v) + '"' + (' selected' if v == s else '') + '>' + escape(v) + '</option>'
         out += '</select>'
     else:
-        typ = dict(int='number', bool='checkbox', secret='password').get(k, 'text')
+        typ = dict(int='number', bool='checkbox', secret='password', upload='file').get(k, 'text')
         out += '<input' + common + f' type="{typ}"'
         if k == 'bool':
             # Empty submitted checkbox values still mean true; blank has no error and empty text.
             out += ' checked' if f.get('checked', False) else ''
-        elif k != 'secret':
+        elif k not in ('secret', 'upload'):
             out += ' value="' + a(s) + '"'
         out += flags + '>'
     if err is not None:
         out += f'<span id="{n}-error">{escape(err)}</span>'
     return out
+
+
+# ---- downloads (Platform 4.2, Downloads; X-1408), paired with fortis-runtime::web::download_headers -------------------
+DOWNLOAD = [('X-Content-Type-Options', 'nosniff'), ('Content-Security-Policy', "sandbox; default-src 'none'"),
+            ('Cache-Control', 'private, no-cache')]
+ATTR = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$&+-.^_`|~")
+
+
+def download_headers(media_type, name):
+    """A download's headers: its type, when the `files:` table knows it (otherwise `application/octet-stream`), an
+    attachment with its name made safe, and a policy no browser runs it under as a page of the site."""
+    from interpreter import files, multipart
+    kind = multipart.media_type(media_type)
+    known = next((t for t in files.TYPES.values() if t.split(';')[0] == kind), multipart.OCTET_STREAM)
+    disposition = 'attachment'
+    safe = multipart.file_name(name) if name is not None else ''
+    if safe:
+        plain = ''.join(c if ' ' <= c <= '~' and c not in '"\\' else '_' for c in safe)
+        disposition += f'; filename="{plain}"'
+        if plain != safe:
+            disposition += "; filename*=UTF-8''" + ''.join(chr(b) if chr(b) in ATTR else f'%{b:02X}' for b in safe.encode('utf-8'))
+    return [('Content-Type', known), ('Content-Disposition', disposition)] + DOWNLOAD

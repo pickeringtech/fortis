@@ -39,8 +39,28 @@ def print_line(it, cap, args):
 METHODS = {
     ('console', 'print'): print_line,
     ('clock', 'sleep'): lambda it, c, a: TestSleep(c, a[0].ns),
-    ('environment', 'get'): lambda it, c, a: None,
+    ('environment', 'get'): lambda it, c, a: passed(a[0]),
 }
+
+
+# The variables `fortis test --env NAME` passes to every test's Environment (LR 14; X-1407): names only, each read
+# from the process's environment when a test asks for it. Every other name is absent, as before.
+PASSED_NAMES: list = []
+
+
+def pass_environment(names):
+    PASSED_NAMES[:] = list(dict.fromkeys(names))
+
+
+def passed_variables() -> dict:
+    """The passed variables that are set: what `Config.load` reads from a test's Environment."""
+    return {n: os.environ[n] for n in PASSED_NAMES if n in os.environ}
+
+
+def passed(name):
+    from interpreter.intrinsics import SecretVal
+    value = passed_variables().get(name)
+    return None if value is None else SecretVal(value)
 
 
 SUPPLIED: list = []       # the capabilities of the test running now, whose folders a signal removes too (D-2174)

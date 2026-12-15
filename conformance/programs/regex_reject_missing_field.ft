@@ -1,0 +1,12 @@
+// reject: E-EMB-004
+// X-1405: every named group needs a field of the expected class, and every field a group (LR 16.2).
+import fortis.regex { Regex }
+
+export class Parts {
+  export name: String
+}
+
+export pure func parts(text: StringView) Parts? {
+  let shape: Regex[Parts] = ```regex (?<name>[a-z]+)=(?<value>\d+)``` // reject: E-EMB-004
+  return shape.groups(text)
+}

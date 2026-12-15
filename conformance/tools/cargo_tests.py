@@ -97,19 +97,19 @@ sys.path.insert(0, HERE)
 
 # The step's runs, in order: (cargo test arguments, the binaries' own arguments after `--`). They are the gate's former
 # command (gate.py STEPS, cargo-test): the workspace; the allocator test on its own with one harness thread, which
-# `cargo test` leaves out (query-db's Cargo.toml); the HTTP host's and client's tests, which need fortis-runtime's
-# `http` feature; fortis-native's data adapters and its HTTP-only modules, which need its own features.
+# `cargo test` leaves out (query-db's Cargo.toml); the HTTP host's and client's tests and the mail kit's SMTP session's,
+# which need fortis-runtime's `http` feature; fortis-native's data adapters and its HTTP-only modules, which need its own features.
 INVOCATIONS = (
     (("--release",), ()),
     (("--release", "-p", "fortis-query-db", "--test", "alloc"), ("--test-threads=1",)),
-    (("--release", "-p", "fortis-runtime", "--features", "http", "--test", "server", "--test", "client"), ()),
+    (("--release", "-p", "fortis-runtime", "--features", "http", "--test", "server", "--test", "client", "--test", "smtp"), ()),
     (("--release", "-p", "fortis-native", "--features", "data", "--test", "data_adapters"), ()),
     (("--release", "-p", "fortis-native", "--features", "http,data", "--lib"), ()),
 )
 # `--part I/2`: the packages of part 1, whose tests take about half the time, and the features that they turn on in the
 # packages of part 2 (feature_problems holds both parts to the whole workspace's features)
 FIRST_PART = ("fortisc", "fortis-lower")
-FEATURES = "fortis-vm/http,fortis-vm/data"
+FEATURES = "fortis-vm/http,fortis-vm/data,fortis-vm/postgres"
 # a run that names any of these selects its targets; one that names none also runs the libraries' doctests
 TARGET_FLAGS = ("--lib", "--bin", "--bins", "--example", "--examples", "--test", "--tests", "--bench", "--benches",
                 "--all-targets", "--doc")
@@ -123,6 +123,8 @@ SECONDS = {
     "fortisc/http_backends": 226, "fortisc/request_policy": 102, "fortisc/editions": 68, "fortisc/mutants": 59,
     "fortisc/start_turn": 27, "fortisc/start_deadline": 24, "fortisc/effect_report": 21,
     "fortisc/http_client_backends": 13, "fortis-types/effect_worklist": 10, "fortis-runtime/fortis_runtime": 9,
+    # measured 9 Dec 2026 under a loaded machine: each golden package of tests/cases/agents generated twice (X-1416)
+    "fortis-agents/packs": 34,
 }
 CORES = {
     "fortisc/http_backends": 2, "fortisc/editions": 4, "fortisc/mutants": 5, "fortisc/http_client_backends": 2,

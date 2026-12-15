@@ -1,0 +1,29 @@
+// accept
+// covers: LANG-06-02
+// R12 (6.3, 6.8; X-1402): `||` narrows its false branch, and the rest of the block after a true branch that returns,
+// by the negation of both disjuncts; its true branch by their hull; its right operand from the left one's false
+// state. A null test inside `||` narrows nothing: after `a == null || b == null`, `a` is still optional.
+pure func percent(v: Int) Int<0..100> {
+  if v < 0 || v > 100 {
+    return 0
+  }
+  return v
+}
+
+pure func pair(n: Int<0..100>) Int<1..2> {
+  if n == 1 || n == 2 {
+    return n
+  }
+  return 1
+}
+
+pure func above(x: Int) Bool {
+  return x > 100 || x + 1 > 0
+}
+
+pure func size(a: String?, b: String?) Int {
+  if a == null || b == null {
+    return a?.byteCount() ?? 0
+  }
+  return a?.byteCount() ?? 0
+}

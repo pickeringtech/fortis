@@ -14,6 +14,8 @@ pub struct Limits {
     pub body_bytes: Option<usize>,
     pub timeout_ns: Option<u64>,
     pub rate: Option<Rate>,
+    /// an upload form's largest file (Platform 4.2, Uploads; X-1408)
+    pub file_bytes: Option<usize>,
 }
 impl Limits {
     pub fn valid(&self) -> bool {
@@ -32,6 +34,7 @@ impl Limits {
                 body_bytes: smaller(self.body_bytes, server.body_bytes),
                 timeout_ns: smaller(self.timeout_ns, server.timeout_ns),
                 rate: None,
+                file_bytes: smaller(self.file_bytes, server.file_bytes),
             },
             self.rate.into_iter().chain(server.rate).collect(),
         )

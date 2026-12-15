@@ -1,12 +1,12 @@
 {
- "grammar_sha256": "0d14b1c29aaa0474bbe4dcd6643e82d209e3d171079a0da09c26e7087b789778",
+ "grammar_sha256": "b7eec4c6d4176600b6d7e7c9b4642a573c491933588c82a3502658f78b0a2fda",
  "kmax": 3,
  "runs": [
   {
    "k": 1,
-   "decisions": 358,
-   "conflicts": 106,
-   "undocumented": 11,
+   "decisions": 396,
+   "conflicts": 118,
+   "undocumented": 15,
    "conflict_list": [
     {
      "rule": "identList",
@@ -153,6 +153,54 @@
      "policy": "P2"
     },
     {
+     "rule": "extendDecl",
+     "where": "repetition",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "KIND:NL"
+     ],
+     "policy": "P2"
+    },
+    {
+     "rule": "extendMember",
+     "where": "alternative",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "export"
+     ],
+     "policy": null
+    },
+    {
+     "rule": "extendMember",
+     "where": "alternative",
+     "branches": [
+      1,
+      2
+     ],
+     "shared": [
+      "try"
+     ],
+     "policy": null
+    },
+    {
+     "rule": "extendMember",
+     "where": "option",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "KIND:NL"
+     ],
+     "policy": "P2"
+    },
+    {
      "rule": "mixinDecl",
      "where": "repetition",
      "branches": [
@@ -273,6 +321,18 @@
      "policy": null
     },
     {
+     "rule": "coercionName",
+     "where": "alternative",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "KIND:LOWER"
+     ],
+     "policy": null
+    },
+    {
      "rule": "paramType",
      "where": "option",
      "branches": [
@@ -343,6 +403,18 @@
       "KIND:NL"
      ],
      "policy": "P2"
+    },
+    {
+     "rule": "headEntry",
+     "where": "alternative",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "["
+     ],
+     "policy": "P3"
     },
     {
      "rule": "headList",
@@ -649,9 +721,10 @@
      "shared": [
       "(",
       "-",
+      "[",
       "{"
      ],
-     "policy": "P2"
+     "policy": "P3"
     },
     {
      "rule": "coalesceExpr",
@@ -950,7 +1023,7 @@
      "where": "alternative",
      "branches": [
       4,
-      8
+      9
      ],
      "shared": [
       "KIND:UPPER"
@@ -1007,6 +1080,30 @@
     },
     {
      "rule": "recordLit",
+     "where": "repetition",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      ","
+     ],
+     "policy": "P2"
+    },
+    {
+     "rule": "listLit",
+     "where": "repetition",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      ","
+     ],
+     "policy": "P2"
+    },
+    {
+     "rule": "listLit",
      "where": "repetition",
      "branches": [
       0,
@@ -1168,6 +1265,18 @@
      "policy": "P2"
     },
     {
+     "rule": "place",
+     "where": "alternative",
+     "branches": [
+      1,
+      2
+     ],
+     "shared": [
+      "["
+     ],
+     "policy": null
+    },
+    {
      "rule": "type",
      "where": "alternative",
      "branches": [
@@ -1293,6 +1402,42 @@
      "policy": "P2"
     },
     {
+     "rule": "constTerm",
+     "where": "repetition",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      ","
+     ],
+     "policy": "P2"
+    },
+    {
+     "rule": "constListLit",
+     "where": "repetition",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      ","
+     ],
+     "policy": "P2"
+    },
+    {
+     "rule": "constListLit",
+     "where": "repetition",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      ","
+     ],
+     "policy": "P2"
+    },
+    {
      "rule": "constArgList",
      "where": "repetition",
      "branches": [
@@ -1320,9 +1465,9 @@
   },
   {
    "k": 2,
-   "decisions": 358,
-   "conflicts": 52,
-   "undocumented": 2,
+   "decisions": 396,
+   "conflicts": 54,
+   "undocumented": 3,
    "conflict_list": [
     {
      "rule": "funcSignature",
@@ -1363,6 +1508,18 @@
      "policy": null
     },
     {
+     "rule": "coercionName",
+     "where": "alternative",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "KIND:LOWER ."
+     ],
+     "policy": null
+    },
+    {
      "rule": "paramType",
      "where": "option",
      "branches": [
@@ -1377,6 +1534,23 @@
       "editable {"
      ],
      "policy": "P2"
+    },
+    {
+     "rule": "headEntry",
+     "where": "alternative",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "[ (",
+      "[ -",
+      "[ KIND:BYTES",
+      "[ KIND:DEC",
+      "[ KIND:DUR",
+      "[ KIND:FLOAT"
+     ],
+     "policy": "P3"
     },
     {
      "rule": "statement",
@@ -1558,7 +1732,7 @@
       "( KIND:BYTES",
       "( KIND:DEC"
      ],
-     "policy": "P2"
+     "policy": "P3"
     },
     {
      "rule": "coalesceExpr",
@@ -2004,7 +2178,8 @@
      "shared": [
       ". KIND:KW",
       ". KIND:LOWER",
-      "[ KIND:INT"
+      "[ KIND:INT",
+      "[ KIND:LOWER"
      ],
      "policy": "P2"
     },
@@ -2095,8 +2270,8 @@
   },
   {
    "k": 3,
-   "decisions": 358,
-   "conflicts": 45,
+   "decisions": 396,
+   "conflicts": 46,
    "undocumented": 0,
    "conflict_list": [
     {
@@ -2147,6 +2322,23 @@
      "policy": "P2"
     },
     {
+     "rule": "headEntry",
+     "where": "alternative",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "[ ( (",
+      "[ ( -",
+      "[ ( KIND:BYTES",
+      "[ ( KIND:DEC",
+      "[ ( KIND:DUR",
+      "[ ( KIND:FLOAT"
+     ],
+     "policy": "P3"
+    },
+    {
      "rule": "statement",
      "where": "alternative",
      "branches": [
@@ -2157,9 +2349,9 @@
       "KIND:LOWER . KIND:KW",
       "KIND:LOWER . KIND:LOWER",
       "KIND:LOWER [ KIND:INT",
+      "KIND:LOWER [ KIND:LOWER",
       "self . KIND:KW",
-      "self . KIND:LOWER",
-      "self [ KIND:INT"
+      "self . KIND:LOWER"
      ],
      "policy": "P3"
     },
@@ -2304,7 +2496,7 @@
       "( ! KIND:BYTES",
       "( ! KIND:DEC"
      ],
-     "policy": "P2"
+     "policy": "P3"
     },
     {
      "rule": "coalesceExpr",
@@ -2651,7 +2843,7 @@
       "[ ( KIND:UPPER",
       "[ ( alias",
       "[ ( async",
-      "[ ( editable"
+      "[ ( coercion"
      ],
      "policy": "P2"
     },

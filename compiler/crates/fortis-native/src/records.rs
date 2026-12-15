@@ -1,5 +1,6 @@
 //! The record stream (stderr, one JSON object per line, sorted keys): runtime failures, observation frames and
-//! events, test results and defects, as the definitional interpreter emits them.
+//! events, test results and defects, as the definitional interpreter emits them. A program whose standard error is a
+//! terminal writes each record as its text instead (LR 4.6, 13; X-1365, D-2348): `fortis_runtime::records::shown`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -7,6 +8,7 @@ use std::collections::HashMap;
 use fortis_runtime::telemetry;
 pub use fortis_runtime::timing::Clock as ActivationClock;
 use fortis_runtime::output::{self, Stream};
+use fortis_runtime::records::{as_text, shown};
 
 use crate::failure::Failure;
 use crate::show::Show;
@@ -118,12 +120,19 @@ impl Drop for Adopted {
 /// Blocking-pool work holds its records for its scheduler, which counts them against the bound when it releases
 /// them, in the program's logical order (D-1526). Whether the bound may drop the record is read from its own
 /// top-level fields here, before they are formatted, and travels with the line (D-2091).
-pub fn emit(mut fields: Vec<(&str, String)>) {
+pub fn emit(fields: Vec<(&str, String)>) {
+    emit_in(fields, &[]);
+}
+
+/// `emit`, with the order in which the record's text lists its named fields (LR 10.3, 13; X-1227): a log's as its
+/// statement writes them, a failure's payload as its error declares it, a frame's as its activation captured them.
+fn emit_in(mut fields: Vec<(&str, String)>, order: &[&str]) {
     if QUIET.with(|q| q.get()) { return; }
     let kept = never_dropped(&fields);
     fields.sort_by(|a, b| a.0.cmp(b.0));
-    let body: Vec<String> = fields.iter().map(|(k, v)| format!("{}: {v}", q(k))).collect();
-    let line = format!("{{{}}}", body.join(", "));
+    // compact, as every runtime record's line is written (fortis_runtime::records::json_line)
+    let body: Vec<String> = fields.iter().map(|(k, v)| format!("{}:{v}", q(k))).collect();
+    let line = shown(format!("{{{}}}", body.join(",")), order);
     if let Err(line) = crate::pool::hold_record(line, kept) {
         emit_line(line, kept);
     }
@@ -192,7 +201,7 @@ pub fn flush() {
     crate::trace::flush();
     let d = DROPPED.with(|c| c.get());
     if d > 0 {
-        output::line(Stream::Stderr, &format!("{{\"bound\": {OBSERVATION_BOUND}, \"dropped\": {d}, \"kind\": \"buffer-overflow\", \"rule\": \"PROG-NFR-13\"}}"));
+        output::line(Stream::Stderr, &shown(format!("{{\"bound\":{OBSERVATION_BOUND},\"dropped\":{d},\"kind\":\"buffer-overflow\",\"rule\":\"PROG-NFR-13\"}}"), &[]));
     }
 }
 
@@ -232,10 +241,11 @@ pub fn log<T: AsRef<str> + ?Sized>(level: &str, message: &T, function: &str) {
 /// sorted as every key of the line.
 pub fn log_fields<T: AsRef<str> + ?Sized>(level: &str, message: &T, function: &str, fields: Vec<(&str, String)>) {
     let mut fields = fields;
+    let order: Vec<&str> = fields.iter().map(|(k, _)| *k).collect();
     fields.sort_by(|a, b| a.0.cmp(b.0));
-    let body: Vec<String> = fields.iter().map(|(k, v)| format!("{}: {}", q(k), q(v))).collect();
-    let obj = format!("{{{}}}", body.join(", "));
-    emit(vec![("kind", q("log")), ("level", q(level)), ("message", q(message.as_ref())), ("function", q(function)), ("fields", obj), ("rule", q("LANG-13-04"))]);
+    let body: Vec<String> = fields.iter().map(|(k, v)| format!("{}:{}", q(k), q(v))).collect();
+    let obj = format!("{{{}}}", body.join(","));
+    emit_in(vec![("kind", q("log")), ("level", q(level)), ("message", q(message.as_ref())), ("function", q(function)), ("fields", obj), ("rule", q("LANG-13-04"))], &order);
 }
 
 /// A log field's text (13, Q8; X-889): its value's canonical text (6.10), a JSON string as its own content.
@@ -256,14 +266,15 @@ pub fn report(f: &Failure, where_: &str) {
         chain.push(q(x.code));
         c = x.cause.as_deref();
     }
-    let shown: Vec<(&str, String)> = f.fields().map(|(k, v)| (*k, v.show())).collect();
+    let payload: Vec<(&str, String)> = f.fields().map(|(k, v)| (*k, v.show())).collect();
+    let order: Vec<&str> = payload.iter().map(|(k, _)| *k).collect();
     // the record's payload keys in one order on every runner: sorted, as the interpreter's and the VM's JSON
     // write them (W5); the text a person reads keeps declaration order
-    let mut sorted: Vec<&(&str, String)> = shown.iter().collect();
+    let mut sorted: Vec<&(&str, String)> = payload.iter().collect();
     sorted.sort_by(|a, b| a.0.cmp(b.0));
-    let payload: Vec<String> = sorted.iter().map(|(k, v)| format!("{}: {}", q(k), q(v))).collect();
+    let pairs: Vec<String> = sorted.iter().map(|(k, v)| format!("{}:{}", q(k), q(v))).collect();
     // the message template rendered with the payload as the record shows it (10.3; D-340)
-    let message = fortis_runtime::failure::render_message(&f.message, &shown);
+    let message = fortis_runtime::failure::render_message(&f.message, &payload);
     let origin = if f.origin.is_empty() { where_.to_string() } else { f.origin.to_string() };
     // a failure placed in the program names its module's file; any other, the function that reports it (D-57.3)
     let key = if f.line > 0 { format!("{}::", f.module) } else { origin.clone() };
@@ -273,15 +284,15 @@ pub fn report(f: &Failure, where_: &str) {
         ("kind", q("runtime-failure")),
         ("code", q(f.code)),
         ("message", q(&message)),
-        ("payload", format!("{{{}}}", payload.join(", "))),
-        ("origin", format!("{{\"file\": {}, \"function\": {}, \"line\": {}, \"module\": {}}}", q(&file), q(&origin), f.line, q(f.module))),
-        ("cause", format!("[{}]", chain.join(", "))),
-        ("annotations", format!("[{}]", f.annotations.iter().map(|a| q(a)).collect::<Vec<_>>().join(", "))),
+        ("payload", format!("{{{}}}", pairs.join(","))),
+        ("origin", format!("{{\"file\":{},\"function\":{},\"line\":{},\"module\":{}}}", q(&file), q(&origin), f.line, q(f.module))),
+        ("cause", format!("[{}]", chain.join(","))),
+        ("annotations", format!("[{}]", f.annotations.iter().map(|a| q(a)).collect::<Vec<_>>().join(","))),
         ("reported_by", q(&by)),
         ("rule", q(fortis_runtime::failure::FAILURE_RULE)),
     ];
     if where_ == "supervisor" { fields.push(("task", q(&crate::task::running_task()))); }
-    emit(fields);
+    emit_in(fields, &order);
 }
 
 /// A field value of a `record`, encoded as the JSON string the interpreter writes (its display).
@@ -363,16 +374,16 @@ fn write_json(w: &mut dyn std::io::Write, s: &str) -> std::io::Result<()> {
 }
 
 fn write_event(w: &mut dyn std::io::Write, schema: &str, fields: &[(&str, &dyn Value)]) -> std::io::Result<()> {
-    w.write_all(b"{\"fields\": {")?;
+    w.write_all(b"{\"fields\":{")?;
     for (i, (k, v)) in fields.iter().enumerate() {
         if i > 0 {
-            w.write_all(b", ")?;
+            w.write_all(b",")?;
         }
         write_json(w, k)?;
-        w.write_all(b": ")?;
+        w.write_all(b":")?;
         v.write_to(w)?;
     }
-    w.write_all(b"}, \"kind\": \"observation-event\", \"rule\": \"LANG-13-01\", \"schema\": ")?;
+    w.write_all(b"},\"kind\":\"observation-event\",\"rule\":\"LANG-13-01\",\"schema\":")?;
     write_json(w, schema)?;
     w.write_all(b"}\n")
 }
@@ -385,13 +396,19 @@ fn write_event(w: &mut dyn std::io::Write, schema: &str, fields: &[(&str, &dyn V
 /// Blocking-pool work holds the whole event for its scheduler (`HeldEvent`), which writes it as this does, counted
 /// against the run's bound at the point of the logical schedule where the work runs (D-1526, D-2090).
 pub fn event_with(schema: &str, version: u32, fields: &[(&str, &dyn Value)], counted: Option<&[&str]>) {
+    event_in(schema, version, &[], fields, counted);
+}
+
+/// `event_with` of a statement that does not name its fields in key order: `order` is the statement's, in which the
+/// record's text lists them (X-1227; D-2348).
+pub fn event_in(schema: &str, version: u32, order: &[&str], fields: &[(&str, &dyn Value)], counted: Option<&[&str]>) {
     if crate::pool::on_worker() {
-        if let Err(held) = crate::pool::hold_event(HeldEvent::new(schema, version, fields, counted)) {
+        if let Err(held) = crate::pool::hold_event(HeldEvent::new(schema, version, order, fields, counted)) {
             held.write();
         }
         return;
     }
-    write_event_with(schema, version, fields, counted);
+    write_event_with(schema, version, order, fields, counted);
 }
 
 /// An observation event pooled work wrote, held whole (its values as their display text, which `Value::write_to`
@@ -400,25 +417,28 @@ pub fn event_with(schema: &str, version: u32, fields: &[(&str, &dyn Value)], cou
 pub(crate) struct HeldEvent {
     schema: String,
     version: u32,
+    order: Vec<String>,
     fields: Vec<(String, String)>,
     counted: Option<Vec<String>>,
 }
 
 impl HeldEvent {
-    fn new(schema: &str, version: u32, fields: &[(&str, &dyn Value)], counted: Option<&[&str]>) -> HeldEvent {
+    fn new(schema: &str, version: u32, order: &[&str], fields: &[(&str, &dyn Value)], counted: Option<&[&str]>) -> HeldEvent {
         HeldEvent {
             schema: schema.to_string(),
             version,
+            order: order.iter().map(|k| k.to_string()).collect(),
             fields: fields.iter().map(|(k, v)| (k.to_string(), v.text())).collect(),
             counted: counted.map(|labels| labels.iter().map(|l| l.to_string()).collect()),
         }
     }
 
-    /// The event as `event_with` takes it.
-    fn view<R>(&self, f: impl FnOnce(&str, u32, &[(&str, &dyn Value)], Option<&[&str]>) -> R) -> R {
+    /// The event as `event_in` takes it.
+    fn view<R>(&self, f: impl FnOnce(&str, u32, &[&str], &[(&str, &dyn Value)], Option<&[&str]>) -> R) -> R {
+        let order: Vec<&str> = self.order.iter().map(String::as_str).collect();
         let fields: Vec<(&str, &dyn Value)> = self.fields.iter().map(|(k, v)| (k.as_str(), v as &dyn Value)).collect();
         let counted: Option<Vec<&str>> = self.counted.as_ref().map(|labels| labels.iter().map(String::as_str).collect());
-        f(&self.schema, self.version, &fields, counted.as_deref())
+        f(&self.schema, self.version, &order, &fields, counted.as_deref())
     }
 
     /// Write the event on the scheduler's thread.
@@ -427,7 +447,7 @@ impl HeldEvent {
     }
 }
 
-fn write_event_with(schema: &str, version: u32, fields: &[(&str, &dyn Value)], counted: Option<&[&str]>) {
+fn write_event_with(schema: &str, version: u32, order: &[&str], fields: &[(&str, &dyn Value)], counted: Option<&[&str]>) {
     if let Some(labels) = counted {
         let texts: Vec<(&str, String)> = labels.iter().map(|l| (*l, fields.iter().find(|(k, _)| k == l).map_or(String::new(), |(_, v)| v.text()))).collect();
         let fs: Vec<(&str, &str)> = texts.iter().map(|(k, v)| (*k, v.as_str())).collect();
@@ -439,6 +459,11 @@ fn write_event_with(schema: &str, version: u32, fields: &[(&str, &dyn Value)], c
         telemetry::observe(&telemetry::Observation { schema, version, function: None, outcome: None, start: None, duration: None, fields: &fs, truncated: &[] });
     }
     let fields = if telemetry::diagnostic_values() { fields } else { &[] };
+    if as_text() {
+        let mut bytes = Vec::new();
+        let _ = write_event(&mut bytes, schema, fields);
+        return emit_line(shown(String::from_utf8_lossy(&bytes).trim_end().to_string(), order), false);
+    }
     // an observation event is never a record the bound keeps (`never_dropped`)
     match admit(false) {
         Admit::Write => {}
@@ -456,9 +481,9 @@ fn write_event_with(schema: &str, version: u32, fields: &[(&str, &dyn Value)], c
                     let mut cur = std::io::Cursor::new(&mut buf[..]);
                     let _ = (|| -> std::io::Result<()> {
                         use std::io::Write;
-                        cur.write_all(b"{\"fields\": {}, \"kind\": \"observation-event\", \"rule\": \"LANG-13-01\", \"schema\": ")?;
+                        cur.write_all(b"{\"fields\":{},\"kind\":\"observation-event\",\"rule\":\"LANG-13-01\",\"schema\":")?;
                         write_json(&mut cur, schema)?;
-                        cur.write_all(b", \"truncated\": [\"held record\"]}\n")
+                        cur.write_all(b",\"truncated\":[\"held record\"]}\n")
                     })();
                     cur.position() as usize
                 };
@@ -560,19 +585,20 @@ pub fn frame(schema: &str, version: u32, function: &str, fields: &[(&str, String
         span.finish();
     }
     let fields = if telemetry::diagnostic_values() { &fields[..] } else { &[] };
-    let fs: Vec<String> = fields.iter().map(|(k, v)| format!("{}: {}", q(k), q(v))).collect();
-    emit(vec![
+    let fs: Vec<String> = fields.iter().map(|(k, v)| format!("{}:{}", q(k), q(v))).collect();
+    let order: Vec<&str> = fields.iter().map(|(k, _)| *k).collect();
+    emit_in(vec![
         ("kind", q("observation-frame")),
         ("start", start.to_string()),
         ("duration", duration.to_string()),
         ("schema", q(schema)),
         ("function", q(function)),
-        ("fields", format!("{{{}}}", fs.join(", "))),
+        ("fields", format!("{{{}}}", fs.join(","))),
         ("outcome", q(outcome)),
         // a cut is about the value too: withheld with it
-        ("truncated", format!("[{}]", if telemetry::diagnostic_values() { truncated.iter().map(|t| q(t)).collect::<Vec<_>>().join(", ") } else { String::new() })),
+        ("truncated", format!("[{}]", if telemetry::diagnostic_values() { truncated.iter().map(|t| q(t)).collect::<Vec<_>>().join(",") } else { String::new() })),
         ("rule", q("LANG-13-02")),
-    ]);
+    ], &order);
 }
 
 pub fn test_result(test: &str, case: &str, status: &str, evidence: &str) {
@@ -622,9 +648,9 @@ mod observation_timing_tests {
             frame("S", 1, "observed", &[], outcome, &[], timing, None);
             let line = PENDING.with(|p| p.borrow_mut().take()).unwrap();
             COUNT.with(|c| c.set(0));
-            assert!(line.contains(&format!("\"outcome\": \"{outcome}\"")));
-            assert!(line.contains(&format!("\"start\": {}", timing.0)));
-            assert!(line.contains(&format!("\"duration\": {}", timing.1)));
+            assert!(line.contains(&format!("\"outcome\":\"{outcome}\"")));
+            assert!(line.contains(&format!("\"start\":{}", timing.0)));
+            assert!(line.contains(&format!("\"duration\":{}", timing.1)));
         }
     }
 }
@@ -676,8 +702,8 @@ mod live_frame_tests {
         active.capture("value", "42".into());
         assert_eq!(active.0.lock().unwrap().as_ref().unwrap().fields, vec![("value", "42".into())]);
         let line = held(defect_frames);
-        assert!(line.contains("\"outcome\": \"defect\""), "{line}");
-        assert!(line.contains("\"function\": \"visit\""), "{line}");
+        assert!(line.contains("\"outcome\":\"defect\""), "{line}");
+        assert!(line.contains("\"function\":\"visit\""), "{line}");
         assert!(active.0.lock().unwrap().is_none());
         active.finish("success");
         assert!(PENDING.with(|p| p.borrow().is_none()));
@@ -691,7 +717,7 @@ mod live_frame_tests {
         active.capture("value", "2".into());
         assert_eq!(active.0.lock().unwrap().as_ref().unwrap().fields, vec![("value", "2".into())]);
         let line = held(|| active.finish("success"));
-        assert!(line.contains("\"outcome\": \"success\""));
+        assert!(line.contains("\"outcome\":\"success\""));
         assert!(ACTIVE_FRAMES.with(|f| f.borrow().is_empty()));
     }
 
@@ -716,7 +742,7 @@ mod completed_result_tests {
             report(&Failure::new("probe.bad", "failure"), source);
             let line = PENDING.with(|p| p.borrow_mut().take()).unwrap();
             COUNT.with(|c| c.set(0));
-            assert_eq!(line.contains("\"task\": \"main\""), source == "supervisor", "{line}");
+            assert_eq!(line.contains("\"task\":\"main\""), source == "supervisor", "{line}");
         }
     }
 }
@@ -810,7 +836,7 @@ pub(crate) mod bound_tests {
         // the records that end a run pass it, uncounted
         let out = written(|| defect("contract_violation", "main"));
         assert_eq!(out.len(), 1);
-        assert!(out[0].contains("\"kind\": \"defect\""), "{out:?}");
+        assert!(out[0].contains("\"kind\":\"defect\""), "{out:?}");
         let out = written(|| report(&Failure::new("late", "late"), "main"));
         assert_eq!(out.len(), 1);
         assert_eq!(state(), (OBSERVATION_BOUND, 4));
@@ -842,12 +868,12 @@ pub(crate) mod bound_tests {
         let shown = crate::Decimal::parse("1.25d").unwrap();
         let fields: [(&str, &dyn Value); 6] = [("a", &-7i64), ("b", &true), ("c", &text), ("d", &owned), ("e", &Shown(&shown)), ("f", &false)];
         let direct = encoded("Sample", &fields);
-        let held = HeldEvent::new("Sample", 2, &fields, Some(&["a", "c"]));
-        assert_eq!(held.view(|schema, version, fields, counted| (encoded(schema, fields), version, counted.map(|c| c.join(",")))), (direct.clone(), 2, Some("a,c".to_string())));
-        assert!(direct.contains("\"a\": \"-7\""), "{direct}");
+        let held = HeldEvent::new("Sample", 2, &["c", "a"], &fields, Some(&["a", "c"]));
+        assert_eq!(held.view(|schema, version, order, fields, counted| (encoded(schema, fields), version, order.join(","), counted.map(|c| c.join(",")))), (direct.clone(), 2, "c,a".to_string(), Some("a,c".to_string())));
+        assert!(direct.contains("\"a\":\"-7\""), "{direct}");
         assert!(direct.contains("\\u2028"), "{direct}");
         reset(OBSERVATION_BOUND - 2);
-        let out = written(|| HeldEvent::new("Sample", 2, &fields, None).write());
+        let out = written(|| HeldEvent::new("Sample", 2, &[], &fields, None).write());
         assert_eq!(out.len(), 1, "{out:?}");
         assert_eq!(state(), (OBSERVATION_BOUND - 1, 0), "counted on the thread that writes it");
         reset(0);

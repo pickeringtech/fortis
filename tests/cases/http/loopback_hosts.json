@@ -96,5 +96,96 @@
    "host": "[::1]"
   },
   "expect": false
+ },
+ {
+  "name": "host_a_localhost",
+  "input": {
+   "host": "a.localhost"
+  },
+  "expect": true
+ },
+ {
+  "name": "host_a_b_localhost",
+  "input": {
+   "host": "a.b.localhost"
+  },
+  "expect": true
+ },
+ {
+  "name": "host_xlocalhost",
+  "input": {
+   "host": "xlocalhost"
+  },
+  "expect": false
+ },
+ {
+  "name": "host_dot_localhost",
+  "input": {
+   "host": ".localhost"
+  },
+  "expect": false
+ },
+ {
+  "name": "host_a_dot_dot_localhost",
+  "input": {
+   "host": "a..localhost"
+  },
+  "expect": false
+ },
+ {
+  "name": "host_a_localhost_dot",
+  "input": {
+   "host": "a.localhost."
+  },
+  "expect": true
+ },
+ {
+  "name": "host_localhost_with_a_final_dot",
+  "input": {
+   "host": "localhost."
+  },
+  "expect": true
+ },
+ {
+  "name": "host_a_localhost_with_two_final_dots",
+  "input": {
+   "host": "a.localhost.."
+  },
+  "expect": false
+ },
+ {
+  "name": "host_localhost_in_capitals",
+  "input": {
+   "host": "LOCALHOST"
+  },
+  "expect": true
+ },
+ {
+  "name": "host_a_localhost_in_capitals",
+  "input": {
+   "host": "A.LocalHost"
+  },
+  "expect": true
+ },
+ {
+  "name": "host_a_hyphen_localhost",
+  "input": {
+   "host": "a-.localhost"
+  },
+  "expect": true
+ },
+ {
+  "name": "host_bracketed_cc1_localhost",
+  "input": {
+   "host": "[::1].localhost"
+  },
+  "expect": false
+ },
+ {
+  "name": "host_127_0_0_1_with_a_final_dot",
+  "input": {
+   "host": "127.0.0.1."
+  },
+  "expect": false
  }
 ]

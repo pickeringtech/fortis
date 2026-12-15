@@ -56,7 +56,8 @@ The core's types, all in the implicitly imported prelude (LR 6.2, LR 4.3):
 
 The `N` of `Array[T, N]` and `FixedList[T, N]` is an integer literal; functions generic over `N` are not in
 Language 1.0 (LR 6.2). `List.of(a, b, c)` takes any number of arguments, a form reserved for the standard
-library: your own functions take a `ListView[T]` instead (LR 6.2, LR 5.8).
+library: your own functions take a `ListView[T]` instead (LR 6.2, LR 5.8). The list literal `[a, b, c]` is the
+same call written shorter ([List literals](#list-literals)).
 
 ## Refinements
 
@@ -192,15 +193,15 @@ collection and convert the result with `as` (`E-REF-003`, LR 6.3).
 
 The integer operators `+ - * / % << >>` are proof-required: each is accepted only when the checker can show it
 cannot overflow, divide by zero or shift out of range (LR 6.4). When you cannot or do not want to give that
-proof, handle the failure instead: on `Int`, an operator the checker cannot prove, written as the left operand of
+proof, handle the failure instead: an integer operator the checker cannot prove, written as the left operand of
 `or fail`, `or recover` or `catch`, is the checked operation, as in `big + 1 or recover -1` below (LR 6.4). `Int`
-also has three families of named operations (LR 6.4):
+and each sized integer type also have three families of named operations (LR 6.4):
 
 | Family | Example | Result |
 |---|---|---|
-| Checked | `Int.add(a, b)`, `Int.sub`, `Int.mul`, `Int.div`, `Int.rem`, `Int.shiftLeft`; on `Int`, the operator under a handler | an outcome that fails with `numeric.overflow`, `numeric.divide_by_zero` or `numeric.shift_range` |
-| Wrapping | `Int.wrappingAdd(a, b)`, … | always a value; wraps around in two's complement |
-| Saturating | `Int.saturatingAdd(a, b)`, … | always a value; clamps at the type's bounds |
+| Checked | `Int.add(a, b)`, `Int.sub`, `Int.mul`, `Int.div`, `Int.rem`, `Int.shiftLeft`, `Int.shiftRight`; the operator under a handler | an outcome that fails with `numeric.overflow`, `numeric.divide_by_zero` or `numeric.shift_range` |
+| Wrapping | `Int.wrappingAdd(a, b)`, `wrappingSub`, `wrappingMul` | always a value; wraps around in two's complement |
+| Saturating | `Int.saturatingAdd(a, b)`, `saturatingSub`, `saturatingMul` | always a value; clamps at the type's bounds |
 
 ```fortis
 // accept
@@ -230,18 +231,22 @@ types and logical on unsigned ones; `a += b` means `a = a + b` and needs the sam
 the build mode (LR 6.4). `main` is declared `recovers` here because `or recover` discards failures without
 reporting them; [Effects and contracts](11-effects.md) explains why that has to be written down.
 
-The sized integer types, `Int32`, `UInt8` and the rest, have none of the three families yet: they come in v1.1
-(LR 6.4). Until then, give a sized operand a refined type so that its operator is proved, or do the arithmetic in
-`Int` and convert the result back. Widening into `Int` cannot fail; narrowing back is a fallible conversion, which
-fails with `conversion.out_of_range` when the value does not fit (LR 6.13):
+The sized integer types, `Int8`, `Int16`, `Int32`, `Int64`, `UInt8`, `UInt16`, `UInt32`, `UInt64` and `UInt`,
+have the same three families over their own bounds, and an operator on one under a handler is its own checked
+operation: `Int32.add` takes two `Int32` values and fails `numeric.overflow` outside the range of an `Int32`, and
+`UInt8.wrappingAdd(250, 10)` is 4 (LR 6.4). A shift's amount has the type of the value shifted. `Byte` is another
+name for `UInt8` and has none of them: use `UInt8`'s. A value of a type the operation's type contains is taken as
+at any call (`Int.add` takes an `Int32` and a `UInt8`), but one that can hold numbers it cannot is refused, a
+`UInt64` given to `Int.add` too: convert it first, `Int.add(a as Int or fail, b) or fail`, which fails
+`conversion.out_of_range` for a value past the range of an `Int`. A refined value is judged by its range: an
+`Int<0..200>` is a `UInt8` without more ado, but an `Int<0..1000>` is not, and `a as UInt8 or fail` converts it.
 
 ```fortis
 // accept
 import fortis.host { Console }
 
 try func scaled(reading: Int32, factor: Int32) Int32 {
-  let wide = reading as Int * factor as Int or fail
-  return wide as Int32 or fail
+  return reading * factor or fail
 }
 
 try recovers func main(console: Console) {
@@ -253,14 +258,60 @@ try recovers func main(console: Console) {
     recover 0
   }
   console.print("fell back to ${big}")
+  let level: UInt8 = 250
+  let step: UInt8 = 10
+  console.print("wrapping ${UInt8.wrappingAdd(level, step)}, saturating ${UInt8.saturatingAdd(level, step)}")
 }
 ```
 
 ```output
 scaled 3000
-too big for Int32: conversion.out_of_range
+too big for Int32: numeric.overflow
+fell back to 0
+wrapping 4, saturating 255
+```
+
+The integer functions `abs`, `min`, `max`, `clamp` and `pow` are named operations of `Int` and each sized type
+too (LR 6.4). `abs` and `pow` can overflow, so they give an outcome; `abs` is declared on the signed types only.
+`clamp` cannot fail: its low bound must be proved at most its high bound, which constants are, and its result has
+the bounds' range, so `Int.clamp(volume, 0, 11)` is an `Int<0..11>`. With bounds the checker cannot order, write
+`Int.max(low, Int.min(value, high))`. `pow`'s exponent is an `Int<0..>`.
+
+```fortis
+// accept
+import fortis.host { Console }
+
+try recovers func main(console: Console) {
+  let volume = 14
+  let level: Int<0..11> = Int.clamp(volume, 0, 11)
+  let distance = Int.abs(level - volume) or fail
+  console.print("level ${level}, distance ${distance}")
+  console.print("lower ${Int32.min(3, 7)}, higher ${UInt8.max(3, 7)}")
+  let power = Int.pow(2, 10) or fail
+  console.print("2^10 is ${power}")
+  let big = Int16.pow(2, 15) catch e {
+    console.print("2^15 is too big for Int16: ${e.code}")
+    report e
+    recover 0
+  }
+  console.print("fell back to ${big}")
+}
+```
+
+```output
+level 11, distance 3
+lower 3, higher 7
+2^10 is 1024
+2^15 is too big for Int16: numeric.overflow
 fell back to 0
 ```
+
+Distinct integer types never mix in one operator. An integer literal takes the type of the sized operand beside
+it, so with `level: UInt8`, `level + 1`, `2 * level` and `level += 1` are `UInt8` arithmetic, and a literal that
+does not fit `UInt8` is rejected (LR 6.4). To combine two values of distinct types, do the arithmetic in `Int` and
+convert the result back: widening into `Int` cannot fail, and narrowing back is a fallible conversion, which fails with
+`conversion.out_of_range` when the value does not fit (LR 6.13), as `reading as Int * factor as Int or fail`
+followed by `wide as Int32 or fail` does.
 
 ## Floating point and `Decimal`
 
@@ -394,7 +445,9 @@ func main() {
 There is no indexing of text by integer, because UTF-8 scalars have different widths. Instead there are separate
 operations whose cost you can see (LR 6.6): `byteCount()` is constant time, `scalarCount()` walks the text,
 `slice(from, to)` takes scalar offsets and returns an outcome (it fails on bad bounds), and `scalarAt(i)` returns
-the scalar at an offset as an outcome. `text.Builder` accumulates text.
+the scalar at an offset as an outcome. A `String` has `slice` and `scalarAt` too, so an owned text, a class's field
+say, is sliced without lending it as a view first; its slice is a view of that string. `text.Builder` accumulates
+text.
 
 ```fortis
 // accept
@@ -495,6 +548,7 @@ this, each taking a `StringView` and returning a new `String` (LR 6.6, X-1167):
 | `Text.nfc(text)` | the text in Normalization Form C: each character in its composed form where Unicode has one |
 | `Text.nfd(text)` | the text in Normalization Form D: each character fully decomposed, its marks in canonical order |
 | `Text.upper(text)`, `Text.lower(text)` | Unicode's full upper or lower case mapping of the text, which may change its length |
+| `Text.trim(text)` | a view of the text without its leading and trailing white space, as the method `trim` gives; it allocates nothing |
 
 Put text in NFC before you compare it, store it or use it as a key, so that two spellings of the same characters
 are one value. The HTTP kit already does this for every request path segment (Platform 4.1).
@@ -554,15 +608,16 @@ still does), and `FixedMap` needs `Equatable` keys (LR 6.7). Two more collection
 `Deque[T]`, a double-ended queue, and `SortedSet[T]`, a set kept in ascending order (LR 6.7).
 
 Reading an element by index with `list[i]` must be proved in bounds ([Proving arithmetic and
-indexing](06-proofs.md)). Without a proof, `list.get(i)` returns an optional and `list.at(i)` returns an outcome
-(LR 6.7). Here are the list operations you will use most:
+indexing](06-proofs.md)). Without a proof, `list.get(i)` lends the element as an optional and `list.at(i)` returns an
+outcome holding a copy of it, so `at` needs an element type that can be copied (LR 6.7, 6.11). Here are the list
+operations you will use most:
 
 ```fortis
 // accept
 import fortis.host { Console }
 
 try func main(console: Console) {
-  let mut items = List.of(3, 1, 2)
+  let mut items = [3, 1, 2]
   items.push(5)
   let last = items.pop() ?? 0
   let second = items.get(1) ?? 0
@@ -589,6 +644,108 @@ try func main(console: Console) {
 `map`, `filter` and `countWhere` take a `pure` callback; `map` and `filter` allocate the new collection they
 return, while `countWhere` returns a count. `filter`, `reversed` and `concat` copy elements, so the element type
 must be copyable (LR 6.7).
+
+### List literals
+
+A list literal, `[3, 1, 2]`, is `List.of(3, 1, 2)` written shorter, and means exactly the same: the same type,
+the same allocation, effects and failures, and the same records when something is wrong. Its elements are
+arguments, so an owned value takes its marker as it would in the call (`[move name, copy other]`), and a trailing
+comma and one element to a line are allowed. `[]` is an empty list, whose element type comes from what is expected
+(a binding's type, a parameter, a field, a return); with nothing to fix it, `let xs = []` is `E-TYP-160`, as
+`List.of()` is, and you annotate the binding. A literal can be a constant or a field's default, and can be indexed
+or called on (LR 6.2, X-1379):
+
+```fortis
+// accept
+import fortis.host { Console }
+
+const primes: List[Int] = [2, 3, 5, 7]
+
+class Basket {
+  counts: List[Int] = []
+}
+
+func main(console: Console) {
+  let first = String.from("pear")
+  let fruit: List[String] = [move first, "apple"]
+  let grid: List[List[Int]] = [
+    [1, 2],
+    [],
+  ]
+  console.print("${fruit.count()} fruit, ${grid.count()} rows, ${primes.count()} primes")
+  console.print("${[3, 1, 2].count()} and ${Basket().counts.count()}")
+}
+```
+
+```output
+2 fruit, 2 rows, 4 primes
+3 and 0
+```
+
+A literal always builds a `List`: where an `Array`, a `FixedList` or a `Set` is expected it is the same type
+mismatch (`E-TYP-040`) that `List.of` would be, and a function that takes a `ListView[T]` borrows it like any list
+(LR 6.2). There are no set literals and no list patterns; a map has a literal of its own, below. A `[` straight after a value is still an index or
+type arguments (`xs[0]`, `List[Int]`), and a line that begins with `[` begins a new statement: it is never an index
+of the line above (LR 3.2). `fortis fmt` keeps whichever form you wrote. A literal is always the standard `List`,
+even in a module that declares or imports a type of its own named `List`, where `List.of(…)` means that type's
+`of` (LR 6.2, LR 4.3).
+
+### Map literals
+
+A map literal, `["pear": 3, "fig": 5]`, is `Map.of(("pear", 3), ("fig", 5))` written shorter, and means exactly the
+same: each entry is a key, a `:` and its value, evaluated key first, entry by entry, with the markers the call would
+take (`[copy id: move order]`). `[:]` is the empty map, whose types come from what is expected, as `[]`'s do. A
+variant whose enum the key type gives is written bare, and a literal can be nested, a constant or a field's default
+(LR 6.2, X-1415):
+
+```fortis
+// accept
+import fortis.host { Console }
+
+enum Door derive Hashable, Equatable, Displayable {
+  Closed
+  Open
+}
+
+const scales: Map[String, Int] = ["GBP": 2, "JPY": 0]
+
+class Limits {
+  perRoute: Map[String, Int] = [:]
+}
+
+func main(console: Console) {
+  let stock: Map[String, Int] = ["pear": 3, "fig": 5, "apple": 7]
+  let doors: Map[Door, Int] = [Closed: 1, Open: 2]
+  let nested: Map[Int, Map[String, Int]] = [1: ["a": 1], 2: [:]]
+  console.print("${stock} ${doors}")
+  console.print("${nested.count()} maps, ${scales.get("JPY") ?? -1} places, ${Limits().perRoute.count()} limits")
+}
+```
+
+```output
+{pear: 3, fig: 5, apple: 7} {Closed: 1, Open: 2}
+2 maps, 0 places, 0 limits
+```
+
+A key the checker can see (a literal, a `const` of one, a variant without a payload) written twice is refused at the
+second, since one literal giving a key two values is a mistake; to replace a value, `set` it (LR 6.7):
+
+```fortis
+// reject: E-TYP-070
+func ages() Map[String, Int] {
+  return [
+    "brian": 41,
+    "ada": 36,
+    "brian": 42,    // reject: E-TYP-070 — "brian" is written twice
+  ]
+}
+```
+
+Keys are values, not names: `[name: x]` keys the map by the value of `name`, and a record keeps its braces,
+`{ name: x }`. A literal always builds a `Map`: an ordered map is `OrderedMap.of(…)`, a map with an entry for every
+variant is a variant map, `{ Closed: 1, Open: 2 }`, and a set is `Set.of(…)`. Unannotated, text keys are views, so
+`let stock = ["tea": 4]` stores loans and is refused (`E-OWN-053`, LR 7.7): annotate it `Map[String, Int]`, as for a
+list of text. `fortis fmt` keeps a literal and a written `Map.of(…)` each as written.
 
 `Map` and `Set` use a hash function fixed for each compiler release and iterate in first-insertion order;
 replacing a value keeps its key where it was. So their order is deterministic on every backend, and they may be
@@ -627,12 +784,39 @@ header binds one name, not a pattern (LR 5.3), so to take an entry apart, match 
 (LR 6.7, X-782). Today's grammar does not accept a tuple element after a marker, so `copy entry.0` is
 refused although LR 6.9 calls `t.0` a field (X-153); copy through the match's bindings instead.
 
-A list takes its element type from its elements: `List.of("pear", "apple")` would infer
+A list takes its element type from its elements: `["pear", "apple"]` would infer
 `List[StringView]`, which stores loans and is rejected (`E-OWN-053`, LR 7.7). Annotate the binding for
-owned strings: `let fruit: List[String] = List.of("pear", "apple")` (LR 6.6). A refinement is a subtype of
+owned strings: `let fruit: List[String] = ["pear", "apple"]` (LR 6.6). A refinement is a subtype of
 its base where a single value is used, but type arguments are invariant in their refinement, so a
 `List[Int<0..9>]` may not stand for a `ListView[Int]` (`E-TYP-040`, LR 6.3, X-514); convert with `map` when you
 need the wider element type.
+
+A map whose entries are known where it is made is built in one expression: `Map.of` takes `(key, value)` entries,
+as `List.of` takes elements, and keeps them in argument order (`OrderedMap.of` in key order). Both checkers read
+the keys: a key written twice that they can see, a literal, a `const` of one or an enum variant without a payload,
+is `E-TYP-070`, so a typing slip does not quietly lose an entry (LR 6.7, X-1160):
+
+```fortis
+// accept
+import fortis.host { Console }
+
+func scales() Map[String, Int] {
+  return Map.of(("GBP", 2), ("JPY", 0), ("BTC", 8))
+}
+
+func main(console: Console) {
+  console.print("${scales()}")
+}
+```
+
+```output
+{GBP: 2, JPY: 0, BTC: 8}
+```
+
+As with a list, write the type where the keys are text, here the function's result, so that they are owned
+`String`s. A key computed at run time may repeat, and then the last value wins at the first key's place, as a
+`set` of each entry in turn would leave it. `Set.of(3, 1, 2)` builds a set the same way, its items judged as a map's
+keys are; a repeated computed item keeps the first.
 
 ### Ordered maps
 
@@ -889,7 +1073,8 @@ union 3, both 1, only 1
 A double-ended queue and a sorted set are written in Fortis in `fortis.collections` and imported from it
 (LR 6.7, X-576, X-577). A `Deque[T]` pushes and pops at both ends in amortised constant time and holds
 resources; a `SortedSet[T]` keeps its members in ascending order, each once, ordered by `compare`, so it needs
-`T implements Comparable`. Neither is `Copyable` (`copy` of one is `E-OWN-002`). `toList()` copies the items;
+`T implements Comparable`. Each is `Copyable` exactly when its items are (LR 6.7, 6.11): `copy` of a `Deque[String]`
+is a new queue of copies in the same order, and `copy` of a `Deque[Shared[Int]]` is `E-OWN-002`. `toList()` copies the items;
 `fromList(items: owned List[T])` consumes an input list. Neither accepts linear elements in v0.1. A `for` over either walks it in its order (front to back for the queue, smallest to largest
 for the set), as each method does, because both implement `Iterable` and a `for` over any class that implements
 `Iterable[T, I]` walks the cursor its `iterate()` returns (LR 5.3, LR 6.7).
@@ -1246,6 +1431,93 @@ the refinement is proved: an unproved `as` or `validate` call is `E-OBL-001`, be
 the representation without consuming its obligations (LR 10.7). A proved `as` remains total, and an unwrap
 transfers the obligations to the representation (LR 6.9).
 
+### Arithmetic newtypes
+
+A newtype over an integer type can take its representation's arithmetic. It opts in on its declaration, with
+`derive Arithmetic` (LR 6.9, X-1404). Without the derivation a newtype has no arithmetic at all, so an identifier
+such as `type OrderId = Int<1..>` keeps refusing `id + 1`; with it, the operators follow the unit table, and the
+result keeps the unit where that makes sense:
+
+| Operation | Result | A literal beside it is read as |
+|---|---|---|
+| `Pence + Pence`, `Pence - Pence` | `Pence` | `Pence` |
+| `Pence * Int`, `Int * Pence` | `Pence` | `Int` |
+| `Pence / Int`, `Pence % Int` | `Pence` | `Int` |
+| `Pence / Pence` | `Int` | |
+| `Pence % Pence` | `Pence` | |
+| `-Pence` | `Pence` | |
+| `==`, `!=`, `<`, `<=`, `>`, `>=` | `Bool` | `Pence` |
+
+Every other operator with a `Pence` operand is `E-TYP-040` (LR 6.9): pence times pence, pence plus a plain number, a number
+divided by pence, two different newtypes, the shifts and the bitwise operators. `Pence.add(a, b)` names nothing:
+the operators are the only names the derivation gives.
+
+Each operation is its representation's, with the proof rules of LR 6.4, followed by the construction of a `Pence`
+from the result, which must lie within `Int<0..>`. In a checked region an unproved operator is the checked
+operation and an unproved construction the checked `x as Pence`, so `budget - spent or fail` fails with
+`refinement.out_of_range` when more was spent than budgeted. A comparison narrows a `Pence` place as it narrows an
+integer (LR 6.3), and range patterns match one:
+
+```fortis
+// accept
+import fortis.host { Console }
+
+type Pence = Int<0..> derive Arithmetic
+
+pure try func left(budget: Pence, spent: Pence) Pence => budget - spent or fail
+
+pure try func percentOf(spent: Pence, budget: Pence) Int {
+  if budget == 0 {
+    return 0
+  }
+  return spent * 100 / budget or fail     // the test proved the division; the product is checked
+}
+
+pure func band(total: Pence) String {
+  return match total {
+    0..<500 => "small"
+    500..<2000 => "medium"
+    otherwise => "large"
+  }
+}
+
+recovers func main(console: Console) {
+  let rest = left(Pence(500), Pence(200)) or recover Pence(0)
+  let share = percentOf(Pence(25), Pence(200)) or recover 0
+  console.print("${rest} ${band(rest)} ${rest >= 1000} ${share}")
+  let over = left(Pence(100), Pence(200)) catch f {
+    console.print(f.code)
+    recover Pence(0)
+  }
+  console.print("${over}")
+}
+```
+
+```output
+300 small false 12
+refinement.out_of_range
+0
+```
+
+```fortis
+// reject: E-TYP-040, E-REF-001
+type Pence = Int<0..> derive Arithmetic
+
+func area(price: Pence) Pence => price * price                  // reject: E-TYP-040, pence times pence is not pence
+func left(budget: Pence, spent: Pence) Pence => budget - spent   // reject: E-REF-001, it may be below 0
+```
+
+A newtype over `Decimal` derives `Arithmetic` too. Its literal operands are `Decimal` literals (`amount * 2d`), and
+its arithmetic is always written in a checked region, as `Decimal`'s is (LR 6.4): `previous + amount or fail`. So
+does one over `Float` or `Float32`, whose operators are the total IEEE ones with no `%`, and whose comparisons are
+IEEE comparisons, `NaN` equal to nothing (LR 6.5): `leg / 2.0` halves a `Metres`, and `a > b` compares two. It is
+still not a map key and cannot be sorted, as its representation cannot.
+
+The operators are visible wherever the newtype is, and none unwraps it: outside its module `p as Int` stays
+`E-NAM-004` (LR 6.9). `Pence / Pence` is a plain number, though, so another module can read a `Pence`'s value as
+`p / Pence(1)`, which its display shows anyway. A refinement of a newtype (`Pence<0..100>`) is still `E-TYP-020`
+(LR 6.3).
+
 ### Newtypes over collections
 
 A newtype whose representation is a collection offers that collection's instance methods, with the
@@ -1509,7 +1781,8 @@ The operators and interpolation rest on a small set of interfaces in the prelude
 | `From[S]` (retired) | `Type.from(source)` and `source.to()` | accepted in v0.1; the conversion is written `source as Self` and `fortis fmt` rewrites the old forms (LR 6.13) |
 
 There is no operator overloading: `Money + Money` is spelled `Money.add(a, b)`, and the comparison operators
-dispatch only to these interfaces (LR 6.10). `==` and `!=` call the type's `equals` and `< <= > >=` its
+dispatch only to these interfaces (LR 6.10). A newtype over a number may derive its representation's operators
+(`derive Arithmetic`, above), which are then the representation's own, and no user code runs for them. `==` and `!=` call the type's `equals` and `< <= > >=` its
 `compare`, on every backend, whether the implementation is hand-written or derived, and a `Map` or `Set` finds a
 key by the same `equals` and `hash`. A core type that implements `Equatable` or `Comparable` provides `equals`
 and `compare` as ordinary methods, callable directly (`"a".compare("b")`, `a.equals(b)`) and through a `where`
@@ -1670,7 +1943,10 @@ returned or handed over; a class is ownership-bearing unless declared `trivial`,
 what an assignment elsewhere means (LR 6.11). [Ownership](07-ownership.md) covers those markers.
 
 A **copyable** type supports `copy`: trivial types, `String`, `Bytes`, `BigInt`, collections of copyable
-elements, and classes, enums, tuples and records whose fields are all copyable (LR 6.11). Shared handles,
+elements, and classes, enums, tuples and records whose fields are all copyable (LR 6.11). A generic class, enum or
+newtype is judged at its type arguments: a `Pair[String, Int]` or a `Deque[Int]` is copyable, a
+`Deque[Shared[Int]]` is not, and inside a generic function a `Deque[U]` is copyable when the function's
+`where U implements Copyable` says `U` is. Shared handles,
 mutexes, atomics, loans, resources, futures, tasks, outcomes, failures and closures are not, and `copy` of one is
 `E-OWN-002` (LR 7.5). A copy is field by field, cannot fail, and allocates when the value owns heap memory, so it
 is refused inside `noalloc` code (LR 6.11).
@@ -2045,7 +2321,8 @@ The [coffee walkthrough](worked-example.md) uses the derivation with an explicit
 
 The arguments of `cell?.take(value)` are evaluated only when `cell` is present. Moving a linear value such as
 `Must` or `Outcome` in an argument is therefore rejected with `E-OBL-001`: the null path would leave it
-unconsumed. Use `match` or `if let` and consume the obligation on both paths. Owned non-linear arguments such
+unconsumed. Test for null (`if cell != null`, `if let present(c) = cell` or `match`) and consume the obligation
+on both paths. Owned non-linear arguments such
 as `String` remain permitted (X-710).
 
 A List index assignment checks the element type just as `set` does. For example, storing `9` in a

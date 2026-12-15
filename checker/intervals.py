@@ -5,6 +5,7 @@ access, length facts for indexing (6.7) and the three record statuses (violated 
 unknown, PROG-DIA-02). `Facts` is the flow-sensitive state the typer threads through a body."""
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from typing import Dict, FrozenSet, Optional, Tuple
 
@@ -117,9 +118,30 @@ class Facts:
     # index place -> every collection place whose length bounds it: a later test against another collection adds to
     # the set and never replaces a test still in force (D-2014)
     below: Dict[str, FrozenSet[str]] = field(default_factory=dict)
+    # the first cut of proof inference (X-1402): a place's interval as R3's lengths, R5-i's and R12's narrowing make it,
+    # where it is narrower than `ints`. `ints` stays v1.0's and gives a place's type; these only prove the operations,
+    # indexes, conversions and refinements a read meets (`fine_at`), so no type ever holds them (D-2610)
+    fine: Dict[str, Interval] = field(default_factory=dict)
 
     def copy(self) -> "Facts":
-        return Facts(dict(self.ints), dict(self.present), dict(self.below))
+        return Facts(dict(self.ints), dict(self.present), dict(self.below), dict(self.fine))
+
+    def fine_at(self, place: str) -> Optional[Interval]:
+        """The first cut's interval of a place, within v1.0's (`ints`) where both are known; None when neither is."""
+        f, i = self.fine.get(place), self.ints.get(place)
+        if f is None:
+            return i
+        if i is None:
+            return f
+        return meet(f, i) or i
+
+    def refine(self, place: str, interval: Optional[Interval]) -> None:
+        """Record the first cut's interval of a place, where it is narrower than v1.0's."""
+        if interval is None:
+            return
+        held = self.fine_at(place)
+        if held is None or (interval[0] >= held[0] and interval[1] <= held[1] and interval != held):
+            self.fine[place] = interval
 
     @staticmethod
     def join_all(states: list) -> "Facts":
@@ -137,7 +159,12 @@ class Facts:
                 ints[k] = h
         present = {k: min(self.present[k], other.present[k]) for k in set(self.present) & set(other.present) if self.present[k] and other.present[k]}
         below = {k: v & other.below[k] for k, v in self.below.items() if k in other.below and v & other.below[k]}
-        return Facts(ints, present, below)
+        fine = {}
+        for k in set(self.fine) | set(other.fine):
+            h = hull(self.fine_at(k), other.fine_at(k))
+            if h is not None and h != ints.get(k):
+                fine[k] = h
+        return Facts(ints, present, below, fine)
 
     def add_below(self, index: str, coll: str):
         """`index < coll.count()` holds, beside every such fact already in force (D-2014)."""
@@ -152,7 +179,7 @@ class Facts:
         (`i < xs.count()`) is discarded when the collection itself, or a place holding it, is written or loaned, but not
         when one of its elements is (`xs[0] = v`, `xs.[0]`): an element write never changes the count (D-1892)."""
         LOG.append(place)
-        for d in (self.ints, self.present, self.below):
+        for d in (self.ints, self.present, self.below, self.fine):
             for k in list(d):
                 if k == place or k.startswith(place + ".") or place.startswith(k + "."):
                     del d[k]
@@ -174,7 +201,7 @@ class Facts:
             return any(overlaps(place, n) for n in names)
 
         saved = Facts()
-        for src, dst in ((self.ints, saved.ints), (self.present, saved.present)):
+        for src, dst in ((self.ints, saved.ints), (self.present, saved.present), (self.fine, saved.fine)):
             for k in [k for k in src if hit(k)]:
                 dst[k] = src.pop(k)
         for k in [k for k, v in self.below.items() if hit(k) or any(hit(c) for c in v)]:
@@ -186,6 +213,7 @@ class Facts:
         self.split_off_names(names)
         self.ints.update(saved.ints)
         self.present.update(saved.present)
+        self.fine.update(saved.fine)
         self.below.update(saved.below)
 
     def sealed(self, names, outer: "Facts") -> "Facts":
@@ -204,3 +232,13 @@ def classify(have: Interval, want: Interval) -> str:
     if have[1] < want[0] or have[0] > want[1]:
         return "violated"
     return "unproved"
+
+
+# The apparatus check's fault switches (X-1402; spikes/SP-18/faults.json): each weakens one rule of the first cut,
+# to show a fixture fails when it does. FORTIS_INTERVAL_FAULT names the switches on, comma-separated; it is read once,
+# and an unset variable turns every switch off. fortis-types reads it only in a build with `interval-faults`.
+_FAULTS = frozenset(f for f in os.environ.get("FORTIS_INTERVAL_FAULT", "").split(",") if f)
+
+
+def fault(name: str) -> bool:
+    return name in _FAULTS

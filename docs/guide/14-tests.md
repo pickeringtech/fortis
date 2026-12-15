@@ -340,7 +340,7 @@ What each capability is in a test:
 | `Clock` | a clock at the Unix epoch. `await clock.sleep(d)` moves it forward by `d` at once, with no waiting. |
 | `Random` | numbers from the test's seed. `--seed S` repeats them; a failed result records the seed. |
 | `Console` | a console that records lines instead of printing. `console.printed()` returns them so far, as a list. |
-| `Environment` | an empty environment: every `get` finds nothing. |
+| `Environment` | an empty environment: every `get` finds nothing, except a variable the run names with `--env NAME` (`fortis test --env APP__DATABASE_URL`), which it returns as a secret (X-1407). |
 | `FileSystem` | an empty folder of its own, confined to that folder, removed when the test ends, also after a failure. |
 | `Network` | loopback only: `resolve` finds `localhost` and nothing else, and an application the test starts with it listens on `127.0.0.1` only (X-932). |
 

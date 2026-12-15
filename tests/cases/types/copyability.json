@@ -1,0 +1,324 @@
+[
+ {
+  "name": "capture_copy_atomic",
+  "input": {
+   "source": "class Box[T] {\n  export value: T\n}\nfunc twin[T](b: Box[AtomicInt], unused: T) Box[AtomicInt] where T implements Copyable {\n  return copy b\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "capture_copy_shared",
+  "input": {
+   "source": "class Box[T] {\n  export value: T\n}\nfunc leak[T](b: Box[Shared[Int]], unused: T) Box[Shared[Int]] where T implements Copyable {\n  return copy b\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "capture_share_guard",
+  "input": {
+   "source": "class Box[T] {\n  export value: T\n}\nfunc needsShare[S](s: S) Int where S implements Shareable {\n  return 1\n}\nfunc viaT[T](b: Box[MutexGuard[Int]], unused: T) Int where T implements Shareable {\n  return needsShare(b)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "share_guard_other_name",
+  "input": {
+   "source": "class Box[T] {\n  export value: T\n}\nfunc needsShare[S](s: S) Int where S implements Shareable {\n  return 1\n}\nfunc viaU[U](b: Box[MutexGuard[Int]], unused: U) Int where U implements Shareable {\n  return needsShare(b)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "share_at_arguments",
+  "input": {
+   "source": "class Box[T] {\n  export value: T\n}\nfunc needsShare[S](s: S) Int where S implements Shareable {\n  return 1\n}\nfunc plain(b: Box[Int]) Int {\n  return needsShare(b)\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "box_int",
+  "input": {
+   "source": "class Box[T] {\n  export value: T\n}\nfunc dup(b: Box[Int]) Box[Int] {\n  return copy b\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "box_atomic",
+  "input": {
+   "source": "class Box[T] {\n  export value: T\n}\nfunc dup(b: Box[AtomicInt]) Box[AtomicInt] {\n  return copy b\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "nested_instantiation",
+  "input": {
+   "source": "class Pair[A, B] {\n  export first: A\n  export second: B\n}\nfunc dup(p: Pair[Pair[Int, String], Int]) Pair[Pair[Int, String], Int] {\n  return copy p\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "plain_class_generic_field",
+  "input": {
+   "source": "class Pair[A, B] {\n  export first: A\n  export second: B\n}\nclass Report {\n  export title: String\n  export best: Pair[String, Int]\n}\nfunc keep(r: Report) Report {\n  return copy r\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "generic_enum",
+  "input": {
+   "source": "enum Tagged[T] {\n  Plain(value: T)\n  Marked(value: T, note: String)\n}\nfunc again(t: Tagged[String]) Tagged[String] {\n  return copy t\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "generic_enum_not_copyable",
+  "input": {
+   "source": "enum Tagged[T] {\n  Plain(value: T)\n  Marked(value: T, note: String)\n}\nfunc again(t: Tagged[Mutex[Int]]) Tagged[Mutex[Int]] {\n  return copy t\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "deque_string",
+  "input": {
+   "source": "import fortis.collections { Deque }\nfunc snapshot(queue: Deque[String]) Deque[String] {\n  return copy queue\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "deque_shared",
+  "input": {
+   "source": "import fortis.collections { Deque }\nfunc snapshot(queue: Deque[Shared[Int]]) Deque[Shared[Int]] {\n  return copy queue\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "sorted_set_int",
+  "input": {
+   "source": "import fortis.collections { SortedSet }\nfunc earlier(sizes: SortedSet[Int]) SortedSet[Int] {\n  return copy sizes\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "bound_any_name",
+  "input": {
+   "source": "import fortis.collections { Deque }\nfunc snapshotOf[U](queue: Deque[U]) Deque[U] where U implements Copyable {\n  return copy queue\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "unbound_parameter",
+  "input": {
+   "source": "import fortis.collections { Deque }\nfunc snapshotOf[U](queue: Deque[U]) Deque[U] {\n  return copy queue\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "linear_argument",
+  "input": {
+   "source": "class Pending[T] where T: linear {\n  item: T\n}\nfunc peek(p: Pending[Outcome[Int]]) Pending[Outcome[Int]] {\n  return copy p\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "linear_parameter_at_int",
+  "input": {
+   "source": "class Pending[T] where T: linear {\n  item: T\n}\nfunc peek(p: Pending[Int]) Pending[Int] {\n  return copy p\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "filter_at_instantiation",
+  "input": {
+   "source": "import fortis.collections { Deque }\nfunc busy(lanes: ListView[Deque[Int]]) List[Deque[Int]] {\n  return lanes.filter(fn(lane) => !lane.isEmpty())\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "filled_at_instantiation",
+  "input": {
+   "source": "class Pair[A, B] {\n  export first: A\n  export second: B\n}\nfunc ranges() Array[Pair[Int, Int], 4] {\n  return Array[Pair[Int, Int], 4].filled(Pair(first: 0, second: 0))\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "self_holding_enum",
+  "input": {
+   "source": "enum Tree {\n  Leaf\n  Node(left: Tree, right: Tree)\n}\nfunc again(t: Tree) Tree {\n  return copy t\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "self_holding_generic_enum",
+  "input": {
+   "source": "enum Nest[T] {\n  Empty\n  Cell(value: T, rest: Nest[T])\n}\nfunc again(n: Nest[Int]) Nest[Int] {\n  return copy n\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "d3113_shared_kit_handles_copy",
+  "input": {
+   "source": "import fortis.http.client { Client }\nimport fortis.mail { Mailer, Outbox }\nimport fortis.runtime { Tls }\nimport fortis.security.issuers { Issuer }\n\nfunc client(x: Client) Client => copy x\nfunc mailer(x: Mailer) Mailer => copy x\nfunc outbox(x: Outbox) Outbox => copy x\nfunc tls(x: Tls) Tls => copy x\nfunc issuer(x: Issuer) Issuer => copy x\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3113_single_owner_file",
+  "input": {
+   "source": "import fortis.host { File }\n\nfunc file(x: File) File => copy x\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "d3113_single_owner_running_server",
+  "input": {
+   "source": "import fortis.runtime { RunningServer }\n\nfunc running(x: RunningServer) RunningServer => copy x\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "d3113_single_owner_test_issuer",
+  "input": {
+   "source": "import fortis.security.testing { TestIssuer }\n\nfunc issuer(x: TestIssuer) TestIssuer => copy x\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "d3113_authenticator_holds_a_closure",
+  "input": {
+   "source": "import fortis.security { Authenticator }\n\nclass Who {\n  name: String\n}\n\nfunc auth(x: Authenticator[Who]) Authenticator[Who] => copy x\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "d3113_program_class_named_file",
+  "input": {
+   "source": "class File {\n  name: String\n}\n\nfunc file(x: File) File => copy x\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3115_secret_of_a_resource",
+  "input": {
+   "source": "import fortis.host { File, Secret }\n\nfunc twin(x: Secret[File]) Secret[File] => copy x\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "d3115_secret_of_text",
+  "input": {
+   "source": "import fortis.host { Secret }\n\nfunc twin(x: Secret[String]) Secret[String] => copy x\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3115_secret_of_a_parameter_unbounded",
+  "input": {
+   "source": "import fortis.host { Secret }\n\nfunc twin[T](x: Secret[T]) Secret[T] => copy x\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-002"
+   ]
+  }
+ },
+ {
+  "name": "d3115_secret_of_a_copyable_parameter",
+  "input": {
+   "source": "import fortis.host { Secret }\n\nfunc twin[T](x: Secret[T]) Secret[T] where T implements Copyable => copy x\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ }
+]

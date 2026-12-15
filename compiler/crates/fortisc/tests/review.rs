@@ -74,7 +74,7 @@ fn the_marker_view_dims_and_highlights_without_changing_a_line() {
     assert_eq!(body, source);
     let json = text(&fortisc(&dir, &["view", "--review", "--json", "ledger.ft"]));
     let line13 = json.lines().nth(12).unwrap();
-    assert!(line13.contains("\"markers\": [[19, 8, \"exceptional\"]]"), "{line13}");
+    assert!(line13.contains("\"markers\":[[19,8,\"exceptional\"]]"), "{line13}");
     assert_eq!(fortisc(&dir, &["view", "--review", "--decls", "ledger.ft"]).status.code(), Some(2));
     assert_eq!(fortisc(&dir, &["view", "--review", "nothing-here"]).status.code(), Some(2));
 }
@@ -199,4 +199,73 @@ fn a_git_revision_is_reviewed_against_the_working_tree() {
     assert!(file.starts_with("src/") || file == "project.yaml", "{file}");
     let old_file = first.get("old").and_then(|o| o.get("file")).and_then(Json::as_str).unwrap();
     assert!(old_file.starts_with("main:shop/"), "{old_file}");
+}
+
+/// D-3002: a call whose argument a coercion converts is marked where nothing at the call shows it, naming the coercion:
+/// the marker view and the review's hunks underline the argument and name the coercion on a line of their own, and the
+/// JSON view carries the name in the marker. The guarantee diff reports the coercion in a group of its own.
+#[test]
+fn a_coerced_argument_is_marked_and_a_new_coercion_is_a_guarantee_change() {
+    let dir = std::env::temp_dir().join(format!("fortis-review-coerced-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for side in ["old", "new"] {
+        std::fs::create_dir_all(dir.join(side)).unwrap();
+    }
+    let program = |coerced: &str| format!("export coercion func half(n: Int) Int => n / 2\n\nexport pure func shown(n: Int{coerced}) String => \"${{n}}\"\n\nfunc caller() String => shown(500)\n");
+    std::fs::write(dir.join("old/prices.ft"), program("")).unwrap();
+    std::fs::write(dir.join("new/prices.ft"), program(" coerced by half")).unwrap();
+    let view = fortisc(&dir, &["view", "--review", "--plain", "new/prices.ft"]);
+    assert_eq!(view.status.code(), Some(0), "{}", String::from_utf8_lossy(&view.stderr));
+    let lines: Vec<String> = text(&view).lines().map(str::to_string).collect();
+    assert_eq!(lines[4], "     5  func caller() String => shown(500)");
+    assert_eq!(lines[5], format!("~{}^^^ coerced by half", " ".repeat(7 + 30)));
+    let json = fortisc(&dir, &["view", "--review", "--json", "new/prices.ft"]);
+    let line5 = text(&json).lines().map(|l| Json::parse(l).unwrap()).find(|j| j.get("line").and_then(Json::as_i64) == Some(5)).unwrap();
+    let markers = line5.get("markers").and_then(Json::as_arr).unwrap();
+    assert_eq!(markers.len(), 1, "{markers:?}");
+    let m = markers[0].as_arr().unwrap();
+    assert_eq!((m[0].as_i64(), m[1].as_i64(), m[2].as_str(), m[3].as_str()), (Some(31), Some(3), Some("coerced"), Some("half")));
+    // the old version's call converts nothing
+    let old = fortisc(&dir, &["view", "--review", "--plain", "old/prices.ft"]);
+    assert!(!text(&old).contains("coerced by"), "{}", text(&old));
+    let diff = fortisc(&dir, &["diff", "old/prices.ft", "new/prices.ft", "--format", "json"]);
+    let records: Vec<Json> = text(&diff).lines().map(|l| Json::parse(l).unwrap()).collect();
+    let coerced = records.iter().find(|r| r.get("group").and_then(Json::as_str) == Some("coercions")).expect("a coercions record");
+    let after: Vec<&str> = coerced.get("after").and_then(Json::as_arr).unwrap().iter().filter_map(Json::as_str).collect();
+    assert_eq!(after, vec!["n coerced by half"]);
+    assert_eq!(coerced.get("compatibility").and_then(Json::as_str), Some("breaking"));
+    let review = fortisc(&dir, &["review", "old/prices.ft", "new/prices.ft", "--format", "text"]);
+    let shown = text(&review);
+    assert!(shown.contains("coerced by half"), "{shown}");
+    assert!(shown.lines().any(|l| l == format!("~{}^^^ coerced by half", " ".repeat(30))), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every coerced argument keeps its marker (the outside reviews' Grok and Antigravity findings of 10 December): two
+/// coerced parameters a call leaves to their defaults, an argument that is itself a call with a defaulted coercion, and
+/// a function with a coerced parameter taken as a value, marked where the value is made.
+#[test]
+fn every_coerced_argument_keeps_its_marker() {
+    let dir = std::env::temp_dir().join(format!("fortis-review-coerced-all-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let program = "export coercion func half(n: Int) Int => n / 2\nexport coercion func quarter(n: Int) Int => n / 4\nexport pure func shown(n: Int coerced by half) Int => n\nexport pure func defOne(n: Int coerced by quarter = 20) Int => n\nexport pure func defTwo(a: Int coerced by half = 10, b: Int coerced by quarter = 20) Int => a\nfunc apply(f: pure fn(Int) Int, x: Int) Int => f(x)\nfunc caller() Int {\n  let g = defTwo()\n  let h = shown(defOne())\n  let f = shown\n  discard apply(shown, 500)\n  discard g\n  discard f\n  return h\n}\n";
+    std::fs::write(dir.join("all.ft"), program).unwrap();
+    let json = fortisc(&dir, &["view", "--review", "--json", "all.ft"]);
+    assert_eq!(json.status.code(), Some(0), "{}", String::from_utf8_lossy(&json.stderr));
+    let coerced = |line: i64| -> Vec<(i64, String)> {
+        let l = text(&json).lines().map(|l| Json::parse(l).unwrap()).find(|j| j.get("line").and_then(Json::as_i64) == Some(line)).unwrap();
+        let mut out: Vec<(i64, String)> = l.get("markers").and_then(Json::as_arr).unwrap().iter()
+            .filter_map(|m| m.as_arr().filter(|m| m.len() == 4).map(|m| (m[0].as_i64().unwrap(), m[3].as_str().unwrap().to_string())))
+            .collect();
+        out.sort();
+        out
+    };
+    assert_eq!(coerced(8), vec![(11, "half".to_string()), (11, "quarter".to_string())]);
+    assert_eq!(coerced(9), vec![(17, "half".to_string()), (17, "quarter".to_string())]);
+    assert_eq!(coerced(10), vec![(11, "half".to_string())]);
+    assert_eq!(coerced(11), vec![(17, "half".to_string())]);
+    let plain = text(&fortisc(&dir, &["view", "--review", "--plain", "all.ft"]));
+    assert_eq!(plain.lines().filter(|l| l.starts_with('~')).count(), 6, "{plain}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

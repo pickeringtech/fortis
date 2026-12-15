@@ -1,0 +1,966 @@
+[
+ {
+  "name": "a_counter_with_help_and_type",
+  "input": {
+   "op": "read",
+   "text": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\nhttp_requests_total{method=\"GET\",route=\"/orders/{id}\",status=\"200\"} 3\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "http_requests_total",
+     "type": "counter",
+     "help": "Requests answered, by method, route template and status.",
+     "typed": true,
+     "samples": [
+      {
+       "name": "http_requests_total",
+       "labels": [
+        [
+         "method",
+         "GET"
+        ],
+        [
+         "route",
+         "/orders/{id}"
+        ],
+        [
+         "status",
+         "200"
+        ]
+       ],
+       "value": "3"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a_family_with_no_series",
+  "input": {
+   "op": "read",
+   "text": "# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "http_requests_in_flight",
+     "type": "gauge",
+     "help": "Requests being answered, by route template.",
+     "typed": true,
+     "samples": []
+    }
+   ]
+  }
+ },
+ {
+  "name": "an_empty_text",
+  "input": {
+   "op": "read",
+   "text": ""
+  },
+  "expect": {
+   "families": []
+  }
+ },
+ {
+  "name": "a_gauge_without_labels",
+  "input": {
+   "op": "read",
+   "text": "# HELP service_ready 1 when the service is serving and every readiness check passes, else 0.\n# TYPE service_ready gauge\nservice_ready 1\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "service_ready",
+     "type": "gauge",
+     "help": "1 when the service is serving and every readiness check passes, else 0.",
+     "typed": true,
+     "samples": [
+      {
+       "name": "service_ready",
+       "labels": [],
+       "value": "1"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "escapes_in_a_label_value",
+  "input": {
+   "op": "read",
+   "text": "# TYPE odd_total counter\nodd_total{path=\"a\\\\b\",quote=\"say \\\"hi\\\"\",lines=\"one\\ntwo\"} 1\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "odd_total",
+     "type": "counter",
+     "help": null,
+     "typed": true,
+     "samples": [
+      {
+       "name": "odd_total",
+       "labels": [
+        [
+         "path",
+         "a\\b"
+        ],
+        [
+         "quote",
+         "say \"hi\""
+        ],
+        [
+         "lines",
+         "one\ntwo"
+        ]
+       ],
+       "value": "1"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "escapes_in_a_help_text_keep_a_quote",
+  "input": {
+   "op": "read",
+   "text": "# HELP odd A back\\\\slash, a \\\"quote\\\" and a\\nline.\n# TYPE odd gauge\nodd 0\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "odd",
+     "type": "gauge",
+     "help": "A back\\slash, a \\\"quote\\\" and a\nline.",
+     "typed": true,
+     "samples": [
+      {
+       "name": "odd",
+       "labels": [],
+       "value": "0"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a_sample_without_a_type_line_is_untyped",
+  "input": {
+   "op": "read",
+   "text": "process_open_fds 12\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "process_open_fds",
+     "type": "untyped",
+     "help": null,
+     "typed": false,
+     "samples": [
+      {
+       "name": "process_open_fds",
+       "labels": [],
+       "value": "12"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "help_alone_leaves_the_family_untyped",
+  "input": {
+   "op": "read",
+   "text": "# HELP up Whether the target answered.\nup 1\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "up",
+     "type": "untyped",
+     "help": "Whether the target answered.",
+     "typed": false,
+     "samples": [
+      {
+       "name": "up",
+       "labels": [],
+       "value": "1"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a_summary_with_quantiles",
+  "input": {
+   "op": "read",
+   "text": "# TYPE rpc_seconds summary\nrpc_seconds{quantile=\"0.5\"} 0.01\nrpc_seconds{quantile=\"0.99\"} 0.3\nrpc_seconds_sum 12.5\nrpc_seconds_count 400\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "rpc_seconds",
+     "type": "summary",
+     "help": null,
+     "typed": true,
+     "samples": [
+      {
+       "name": "rpc_seconds",
+       "labels": [
+        [
+         "quantile",
+         "0.5"
+        ]
+       ],
+       "value": "0.01"
+      },
+      {
+       "name": "rpc_seconds",
+       "labels": [
+        [
+         "quantile",
+         "0.99"
+        ]
+       ],
+       "value": "0.3"
+      },
+      {
+       "name": "rpc_seconds_sum",
+       "labels": [],
+       "value": "12.5"
+      },
+      {
+       "name": "rpc_seconds_count",
+       "labels": [],
+       "value": "400"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "timestamps_in_milliseconds",
+  "input": {
+   "op": "read",
+   "text": "# TYPE jobs gauge\njobs{queue=\"a\"} 4 1765290000123\njobs{queue=\"b\"} 5 -1\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "jobs",
+     "type": "gauge",
+     "help": null,
+     "typed": true,
+     "samples": [
+      {
+       "name": "jobs",
+       "labels": [
+        [
+         "queue",
+         "a"
+        ]
+       ],
+       "value": "4",
+       "timestamp": 1765290000123
+      },
+      {
+       "name": "jobs",
+       "labels": [
+        [
+         "queue",
+         "b"
+        ]
+       ],
+       "value": "5",
+       "timestamp": -1
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "the_special_values_as_go_reads_them",
+  "input": {
+   "op": "read",
+   "text": "# TYPE v gauge\nv{k=\"a\"} +Inf\nv{k=\"b\"} -Inf\nv{k=\"c\"} NaN\nv{k=\"d\"} inf\nv{k=\"e\"} 1.5e+09\nv{k=\"f\"} .5\nv{k=\"g\"} -0\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "v",
+     "type": "gauge",
+     "help": null,
+     "typed": true,
+     "samples": [
+      {
+       "name": "v",
+       "labels": [
+        [
+         "k",
+         "a"
+        ]
+       ],
+       "value": "+Inf"
+      },
+      {
+       "name": "v",
+       "labels": [
+        [
+         "k",
+         "b"
+        ]
+       ],
+       "value": "-Inf"
+      },
+      {
+       "name": "v",
+       "labels": [
+        [
+         "k",
+         "c"
+        ]
+       ],
+       "value": "NaN"
+      },
+      {
+       "name": "v",
+       "labels": [
+        [
+         "k",
+         "d"
+        ]
+       ],
+       "value": "inf"
+      },
+      {
+       "name": "v",
+       "labels": [
+        [
+         "k",
+         "e"
+        ]
+       ],
+       "value": "1.5e+09"
+      },
+      {
+       "name": "v",
+       "labels": [
+        [
+         "k",
+         "f"
+        ]
+       ],
+       "value": ".5"
+      },
+      {
+       "name": "v",
+       "labels": [
+        [
+         "k",
+         "g"
+        ]
+       ],
+       "value": "-0"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "blanks_around_labels_and_a_trailing_comma",
+  "input": {
+   "op": "read",
+   "text": "# TYPE x counter\nx{ a = \"1\" , b=\"2\", }\t7\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "x",
+     "type": "counter",
+     "help": null,
+     "typed": true,
+     "samples": [
+      {
+       "name": "x",
+       "labels": [
+        [
+         "a",
+         "1"
+        ],
+        [
+         "b",
+         "2"
+        ]
+       ],
+       "value": "7"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "comments_blank_lines_and_crlf",
+  "input": {
+   "op": "read",
+   "text": "# a comment\r\n\r\n#HELP is a comment too\n# TYPE x gauge\r\n# EOF is a comment in 0.0.4\nx 1\r\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "x",
+     "type": "gauge",
+     "help": null,
+     "typed": true,
+     "samples": [
+      {
+       "name": "x",
+       "labels": [],
+       "value": "1"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a_histogram_owns_its_three_suffixes",
+  "input": {
+   "op": "read",
+   "text": "# HELP d Time.\n# TYPE d histogram\nd_bucket{le=\"0.5\"} 1\nd_bucket{le=\"+Inf\"} 2\nd_sum 0.7\nd_count 2\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "d",
+     "type": "histogram",
+     "help": "Time.",
+     "typed": true,
+     "samples": [
+      {
+       "name": "d_bucket",
+       "labels": [
+        [
+         "le",
+         "0.5"
+        ]
+       ],
+       "value": "1"
+      },
+      {
+       "name": "d_bucket",
+       "labels": [
+        [
+         "le",
+         "+Inf"
+        ]
+       ],
+       "value": "2"
+      },
+      {
+       "name": "d_sum",
+       "labels": [],
+       "value": "0.7"
+      },
+      {
+       "name": "d_count",
+       "labels": [],
+       "value": "2"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a_counter_does_not_own_a_total_suffix",
+  "input": {
+   "op": "read",
+   "text": "# TYPE c counter\nc 1\nc_total 2\n"
+  },
+  "expect": {
+   "families": [
+    {
+     "name": "c",
+     "type": "counter",
+     "help": null,
+     "typed": true,
+     "samples": [
+      {
+       "name": "c",
+       "labels": [],
+       "value": "1"
+      }
+     ]
+    },
+    {
+     "name": "c_total",
+     "type": "untyped",
+     "help": null,
+     "typed": false,
+     "samples": [
+      {
+       "name": "c_total",
+       "labels": [],
+       "value": "2"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a_second_type_line",
+  "input": {
+   "op": "read",
+   "text": "# TYPE x counter\n# TYPE x counter\nx 1\n"
+  },
+  "expect": {
+   "error": {
+    "line": 2,
+    "message": "a second TYPE line for `x`"
+   }
+  }
+ },
+ {
+  "name": "a_second_help_line",
+  "input": {
+   "op": "read",
+   "text": "# HELP x One.\n# HELP x Two.\n"
+  },
+  "expect": {
+   "error": {
+    "line": 2,
+    "message": "a second HELP line for `x`"
+   }
+  }
+ },
+ {
+  "name": "a_type_line_after_the_samples",
+  "input": {
+   "op": "read",
+   "text": "x 1\n# TYPE x counter\n"
+  },
+  "expect": {
+   "error": {
+    "line": 2,
+    "message": "the TYPE line for `x` follows its samples"
+   }
+  }
+ },
+ {
+  "name": "a_family_given_again",
+  "input": {
+   "op": "read",
+   "text": "# TYPE x counter\nx 1\n# TYPE y counter\ny 1\nx{a=\"1\"} 2\n"
+  },
+  "expect": {
+   "error": {
+    "line": 5,
+    "message": "a sample of `x` after another family"
+   }
+  }
+ },
+ {
+  "name": "a_family_described_again",
+  "input": {
+   "op": "read",
+   "text": "# TYPE x counter\n# TYPE y counter\n# HELP x Late.\n"
+  },
+  "expect": {
+   "error": {
+    "line": 3,
+    "message": "the family `x` is given again after another family"
+   }
+  }
+ },
+ {
+  "name": "a_series_given_twice",
+  "input": {
+   "op": "read",
+   "text": "# TYPE x counter\nx{a=\"1\"} 1\nx{a=\"1\"} 2\n"
+  },
+  "expect": {
+   "error": {
+    "line": 3,
+    "message": "the series `x{a=\"1\"}` is given twice"
+   }
+  }
+ },
+ {
+  "name": "a_sample_without_a_value",
+  "input": {
+   "op": "read",
+   "text": "# TYPE x counter\nx{a=\"1\"}\n"
+  },
+  "expect": {
+   "error": {
+    "line": 2,
+    "message": "a value expected after `x`"
+   }
+  }
+ },
+ {
+  "name": "a_value_that_is_not_a_number",
+  "input": {
+   "op": "read",
+   "text": "x one\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "`one` is not a value"
+   }
+  }
+ },
+ {
+  "name": "a_value_without_a_blank",
+  "input": {
+   "op": "read",
+   "text": "x{a=\"1\"}1\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "a value expected after `x`"
+   }
+  }
+ },
+ {
+  "name": "more_than_a_value_and_a_timestamp",
+  "input": {
+   "op": "read",
+   "text": "x 1 2 3\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "more than a value and a timestamp after `x`"
+   }
+  }
+ },
+ {
+  "name": "a_timestamp_that_is_not_an_integer",
+  "input": {
+   "op": "read",
+   "text": "x 1 2.5\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "`2.5` is not a timestamp"
+   }
+  }
+ },
+ {
+  "name": "an_unclosed_label_value",
+  "input": {
+   "op": "read",
+   "text": "x{a=\"1} 2\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "the value of the label `a` is not closed"
+   }
+  }
+ },
+ {
+  "name": "a_label_given_twice",
+  "input": {
+   "op": "read",
+   "text": "x{a=\"1\",a=\"2\"} 2\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "the label `a` is given twice"
+   }
+  }
+ },
+ {
+  "name": "a_label_without_a_quoted_value",
+  "input": {
+   "op": "read",
+   "text": "x{a=1} 2\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "a quoted value expected for the label `a`"
+   }
+  }
+ },
+ {
+  "name": "a_label_without_an_equals_sign",
+  "input": {
+   "op": "read",
+   "text": "x{a \"1\"} 2\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "`=` expected after the label `a`"
+   }
+  }
+ },
+ {
+  "name": "a_label_name_that_is_not_one",
+  "input": {
+   "op": "read",
+   "text": "x{1a=\"1\"} 2\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "a label name expected at column 3"
+   }
+  }
+ },
+ {
+  "name": "labels_not_separated",
+  "input": {
+   "op": "read",
+   "text": "x{a=\"1\" b=\"2\"} 2\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "`,` or `}` expected after the label `a`"
+   }
+  }
+ },
+ {
+  "name": "a_metric_name_that_is_not_one",
+  "input": {
+   "op": "read",
+   "text": "9x 1\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "a metric name expected"
+   }
+  }
+ },
+ {
+  "name": "a_type_that_is_not_one",
+  "input": {
+   "op": "read",
+   "text": "# TYPE x meter\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "`meter` is not a metric type"
+   }
+  }
+ },
+ {
+  "name": "a_type_line_without_a_type",
+  "input": {
+   "op": "read",
+   "text": "# TYPE x\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "`` is not a metric type"
+   }
+  }
+ },
+ {
+  "name": "a_type_line_naming_no_metric",
+  "input": {
+   "op": "read",
+   "text": "# TYPE 9x counter\n"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "`9x` is not a metric name"
+   }
+  }
+ },
+ {
+  "name": "a_bucket_without_le",
+  "input": {
+   "op": "read",
+   "text": "# TYPE d histogram\nd_bucket{a=\"1\"} 1\n"
+  },
+  "expect": {
+   "error": {
+    "line": 2,
+    "message": "a bucket of `d` without `le`"
+   }
+  }
+ },
+ {
+  "name": "a_histogram_by_its_series",
+  "input": {
+   "op": "histograms",
+   "text": "# TYPE d histogram\nd_bucket{route=\"/a\",le=\"0.1\"} 1\nd_bucket{route=\"/a\",le=\"1\"} 3\nd_bucket{route=\"/a\",le=\"+Inf\"} 4\nd_sum{route=\"/a\"} 2.25\nd_count{route=\"/a\"} 4\nd_bucket{route=\"/b\",le=\"0.1\"} 0\nd_bucket{route=\"/b\",le=\"1\"} 0\nd_bucket{route=\"/b\",le=\"+Inf\"} 0\nd_sum{route=\"/b\"} 0\nd_count{route=\"/b\"} 0\n",
+   "family": "d"
+  },
+  "expect": {
+   "histograms": [
+    {
+     "labels": [
+      [
+       "route",
+       "/a"
+      ]
+     ],
+     "buckets": [
+      [
+       "0.1",
+       "1"
+      ],
+      [
+       "1",
+       "3"
+      ],
+      [
+       "Infinity",
+       "4"
+      ]
+     ],
+     "sum": "2.25",
+     "count": "4"
+    },
+    {
+     "labels": [
+      [
+       "route",
+       "/b"
+      ]
+     ],
+     "buckets": [
+      [
+       "0.1",
+       "0"
+      ],
+      [
+       "1",
+       "0"
+      ],
+      [
+       "Infinity",
+       "0"
+      ]
+     ],
+     "sum": "0",
+     "count": "0"
+    }
+   ]
+  }
+ },
+ {
+  "name": "a_histogram_without_its_inf_bucket",
+  "input": {
+   "op": "histograms",
+   "text": "# TYPE d histogram\nd_bucket{le=\"1\"} 1\nd_sum 1\nd_count 1\n",
+   "family": "d"
+  },
+  "expect": {
+   "error": {
+    "line": 2,
+    "message": "a series of `d` without its `+Inf` bucket"
+   }
+  }
+ },
+ {
+  "name": "a_histogram_whose_bounds_do_not_rise",
+  "input": {
+   "op": "histograms",
+   "text": "# TYPE d histogram\nd_bucket{le=\"1\"} 1\nd_bucket{le=\"0.5\"} 1\nd_bucket{le=\"+Inf\"} 1\nd_sum 1\nd_count 1\n",
+   "family": "d"
+  },
+  "expect": {
+   "error": {
+    "line": 2,
+    "message": "the buckets of a series of `d` do not rise"
+   }
+  }
+ },
+ {
+  "name": "a_histogram_whose_counts_fall",
+  "input": {
+   "op": "histograms",
+   "text": "# TYPE d histogram\nd_bucket{le=\"1\"} 2\nd_bucket{le=\"+Inf\"} 1\nd_sum 1\nd_count 1\n",
+   "family": "d"
+  },
+  "expect": {
+   "error": {
+    "line": 2,
+    "message": "a bucket of a series of `d` counts less than the one before"
+   }
+  }
+ },
+ {
+  "name": "a_histogram_whose_count_is_not_its_inf_bucket",
+  "input": {
+   "op": "histograms",
+   "text": "# TYPE d histogram\nd_bucket{le=\"+Inf\"} 2\nd_sum 1\nd_count 3\n",
+   "family": "d"
+  },
+  "expect": {
+   "error": {
+    "line": 2,
+    "message": "a series of `d` whose _count is not its `+Inf` bucket"
+   }
+  }
+ },
+ {
+  "name": "a_histogram_without_its_sum",
+  "input": {
+   "op": "histograms",
+   "text": "# TYPE d histogram\nd_bucket{le=\"+Inf\"} 2\nd_count 2\n",
+   "family": "d"
+  },
+  "expect": {
+   "error": {
+    "line": 2,
+    "message": "a series of `d` without its _sum or _count"
+   }
+  }
+ },
+ {
+  "name": "a_bound_that_is_not_a_number",
+  "input": {
+   "op": "histograms",
+   "text": "# TYPE d histogram\nd_bucket{le=\"high\"} 2\nd_sum 1\nd_count 2\n",
+   "family": "d"
+  },
+  "expect": {
+   "error": {
+    "line": 2,
+    "message": "`le` is `high`, not a number"
+   }
+  }
+ },
+ {
+  "name": "histograms_of_a_counter",
+  "input": {
+   "op": "histograms",
+   "text": "# TYPE d counter\nd 1\n",
+   "family": "d"
+  },
+  "expect": {
+   "error": {
+    "line": 1,
+    "message": "`d` is a counter, not a histogram"
+   }
+  }
+ }
+]

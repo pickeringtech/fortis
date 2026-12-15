@@ -22266,7 +22266,8 @@
     "headers": [],
     "body": ""
    },
-   "fresh_id": "r-0"
+   "fresh_id": "r-0",
+   "started_ns": 1765290000123000000
   },
   "expect": {
    "status": 200,
@@ -22280,9 +22281,1201 @@
      "r-0"
     ]
    ],
-   "body": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\n# HELP http_request_duration_seconds Time to answer a request, by method and route template.\n# TYPE http_request_duration_seconds histogram\n# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\nhttp_requests_in_flight{route=\"/metrics\"} 1\n# HELP http_request_failures_total Requests that failed, by route template and failure code.\n# TYPE http_request_failures_total counter\n",
+   "body": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\n# HELP http_request_duration_seconds Time to answer a request, by method and route template.\n# TYPE http_request_duration_seconds histogram\n# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\nhttp_requests_in_flight{route=\"/metrics\"} 1\n# HELP http_request_failures_total Requests that failed, by route template and failure code.\n# TYPE http_request_failures_total counter\n# HELP service_ready 1 when the service is serving and every readiness check passes, else 0.\n# TYPE service_ready gauge\nservice_ready 1\n# HELP process_start_time_seconds The time the process started, in seconds since the Unix epoch.\n# TYPE process_start_time_seconds gauge\nprocess_start_time_seconds 1765290000.123\n",
    "failure": null,
    "route": "/metrics"
+  }
+ },
+ {
+  "name": "coercion_failure_is_422_naming_the_parameter",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/orders/{id}",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ],
+      [
+       "param",
+       "id",
+       {
+        "int": [
+         1,
+         null
+        ]
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "id",
+       "place": "path",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [
+      [
+       "orders.no_such_order",
+       404
+      ]
+     ],
+     "auth": false
+    },
+    {
+     "method": "POST",
+     "template": "/orders",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "request",
+       "place": "context",
+       "scalar": "json",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "quantity",
+       "place": "body",
+       "scalar": "json",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "note",
+       "place": "body",
+       "scalar": "json",
+       "optional": true,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "orders.too_many",
+       422
+      ]
+     ],
+     "auth": false
+    },
+    {
+     "method": "GET",
+     "template": "/orders",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "page",
+       "place": "query",
+       "scalar": "int",
+       "optional": true,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "size",
+       "place": "query",
+       "scalar": "text",
+       "optional": true,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "DELETE",
+     "template": "/orders/{id}",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ],
+      [
+       "param",
+       "id",
+       {
+        "int": [
+         1,
+         null
+        ]
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "who",
+       "place": "who",
+       "scalar": "json",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "id",
+       "place": "path",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": true
+    },
+    {
+     "method": "GET",
+     "template": "/health",
+     "segments": [
+      [
+       "literal",
+       "health"
+      ]
+     ],
+     "kind": "health",
+     "params": [],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "GET",
+     "template": "/ready",
+     "segments": [
+      [
+       "literal",
+       "ready"
+      ]
+     ],
+     "kind": "ready",
+     "params": [],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "PUT",
+     "template": "/orders/{id}/shelf/{shelf}",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ],
+      [
+       "param",
+       "id",
+       {
+        "int": [
+         1,
+         null
+        ]
+       }
+      ],
+      [
+       "literal",
+       "shelf"
+      ],
+      [
+       "param",
+       "shelf",
+       {
+        "enum": [
+         "Bottom",
+         "Top"
+        ]
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "id",
+       "place": "path",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "shelf",
+       "place": "path",
+       "scalar": "text",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "order",
+       "place": "body",
+       "scalar": "json",
+       "optional": false,
+       "whole": true,
+       "lenient": true
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "GET",
+     "template": "/lookup/{name}",
+     "segments": [
+      [
+       "literal",
+       "lookup"
+      ],
+      [
+       "param",
+       "name",
+       {
+        "string": [
+         1,
+         8
+        ]
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "name",
+       "place": "path",
+       "scalar": "text",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [
+      [
+       "Found",
+       200
+      ],
+      [
+       "Missing",
+       404
+      ]
+     ],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "PATCH",
+     "template": "/flags/{on}",
+     "segments": [
+      [
+       "literal",
+       "flags"
+      ],
+      [
+       "param",
+       "on",
+       {
+        "bool": true
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "on",
+       "place": "path",
+       "scalar": "bool",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "GET",
+     "template": "/metrics",
+     "segments": [
+      [
+       "literal",
+       "metrics"
+      ]
+     ],
+     "kind": "metrics",
+     "params": [],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "1": {
+     "fail": "orders.unknown_item",
+     "coerced": "quantity"
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/orders",
+    "headers": [],
+    "body": "{\"quantity\":2}"
+   },
+   "fresh_id": "r-0"
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"orders.unknown_item\",\"requestId\":\"r-0\",\"parameter\":\"quantity\"}",
+   "failure": "orders.unknown_item",
+   "route": "/orders"
+  }
+ },
+ {
+  "name": "coercion_failure_takes_the_status_failures_maps",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/orders/{id}",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ],
+      [
+       "param",
+       "id",
+       {
+        "int": [
+         1,
+         null
+        ]
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "id",
+       "place": "path",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [
+      [
+       "orders.no_such_order",
+       404
+      ]
+     ],
+     "auth": false
+    },
+    {
+     "method": "POST",
+     "template": "/orders",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "request",
+       "place": "context",
+       "scalar": "json",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "quantity",
+       "place": "body",
+       "scalar": "json",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "note",
+       "place": "body",
+       "scalar": "json",
+       "optional": true,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "orders.too_many",
+       422
+      ]
+     ],
+     "auth": false
+    },
+    {
+     "method": "GET",
+     "template": "/orders",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "page",
+       "place": "query",
+       "scalar": "int",
+       "optional": true,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "size",
+       "place": "query",
+       "scalar": "text",
+       "optional": true,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "DELETE",
+     "template": "/orders/{id}",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ],
+      [
+       "param",
+       "id",
+       {
+        "int": [
+         1,
+         null
+        ]
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "who",
+       "place": "who",
+       "scalar": "json",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "id",
+       "place": "path",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": true
+    },
+    {
+     "method": "GET",
+     "template": "/health",
+     "segments": [
+      [
+       "literal",
+       "health"
+      ]
+     ],
+     "kind": "health",
+     "params": [],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "GET",
+     "template": "/ready",
+     "segments": [
+      [
+       "literal",
+       "ready"
+      ]
+     ],
+     "kind": "ready",
+     "params": [],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "PUT",
+     "template": "/orders/{id}/shelf/{shelf}",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ],
+      [
+       "param",
+       "id",
+       {
+        "int": [
+         1,
+         null
+        ]
+       }
+      ],
+      [
+       "literal",
+       "shelf"
+      ],
+      [
+       "param",
+       "shelf",
+       {
+        "enum": [
+         "Bottom",
+         "Top"
+        ]
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "id",
+       "place": "path",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "shelf",
+       "place": "path",
+       "scalar": "text",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "order",
+       "place": "body",
+       "scalar": "json",
+       "optional": false,
+       "whole": true,
+       "lenient": true
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "GET",
+     "template": "/lookup/{name}",
+     "segments": [
+      [
+       "literal",
+       "lookup"
+      ],
+      [
+       "param",
+       "name",
+       {
+        "string": [
+         1,
+         8
+        ]
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "name",
+       "place": "path",
+       "scalar": "text",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [
+      [
+       "Found",
+       200
+      ],
+      [
+       "Missing",
+       404
+      ]
+     ],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "PATCH",
+     "template": "/flags/{on}",
+     "segments": [
+      [
+       "literal",
+       "flags"
+      ],
+      [
+       "param",
+       "on",
+       {
+        "bool": true
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "on",
+       "place": "path",
+       "scalar": "bool",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "GET",
+     "template": "/metrics",
+     "segments": [
+      [
+       "literal",
+       "metrics"
+      ]
+     ],
+     "kind": "metrics",
+     "params": [],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "fail": "orders.no_such_order",
+     "coerced": "id"
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/orders/7",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0"
+  },
+  "expect": {
+   "status": 404,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"code\":\"orders.no_such_order\",\"requestId\":\"r-0\",\"parameter\":\"id\"}",
+   "failure": "orders.no_such_order",
+   "route": "/orders/{id}"
+  }
+ },
+ {
+  "name": "coercion_failure_on_a_page_is_the_kits_page",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/orders/{id}",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ],
+      [
+       "param",
+       "id",
+       {
+        "int": [
+         1,
+         null
+        ]
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "id",
+       "place": "path",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [
+      [
+       "orders.no_such_order",
+       404
+      ]
+     ],
+     "auth": false
+    },
+    {
+     "method": "POST",
+     "template": "/orders",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "request",
+       "place": "context",
+       "scalar": "json",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "quantity",
+       "place": "body",
+       "scalar": "json",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "note",
+       "place": "body",
+       "scalar": "json",
+       "optional": true,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "orders.too_many",
+       422
+      ]
+     ],
+     "auth": false
+    },
+    {
+     "method": "GET",
+     "template": "/orders",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "page",
+       "place": "query",
+       "scalar": "int",
+       "optional": true,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "size",
+       "place": "query",
+       "scalar": "text",
+       "optional": true,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "DELETE",
+     "template": "/orders/{id}",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ],
+      [
+       "param",
+       "id",
+       {
+        "int": [
+         1,
+         null
+        ]
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "who",
+       "place": "who",
+       "scalar": "json",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "id",
+       "place": "path",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": true
+    },
+    {
+     "method": "GET",
+     "template": "/health",
+     "segments": [
+      [
+       "literal",
+       "health"
+      ]
+     ],
+     "kind": "health",
+     "params": [],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "GET",
+     "template": "/ready",
+     "segments": [
+      [
+       "literal",
+       "ready"
+      ]
+     ],
+     "kind": "ready",
+     "params": [],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "PUT",
+     "template": "/orders/{id}/shelf/{shelf}",
+     "segments": [
+      [
+       "literal",
+       "orders"
+      ],
+      [
+       "param",
+       "id",
+       {
+        "int": [
+         1,
+         null
+        ]
+       }
+      ],
+      [
+       "literal",
+       "shelf"
+      ],
+      [
+       "param",
+       "shelf",
+       {
+        "enum": [
+         "Bottom",
+         "Top"
+        ]
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "id",
+       "place": "path",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "shelf",
+       "place": "path",
+       "scalar": "text",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      },
+      {
+       "name": "order",
+       "place": "body",
+       "scalar": "json",
+       "optional": false,
+       "whole": true,
+       "lenient": true
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "GET",
+     "template": "/lookup/{name}",
+     "segments": [
+      [
+       "literal",
+       "lookup"
+      ],
+      [
+       "param",
+       "name",
+       {
+        "string": [
+         1,
+         8
+        ]
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "name",
+       "place": "path",
+       "scalar": "text",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [
+      [
+       "Found",
+       200
+      ],
+      [
+       "Missing",
+       404
+      ]
+     ],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "PATCH",
+     "template": "/flags/{on}",
+     "segments": [
+      [
+       "literal",
+       "flags"
+      ],
+      [
+       "param",
+       "on",
+       {
+        "bool": true
+       }
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "on",
+       "place": "path",
+       "scalar": "bool",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    },
+    {
+     "method": "GET",
+     "template": "/metrics",
+     "segments": [
+      [
+       "literal",
+       "metrics"
+      ]
+     ],
+     "kind": "metrics",
+     "params": [],
+     "status": 200,
+     "responses": [],
+     "failures": [],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "1": {
+     "fail": "orders.unknown_item",
+     "coerced": "quantity"
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/orders",
+    "headers": [],
+    "body": "{\"quantity\":2}"
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>422</title></head><body><h1>422</h1><p>orders.unknown_item</p></body></html>",
+   "failure": "orders.unknown_item",
+   "route": "/orders"
   }
  }
 ]

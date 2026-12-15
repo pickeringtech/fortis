@@ -12,6 +12,7 @@
   {"module": "fortis.data", "owner": "Tx", "name": "abandon", "effects": ["io", "block", "alloc"], "why": "SQLite connections, statement preparation/execution, results or failure/cleanup reporting can allocate (Platform 5.1, 5.4; D-1212)."},
   {"module": "fortis.data", "owner": null, "name": "execute", "effects": ["io", "block", "alloc"], "why": "SQLite connections, statement preparation/execution, results or failure/cleanup reporting can allocate (Platform 5.1, 5.4; D-1212)."},
   {"module": "fortis.data", "owner": null, "name": "query", "effects": ["io", "block", "alloc"], "why": "SQLite connections, statement preparation/execution, results or failure/cleanup reporting can allocate (Platform 5.1, 5.4; D-1212)."},
-  {"module": "fortis.data", "owner": "Database", "name": "migrate", "effects": ["io", "block", "alloc"], "why": "Reads migration files and waits on SQLite; fails Busy (data.busy), Unavailable (data.unavailable) or MigrationMismatch (data.migration_mismatch)."}
+  {"module": "fortis.data", "owner": "Database", "name": "migrate", "effects": ["io", "block", "alloc"], "why": "Reads migration files and waits on SQLite; fails Busy (data.busy), Unavailable (data.unavailable) or MigrationMismatch (data.migration_mismatch)."},
+  {"module": "fortis.data.postgres", "owner": "Postgres", "name": "open", "effects": ["io", "block", "alloc"], "why": "connects to PostgreSQL over the network and keeps a pool of connections (fortis-runtime `data::open_postgres`)"}
  ]
 }

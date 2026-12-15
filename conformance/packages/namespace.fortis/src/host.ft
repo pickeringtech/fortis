@@ -1,0 +1,8 @@
+// accept
+// A module of a package named `fortis` is `fortis.host`, the library's module path (D-3021).
+export class Console {
+  n: Int
+
+  export pure func print(self, s: String) {
+  }
+}

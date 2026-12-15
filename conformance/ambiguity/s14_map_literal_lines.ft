@@ -1,0 +1,14 @@
+// accept — S14: a map literal's entries spread over lines as a list literal's elements do, a `:` and its value on the
+// key's line, and a `[` that begins a line after a complete statement begins a new one (P1, X-1379) (X-1415)
+func lines(n: Int) Int {
+  let m: Map[Int, Int] = [
+    1: 2,
+    n: 3,
+  ]
+  [n: 1].each(fn(entry: (Int, Int)) {
+  })
+  let empty: Map[Int, Int] = [
+    :
+  ]
+  return Int.wrappingAdd(m.count(), empty.count())
+}

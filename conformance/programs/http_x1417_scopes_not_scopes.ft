@@ -1,0 +1,16 @@
+// reject: E-TYP-150 (at the marked lines)
+// covers: PLAT-04-01, PLAT-08-07
+// X-1417: each of `scopes:` is a scope token (RFC 6749 3.3: no space, quote or backslash), written once.
+import fortis.http.server { PublicApi, get }
+import fortis.security { Identity }
+export class Caller implements Identity {
+  export account: Int
+}
+@get("/a", scopes: ["orders:read orders:write"])   // reject: E-TYP-150: two scopes in one literal
+export PublicApi func a(who: Caller) Int => who.account
+@get("/b", scopes: ["orders:read", "orders:read"])   // reject: E-TYP-150: twice
+export PublicApi func b(who: Caller) Int => who.account
+@get("/c", scopes: [""])   // reject: E-TYP-150: empty
+export PublicApi func c(who: Caller) Int => who.account
+@get("/d", scopes: ["caf\u{e9}"])   // reject: E-TYP-150: not ASCII
+export PublicApi func d(who: Caller) Int => who.account

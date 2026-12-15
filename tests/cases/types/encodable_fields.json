@@ -1,0 +1,191 @@
+[
+ {
+  "name": "d3025_hand_written_over_a_program_class",
+  "input": {
+   "source": "class ApiKey {\n  key: String\n}\n\nclass Account implements Encodable {\n  name: String\n  apiKey: ApiKey\n\n  pure func encode(self, into: editable Encoder) {\n  }\n}\n\nfunc main() {\n  let a = Account(name: \"ada\", apiKey: ApiKey(key: \"sk\"))\n  discard a.toText()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3025_hand_written_over_an_encodable_class",
+  "input": {
+   "source": "class ApiKey derive Codec {\n  export key: String\n}\n\nclass Account implements Encodable {\n  name: String\n  apiKey: ApiKey\n\n  pure func encode(self, into: editable Encoder) {\n  }\n}\n\nfunc main() {\n  let a = Account(name: \"ada\", apiKey: ApiKey(key: \"sk\"))\n  discard a.toText()\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3025_hand_written_in_a_list",
+  "input": {
+   "source": "class ApiKey {\n  key: String\n}\n\nclass Ring implements Encodable {\n  keys: List[ApiKey]\n\n  pure func encode(self, into: editable Encoder) {\n  }\n}\n\nfunc main() {\n  let r = Ring(keys: [ApiKey(key: \"sk\")])\n  discard r.toText()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3025_hand_written_recursive_holds",
+  "input": {
+   "source": "class Node implements Encodable {\n  label: String\n  next: Node?\n\n  pure func encode(self, into: editable Encoder) {\n  }\n}\n\nfunc main() {\n  let n = Node(label: \"a\", next: Node(label: \"b\", next: null))\n  discard n.toText()\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3025_hand_written_generic_argument",
+  "input": {
+   "source": "class ApiKey {\n  key: String\n}\n\nclass Box[T] implements Encodable {\n  v: T\n\n  pure func encode(self, into: editable Encoder) {\n  }\n}\n\nfunc main() {\n  discard Box(v: 1).toText()\n  discard Box(v: ApiKey(key: \"sk\")).toText()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d3025_hand_written_enum_payload",
+  "input": {
+   "source": "class ApiKey {\n  key: String\n}\n\nenum Held implements Encodable {\n  Kept(key: ApiKey)\n  Empty\n\n  pure func encode(self, into: editable Encoder) {\n  }\n}\n\nfunc main() {\n  let h: Held = Empty\n  discard h.toText()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3025_hand_written_decodable",
+  "input": {
+   "source": "class ApiKey {\n  key: String\n}\n\nclass Account implements Decodable {\n  apiKey: ApiKey\n\n  try func decode(source: editable Decoder) Account {\n    return Account(apiKey: ApiKey(key: \"\"))\n  }\n}\n\ntry func load() Account {\n  return Account.fromText(\"{}\") or fail\n}\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3025_hand_written_log_field",
+  "input": {
+   "source": "class ApiKey {\n  key: String\n}\n\nclass Account implements Encodable {\n  name: String\n  apiKey: ApiKey\n\n  pure func encode(self, into: editable Encoder) {\n  }\n}\n\nfunc main() {\n  let a = Account(name: \"ada\", apiKey: ApiKey(key: \"sk\"))\n  log.info(\"loaded\", account: a)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3065_polymorphic_recursion_is_not_proved",
+  "input": {
+   "source": "class Nest[T] implements Encodable {\n  export next: Nest[List[T]]?\n\n  pure func encode(self, into: editable Encoder) {\n  }\n}\n\nfunc f(n: Nest[Int]) String => n.toText()\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3066_generic_derived_wrapper",
+  "input": {
+   "source": "class ApiKey {\n  key: String\n}\n\nclass Box[T] derive Codec {\n  export value: T\n}\n\n\nfunc main() {\n  discard Box(value: ApiKey(key: \"sk\")).toText()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3066_generic_derived_wrapper_in_a_hand_written_codec",
+  "input": {
+   "source": "class ApiKey {\n  key: String\n}\n\nclass Box[T] derive Codec {\n  export value: T\n}\n\nclass Account implements Encodable {\n  box: Box[ApiKey]\n\n  pure func encode(self, into: editable Encoder) {\n  }\n}\n\nfunc main() {\n  discard Account(box: Box(value: ApiKey(key: \"sk\"))).toText()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3066_generic_derived_wrapper_log_field",
+  "input": {
+   "source": "class ApiKey {\n  key: String\n}\n\nclass Box[T] derive Codec {\n  export value: T\n}\n\n\nfunc main() {\n  log.info(\"loaded\", box: Box(value: ApiKey(key: \"sk\")))\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3066_generic_derived_wrapper_of_an_encodable",
+  "input": {
+   "source": "class Box[T] derive Codec {\n  export value: T\n}\n\n\nfunc main() {\n  discard Box(value: 3).toText()\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3066_unbounded_parameter_hand_written",
+  "input": {
+   "source": "class HandBox[T] implements Encodable {\n  export val: T\n\n  pure func encode(self, into: editable Encoder) {\n  }\n}\n\nfunc enc[T](x: owned T) String => HandBox(val: move x).toText()\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3066_unbounded_parameter_derived",
+  "input": {
+   "source": "class Box[T] derive Codec {\n  export value: T\n}\n\nfunc emit[T](b: Box[T]) String => b.toText()\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3066_bounded_parameter_derived",
+  "input": {
+   "source": "class Box[T] derive Codec {\n  export value: T\n}\n\nfunc emit[T](b: Box[T]) String where T implements Encodable => b.toText()\n\nfunc main() {\n  discard emit(Box(value: 3))\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3066_derived_displayable_interpolates_a_hash",
+  "input": {
+   "source": "import fortis.security { PasswordHash }\n\nclass ShowBox[T] derive Displayable {\n  export val: T\n}\n\nfunc shown(h: owned PasswordHash) String => \"${ShowBox(val: move h)}\"\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3066_derived_displayable_of_a_number",
+  "input": {
+   "source": "class ShowBox[T] derive Displayable {\n  export val: T\n}\n\nfunc main() {\n  discard \"${ShowBox(val: 3)}\"\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ }
+]

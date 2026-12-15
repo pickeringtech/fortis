@@ -34,7 +34,8 @@ fn core_library_sets_do_not_widen_unrelated_total_functions() {
     let src = parse(&text).unwrap();
     let sets = failure_sets(&text, &src, path.to_str().unwrap(), None);
     assert!(!sets["method Int.wrappingAdd"].open);
-    assert!(sets["method Int.add"].open);
+    // the checked family lists its kind (X-1401): a closed set, not an open one
+    assert!(!sets["method Int.add"].open && sets["method Int.add"].identities.contains("NumericOverflow"));
 }
 
 #[test]

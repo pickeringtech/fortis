@@ -1,6 +1,7 @@
 # reference: the definitions both toolchains read
 
-What the two toolchains must agree on, written once as data. None of it is a program to run.
+What the two toolchains must agree on, written once as data. None of it is a program to run, but for the
+templates.
 
 | Where | What it is |
 |---|---|
@@ -11,5 +12,6 @@ What the two toolchains must agree on, written once as data. None of it is a pro
 | `testing-protocol.md` | how property tests draw their values and replay a failure |
 | `coverage.json`, `mutants.json` | what `fortis test` counts as a line to cover, and the changes `--mutants` makes |
 | `html/` | the HTML character references that checked HTML knows |
+| `templates/` | the packages `fortis new` starts: `program/` and, with `--web`, `web/`. Each is a package as it stands, and its name, `starter`, is the one word the command changes |
 
 The specification itself is [the Language Reference](../docs/Fortis_Language_Reference.md).

@@ -31,7 +31,12 @@ try recovers func main(network: Network, console: Console) {
   let settings = Settings(hosts: List.of("LOCALHOST.", "api.example.com"))
   console.print(shown(network, settings.hosts, "localhost"))
   console.print(shown(network, settings.hosts, "127.0.0.1"))
-  console.print(shown(network, settings.hosts, "api.example.com"))
+  // a listed host is reached for: port 1 of loopback takes no connection, so nothing is looked up or reached
+  let named = Client.create(network.allowHosts(settings.hosts) or fail)
+  let unanswered = status(named, "http://localhost:1/") catch e {
+    recover "${e.code}"
+  }
+  console.print(unanswered)
 
   let mut hosts: List[String] = List.of("localhost")
   let few = network.allowHosts(hosts) or fail

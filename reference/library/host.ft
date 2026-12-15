@@ -1,32 +1,40 @@
 // Signature module for `fortis.host` (Language Reference 11.6, 15).
 export class Path {
-  export trusted pure try func parse(text: String) Path
+  // private (4.4), so only the library makes one (9.2; D-2961); a `Void` holds nothing
+  handle: Void
+  export trusted pure try func parse(text: String) Path fails PathInvalid
 }
-export class Secret[T] {}
+export class Secret[T] {
+  // private (4.4), so only the library makes one (9.2; D-2961); the value it keeps, so a secret is copyable,
+  // shareable and linear at its argument, as its value is (6.11, X-1381; D-3115)
+  value: T
+}
 export class SecretAccess implements Authority {}
 export trusted func reveal[T](secret: Secret[T], cap: SecretAccess) T
 export class FileSystem implements Authority {
-  export trusted try func readText(self, path: Path) String
-  export trusted try func writeAll(self, path: Path, text: StringView)
-  export trusted try func readAll(self, path: Path) Bytes
-  export trusted try func open(self, path: Path) File
-  export trusted try func create(self, path: Path) File
+  export trusted try func readText(self, path: Path) String fails FsOutsideRoot, FsNotFound, FsNotAFile, FsInvalidText
+  export trusted try func writeAll(self, path: Path, text: StringView) fails FsOutsideRoot, FsNotFound
+  export trusted try func readAll(self, path: Path) Bytes fails FsOutsideRoot, FsNotFound, FsNotAFile
+  export trusted try func open(self, path: Path) File fails FsOutsideRoot, FsNotFound
+  export trusted try func create(self, path: Path) File fails FsOutsideRoot, FsNotFound
   export trusted func subtree(self, path: Path) FileSystem
 }
 export class File {
-  export trusted try func readAll(editable self) Bytes
-  export trusted try func writeAll(editable self, data: BytesView)
+  // private (4.4), so only the library makes one (9.2; D-2961); a `Void` holds nothing
+  handle: Void
+  export trusted try func readAll(editable self) Bytes fails FsClosed, FsWrongMode
+  export trusted try func writeAll(editable self, data: BytesView) fails FsClosed, FsWrongMode
   export trusted func close(editable self)
 }
 export class Network implements Authority {
-  export trusted try func resolve(self, host: StringView) String
-  export trusted try func allowHosts(self, hosts: List[String]) Network
+  export trusted try func resolve(self, host: StringView) String fails NetworkNotAllowed, NetworkUnreachable
+  export trusted try func allowHosts(self, hosts: List[String]) Network fails NetworkBadHost
 }
 export class Clock implements Authority {
   export trusted async func sleep(self, duration: Duration)
   export trusted func now(self) Timestamp
   export trusted func frozen(self, instant: Timestamp) Clock
-  export trusted try func elapsedSince(self, earlier: Timestamp) Duration
+  export trusted try func elapsedSince(self, earlier: Timestamp) Duration fails ClockFuture, NumericOverflow
 }
 export class Random implements Authority {
   export trusted func below(self, bound: Int<1..>) Int<0..>
@@ -36,7 +44,7 @@ export class Environment implements Authority {
   export trusted func get(self, name: StringView) Secret[String]?
 }
 export class Process implements Authority {
-  export trusted try func run(self, program: StringView, arguments: ListView[String]) Int
+  export trusted try func run(self, program: StringView, arguments: ListView[String]) Int fails ProcessDenied
 }
 export class Supervisor implements Authority {}
 export class Console implements Authority {
@@ -44,7 +52,7 @@ export class Console implements Authority {
   export trusted func printed(self) List[String]
 }
 export class RawSql implements Authority {
-  export trusted try func execute(self, statement: StringView) Int
+  export trusted try func execute(self, statement: StringView) Int fails SqlUnavailable
 }
 export class Capabilities {
   export fileSystem: FileSystem
@@ -59,5 +67,56 @@ export class Capabilities {
   export rawSql: RawSql
 }
 export class Host {
+  // private (4.4), so only the library makes one (9.2; D-2961); a `Void` holds nothing
+  handle: Void
   export trusted func capabilities() Capabilities
+}
+
+// ---- the failure kinds of the host's operations (10.3; D-58.10, X-1179) ----
+export error PathInvalid {
+  code: "path.invalid"
+}
+export error FsOutsideRoot {
+  code: "fs.outside_root"
+  payload { path: String }
+}
+export error FsNotFound {
+  code: "fs.not_found"
+  payload { path: String }
+}
+export error FsNotAFile {
+  code: "fs.not_a_file"
+  payload { path: String }
+}
+export error FsInvalidText {
+  code: "fs.invalid_text"
+  payload { path: String }
+}
+export error FsClosed {
+  code: "fs.closed"
+}
+export error FsWrongMode {
+  code: "fs.wrong_mode"
+}
+export error NetworkNotAllowed {
+  code: "network.not_allowed"
+  payload { host: String }
+}
+export error NetworkUnreachable {
+  code: "network.unreachable"
+  payload { host: String }
+}
+export error NetworkBadHost {
+  code: "network.bad_host"
+  payload { index: Int }
+}
+export error ClockFuture {
+  code: "clock.future"
+}
+export error ProcessDenied {
+  code: "process.denied"
+  payload { program: String }
+}
+export error SqlUnavailable {
+  code: "sql.unavailable"
 }

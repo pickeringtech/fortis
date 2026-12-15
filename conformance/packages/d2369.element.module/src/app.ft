@@ -1,0 +1,17 @@
+// reject: E-OWN-001
+// covers: LANG-07-01
+// D-2369: an element at a literal index of another module's list is a place, as a field path through it is (LR 7.2),
+// so a binding asks a marker of it, whether the list is imported by name or read through the module's alias.
+import fortis.host { Console }
+import d2369.element.module.vals { names }
+import d2369.element.module.vals as vals
+
+func main(console: Console) {
+  if 0 < names.count() && 0 < vals.names.count() {
+    let a = names[0]
+    let b = vals.names[0]
+    let c = copy names[0]
+    let d = alias vals.names[0]
+    console.print("${a} ${b} ${c} ${d}")
+  }
+}

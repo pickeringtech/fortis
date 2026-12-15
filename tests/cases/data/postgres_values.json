@@ -1,0 +1,768 @@
+[
+ {
+  "name": "param_int",
+  "input": {
+   "param": "42",
+   "hint": "Int"
+  },
+  "expect": {
+   "text": "42"
+  }
+ },
+ {
+  "name": "param_int_negative",
+  "input": {
+   "param": "-7",
+   "hint": "Int"
+  },
+  "expect": {
+   "text": "-7"
+  }
+ },
+ {
+  "name": "param_int_max",
+  "input": {
+   "param": "9223372036854775807",
+   "hint": "Int"
+  },
+  "expect": {
+   "text": "9223372036854775807"
+  }
+ },
+ {
+  "name": "param_int_min",
+  "input": {
+   "param": "-9223372036854775808",
+   "hint": "Int"
+  },
+  "expect": {
+   "text": "-9223372036854775808"
+  }
+ },
+ {
+  "name": "param_int_too_big",
+  "input": {
+   "param": "9223372036854775808",
+   "hint": "Int"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "",
+    "integer outside PostgreSQL Int64 range"
+   ]
+  }
+ },
+ {
+  "name": "param_int_real",
+  "input": {
+   "param": "1.5",
+   "hint": "Int"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "",
+    "invalid Int value"
+   ]
+  }
+ },
+ {
+  "name": "param_int_string",
+  "input": {
+   "param": "\"1\"",
+   "hint": "Int"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "",
+    "invalid Int value"
+   ]
+  }
+ },
+ {
+  "name": "param_int_null",
+  "input": {
+   "param": "null",
+   "hint": "Int"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "",
+    "invalid Int value"
+   ]
+  }
+ },
+ {
+  "name": "param_int_optional_null",
+  "input": {
+   "param": "null",
+   "hint": "Int?"
+  },
+  "expect": {
+   "null": true
+  }
+ },
+ {
+  "name": "param_float",
+  "input": {
+   "param": "1.5",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "1.5e0"
+  }
+ },
+ {
+  "name": "param_float_integer_text",
+  "input": {
+   "param": "3",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "3e0"
+  }
+ },
+ {
+  "name": "param_float_small",
+  "input": {
+   "param": "0.1",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "1e-1"
+  }
+ },
+ {
+  "name": "param_float_large",
+  "input": {
+   "param": "1e300",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "1e300"
+  }
+ },
+ {
+  "name": "param_float_hundred",
+  "input": {
+   "param": "100.0",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "1e2"
+  }
+ },
+ {
+  "name": "param_float_fraction",
+  "input": {
+   "param": "100.25",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "1.0025e2"
+  }
+ },
+ {
+  "name": "param_float_many_digits",
+  "input": {
+   "param": "123456789.125",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "1.23456789125e8"
+  }
+ },
+ {
+  "name": "param_float_tiny_negative",
+  "input": {
+   "param": "-2.5e-7",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "-2.5e-7"
+  }
+ },
+ {
+  "name": "param_float_third",
+  "input": {
+   "param": "0.3333333333333333",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "3.333333333333333e-1"
+  }
+ },
+ {
+  "name": "param_float_max",
+  "input": {
+   "param": "1.7976931348623157e308",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "1.7976931348623157e308"
+  }
+ },
+ {
+  "name": "param_float_min_positive",
+  "input": {
+   "param": "5e-324",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "5e-324"
+  }
+ },
+ {
+  "name": "param_float_negative_zero",
+  "input": {
+   "param": "-0.0",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "0"
+  }
+ },
+ {
+  "name": "param_float_zero",
+  "input": {
+   "param": "0",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "0"
+  }
+ },
+ {
+  "name": "param_float_infinity",
+  "input": {
+   "param": "\"Infinity\"",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "Infinity"
+  }
+ },
+ {
+  "name": "param_float_negative_infinity",
+  "input": {
+   "param": "\"-Infinity\"",
+   "hint": "Float"
+  },
+  "expect": {
+   "text": "-Infinity"
+  }
+ },
+ {
+  "name": "param_float_nan",
+  "input": {
+   "param": "\"NaN\"",
+   "hint": "Float"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "",
+    "NaN is not a PostgreSQL value"
+   ]
+  }
+ },
+ {
+  "name": "param_float_bool",
+  "input": {
+   "param": "true",
+   "hint": "Float"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "",
+    "invalid Float value"
+   ]
+  }
+ },
+ {
+  "name": "param_bool_true",
+  "input": {
+   "param": "true",
+   "hint": "Bool"
+  },
+  "expect": {
+   "text": "true"
+  }
+ },
+ {
+  "name": "param_bool_false",
+  "input": {
+   "param": "false",
+   "hint": "Bool"
+  },
+  "expect": {
+   "text": "false"
+  }
+ },
+ {
+  "name": "param_bool_number",
+  "input": {
+   "param": "1",
+   "hint": "Bool"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "",
+    "invalid Bool value"
+   ]
+  }
+ },
+ {
+  "name": "param_string",
+  "input": {
+   "param": "\"tea\"",
+   "hint": "String"
+  },
+  "expect": {
+   "text": "tea"
+  }
+ },
+ {
+  "name": "param_string_escapes",
+  "input": {
+   "param": "\"a\\\"b\\\\c\\n\\u00e9\"",
+   "hint": "String"
+  },
+  "expect": {
+   "text": "a\"b\\c\né"
+  }
+ },
+ {
+  "name": "param_string_nul",
+  "input": {
+   "param": "\"a\\u0000b\"",
+   "hint": "String"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "",
+    "invalid String value for PostgreSQL"
+   ]
+  }
+ },
+ {
+  "name": "param_string_number",
+  "input": {
+   "param": "1",
+   "hint": "String"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "",
+    "invalid String value"
+   ]
+  }
+ },
+ {
+  "name": "param_unhinted_int",
+  "input": {
+   "param": "7",
+   "hint": ""
+  },
+  "expect": {
+   "text": "7"
+  }
+ },
+ {
+  "name": "param_unhinted_bool",
+  "input": {
+   "param": "true",
+   "hint": ""
+  },
+  "expect": {
+   "text": "true"
+  }
+ },
+ {
+  "name": "param_unhinted_string",
+  "input": {
+   "param": "\"x\"",
+   "hint": ""
+  },
+  "expect": {
+   "text": "x"
+  }
+ },
+ {
+  "name": "param_unhinted_null",
+  "input": {
+   "param": "null",
+   "hint": ""
+  },
+  "expect": {
+   "null": true
+  }
+ },
+ {
+  "name": "param_not_json",
+  "input": {
+   "param": "tea",
+   "hint": "String"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "",
+    "invalid String value"
+   ]
+  }
+ },
+ {
+  "name": "param_leading_zero",
+  "input": {
+   "param": "01",
+   "hint": "Int"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "",
+    "invalid Int value"
+   ]
+  }
+ },
+ {
+  "name": "cell_int8",
+  "input": {
+   "cell": "42",
+   "oid": 20,
+   "hint": "Int",
+   "column": "id"
+  },
+  "expect": {
+   "text": "42"
+  }
+ },
+ {
+  "name": "cell_int4",
+  "input": {
+   "cell": "-3",
+   "oid": 23,
+   "hint": "Int",
+   "column": "id"
+  },
+  "expect": {
+   "text": "-3"
+  }
+ },
+ {
+  "name": "cell_int2",
+  "input": {
+   "cell": "7",
+   "oid": 21,
+   "hint": "Int",
+   "column": "id"
+  },
+  "expect": {
+   "text": "7"
+  }
+ },
+ {
+  "name": "cell_int_from_text",
+  "input": {
+   "cell": "42",
+   "oid": 25,
+   "hint": "Int",
+   "column": "id"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "id",
+    "invalid PostgreSQL storage value for Int"
+   ]
+  }
+ },
+ {
+  "name": "cell_null_required",
+  "input": {
+   "cell": null,
+   "oid": 20,
+   "hint": "Int",
+   "column": "id"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "id",
+    "invalid PostgreSQL storage value for Int"
+   ]
+  }
+ },
+ {
+  "name": "cell_null_optional",
+  "input": {
+   "cell": null,
+   "oid": 20,
+   "hint": "Int?",
+   "column": "id"
+  },
+  "expect": {
+   "text": "null"
+  }
+ },
+ {
+  "name": "cell_null_unhinted",
+  "input": {
+   "cell": null,
+   "oid": 25,
+   "hint": "",
+   "column": "id"
+  },
+  "expect": {
+   "text": "null"
+  }
+ },
+ {
+  "name": "cell_float8",
+  "input": {
+   "cell": "1.5",
+   "oid": 701,
+   "hint": "Float",
+   "column": "id"
+  },
+  "expect": {
+   "text": "1.5"
+  }
+ },
+ {
+  "name": "cell_float8_whole",
+  "input": {
+   "cell": "2",
+   "oid": 701,
+   "hint": "Float",
+   "column": "id"
+  },
+  "expect": {
+   "text": "2.0"
+  }
+ },
+ {
+  "name": "cell_float8_exponent",
+  "input": {
+   "cell": "1e+300",
+   "oid": 701,
+   "hint": "Float",
+   "column": "id"
+  },
+  "expect": {
+   "text": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.0"
+  }
+ },
+ {
+  "name": "cell_float8_infinity",
+  "input": {
+   "cell": "Infinity",
+   "oid": 701,
+   "hint": "Float",
+   "column": "id"
+  },
+  "expect": {
+   "text": "\"Infinity\""
+  }
+ },
+ {
+  "name": "cell_float8_negative_infinity",
+  "input": {
+   "cell": "-Infinity",
+   "oid": 701,
+   "hint": "Float",
+   "column": "id"
+  },
+  "expect": {
+   "text": "\"-Infinity\""
+  }
+ },
+ {
+  "name": "cell_float8_nan",
+  "input": {
+   "cell": "NaN",
+   "oid": 701,
+   "hint": "Float",
+   "column": "id"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "id",
+    "invalid PostgreSQL storage value for Float"
+   ]
+  }
+ },
+ {
+  "name": "cell_float_from_int",
+  "input": {
+   "cell": "3",
+   "oid": 20,
+   "hint": "Float",
+   "column": "id"
+  },
+  "expect": {
+   "text": "3.0"
+  }
+ },
+ {
+  "name": "cell_bool_t",
+  "input": {
+   "cell": "t",
+   "oid": 16,
+   "hint": "Bool",
+   "column": "id"
+  },
+  "expect": {
+   "text": "true"
+  }
+ },
+ {
+  "name": "cell_bool_f",
+  "input": {
+   "cell": "f",
+   "oid": 16,
+   "hint": "Bool",
+   "column": "id"
+  },
+  "expect": {
+   "text": "false"
+  }
+ },
+ {
+  "name": "cell_bool_from_int",
+  "input": {
+   "cell": "1",
+   "oid": 20,
+   "hint": "Bool",
+   "column": "id"
+  },
+  "expect": {
+   "text": "true"
+  }
+ },
+ {
+  "name": "cell_bool_from_int_two",
+  "input": {
+   "cell": "2",
+   "oid": 20,
+   "hint": "Bool",
+   "column": "id"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "id",
+    "invalid PostgreSQL storage value for Bool"
+   ]
+  }
+ },
+ {
+  "name": "cell_text",
+  "input": {
+   "cell": "tea",
+   "oid": 25,
+   "hint": "String",
+   "column": "id"
+  },
+  "expect": {
+   "text": "\"tea\""
+  }
+ },
+ {
+  "name": "cell_varchar",
+  "input": {
+   "cell": "tea",
+   "oid": 1043,
+   "hint": "String",
+   "column": "id"
+  },
+  "expect": {
+   "text": "\"tea\""
+  }
+ },
+ {
+  "name": "cell_text_quoted",
+  "input": {
+   "cell": "a\"b\n",
+   "oid": 25,
+   "hint": "String",
+   "column": "id"
+  },
+  "expect": {
+   "text": "\"a\\\"b\\n\""
+  }
+ },
+ {
+  "name": "cell_string_from_int",
+  "input": {
+   "cell": "1",
+   "oid": 20,
+   "hint": "String",
+   "column": "id"
+  },
+  "expect": {
+   "failure": [
+    "BadRow",
+    "id",
+    "invalid PostgreSQL storage value for String"
+   ]
+  }
+ },
+ {
+  "name": "cell_unhinted_int4",
+  "input": {
+   "cell": "1",
+   "oid": 23,
+   "hint": "",
+   "column": "id"
+  },
+  "expect": {
+   "text": "1"
+  }
+ },
+ {
+  "name": "cell_unhinted_bool",
+  "input": {
+   "cell": "t",
+   "oid": 16,
+   "hint": "",
+   "column": "id"
+  },
+  "expect": {
+   "text": "true"
+  }
+ },
+ {
+  "name": "cell_unhinted_float",
+  "input": {
+   "cell": "0.5",
+   "oid": 701,
+   "hint": "",
+   "column": "id"
+  },
+  "expect": {
+   "text": "0.5"
+  }
+ },
+ {
+  "name": "cell_unhinted_other",
+  "input": {
+   "cell": "2026-12-09",
+   "oid": 1082,
+   "hint": "",
+   "column": "id"
+  },
+  "expect": {
+   "text": "\"2026-12-09\""
+  }
+ }
+]

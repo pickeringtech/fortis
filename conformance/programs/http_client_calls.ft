@@ -70,6 +70,12 @@ recovers func main(network: Network, console: Console) {
   }
   get(console, "secure", good, "${secure}/echo")
   get(console, "downgrade", good, "${secure}/redirect-insecure")
+  // over TLS a body read to the end of the connection is whole only after the server's close_notify; a reset or a
+  // record that fails is never its end (D-3130)
+  get(console, "notified", good, "${secure}/eof")
+  get(console, "unnotified", good, "${secure}/eof-unnotified")
+  get(console, "reset", good, "${secure}/eof-reset")
+  get(console, "bad record", good, "${secure}/eof-bad-record")
   // a chunk size near 2^64 stops at the limit, never wraps past it (D-1129); a URL's host names no IPv6 zone
   get(console, "wrapped", client.withMaxBody(1024), "${plain}/chunked-wrap")
   get(console, "zone", client, "http://[::1%lo]/")

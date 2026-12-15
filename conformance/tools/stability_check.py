@@ -5,7 +5,8 @@
 
 LR 4.8 says each promise is kept by a check that exists. This is the check: the baseline in conformance/stability/
 holds, for the release it names, what that release promises to keep, and the gate's `stability` step refuses any
-removal or change of it, and allows additions:
+removal or change of it, and allows additions, and a declaration's failure set narrowed as LR 4.4's compatible change 2
+allows: a `fails` bound written where there was none, or a set that names fewer failures (X-1401):
 
 - **surface.json**, the exported interface of each core module (library/fortis, LR 15) and of each kit's signature
   module (reference/library/kits): every exported declaration and every member of an exported type, private ones
@@ -162,6 +163,20 @@ def members(kind, lines, line):
         kept = re.sub(r'\bmessage:\s*"(?:[^"\\]|\\.)*"', "", inner)
         return {"error": norm(kept.rstrip("}"))}
     return {}
+
+
+def head_params(head):
+    """(before, parameters, after) of a declaration's head: the text before its parameter list, the parameters, each
+    normalised, and the text after the list's closing parenthesis."""
+    start = head.find("(")
+    if start < 0:
+        return head, [], ""
+    depth = 0
+    for i in range(start, len(head)):
+        depth += 1 if head[i] in "([{<" else -1 if head[i] in ")]}>" else 0
+        if depth == 0:
+            return head[:start], split_top(head[start + 1:i]), head[i + 1:]
+    return head, [], ""
 
 
 # a member a declaration's body states that `fortisc view --decls` does not report (X-1341): a constant and a
@@ -439,10 +454,85 @@ def compare_module(module, mo, mn):
     return []
 
 
+MODIFIER_WORDS = ("trusted", "pure", "noalloc", "async", "try", "recovers")
+
+
+def without_coercion(head):
+    """A head as it was before its function was marked `coercion` (LR 8.5, X-1413): the mark adds a use, a parameter
+    may name the function, and implies `pure`, so the head without the word and with `pure` is the same surface."""
+    before, sep, after = head.partition(" func ")
+    words = before.split()
+    if not sep or "coercion" not in words:
+        return head
+    words.remove("coercion")
+    prefix = [w for w in words if w not in MODIFIER_WORDS] + [m for m in MODIFIER_WORDS if m in words or m == "pure"]
+    return " ".join(prefix) + " func " + after
+
+
+def grown(o, n):
+    """Whether a class only gained fields, each after the ones it had and each with an initialiser: growth, which no
+    program that constructs, reads or derives the class can tell (X-1408, for review; `HttpLimits.fileBytes`). Or an
+    aspect only gained parameters in its head, each after the ones it had and each with a default, and is otherwise the
+    same: growth, which no application of it can tell, since a parameter left out takes its default (X-1417, for
+    review; the HTTP aspect's `scopes:`)."""
+    if n is not None and o.get("kind") == "aspect":
+        if set(o) != set(n) or any(o[f] != n[f] for f in o if f != "head"):
+            return False
+        before, old, after = head_params(o.get("head") or "")
+        nbefore, new, nafter = head_params(n.get("head") or "")
+        return (before == nbefore and after == nafter and len(new) > len(old) and new[:len(old)] == old
+                and all(" = " in p for p in new[len(old):]))
+    if n is None or set(o) != set(n) or any(o[f] != n[f] for f in o if f != "fields"):
+        return False
+    before, after = o.get("fields"), n.get("fields")
+    return (isinstance(before, list) and isinstance(after, list) and len(after) > len(before) and after[:len(before)] == before
+            and all(" = " in f for f in after[len(before):]))
+
+
+# a `fails` clause at the end of a head, or before its `where` clause (8.1): the clause LR 4.4's compatible change 2
+# writes where there was none
+FAILS_CLAUSE = re.compile(r" fails [A-Za-z_][\w.]*(?:, [A-Za-z_][\w.]*)*(?= where |$)")
+
+
+def narrowed_failures(old, new):
+    """Whether the failure set `new` is `old` narrowed (LR 4.4, compatible change 2; X-1401): an open set may become
+    any closed set, or an open one naming fewer identities; a closed set only one naming fewer. A set that appears or
+    disappears is no narrowing."""
+    if old == new:
+        return True
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return False
+    o, n = set(old.get("identities") or []), set(new.get("identities") or [])
+    if old.get("open"):
+        return not new.get("open") or n <= o
+    return not new.get("open") and n <= o
+
+
+def narrowed(old, new):
+    """Whether a declaration's entry changed only as LR 4.4's compatible change 2 allows (X-1401): a `fails` bound
+    written on a head that had none, so its failure set closes, or a failure set that narrows, every other field the
+    same. A bound removed, changed or widened, and a set that widens, are changes."""
+    if not isinstance(new, dict) or set(old) != set(new):
+        return False
+    if any(old[f] != new[f] for f in old if f not in ("head", "failures")):
+        return False
+    oh, nh = old.get("head"), new.get("head")
+    if oh != nh:
+        if not isinstance(oh, str) or not isinstance(nh, str) or FAILS_CLAUSE.search(oh):
+            return False
+        m = FAILS_CLAUSE.search(nh)
+        if m is None or nh[:m.start()] + nh[m.end():] != oh:
+            return False
+    return narrowed_failures(old.get("failures"), new.get("failures"))
+
+
 def compare_surface(old, new):
     """(subject, problem) for each removal or change; a kit's change is allowed when its major version moved up, a
     strictly greater integer (semantic versioning within compatibility sets, Platform 1.3), a core module's never
-    within the release line; a kit's version deleted or lowered is itself a change (X-1341)."""
+    within the release line; a kit's version deleted or lowered is itself a change (X-1341). A function newly marked
+    `coercion` is not changed (`without_coercion`). A failure set narrowed, by a `fails` bound written where there
+    was none or otherwise, is LR 4.4's compatible change 2 and no change here (X-1401)."""
+    new = {k: (dict(v, head=without_coercion(v["head"])) if isinstance(v, dict) and isinstance(v.get("head"), str) else v) for k, v in new.items()}
     out = []
     for key, o in sorted(old.items()):
         module = key.split(" ", 1)[0]
@@ -456,7 +546,7 @@ def compare_surface(old, new):
         if mn is None:
             continue                                        # reported once, for the module
         n = new.get(key)
-        if n == o:
+        if n == o or grown(o, n) or narrowed(o, n):
             continue
         if mo.get("package") != "fortis" and mn.get("package") == mo.get("package") and major_moved(mo.get("version"), mn.get("version")):
             continue                                        # a kit's new major version may break
@@ -547,8 +637,22 @@ def tagged(tag=TAG):
     return subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}"], cwd=ROOT, capture_output=True).returncode == 0
 
 
+def exceptions_grown(tagged_text, current_text) -> bool:
+    """Whether exceptions.json only adds to the tagged release's: an exception the promise allows is decided after the
+    release (LR 4.8; the owner's decision of 10 December 2026, review Q8, is the first), so the file may grow, but none
+    of the tag's exceptions is removed or changed, and nothing else in the file changes."""
+    try:
+        old, new = json.loads(tagged_text), json.loads(current_text)
+    except (TypeError, ValueError):
+        return False
+    kept = old.get("exceptions", [])
+    return ({k: v for k, v in old.items() if k != "exceptions"} == {k: v for k, v in new.items() if k != "exceptions"}
+            and new.get("exceptions", [])[:len(kept)] == kept)
+
+
 def frozen_problems(base=None, tag=TAG):
-    """Once the release is tagged, each baseline file must be the tag's (X-1329)."""
+    """Once the release is tagged, each baseline file must be the tag's (X-1329), but for exceptions.json, which may
+    only grow (`exceptions_grown`)."""
     if not tagged(tag):
         return []
     out = []
@@ -557,8 +661,11 @@ def frozen_problems(base=None, tag=TAG):
         rel = f"{rel_base}/{f}"
         r = subprocess.run(["git", "show", f"{tag}:{rel}"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
         cur = open(os.path.join(ROOT, rel), encoding="utf-8").read() if os.path.exists(os.path.join(ROOT, rel)) else None
+        if r.returncode == 0 and f == "exceptions.json" and cur is not None and exceptions_grown(r.stdout, cur):
+            continue
         if r.returncode != 0 or r.stdout != cur:
-            out.append((f"baseline {rel}", f"differs from the tagged release's ({tag}): the baseline is frozen once the release is tagged"))
+            out.append((f"baseline {rel}", f"differs from the tagged release's ({tag}): the baseline is frozen once the release is tagged"
+                        + (", and its exceptions may only be added to" if f == "exceptions.json" else "")))
     return out
 
 

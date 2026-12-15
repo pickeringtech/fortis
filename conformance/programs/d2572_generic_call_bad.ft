@@ -1,0 +1,14 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-08-04
+// 8.4 (the owner's decision of 9 December 2026; D-2572): a `List` or `Map` of a declared `fn` element type holds
+// different lambdas, `List.of(f, g)` and `[f, g]` among them; another generic function's type parameter still takes
+// one closure, so two different lambdas given to it are E-TYP-040 even where its result's element type is a declared
+// `fn` type, and need `dynamic fn`.
+func pair[T](a: owned T, b: owned T) List[T] {
+  return List.of(move a, move b)
+}
+
+func both(k: Int) Int {
+  let fs: List[fn(Int) Int] = pair(fn(x: Int) Int => Int.wrappingAdd(x, 1), fn[copy k](x: Int) Int => Int.wrappingMul(x, k))    // reject: E-TYP-040 — a second closure at `T`
+  return fs.count()
+}

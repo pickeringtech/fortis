@@ -118,7 +118,11 @@ test "an inner block ends the loan" {
 ```
 
 The cost is an occasional extra pair of braces; the benefit is that a loan's extent is visible on the page rather
-than computed by the checker. Calls get the same treatment Rust's two-phase borrows give them: arguments reserve
+than computed by the checker. A loan taken to test an optional ends with the test itself: Rust's
+`if let Some(x) = map.get(k)` is `if let present(x) = map.get(k)`, a `match` with a `null` arm, so the map can be
+changed on the next line; `while let Some(x) = queue.pop()` is `while let present(x) = queue.pop()`. Only an
+optional is tested this way: an enum's variant or an outcome is matched with `match`, whose arms name every case
+(LR 5.2, 5.3). Calls get the same treatment Rust's two-phase borrows give them: arguments reserve
 their loans first and activate them together (LR 5.7).
 
 ## No lifetime parameters, and no stored loans
@@ -289,8 +293,15 @@ test "largest area" {
 ```
 
 There is no operator overloading: `==` and the comparisons dispatch to the built-in `Equatable` and `Comparable`
-interfaces, and a sum of two `Money` values is `Money.add(a, b)` (LR 6.10). Coherence works like Rust's orphan
+interfaces, and a sum of two `Money` values is `Money.add(a, b)` (LR 6.10). A newtype over a number may derive its
+representation's operators, `type Pence = Int<0..> derive Arithmetic`, where Rust would implement `Add` by hand: the
+operators are then the integer's own, with its proof and failures (LR 6.9). Coherence works like Rust's orphan
 rule: an implementation lives in the package that defines the interface or the type (LR 9.5).
+
+Adding a method to a type you did not declare needs no trait. An `extend` block (LR 9.9, X-1403) adds methods to
+any type the module can name, a core type or a refinement of one included (`extend Int<1..9999> { … }`), and an
+importer sees them only by naming them, `import shop.calendar { isLeapYear }`. Unlike an extension trait, it
+implements nothing, so a generic function bounded by an interface never reaches it; each call is a direct call.
 
 ## Stored closures declare their kind and captures
 
@@ -321,8 +332,9 @@ test "closure kinds" {
 }
 ```
 
-A closure is never boxed behind your back: each lambda has its own concrete type, and a heterogeneous collection
-of closures needs the explicit `dynamic fn` type, which allocates (LR 8.4).
+A closure is never boxed behind your back: each lambda has its own concrete type. A collection of a declared
+`fn(…)` element type holds different lambdas without a box; elsewhere, a heterogeneous collection of closures needs
+the explicit `dynamic fn` type, which allocates (LR 8.4).
 
 ## Shared ownership is explicit
 
@@ -399,8 +411,8 @@ async func total(numbers: List[Int]) Int {
 }
 
 async func main(console: Console) {
-  let odds = List.of(1, 3, 5)
-  let evens = List.of(2, 4)
+  let odds = [1, 3, 5]
+  let evens = [2, 4]
   scope tasks {
     let a = tasks.launch(total(odds))
     let b = tasks.launch(total(evens))

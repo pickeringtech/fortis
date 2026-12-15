@@ -160,7 +160,9 @@ stand side by side may each declare the same name, because neither is visible in
 
 A declaration without `export` belongs to its module, and a field, method or constant without `export` belongs to the
 module of its class. This line uses one from outside. A class's constructor counts too: it can be called only where
-every field of the class is visible.
+every field of the class is visible. A factory-only class keeps a field private so that only its factory makes one:
+the record's correction writes that factory, and the kits' handles are such classes, so `Sqlite()` and `Client()`
+are this error, with `Sqlite.open(files, path)` and `Client.create(network)` as their corrections (LR 9.2).
 
 Here `prices` keeps the member discount to itself:
 
@@ -500,6 +502,126 @@ These two files share a name and do not collide: the first is `err_tested.price`
 *Read more:* [Modules](04-modules.md#modules), [Tests in their own files](14-tests.md#tests-in-their-own-files),
 LR 4.2. Two packages, rather than two files, that share a path are `E-NAM-010` (LR 4.3).
 
+## E-NAM-012: two errors have the same code (LR 10.3)
+
+An error's `code` is the stable name that logs, HTTP answers and callers match on. Two errors of one package have the
+same one here, so a reader who finds `shop.closed` in a log cannot tell which of them it was. This is a warning: the
+program checks and runs as it did, and the command's exit status is the same.
+
+In this package, the modules `orders` and `stock` each declare an error like this:
+
+```text
+export error Closed {
+  code: "shop.closed"
+}
+```
+
+```console
+$ fortis check shop
+shop/src/stock.ft:2:9: warning E-NAM-012 [LANG-10-07] (Names and modules, violated): error `Closed` has the code `shop.closed`, which error `Closed` of module `orders` already has: a code is unique in its package, so that logs, HTTP answers and callers can tell the two apart; give one of them another (10.3)
+    candidates: ["orders.Closed"]
+    name: "shop.closed"
+```
+
+Give one of them a code of its own. The module's name and the error's always make a code that no other module has:
+
+```fortis
+// accept
+// file: stock.ft
+export error Closed {
+  code: "stock.closed"
+}
+
+export pure try func take(hour: Int) Int {
+  if hour > 17 { fail Closed() }
+  return hour
+}
+
+test "closed in the evening" {
+  expect take(18) fails Closed
+}
+```
+
+The record has no correction, because callers may already match on the code. If one of the errors is in a version you
+have released, keep its code and change the other's. An error of another package may have the same code: a program tells
+the two apart by the error, not by its code alone.
+
+*Read more:* [Declaring failures](10-outcomes.md#declaring-failures), [Matching on
+failures](10-outcomes.md#matching-on-failures), LR 10.3. A code that is left out is `E-SYN-000`, and one that is empty is
+`E-NAM-013`.
+
+## E-NAM-013: an error's code is empty (LR 10.3)
+
+The error has a `code`, and there is nothing in it. A log line, an HTTP answer or a caller that looks for this failure has
+no name to look for. This is a warning: the program checks and runs as it did.
+
+In `orders.ft`:
+
+```text
+error TooMany {
+  code: ""
+}
+```
+
+```console
+$ fortis check orders.ft
+orders.ft:2:9: warning E-NAM-013 [LANG-10-07] (Names and modules, violated): the `code` of error `TooMany` is empty; it is the stable name that logs, HTTP answers and callers match on: write one, such as `"orders.too_many"` (10.3)
+    candidates: ["orders.too_many"]
+    name: "TooMany"
+    correction: give the error a code
+      orders.ft:2:9-2:11 -> "\"orders.too_many\""
+```
+
+Write a code. The correction writes the suggested one, the module's name and the error's in snake case:
+
+```fortis
+// accept
+// file: orders.ft
+error TooMany {
+  code: "orders.too_many"
+}
+
+pure try func reserve(count: Int) Int {
+  if count > 10 { fail TooMany() }
+  return count
+}
+
+test "a large order is refused" {
+  expect reserve(11) fails TooMany
+}
+```
+
+*Read more:* [Declaring failures](10-outcomes.md#declaring-failures), LR 10.3. Two errors with the same code are
+`E-NAM-012`.
+
+## E-NAM-014: a backslash that is not an escape (LR 3.6)
+
+A string has seven escapes: `\\`, `\"`, `\$`, `\n`, `\t`, `\r` and `\0`. A backslash before any other character is not an
+escape, and the character stands for itself, so `"C:\data"` is the text `C:data` and `"\u{1b}"` is `u{1b}`. This is a
+warning: the program checks and runs as it did, and Edition 2 will refuse it.
+
+```fortis
+// reject: E-NAM-014
+pure func folder() String => "C:\data"   // reject: E-NAM-014
+
+test "the backslash is gone" {
+  expect folder() == "C:data"
+}
+```
+
+Write `\\` for a backslash. The record's correction writes the character alone, which is what the program means now.
+
+```fortis
+// accept
+pure func folder() String => "C:\\data"
+
+test "the backslash is kept" {
+  expect folder().scalarCount() == 7
+}
+```
+
+*Read more:* [Strings](03-lexical.md), LR 3.6.
+
 ## E-NAM-020: the lockfile and the manifests disagree (LR 4.1)
 
 A lockfile, `fortis.lock`, lists every package that a build uses, at its exact version. When a package has one, only
@@ -554,7 +676,8 @@ fortis lock till --check
 
 After an upgrade of Fortis itself, the same code appears as a warning at the compiler's or the standard library's pin.
 Within 1.x, `check`, `run` and `test` go on, and only `fortis build` and `fortis lock --check` refuse. Run `fortis lock`
-before the next release build.
+before the next release build. The same goes for the Rust toolchain's pin, after an upgrade of Rust, and once in v1.1.0 if
+your project has a `rust-toolchain.toml`, which Fortis no longer reads.
 
 *Read more:* [Packages and their manifest](04-modules.md#packages-and-their-manifest),
 [The stability promise](04-modules.md#the-stability-promise), LR 4.1, LR 4.8. A package that is missing from the

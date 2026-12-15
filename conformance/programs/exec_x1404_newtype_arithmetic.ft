@@ -1,0 +1,102 @@
+// execute: 2249|300|750|850|medium|none|true|false|12 34 34|12|refinement.out_of_range|0|numeric.overflow|7|down flat up|-5|40|8
+// requires: runtime
+// covers: LANG-06-17
+// 6.9 (X-1404): a newtype over an integer type that derives `Arithmetic` runs its operators as its representation's,
+// on every backend. In a checked region an unproved operator is the checked operation (`numeric.overflow`) and an
+// unproved construction is `x as N` (`refinement.out_of_range`), each at its own operator; a comparison narrows the
+// newtype's place, and a range pattern matches it.
+import fortis.host { Console }
+
+export type Pence = Int<0..> derive Arithmetic
+export type Delta = Int<-1000..1000> derive Arithmetic
+export type Small = Int32<0..100> derive Arithmetic
+
+pure try func sum(prices: List[Pence]) Pence {
+  let mut total = Pence(0)
+  for price in prices {
+    total = total + price or fail
+  }
+  return total
+}
+
+pure try func left(budget: Pence, spent: Pence) Pence => budget - spent or fail
+
+pure try func times(each: Pence, quantity: Int<1..100>) Pence => each * quantity or fail
+
+pure try func discount(total: Pence, percent: Int<0..100>) Pence => total * (100 - percent) / 100 or fail
+
+pure func band(total: Pence) String {
+  return match total {
+    0 => "none"
+    1..<500 => "small"
+    500..<2000 => "medium"
+    otherwise => "large"
+  }
+}
+
+pure func freeDelivery(total: Pence) Bool => total >= 1000
+
+pure func pounds(total: Pence) Int<0..> => total / Pence(100)
+
+pure func penceOver(total: Pence) Pence => total % Pence(100)
+
+pure func penceLeft(total: Pence) Pence => total % 100
+
+pure try func percentOf(spent: Pence, budget: Pence) Int {
+  if budget == 0 {
+    return 0
+  }
+  return spent * 100 / budget or fail
+}
+
+pure func sign(d: Delta) String {
+  return match d {
+    -1000..<0 => "down"
+    0..0 => "flat"
+    1..1000 => "up"
+  }
+}
+
+pure func opposite(d: Delta) Delta => -d
+
+pure try func smallSum(a: Small, b: Small) Small => a + b or fail
+
+recovers func huge(console: Console, a: Pence) Pence {
+  return a * 4 catch e {
+    console.print(e.code)
+    recover Pence(7)
+  }
+}
+
+try recovers func main(console: Console) {
+  let total = sum([Pence(250), Pence(1999)]) or fail
+  console.print("${total}")
+  let rest = left(Pence(500), Pence(200)) or fail
+  console.print("${rest}")
+  let line = times(Pence(250), 3) or fail
+  console.print("${line}")
+  let due = discount(Pence(1000), 15) or fail
+  console.print("${due}")
+  console.print(band(Pence(750)))
+  console.print(band(Pence(0)))
+  console.print("${freeDelivery(Pence(1200))}")
+  console.print("${freeDelivery(Pence(999))}")
+  console.print("${pounds(Pence(1234))} ${penceOver(Pence(1234))} ${penceLeft(Pence(1234))}")
+  let share = percentOf(Pence(25), Pence(200)) or fail
+  console.print("${share}")
+  let short = left(Pence(100), Pence(200)) catch f {
+    console.print(f.code)
+    recover Pence(0)
+  }
+  console.print("${short}")
+  console.print("${huge(console, Pence(4611686018427387904))}")
+  console.print("${sign(Delta(-3))} ${sign(Delta(0))} ${sign(Delta(9))}")
+  console.print("${opposite(Delta(5))}")
+  let both = smallSum(Small(15), Small(25)) or fail
+  console.print("${both}")
+  let mut counted = Pence(0)
+  for step in 0..<4 {
+    counted = counted + Pence(2) or fail
+  }
+  console.print("${counted}")
+}

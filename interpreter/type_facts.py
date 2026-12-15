@@ -87,14 +87,15 @@ def never_bottom(ty):
     return isinstance(ty, Named) and not ty.package and ty.name == "Never" and not ty.args
 
 
-def optional_actions(module, library, file, module_name="main", package="", session=None, entry="main", by_node=False, local_paths=None, page_endpoints=None):
+def optional_actions(module, library, file, module_name="main", package="", session=None, entry="main", by_node=False, local_paths=None, page_endpoints=None, variant_uses=None):
     """Checked injections and narrowed reads, keyed by syntax kind and source span (X-800).
 
     The evaluator has no erased generic type information. Record representation operations
     before linking renames declarations, just as array sizes retain their checked context.
     Only expression boundaries inject; grammar forwarding nodes must not inject twice.
     Effect convergence still runs in full; only the final pass records representation facts.
-    The same pass can retain proved LocalPath literal sites before linking renames their kit type.
+    The same pass can retain proved LocalPath literal sites before linking renames their kit type, and the enum, by its
+    module and name, that the checker gave each variant written without its enum's name (9.7; D-2292).
     """
     from checker.types import strip_loan as strip
     from tree import name, find, direct_tokens
@@ -239,7 +240,10 @@ def optional_actions(module, library, file, module_name="main", package="", sess
                 narrowed = self.fact_type(path, result)
                 note(pf, -max(0, optional_depth(result) - optional_depth(narrowed)))
             return result
-    RuntimeTyper(dc).run(module)
+    typer = RuntimeTyper(dc)
+    typer.run(module)
+    if variant_uses is not None:
+        variant_uses.update({(os.path.abspath(file), line, col): use for (line, col), use in typer.bare_variant_uses.items()})
     if by_node:
         # Library bodies share source coordinates with user files. Keep zero actions
         # too, so a library node can never inherit a user's operation at that span.

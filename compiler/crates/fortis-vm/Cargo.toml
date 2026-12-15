@@ -19,9 +19,12 @@ fortis-diag = { path = "../fortis-diag" }
 
 [features]
 # the HTTP host of `fortis.runtime`'s `serve` and `start` (v0.3 R1; X-923): fortis-runtime's server on the vendored Tokio
-# and hyper. fortisc turns it on by default (X-931); a VM built without it refuses an HTTP program loudly
-http = ["fortis-runtime/http"]
+# and hyper. fortisc turns it on by default (X-931); a VM built without it refuses an HTTP program loudly. It brings
+# `fortis.security.testing`'s local issuer too (X-1417), which a test reaches over HTTP
+http = ["fortis-runtime/http", "fortis-runtime/testing"]
 data = ["fortis-runtime/data"]
+# PostgreSQL for `fortis.data` (X-1407): its wire client on rustls and ring, which the VM's graph already holds
+postgres = ["data", "fortis-runtime/postgres"]
 # the apparatus check of SP-07 (SP-07's design, section 13): fault switches read from FORTIS_RELOAD_FAULT; never in a
 # default build
 reload-faults = []

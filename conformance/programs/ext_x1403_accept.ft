@@ -1,0 +1,91 @@
+// accept
+// covers: LANG-09-08, LANG-09-09
+// X-1403 (LR 9.9): an `extend` block adds methods to a type the module did not declare: a refinement of a core type, a
+// core text type, a single instantiation of a core collection, an enum, a class and a newtype, with every receiver mode.
+// A receiver is proved in a refined target as an argument is; a `String` reaches a `StringView` extension and a
+// `List[Line]` a `ListView[Line]` one, as each is lent to such a parameter; `extend` is still an ordinary name.
+import fortis.host { Console }
+
+enum AccountClass {
+  Assets
+  Liabilities
+}
+
+class Line {
+  export pence: Int<0..1000000>
+  export quantity: Int<1..100>
+}
+
+class Order {
+  export id: Int
+}
+
+type Pence = Int<0..>
+
+extend Int<1..9999> {
+  // Whether the year is a leap year.
+  export pure func isLeapYear(self) Bool {
+    if self % 400 == 0 {
+      return true
+    }
+    if self % 100 == 0 {
+      return false
+    }
+    return self % 4 == 0
+  }
+}
+
+extend StringView {
+  pure func shout(self) String => "${self}!"
+}
+
+extend ListView[Line] {
+  pure try func total(self) Int {
+    let mut sum = 0
+    for line in self {
+      sum = sum + line.pence * line.quantity or fail
+    }
+    return sum
+  }
+}
+
+extend AccountClass {
+  pure func label(self) StringView from static {
+    return match self {
+      Assets => "Assets"
+      Liabilities => "Liabilities"
+    }
+  }
+}
+
+extend Builder {
+  pure func appendFigure(editable self, label: StringView, value: Int) {
+    self.append(label)
+    self.append(": ${value}")
+  }
+}
+
+extend Order {
+  func archive(owned self, shelf: editable List[Order]) {
+    shelf.push(move self)
+  }
+}
+
+extend Pence {
+  pure func isFree(self) Bool => self == Pence(0)
+}
+
+func extend(extend: Int) Int => extend
+
+try func main(console: Console) {
+  let year = 2024
+  let title = "ok" as String
+  let lines = List.of(Line(pence: 120, quantity: 2))
+  let mut out = Builder.create()
+  out.appendFigure("total", lines.total() or fail)
+  let mut shelf = List.of(Order(id: 0))
+  let order = Order(id: 1)
+  move order.archive(editable shelf)
+  let price = Pence(0)
+  console.print("${year.isLeapYear()} ${title.shout()} ${AccountClass.Assets.label()} ${price.isFree()} ${extend(1)} ${shelf.count()}")
+}

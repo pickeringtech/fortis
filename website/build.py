@@ -14,7 +14,7 @@ is one example, everywhere it appears (website/README.md).
 The site publishes user-facing documentation only: the repository README, every page of the human guide
 (`docs/guide`) and the agent mode (`docs/agent`, with the `fortis-code` skill the agent documentation points
 to), the three specifications (`docs/Fortis_Specification.md`, `docs/Fortis_Language_Reference.md`,
-`docs/Fortis_Platform_Specification.md`) and the release notes (`docs/releases/v0.0.1.md` to `docs/releases/v1.0.1.md`, EXTRA_RENDER), each rendered
+`docs/Fortis_Platform_Specification.md`) and the release notes (`docs/releases/v0.0.1.md` to `docs/releases/v1.1.0.md`, EXTRA_RENDER), each rendered
 to HTML with its raw Markdown beside it. The maintainers' planning documents (the Delivery Programme, the decision
 register, the delivery plan and the review records) and `AGENTS.md` are never published. A link from a published
 page to an excluded document does not dangle: it is rewritten in the generated HTML and Markdown to the closest
@@ -26,7 +26,7 @@ Everything else in dist is generated too: the offline documentation site (`confo
 renderer, both modes and search), the agent-facing files of llmstxt.org (`/llms.txt`, `/llms-full.txt`; the
 release ladder is summarised inline in llms.txt from the delivery plan's table, never linked, and left out, with a
 line saying so, in a checkout without that planning file), `/index.md`,
-`/examples.json` and one Markdown file per example, `/robots.txt`, `/sitemap.xml`, `/manifest.webmanifest` and
+`/examples.json` and one Markdown file per example, `/robots.txt`, `/install.sh`, `/sitemap.xml`, `/manifest.webmanifest` and
 the Open Graph image.
 
 `--check` builds into a temporary directory and verifies it: every `href` and `src` of every generated HTML page
@@ -78,7 +78,7 @@ PUBLISHED_SPECS = ["docs/Fortis_Specification.md", "docs/Fortis_Language_Referen
 EXTRA_RENDER = ["docs/releases/v0.0.1.md", "docs/releases/v0.0.2.md", "docs/releases/v0.1.0.md", "docs/releases/v0.2.0.md",
                 "docs/releases/v0.3.0.md", "docs/releases/v0.3.1.md", "docs/releases/v0.4.0.md", "docs/releases/v0.5.0.md",
                 "docs/releases/v0.6.0.md", "docs/releases/v0.7.0.md", "docs/releases/v0.8.0.md", "docs/releases/v0.9.0.md",
-                "docs/releases/v1.0.0.md", "docs/releases/v1.0.1.md"]
+                "docs/releases/v1.0.0.md", "docs/releases/v1.0.1.md", "docs/releases/v1.1.0.md"]
 REPOSITORY = "https://github.com/pickeringtech/fortis"
 MAKER = "https://picktech.co.uk/about"
 EXTERNAL_OK = ("https://fonts.googleapis.com/", REPOSITORY, MAKER)     # what the landing page may name outside the site: the fonts, the source and who makes it
@@ -93,15 +93,17 @@ EXCLUDED_PREFIXES = ("docs/delivery/", "docs/reviews/")
 # target becomes plain text, keeping the link's words
 LINK_REWRITES = {
     # the delivery status board is published as the current release notes (the landing page's Status agrees)
-    "docs/delivery/status.md": "docs/releases/v1.0.1.md",
+    "docs/delivery/status.md": "docs/releases/v1.1.0.md",
 }
 # the href a link to an excluded document gets when no published page replaces it: WebsitePage.render replaces
 # the whole anchor with its label, so the words stay and no link dangles
 # the stability promise in the words of LR 4.8 (X-1247), which the README and the guide also give; index.md states it
 STABILITY = ("A package that states edition 1 and checks with Fortis 1.0 keeps checking, and keeps computing the same "
-             "results on the interpreter, the VM and native code, with every later 1.x toolchain. There are three "
+             "results on the interpreter, the VM and native code, with every later 1.x toolchain. There are four "
              "exceptions. A soundness fix may refuse a program the Language Reference always rejected, with a diagnostic "
-             "and a correction. What the Language Reference leaves unspecified may change: the timing of interleavings "
+             "and a correction. A method that a later 1.x toolchain adds to a core type refuses an extension method of "
+             "that name (LR 9.9), with a correction that renames it, and each release lists the core members it adds. "
+             "What the Language Reference leaves unspecified may change: the timing of interleavings "
              "(LR 12.7), performance and the wording of messages. Anything marked as a preview may change. Incompatible "
              "changes come only in a new edition, which `fortis migrate` reaches mechanically, and every 1.x and 2.x "
              "toolchain builds edition 1 packages together with packages of later editions. Diagnostic codes, the record "
@@ -122,6 +124,7 @@ def fail(message):
 # the example programs, from the documentation
 # ---------------------------------------------------------------------------------------------------------------
 
+TEMPLATES = "reference/templates/"       # what `fortis new` writes (X-1367), checked, run and tested by the same
 SHOWCASE = "examples/showcase/"          # its programs are checked, run and tested by conformance/tools/showcase_check.py
 
 
@@ -147,6 +150,7 @@ def read_source(source, history=False):
     - `examples/showcase/….ft`, a showcase program or a module of a showcase package, which the showcase check judges.
       `output` is the `.stdout` file beside it, where there is one.
     - `examples/showcase/…/project.yaml`, a showcase package's manifest.
+    - `reference/templates/….ft`, a module that `fortis new` writes, which the showcase check judges too.
     - with HISTORY, for the timeline: a program that a release's notes show, `docs/releases/VERSION.md#n`, whatever its mark.
 
     `after` has the first block of each other language that stands between a documentation block and the next program."""
@@ -159,7 +163,7 @@ def read_source(source, history=False):
     found = {"lang": "fortis", "verdict": "accept", "exit": 0, "output": None, "after": {}}
     if page.startswith(SHOWCASE) and page.endswith("/project.yaml"):
         return {**found, "lang": "yaml", "program": text.rstrip("\n")}
-    if page.startswith(SHOWCASE) and page.endswith(".ft"):
+    if page.startswith((SHOWCASE, TEMPLATES)) and page.endswith(".ft"):
         pinned = path[:-3] + ".stdout"
         if os.path.exists(pinned):
             with open(pinned, encoding="utf-8") as fh:
@@ -798,7 +802,7 @@ def site_header(current="", extra=""):
 def site_footer(scripts=("site.js",)):
     """The footer, the line that tells a screen reader what changed, and the scripts."""
     links = [(name, site_href(address)) for _, name, address, _ in NAV]
-    links += [("Release notes", page_url("docs/releases/v1.0.1.md")), ("For agents", page_url("docs/agent/README.md")), ("llms.txt", "/llms.txt"), ("Source on GitHub", REPOSITORY),
+    links += [("Release notes", page_url("docs/releases/v1.1.0.md")), ("For agents", page_url("docs/agent/README.md")), ("llms.txt", "/llms.txt"), ("Source on GitHub", REPOSITORY),
               ("Who makes Fortis", "/#makers")]
     return "\n".join([
         '<footer class="foot"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>',
@@ -829,7 +833,7 @@ def linked(body, name):
 def landing_html(examples):
     body = filled(linked(open(os.path.join(SRC, "index.html"), encoding="utf-8").read(), "index.html"), examples)
     ld = {"@context": "https://schema.org", "@type": "ComputerLanguage", "name": "Fortis", "url": SITE + "/",
-          "description": DESCRIPTION, "version": "1.0.1", "license": "https://spdx.org/licenses/MIT.html",
+          "description": DESCRIPTION, "version": "1.1.0", "license": "https://spdx.org/licenses/MIT.html",
           "publisher": {"@type": "Organization", "name": "Pickering Technologies Ltd"},
           "codeRepository": REPOSITORY}
     return site_page(body, title="Fortis: AI-written code people can review", description=DESCRIPTION, path="/", markdown="/index.md", data=ld,
@@ -880,6 +884,9 @@ DESCRIPTIONS = {
                                "logs and metrics, served on all three backends.",
     "docs/releases/v0.3.1.md": "The v0.3.1 release: SQLite models, typed queries, linear transactions and database "
                                "readiness.",
+    "docs/releases/v1.1.0.md": "The v1.1.0 release: install without compiling and start from fortis new; a service's "
+                               "jobs, monitoring, OpenAPI document and uploads; fortis doc; list literals, regex blocks "
+                               "and parameter coercions.",
     "docs/releases/v1.0.1.md": "The v1.0.1 release: a program limited to the hosts you name, container images, more programs "
                                "that check and build natively, and every error code explained.",
     "docs/releases/v1.0.0.md": "The v1.0.0 release: edition 1 and the stability promise, fortis migrate, blocking "
@@ -971,7 +978,7 @@ def llms_txt(examples):
     para = re.sub(r"\s*\n\s*", " ", para)
     para = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", para)
     out = ["# Fortis", "", "> " + para.strip(), ""]
-    out += ["Latest: Say where it can connect (v1.0.1). Developed by Pickering Technologies Ltd. MIT licence.",
+    out += ["Latest: Build the whole service (v1.1.0). Developed by Pickering Technologies Ltd. MIT licence.",
             "Markdown of every page is published beside its HTML; the full agent-mode documentation is "
             "concatenated in /llms-full.txt.", ""]
     out.append("## Agent documentation")
@@ -982,8 +989,8 @@ def llms_txt(examples):
     out += [entry(docsite.title_of(p), page_url(p, markdown=True), first_sentence(p))
             for p in ["README.md"] + human]
     out += ["", "## Release"]
-    out += [entry("Latest: Say where it can connect (v1.0.1)", page_url("docs/releases/v1.0.1.md", markdown=True),
-                  first_sentence("docs/releases/v1.0.1.md"))]
+    out += [entry("Latest: Build the whole service (v1.1.0)", page_url("docs/releases/v1.1.0.md", markdown=True),
+                  first_sentence("docs/releases/v1.1.0.md"))]
     out += [entry(f"{v} release notes", page_url(f"docs/releases/{v}.md", markdown=True),
                   first_sentence(f"docs/releases/{v}.md"))
             for v in ("v1.0.0", "v0.9.0", "v0.8.0", "v0.7.0", "v0.6.0", "v0.5.0", "v0.4.0", "v0.3.1", "v0.3.0")]
@@ -1086,18 +1093,18 @@ def index_md(examples):
            "AI can think for you, but it can't know for you, and it can't take responsibility for you. So Fortis makes what an "
            "agent wrote easy to know: who owns a value, what can fail, where it can connect. The responsibility stays with a "
            "person who can read it.", "",
-           "Latest: Say where it can connect (v1.0.1).", "",
+           "Latest: Build the whole service (v1.1.0).", "",
            "## Stability", "",
            STABILITY, "",
            "## Examples", ""]
     for example in examples:
         out += [f"### {example['title']}", "", example["why"], ""] + program_md(example) + notes_md(example)
     out += ["## Try it", "",
-            "From a checkout of the repository, with Python 3 and a Rust toolchain:", "",
-            "```sh", "make",
-            "bin/fortis check mean.ft", "bin/fortis run mean.ft", "```", "",
-            "The same program runs on the definitional interpreter (`bin/fortis run`), the development VM "
-            "(`compiler/target/release/fortisc vm`) and native code (`bin/fortis build`), and all three must "
+            "On Linux (x86-64 or ARM64) or a Mac with Apple silicon, with Python 3.12 or later:", "",
+            "```sh", "curl -fsSL https://fortis.picktech.co.uk/install.sh | sh",
+            'export PATH="$HOME/.fortis/bin:$PATH"', "fortis new hello", "cd hello", "fortis test .", "fortis run .", "```", "",
+            "The same program runs on the definitional interpreter (`fortis run`), the development VM "
+            "(`fortis run --vm`) and native code (`fortis build`, which also needs Rust), and all three must "
             "agree.", "",
             "## Roadmap", "",
             "- **v0.0.1**: write, check, run, build, format and test programs. Modules, functions, classes, "
@@ -1116,8 +1123,11 @@ def index_md(examples):
             "agent tools for large code bases.",
             "- **v1.0.0**: rely on it. Edition 1 and the stability promise, `fortis migrate`, and blocking "
             "work on OS threads in native code.",
-            "- **v1.0.1 (latest)**: say where it can connect. A program limited to the hosts you name, container images, more "
+            "- **v1.0.1**: say where it can connect. A program limited to the hosts you name, container images, more "
             "programs that check and build natively, and every error code explained.",
+            "- **v1.1.0 (latest)**: build the whole service. Install without compiling, `fortis new` and a tutorial, "
+            "`--watch` and your editor; jobs and schedules, monitoring with `fortis metrics`, an OpenAPI document and "
+            "file uploads; `fortis doc`; list literals, `regex` blocks, newtype arithmetic and parameter coercions.",
             "", "## Who makes Fortis", "",
             "Pickering Technologies Ltd, known as PickTech: a small, remote-first British software consultancy, run by Richard "
             "Pickering, that builds websites and apps and gives senior engineering help. [About PickTech](https://picktech.co.uk/about).",
@@ -1225,6 +1235,7 @@ def write(out, examples):
                           {"src": "/assets/icon-512.png", "sizes": "512x512", "type": "image/png"}]}
     open(os.path.join(out, "manifest.webmanifest"), "w", encoding="utf-8", newline="").write(json.dumps(manifest, indent=1) + "\n")
 
+    shutil.copyfile(os.path.join(SRC, "install.sh"), os.path.join(out, "install.sh"))  # at the root, byte for byte (X-1368)
     open(os.path.join(out, "robots.txt"), "w", encoding="utf-8", newline="").write(
         "# Reading agents: a map of this site in Markdown is at /llms.txt, the full documentation at /llms-full.txt.\n"
         "User-agent: *\nAllow: /\n\n"
@@ -1350,6 +1361,11 @@ def check(out):
             json.loads(path)
         except ValueError as e:
             problems.append(f"{name} does not parse: {e}")
+
+    # the address in the README and on the pages: what `curl ... | sh` runs is the script that the repository tests (X-1368)
+    published_script, script = os.path.join(out, "install.sh"), os.path.join(SRC, "install.sh")
+    if not os.path.exists(published_script) or open(published_script, "rb").read() != open(script, "rb").read():
+        problems.append("/install.sh is not website/src/install.sh")
 
     htmls = {os.path.relpath(os.path.join(r, f), out).replace(os.sep, "/")
              for r, _, fs in os.walk(out) for f in fs if f.endswith(".html")} - {"docs/" + old for old in moved_pages()}

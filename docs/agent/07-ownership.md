@@ -21,7 +21,7 @@
 
 | Code | Trigger | Correction | LR |
 |---|---|---|---|
- | E-OWN-001 | an existing ownership-bearing place assigned, returned (other than a local) or initialised into a field without a marker; a loan of a copyable value (`xs.get(0)`, a binding holding one) where an owned value is expected; an `editable self` call or `fn mut` call, marked or not, on a root that cannot change (a `let` binding, a read parameter, capture or loan, the `self` of a read method); a marker written on a call of a function, which is not a place (`alias first(alias xs)`; D-382) | `copy p` (independent duplicate), `alias p` (read loan), or `move p` (transfer); for a loan, `let v = xs.get(0)` then `copy v`; for a receiver, declare the binding `let mut` or the parameter `editable`; for a marker on a call, write the call plain and put the markers on its arguments | LR 7.5, LR 7.6 |
+ | E-OWN-001 | an existing ownership-bearing place assigned, returned (other than a local) or initialised into a field without a marker, a list's element at a literal index included (`let t = ts[0]`; D-2369); a loan of a copyable value (`xs.get(0)`, a binding holding one) where an owned value is expected; an `editable self` call or `fn mut` call, marked or not, on a root that cannot change (a `let` binding, a read parameter, capture or loan, the `self` of a read method); a marker written on a call of a function, which is not a place (`alias first(alias xs)`; D-382) | `copy p` (independent duplicate), `alias p` (read loan), or `move p` (transfer); for a list's element, `copy ts[0]` or `alias ts[0]`; for a loan, `let v = xs.get(0)` then `copy v`; for a receiver, declare the binding `let mut` or the parameter `editable`; for a marker on a call, write the call plain and put the markers on its arguments | LR 7.5, LR 7.6 |
 | E-OWN-002 | `copy` of a non-copyable place (`Shared`, `Weak`, …); a loan of a value that is not Copyable where an owned value is expected | `s.retain()` for `Shared`/`Weak`; otherwise `move` or a loan | LR 7.5, LR 7.6 |
 | E-OWN-010 | a loan conflicting with an active loan (exclusive while read loans live, two exclusive) | end the earlier loan: put its binding in an inner block, or loan once | LR 7.3 |
 | E-OWN-011 | the owner (or a suspended parent loan) used while loaned | use the owner after the loan's block ends, or go through the loan | LR 7.3 |
@@ -29,22 +29,24 @@
 | E-OWN-020 | a place used after `move` | `copy` before the move, re-initialise a `let mut`, or restructure | LR 7.4 |
 | E-OWN-040 | a partial move (`move x.field` while `x` still owns the rest) | move the whole value, or consume it with a class pattern `let C(field: f, other: _) = move x` | LR 7.2 |
 | E-OWN-050 | a return keeps a loan of a parameter other than the declared `from` origin | return an owned value, or split the function | LR 7.6 |
-| E-OWN-051 | a loan of a local or a temporary returned or kept beyond it; a value of the function's own (a `move`, a copy, a fresh value, a tuple or record literal, a constructor, an arm or branch giving one) where the result is declared `from` a parameter | bind the owner first (`let u = make()` then `f(alias u)`), or return an owned value | LR 7.6 |
+| E-OWN-051 | a loan of a local or a temporary returned or kept beyond it; a value of the function's own (a `move`, a copy, a fresh value, a tuple or record literal even of views of the origin, or a binding one initialised, a constructor, an arm or branch giving one) where the result is declared `from` a parameter | bind the owner first (`let u = make()` then `f(alias u)`), or return an owned value | LR 7.6 |
 | E-OWN-052 | a deferred block uses a binding of its block that holds a loan | use the owner, or move the use out of the `defer` | LR 12.1 |
-| E-OWN-053 | a lifetime parameter, a stored non-static loan, or a claim of `from static` without a static source | own the value (`String`, not `StringView`), hold a `Shared`, or pass it per call; a static origin must be proved | LR 7.7 |
+| E-OWN-053 | a lifetime parameter, a stored non-static loan, a claim of `from static` without a static source, or a result whose tuple, record, optional or outcome part carries a loan and that names no origin (`(StringView, StringView)`; D-2978) | own the value (`String`, not `StringView`), hold a `Shared`, or pass it per call; a static origin must be proved; a result names its origin (`(StringView, StringView) from line`) | LR 7.7 |
 | E-OWN-090 | an ownership shape with no lowering (a `fn mut` escaping into `Shared`) | own the value; `Mutex` around state with an `fn` closure | LR 7.10, C.2 |
 
 ## Facts used when writing code
 
-- Places: a binding, a field path from a binding or `self`, an `Array` element at a literal index. Call results,
-  `a ?? b`, literals and `list[i]` with a variable index are values, not places (LR 7.2).
+- Places: a binding, a field path from a binding or `self`, a `List`, `Array` or `FixedList` element at a literal
+  index or at a binding's name (`ts[0]`, `ts[i]`, `grid[0][j]`, `ts[i].name`), which takes the markers a field path
+  takes (D-2369, D-2545). Call results, `a ?? b`, literals and `list[i + 1]` (an index that is not a name) are values,
+  not places: bind the index first, `let j = i + 1`, then `alias ts[j]` (LR 7.2).
 - Markers by position (LR 7.5): `let x = p`, `x = p`, `name: p` field initialiser and `return p` need a marker,
   except `return local`, which moves a local `let`/`let mut` binding; plain parameter arguments and `self`
   receivers are implicit read loans; `owned self` receivers `move p.m()`; `editable` parameters `editable p`;
   `owned` parameters `move p`/`copy p`; an argument the result borrows `from` needs `alias p` (or `editable p` for
   an `editable` parameter); `fn once` calls `move f()`; comparison and interpolation operands, `match p` and
-  `for x in p` are implicit read loans; `match move p` / `for x in move p` consume. Fresh and trivial values never
-  need a marker.
+  `for x in p` are implicit read loans; `match move p` / `for x in move p` consume, and `match copy p` owns its
+  duplicate (LR 9.8; D-2571). Fresh and trivial values never need a marker.
 - What the declaration shows (LR 7.5): an `editable self` receiver and a `fn mut` call take an exclusive loan with
   no marker, `readings.push(40)`, `bump()`, when the root is a `let mut` binding, an `editable` parameter, an
   `editable` or `move` capture, a binding holding an exclusive loan, or the method's own `editable self`
@@ -64,12 +66,15 @@
   optional, tuple or record is (`t = xs.get(1)`, `t = null`: the new value's loans replace the old), and so is a
   `let mut` holding a standard cursor (`c = alias ys.iterate()`: the binding owns the cursor, LR 7.7; the old
   cursor is destroyed, its stored loan ends, and the binding holds the new cursor's loan to the end of its own
-  block; D-401); at a join a loan is live if live on any path.
+  block; D-401); at a join a loan is live if live on any path, so a binding holds every loan any path gave it,
+  and `return v` judges each against the origin (a `let mut` view assigned a local's view in one branch is
+  `E-OWN-051` though another assigns the parameter's; D-3100).
 - Receivers (LR 7.6): `self` read loan, `editable self` exclusive loan, `owned self` consumes. `from` names
   exactly one plain or `editable` parameter or `self`, never `owned`. The kept loan has the declared mode
   (`StringView from user` read; `editable Cell from c` exclusive, needs `c: editable`).
 - Returns (LR 7.6): `return local` (a move); `return move param` for an `owned` parameter; `return copy obj.field`
-  or a `from` signature for a borrowed field; fresh expressions unmarked.
+  or a `from` signature for a borrowed field; fresh expressions unmarked. A returned value keeps the loans its calls
+  carry and those of the bindings it reads: `return v.trim()` keeps what `v` holds (D-3100).
 - Loan-carrying types (LR 7.7): `StringView`, `BytesView`, `ListView[T]`, standard cursors. Usable as a local's
   type, a parameter type, or a `from` return type; owned by their holder; may not cross `launchParallel` or
   `launchBlocking`.
@@ -230,6 +235,53 @@ test "first" {
 
 A value that is not Copyable (a `Shared`, a class holding a capability) has no owned copy: the same return is
 `E-OWN-002`. Keep the loan, or take the value out of its owner.
+
+### E-OWN-001: a list's element without a marker (LR 7.5)
+
+A `List`, `Array` or `FixedList` element at a literal index is a place, and the list keeps it (D-2369). Bind it with
+`alias ts[0]` to read it, or `copy ts[0]` for a value of its own when its type is Copyable; `move ts[0]` would take
+part of the list (`E-OWN-040`). The record's correction writes `copy` where the type allows, else `alias` in a `let`.
+The receiver of an `owned self` method is copied first: `let c = copy ts[0]`, then `move c.take()`. An `editable self` call
+on an element needs a list that can change (`let mut`, an `editable` parameter), as on a field.
+A variable index takes the same markers, `alias ts[i]` and `copy ts[i]`, its index proved as a read's is (LR 6.3)
+and written as a binding's name; an assignment through it is refused (write `ts.set(i, v)`). An element of a
+function type takes no marker (X-1380).
+
+```fortis
+// reject: E-OWN-001
+class Tag {
+  export n: Int
+}
+
+func firstTag(ts: List[Tag]) Tag {
+  if 0 < ts.count() {
+    return ts[0]                      // reject: E-OWN-001
+  }
+  return Tag(n: 0)
+}
+
+test "first tag" {
+  expect firstTag(List.of(Tag(n: 3))).n == 3
+}
+```
+
+```fortis
+// accept
+class Tag {
+  export n: Int
+}
+
+func firstTag(ts: List[Tag]) Tag {
+  if 0 < ts.count() {
+    return copy ts[0]
+  }
+  return Tag(n: 0)
+}
+
+test "first tag" {
+  expect firstTag(List.of(Tag(n: 3))).n == 3
+}
+```
 
 ### E-OWN-020: use after move (LR 7.4)
 

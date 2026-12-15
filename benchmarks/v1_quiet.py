@@ -144,7 +144,7 @@ APPARATUS = [
 LISTED = [
     ("SP-12b", "its apparatus check (step 9), decision and closing review are run by the integrator from SP-12b's "
                "frozen worktree, under SP-12b's own pre-registration; this runner does not reach that worktree"),
-    ("D-543", "`Map.remove` and `Set.remove` cost O(n) in the entries after the one removed; LR 6.7 states the cost"),
+    ("D-543", "`Map.remove` and `Set.remove` cost O(n) in all the entries on the VM alone; amortised O(1) on the interpreter and native; LR 6.7 states the cost"),
     ("D-546", "`SortedSet.add` and `SortedSet.remove` cost O(n) moves; LR 6.7 states the cost"),
     ("D-1562", "the interpreter can deliver a request timeout late while Fortis CPU work holds the GIL; "
                "conformance/tools/request_policy_check.py reports the elapsed times, and the interpreter's timing is "

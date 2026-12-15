@@ -366,6 +366,8 @@
   "typing_rules.test_v08o_variant_maps": 1.0,
   "typing_rules.test_web_seed": 1.0,
   "typing_rules.test_web_sessions": 8.9,
+  "watching.test_watch": 1.2,
+  "watching.test_watch_command": 28.0,
   "web_runtime.test_adapter": 1.8,
   "web_runtime.test_forms": 6.4
  }

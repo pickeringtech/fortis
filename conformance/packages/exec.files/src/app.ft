@@ -1,0 +1,38 @@
+// The files of the folder `files:` names are part of the program (Platform 4.2; X-1366): they answer the paths that no
+// route matches, and `main` asks for them as any client does.
+import fortis.host { Console, Network }
+import fortis.http.client { Client, Header }
+import fortis.http.server { PublicApi, get }
+
+export class Guests {
+  signed: Int
+
+  @get("/count")
+  export PublicApi func count(self) Int => self.signed
+}
+
+application Site {
+  state: Guests
+  routes: [Guests.count]
+  files: "public"
+}
+
+try func show(console: Console, client: Client, method: StringView, path: StringView, tag: StringView) {
+  let r = client.send(method, path, List.of(Header.of("X-Request-Id", "1"), Header.of("If-None-Match", tag)), "") or fail
+  let kind = r.header("content-type") ?? "-"
+  console.print("${method} ${path} ${r.status} ${kind} [${r.body.trim()}]")
+}
+
+try func main(network: Network, console: Console) {
+  let server = Site.start(network, state: Guests(signed: 3)) or fail
+  let client = server.client()
+  let paths: List[String] = List.of("/", "/guide", "/guide/", "/site.css", "/count", "/nothing", "/../project.yaml", "/%2e%2e/project.yaml", "/public/site.css")
+  for path in paths {
+    show(console, client, "GET", path, "\"other\"") or fail
+  }
+  show(console, client, "POST", "/site.css", "\"other\"") or fail
+  let first = client.get("/site.css") or fail
+  let tag = first.header("etag") ?? "-"
+  console.print(tag)
+  show(console, client, "GET", "/site.css", tag) or fail
+}

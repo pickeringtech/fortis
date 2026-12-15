@@ -109,6 +109,8 @@ fn outcome(input: &Json, server: &Scripted) -> Result<client::Response, client::
         max_redirects: int("maxRedirects").map_or(client::DEFAULT_MAX_REDIRECTS, |n| n as u32),
         trust: Vec::new(),
         hosts: None,
+        max_connections: int("maxConnections").map_or(fortis_runtime::pool::DEFAULT_MAX_CONNECTIONS, |n| n as u32),
+        idle_timeout_ns: int("idleTimeoutMs").map_or(fortis_runtime::pool::DEFAULT_IDLE_TIMEOUT_NS, |ms| ms as i128 * 1_000_000),
     };
     for list in c.get("hosts").and_then(Json::as_arr).into_iter().flatten() {
         let texts: Vec<&str> = list.as_arr().unwrap().iter().map(|t| t.as_str().unwrap()).collect();

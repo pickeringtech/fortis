@@ -53,3 +53,27 @@ pub fn bearer(authorization: &str) -> Option<String> {
 pub fn same_key(presented: &str, key: &Secret<String>) -> bool {
     auth::same_key(presented, key.expose())
 }
+
+/// The strings of an array claim (X-1417).
+pub fn claim_texts(payload: &str, name: &str) -> Vec<String> {
+    auth::claim_texts(payload, name)
+}
+
+/// A verified payload's scopes, its `scope` and `scp` claims (X-1417).
+pub fn claim_scopes(payload: &str) -> Vec<String> {
+    auth::claim_scopes(payload)
+}
+
+/// A token checked against the key set of the issuer held as `issuer` (X-1417).
+pub fn verify_issued(token: &str, issuer: &str, audience: &str, algorithms: &[String], now: Timestamp) -> Outcome<String> {
+    let seconds = (now.0 as i128).div_euclid(1_000_000_000);
+    fortis_runtime::issuers::verify_issued(token, issuer, audience, algorithms, seconds).map_err(failed)
+}
+
+/// The key set of the issuer held as `issuer` brought up to date for token (X-1417), while the program's thread
+/// answers its started servers, as `Issuer.create`'s fetches do (X-941): an issuer served by the same program is
+/// reached, not waited out (D-3079).
+pub fn refresh_issued(token: &str, issuer: &str) -> Outcome<()> {
+    let (token, issuer) = (token.to_string(), issuer.to_string());
+    crate::http::waiting(move || fortis_runtime::issuers::refresh_issued(&token, &issuer)).map_err(failed)
+}

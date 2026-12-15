@@ -1,0 +1,56 @@
+// accept
+// The service the release check serves against a local issuer (conformance/tools/service_check.py; X-1417): its
+// tokens are checked against the issuer's published keys, found at start through a client narrowed to the issuer's
+// host, and each endpoint names the scopes it needs; a service's API key holds the scopes it is given.
+import fortis.config { Config }
+import fortis.host { Clock, Environment, FileSystem, Network, Secret }
+import fortis.http.client { Client }
+import fortis.http.server { PublicApi, get, operations, post }
+import fortis.security { ApiKeys, Authenticators, Claims, Identity }
+import fortis.security.issuers { Issuer }
+
+export error BadSubject {
+  code: "orders.bad_subject"
+}
+
+export class Caller implements Identity {
+  export account: Int<1..>
+
+  export try func fromClaims(claims: Claims) Caller {
+    let subject = claims.subject() or fail BadSubject()
+    return Caller(account: subject as Int<1..> or fail)
+  }
+}
+
+export class Book {
+  count: Int
+
+  @get("/orders", scopes: ["orders:read"])
+  export PublicApi func orders(self, who: Caller) Int => who.account
+
+  @post("/orders", status: 201, scopes: ["orders:write"])
+  export PublicApi func place(self, who: Caller) Int => who.account
+}
+
+application Orders {
+  state: Book
+  caller: Caller
+  routes: [Book.orders, Book.place, operations]
+  shutdownDeadline: 10s
+}
+
+export class Settings {
+  export port: Int<1..65535> = 8080
+  export issuer: String<scalars: 1..255>
+  export issuerHost: String<scalars: 1..255> = "127.0.0.1"
+  export apiKey: Secret[String]
+}
+
+try func main(network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: Settings = Config.load(environment, files, args) or fail
+  let idp = network.allowHosts([copy config.issuerHost]) or fail
+  let issuer = Issuer.create(Client.create(idp), url: config.issuer) or fail
+  let tokens = issuer.verifier(audience: "orders", identify: Caller.fromClaims) or fail
+  let service = ApiKeys.scoped("X-Api-Key", key: config.apiKey, caller: Caller(account: 1), scopes: ["orders:read"])
+  Orders.run(network, clock, port: config.port, authenticate: Authenticators.of(move tokens, move service), state: Book(count: 0)) or fail
+}

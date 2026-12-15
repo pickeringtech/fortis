@@ -85,7 +85,11 @@ mod record_text_table {
         log_line_separators,
         test_result_line_separators,
         observation_event_line_separators,
-        runtime_failure_code_escaped
+        runtime_failure_code_escaped,
+        // X-1410
+        job_retrying,
+        job_skipped,
+        log_of_a_run
     );
 }
 

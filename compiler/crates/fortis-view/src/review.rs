@@ -8,6 +8,9 @@
 //!   markers are dimmed and exceptional ones highlighted ([`markers`]), with a weakened claim highlighted where the
 //!   old head wrote it. The text of every line is the source's, byte for byte; only the terminal's colours are added.
 //! - **One file** ([`marker_view`]): `fortis view --review FILE`, the same markers over a whole file, with no base.
+//! - **Coerced arguments** (LR 8.5; D-3002): an argument that a coercion converts is a marker of its own class, which
+//!   names the coercion on a line of its own below the argument's ([`annotations`]), since nothing at the call shows
+//!   it; the checker says which arguments those are (`fortis_view::coercion_markers`).
 
 use std::collections::HashSet;
 
@@ -16,7 +19,7 @@ use fortis_syntax::lexer::{Kind, Token};
 use fortis_syntax::view::N;
 
 /// The guarantee groups in the order the diff writes them and the view shows them (R3): authority first.
-pub const GROUPS: [&str; 8] = ["authority", "effects", "failures", "architecture", "claims", "refinements", "visibility", "api"];
+pub const GROUPS: [&str; 9] = ["authority", "effects", "failures", "architecture", "claims", "coercions", "refinements", "visibility", "api"];
 
 /// A group's place in [`GROUPS`]; an unknown name sorts last.
 pub fn rank(group: &str) -> usize {
@@ -166,6 +169,8 @@ const YELLOW: &str = "33";
 const CYAN: &str = "36";
 /// An exceptional marker: bold and underlined, so it stands out without colour too.
 const EXCEPTIONAL: &str = "1;4;33";
+/// A coerced argument: underlined, as code that runs where the call shows none, and named on the line below.
+const COERCED: &str = "4;36";
 
 fn paint(style: Style, code: &str, text: &str) -> String {
     if style.color && !code.is_empty() && !text.is_empty() {
@@ -311,6 +316,9 @@ pub enum MarkerClass {
     Routine,
     /// `editable` and `trusted`: mutation and unchecked trust, highlighted.
     Exceptional,
+    /// An argument a coercion converts before the callee runs (LR 8.5; D-3002): the marker's word is the coercion's
+    /// name as the parameter writes it.
+    Coerced,
 }
 
 impl MarkerClass {
@@ -318,6 +326,7 @@ impl MarkerClass {
         match self {
             MarkerClass::Routine => "routine",
             MarkerClass::Exceptional => "exceptional",
+            MarkerClass::Coerced => "coerced",
         }
     }
 }
@@ -402,19 +411,54 @@ fn painted(text: &str, ranges: &[Paint], base: &str, style: Style) -> String {
 }
 
 fn marker_paint(m: &Marker) -> Paint {
-    (m.column, m.len, if m.class == MarkerClass::Routine { DIM } else { EXCEPTIONAL })
+    (m.column, m.len, match m.class { MarkerClass::Routine => DIM, MarkerClass::Exceptional => EXCEPTIONAL, MarkerClass::Coerced => COERCED })
+}
+
+/// `ranges` with every part a coerced argument covers cut out, then the coerced ranges: an argument a coercion converts
+/// stays underlined inside a string's span, and after a routine marker at its own column (D-3002; the outside review's
+/// Antigravity finding of 10 December). `painted` paints ranges that do not overlap.
+fn under_coerced(ranges: Vec<Paint>, coerced: &[Paint]) -> Vec<Paint> {
+    let mut out = Vec::new();
+    for (c, n, code) in ranges {
+        let mut pieces = vec![(c, c + n)];
+        for &(cc, cn, _) in coerced {
+            let (a, b) = (cc, cc + cn);
+            pieces = pieces
+                .into_iter()
+                .flat_map(|(x, y)| if b <= x || a >= y { vec![(x, y)] } else { [(x, a.min(y)), (b.max(x), y)].into_iter().filter(|(p, q)| p < q).collect() })
+                .collect();
+        }
+        out.extend(pieces.into_iter().map(|(x, y)| (x, y - x, code)));
+    }
+    out.extend(coerced.iter().copied());
+    out
+}
+
+/// The lines naming the coercions of one source line's coerced arguments, each `^` under its argument and then
+/// `coerced by NAME`, after `lead`, the width of what precedes the source text on the line above. A coerced marker
+/// covers its argument's text on the argument's first line.
+pub fn annotations(marks: &[&Marker], lead: &str, style: Style) -> Vec<String> {
+    marks
+        .iter()
+        .filter(|m| m.class == MarkerClass::Coerced)
+        .map(|m| {
+            let at = " ".repeat(m.column.saturating_sub(1));
+            format!("{lead}{at}{}", paint(style, COERCED, &format!("{} coerced by {}", "^".repeat(m.len.max(1)), m.word)))
+        })
+        .collect()
 }
 
 /// `fortis view --review FILE` (PROG-PRD-04): every line as `MARK NUMBER  TEXT`, where MARK is `!` on a line that
 /// holds an exceptional marker, so the view reads without colour too. On a terminal, the source is highlighted as
 /// `fortis view` highlights it, routine markers dimmed and exceptional ones highlighted. The text after the number
-/// is the source line, byte for byte.
+/// is the source line, byte for byte. A line with a coerced argument is followed by a line that starts with `~` and
+/// has no number, naming the coercion under the argument ([`annotations`]; D-3002).
 pub fn marker_view(text: &str, marks: &[Marker], style: Style) -> Vec<String> {
     let lines = crate::lines(text);
     let digits = lines.len().max(1).to_string().len().max(4);
     lines
         .iter()
-        .map(|l| {
+        .flat_map(|l| {
             let here: Vec<&Marker> = marks.iter().filter(|m| m.line == l.number).collect();
             let flag = if here.iter().any(|m| m.class == MarkerClass::Exceptional) { "!" } else { " " };
             let body = if style.color {
@@ -435,30 +479,41 @@ pub fn marker_view(text: &str, marks: &[Marker], style: Style) -> Vec<String> {
                     })
                     .filter(|(_, _, code)| !code.is_empty())
                     .collect();
-                ranges.extend(here.iter().map(|m| marker_paint(m)));
-                painted(&l.text, &ranges, "", style)
+                ranges.extend(here.iter().filter(|m| m.class != MarkerClass::Coerced).map(|m| marker_paint(m)));
+                let coerced: Vec<Paint> = here.iter().filter(|m| m.class == MarkerClass::Coerced).map(|m| marker_paint(m)).collect();
+                painted(&l.text, &under_coerced(ranges, &coerced), "", style)
             } else {
                 l.text.clone()
             };
             let number = format!("{:>digits$}", l.number);
             let lead = format!("{} {}", paint(style, if flag == "!" { EXCEPTIONAL } else { "" }, flag), paint(style, DIM, &number));
             // an empty line ends at its number: no trailing spaces
-            if l.text.is_empty() { lead } else { format!("{lead}  {body}") }
+            let mut out = vec![if l.text.is_empty() { lead } else { format!("{lead}  {body}") }];
+            out.extend(annotations(&here, &format!("~ {}  ", " ".repeat(digits)), style));
+            out
         })
         .collect()
 }
 
 /// The JSON line of `fortis view --review --json`: `fortis view --json`'s `line` record with the line's markers,
-/// each `[column, length, class]`.
+/// each `[column, length, class]`, compact as every `--format json` record is written; a `coerced` marker adds the
+/// coercion's name, `[column, length, "coerced", NAME]` (D-3002).
 pub fn marker_line_json(path: &str, line: &crate::Line, marks: &[Marker]) -> String {
-    let spans: Vec<String> = line.spans.iter().map(|(c, n, k)| format!("[{c}, {n}, {}]", crate::js(k))).collect();
-    let ms: Vec<String> = marks.iter().filter(|m| m.line == line.number).map(|m| format!("[{}, {}, {}]", m.column, m.len, crate::js(m.class.name()))).collect();
+    let spans: Vec<String> = line.spans.iter().map(|(c, n, k)| format!("[{c},{n},{}]", crate::js(k))).collect();
+    let ms: Vec<String> = marks
+        .iter()
+        .filter(|m| m.line == line.number)
+        .map(|m| match m.class {
+            MarkerClass::Coerced => format!("[{},{},{},{}]", m.column, m.len, crate::js(m.class.name()), crate::js(&m.word)),
+            _ => format!("[{},{},{}]", m.column, m.len, crate::js(m.class.name())),
+        })
+        .collect();
     format!(
-        "{{\"kind\": \"line\", \"line\": {}, \"markers\": [{}], \"path\": {}, \"spans\": [{}], \"text\": {}}}",
+        "{{\"kind\":\"line\",\"line\":{},\"markers\":[{}],\"path\":{},\"spans\":[{}],\"text\":{}}}",
         line.number,
-        ms.join(", "),
+        ms.join(","),
         crate::js(path),
-        spans.join(", "),
+        spans.join(","),
         crate::js(&line.text)
     )
 }
@@ -647,8 +702,11 @@ impl<'a> Side<'a> {
     }
 
     fn ranges(&self, line: usize) -> Vec<Paint> {
-        let mut out: Vec<Paint> = self.markers.iter().filter(|m| m.line == line).map(marker_paint).collect();
+        let here: Vec<&Marker> = self.markers.iter().filter(|m| m.line == line).collect();
+        let mut out: Vec<Paint> = here.iter().filter(|m| m.class != MarkerClass::Coerced).map(|m| marker_paint(m)).collect();
         out.extend(self.weakened.iter().filter(|w| w.0 == line).map(|w| (w.1, width(&w.2), EXCEPTIONAL)));
+        let coerced: Vec<Paint> = here.iter().filter(|m| m.class == MarkerClass::Coerced).map(|m| marker_paint(m)).collect();
+        let mut out = under_coerced(out, &coerced);
         out.sort();
         out.dedup_by_key(|p| p.0);
         out
@@ -692,6 +750,9 @@ pub fn hunk_lines(header: &str, hunks: &[Hunk], old: &Side, new: &Side, style: S
             // the sign is the line's first column, so the ranges move one to the right
             let ranges: Vec<Paint> = side.ranges(number).into_iter().map(|(c, n, code)| (c + 1, n, code)).collect();
             out.push(painted(&format!("{sign}{text}"), &ranges, base, style));
+            // a coerced argument's coercion, named on a line of its own, `~` where the sign would be (D-3002)
+            let here: Vec<&Marker> = side.markers.iter().filter(|m| m.line == number).collect();
+            out.extend(annotations(&here, "~", style));
             if !raw.ends_with('\n') {
                 out.push("\\ No newline at end of file".to_string());
             }
@@ -883,7 +944,49 @@ mod tests {
         let body: Vec<String> = plain.iter().map(|l| l.get(8..).unwrap_or("").to_string()).collect();
         assert_eq!(body.join("\n") + "\n", text);
         let l = &crate::lines(text)[1];
-        assert!(marker_line_json("f.ft", l, &ms).contains("\"markers\": [[1, 7, \"exceptional\"], [20, 8, \"exceptional\"]]"));
+        assert!(marker_line_json("f.ft", l, &ms).contains("\"markers\":[[1,7,\"exceptional\"],[20,8,\"exceptional\"]]"));
+    }
+
+    /// D-3002: an argument a coercion converts is underlined and named on a line of its own below, which starts with `~`
+    /// and has no number, so every numbered line is still the source's; its JSON marker carries the coercion's name.
+    #[test]
+    fn a_coerced_argument_is_named_below_its_line() {
+        let text = "func f() String => shown(500)\nfunc g() Int => 1\n";
+        let m = Marker { line: 1, column: 26, len: 3, word: "half".into(), class: MarkerClass::Coerced };
+        let plain = marker_view(text, &[m.clone()], Style::default());
+        assert_eq!(plain, vec![
+            "     1  func f() String => shown(500)".to_string(),
+            format!("~{}^^^ coerced by half", " ".repeat(6 + 1 + 25)),
+            "     2  func g() Int => 1".to_string(),
+        ]);
+        let coloured = marker_view(text, &[m.clone()], Style { color: true, explain: false });
+        assert!(coloured[0].contains("\u{1b}[4;36m500\u{1b}[0m"), "{coloured:?}");
+        assert_eq!(coloured.iter().map(|l| strip_ansi(l)).collect::<Vec<_>>(), plain);
+        let l = &crate::lines(text)[0];
+        assert!(marker_line_json("f.ft", l, &[m.clone()]).contains("\"markers\":[[26,3,\"coerced\",\"half\"]]"));
+        // the review's hunks name it too, `~` where a line's sign is
+        let side = Side { lines: split_lines(text), markers: vec![m], weakened: vec![] };
+        let hunks = line_diff(&split_lines(""), &side.lines, 3);
+        let empty = Side::new("", None);
+        let out = hunk_lines("f.ft", &hunks, &empty, &side, Style::default());
+        assert_eq!(out[2], "+func f() String => shown(500)");
+        assert_eq!(out[3], format!("~{}^^^ coerced by half", " ".repeat(25)));
+    }
+
+    /// A coerced argument keeps its underline inside a string's span and after a routine marker at its own column: the
+    /// other ranges are cut around it (the outside review's Antigravity finding of 10 December).
+    #[test]
+    fn a_coerced_underline_survives_overlapping_ranges() {
+        assert_eq!(under_coerced(vec![(12, 19, GREEN)], &[(25, 3, COERCED)]), vec![(12, 13, GREEN), (28, 3, GREEN), (25, 3, COERCED)]);
+        assert_eq!(under_coerced(vec![(20, 4, DIM)], &[(20, 6, COERCED)]), vec![(20, 6, COERCED)]);
+        let text = "  takeOwn(move b)\n";
+        let marks = vec![
+            Marker { line: 1, column: 11, len: 4, word: "move".into(), class: MarkerClass::Routine },
+            Marker { line: 1, column: 11, len: 6, word: "ownInt".into(), class: MarkerClass::Coerced },
+        ];
+        let coloured = marker_view(text, &marks, Style { color: true, explain: false });
+        assert!(coloured[0].contains("\u{1b}[4;36mmove b\u{1b}[0m"), "{coloured:?}");
+        assert_eq!(strip_ansi(&coloured[0]), "     1    takeOwn(move b)");
     }
 
     /// The reference: the length of a longest common subsequence, by dynamic programming.

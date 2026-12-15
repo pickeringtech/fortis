@@ -1,19 +1,6 @@
 // Calendar dates for the journal: parsing `YYYY-MM-DD`, calendar validation, ordering and day counts.
+import pilot.ledger.errors { DateRange, DateSyntax }
 import pilot.ledger.scan { twoDigits }
-
-// The text is not of the form YYYY-MM-DD.
-export error DateSyntax {
-  code: "ledger.date.syntax"
-  payload { position: Int }
-  message: "a date is written YYYY-MM-DD; the problem is at position ${position}"
-}
-
-// The fields are well formed but name no day of the calendar (month 13, 31 April, 29 February 2026).
-export error DateRange {
-  code: "ledger.date.range"
-  payload { year: Int, month: Int, day: Int }
-  message: "${year}-${month}-${day} is not a day of the calendar"
-}
 
 // The smallest and largest day numbers: 0001-01-01 and 9999-12-31, counted from 0000-03-01.
 const firstDayNumber = 306
@@ -61,12 +48,14 @@ export trivial class Date derive Equatable, Hashable {
     if year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 {
       fail DateRange(year: year, month, day)
     }
-    let y = year as Int<1..9999> or fail
-    let m = month as Int<1..12> or fail
+
+    let y = year
+    let m = month
     if day > daysInMonth(y, m) {
       fail DateRange(year: year, month, day)
     }
-    let d = day as Int<1..31> or fail
+
+    let d = day
     return Date(year: y, month: m, day: d)
   }
 
@@ -75,14 +64,17 @@ export trivial class Date derive Equatable, Hashable {
     if text.scalarCount() != 10 {
       fail DateSyntax(position: 0)
     }
+
     let firstDash = text.scalarAt(4) or fail
     if firstDash != Scalar.of("-") {
       fail DateSyntax(position: 4)
     }
+
     let secondDash = text.scalarAt(7) or fail
     if secondDash != Scalar.of("-") {
       fail DateSyntax(position: 7)
     }
+
     let year = digitsAt(text, 0, 4) or fail
     let month = digitsAt(text, 5, 7) or fail
     let day = digitsAt(text, 8, 10) or fail
@@ -101,6 +93,7 @@ export trivial class Date derive Equatable, Hashable {
     if self.year < 10 {
       out.append("0")
     }
+
     out.append("${self.year}-${twoDigits(self.month)}-${twoDigits(self.day)}")
     return out.finish()
   }
@@ -172,9 +165,11 @@ export pure func daysInMonth(year: Int<1..9999>, month: Int<1..12>) Int<28..31> 
     }
     return 28
   }
+
   if month == 4 || month == 6 || month == 9 || month == 11 {
     return 30
   }
+
   return 31
 }
 
@@ -192,6 +187,7 @@ pure try func digitsAt(text: StringView, start: Int, end: Int) Int {
     value = value + d or fail
     i = i + 1
   }
+
   return value
 }
 
@@ -251,17 +247,22 @@ test "dates order chronologically" {
   let a = Date.parse("2025-12-31")
   let b = Date.parse("2026-01-01")
   let c = Date.parse("2026-01-02")
+
   expect a.isBefore(b)
   expect b.isBefore(c)
   expect !c.isBefore(a)
   expect c.isAfter(a)
+
   expect a.compareTo(b) == -1
   expect b.compareTo(b) == 0
   expect c.compareTo(b) == 1
+
   expect b.within(a, c)
   expect !a.within(b, c)
+
   expect earlier(c, a) == a
   expect later(a, c) == c
+
   expect a.daysUntil(c) == 2
   expect c.daysUntil(a) == -2
 }

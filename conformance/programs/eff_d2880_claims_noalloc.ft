@@ -1,0 +1,26 @@
+// reject: E-EFF-001 (at the marked lines)
+// covers: LANG-11-03
+// D-2880: `noalloc` is a checked promise, and a standard-library function that allocates says so in its effect facts:
+// reading a token's claims (the subject, a text claim, an array claim's strings, the scopes, and a flag, which parses
+// the payload's members into strings: D-3140), a new string, a money value, an algorithm's label, a sorted list.
+import fortis.collections { sorted }
+import fortis.money { Currency, Money }
+import fortis.security { Algorithm, Claims }
+
+pure noalloc func subject(c: Claims) String? => c.subject()   // reject: E-EFF-001: a new string
+
+pure noalloc func name(c: Claims) String? => c.text("name")   // reject: E-EFF-001: a new string
+
+pure noalloc func roles(c: Claims) List[String] => c.texts("roles")   // reject: E-EFF-001: a new list
+
+pure noalloc func scopes(c: Claims) List[String] => c.scopes()   // reject: E-EFF-001: a new list
+
+pure noalloc func admin(c: Claims) Bool? => c.flag("admin")   // reject: E-EFF-001: parses the payload (D-3140)
+
+pure noalloc func blank() String => String.empty()   // reject: E-EFF-001: a new string
+
+pure noalloc func nothing(c: Currency) Money => Money.zero(c)   // reject: E-EFF-001: a decimal
+
+pure noalloc func label(a: Algorithm) String => a.label()   // reject: E-EFF-001: a new string
+
+pure noalloc func order(items: ListView[Int]) List[Int] => sorted(items)   // reject: E-EFF-001: a new list

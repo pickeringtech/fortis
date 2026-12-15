@@ -967,7 +967,12 @@ impl<'a> Typer<'a> {
             _ => format!("unsupported {}", t.show()),
         }
     }
-    fn html_alias(&mut self, d: crate::decls::DeclRef<'a>) -> String {
+    /// The name the elaboration writes for a hole's or the block's type declaration `d`: a name the module's table
+    /// already gives it, else one this adds to the table. The added name depends only on the declaration
+    /// (`HtmlBlockType` and its name, numbered only where the table gives that name to another declaration), so a
+    /// table that is built again for the module, in another check of the package, gives the cached elaboration's
+    /// names the same declarations when `html_block` adds them again (D-2451).
+    pub(crate) fn html_alias(&mut self, d: crate::decls::DeclRef<'a>) -> String {
         if let Some((key, _)) = self.dc.table.decls.iter().find(|(_, found)| {
             found.name == d.name
                 && found.module == d.module
@@ -977,7 +982,7 @@ impl<'a> Typer<'a> {
         }
         let mut n = 0;
         loop {
-            let key = format!("HtmlBlockType{n}");
+            let key = if n == 0 { format!("HtmlBlockType{}", d.name) } else { format!("HtmlBlockType{}{n}", d.name) };
             if self.dc.table.get(&key).is_none() {
                 self.dc.table.decls.insert(&key, d);
                 return key;
@@ -1019,24 +1024,6 @@ impl<'a> Typer<'a> {
             Ok(b) => b,
             Err(_) => return unknown("malformed block"),
         };
-        let imported = self
-            .dc
-            .table
-            .decls
-            .iter()
-            .any(|(_, d)| d.module == "fortis.web.ssr");
-        if block.tag != "html" || !imported {
-            self.html_finding(
-                "E-EMB-001",
-                format!(
-                    "block tag `{}` names no imported binding; import fortis.web.ssr for html",
-                    block.tag
-                ),
-                tk,
-                &block.tag,
-            );
-            return unknown("unbound block");
-        }
         let Some(html_decl) = self.dc.decl_by_module("Html", "fortis.web.ssr", None) else {
             return unknown("Html declaration");
         };
@@ -1271,8 +1258,8 @@ impl<'a> Typer<'a> {
                 let original = ranges
                     .iter()
                     .find(|(start, end, _)| *start <= at && at < *end);
-                token.html_generated = original.is_none();
-                if token.html_generated {
+                token.generated = if original.is_none() { Some("html") } else { None };
+                if token.generated.is_some() {
                     if token.text == "String" {
                         token.text = core_string.clone();
                     }
@@ -1300,6 +1287,21 @@ impl<'a> Typer<'a> {
                 (token.line, token.col) = map(token.line, token.col);
             }
             let _ = node.node.html_expansion.set(Box::new(parsed));
+        } else {
+            // The elaboration was made by an earlier check of this module, in a table of its own: the names it added
+            // there for the hole types, the block's type, `String` and `List` are added to this one again, the same
+            // names for the same declarations (`html_alias`), so that the cached core code reads the same types here
+            // (D-2451: a second check of the pages module, through an application `main` starts, read
+            // `Html[HtmlBlockType0]` as a type of its own).
+            for t in &types {
+                self.html_source_type(t);
+            }
+            self.html_source_type(&result);
+            for name in ["String", "List"] {
+                if let Some(d) = self.dc.decl_by_module(name, "fortis.prelude", None) {
+                    self.html_alias(d);
+                }
+            }
         }
         let p = node.node.html_expansion.get().unwrap();
         // `closure` is the callable-summary scratch slot exposed by summaries_text. The original hole walk

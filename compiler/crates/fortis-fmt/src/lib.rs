@@ -25,6 +25,8 @@ mod conversions;
 mod grouping;
 pub mod migrate;
 pub mod claims;
+mod settled;
+pub use settled::{plain, typed, Settled};
 
 use fortis_diag::paths::{canonical, shown};
 use fortis_syntax::lexer::{lex, Kind, Token};
@@ -76,7 +78,15 @@ pub fn judged(src: &str, file: &str) -> Result<fortis_syntax::Parsed, FormatErro
 /// with those records (X-1297). The file's own text is `src`, the text being formatted, judged by `judged`. The
 /// lockfile's pins verify the build, not the text, and do not stop a layout (fortisc's `package_reading` alike).
 pub fn read(src: &str, unit: Unit) -> Result<fortis_syntax::Parsed, FormatError> {
-    let parsed = judged(src, &unit_file(unit))?;
+    let parsed = judged(src, &unit_file(unit)).map_err(|e| match (e, unit) {
+        (FormatError::Refused(mut records), Unit::Package { dir, file }) => {
+            if let (Ok(package), Some((_, module))) = (fortis_names::project::Package::load(dir), fortis_names::project::module_of_file(&fortis_names::project::absolute_path(file))) {
+                package.suggest_code(&mut records, &module, &unit_file(unit), src);
+            }
+            FormatError::Refused(records)
+        }
+        (e, _) => e,
+    })?;
     let Unit::Package { dir, file } = unit else { return Ok(parsed) };
     let search = &fortis_names::project::search_dir(&dir);
     let records = match fortis_names::resolve::PackageSet::load(dir, search) {
@@ -278,16 +288,17 @@ pub fn format_migrating_options_in(src: &str, unit: Unit, retire_conversions: bo
     // forms (`old_forms`), then the reading forms (`fortis_types::migrate`)
     let src = canonical_modifiers(src);
     read(&src, unit)?;
-    let src = old_forms::rewrite_in(&src, unit)?.0;
+    let (src, _, proved) = old_forms::rewrite_in_counted(&src, unit)?;
     let mut ins = Vec::new();
     let (mut text, mut rewritten, notes) = if retire_conversions { conversions::rewrite_in(&src, unit) } else { (src.clone(), 0, vec![]) };
+    rewritten += proved; // a dropped proved handler is a rewrite: the meaning stays, the tree does not (X-1402)
     for note in notes { eprintln!("{file}:{note}"); }
     // a rewrite that overlaps another waits for the next round, so the result is a fixed point
     for _ in 0..4 {
         let Ok(parsed) = fortis_syntax::parse_module(&text) else { break };
         let (records, mut edits) = fortis_types::migrate::rewrites_in(&parsed, &text, unit);
         if !retire_conversions {
-            edits.retain(|edit| !matches!(edit.rule, "R15-text" | "R18" | "R19"));
+            edits.retain(|edit| !retired(edit));
         }
         if !records.is_empty() {
             if rewritten > 0 {
@@ -329,6 +340,11 @@ pub fn format_migrating_options_in(src: &str, unit: Unit, retire_conversions: bo
         }
     }
     format(&text).map(|t| (t, ins, rewritten))
+}
+
+/// Whether a reading rewrite is one of those `--no-migrate` leaves out.
+fn retired(edit: &fortis_types::migrate::Edit) -> bool {
+    matches!(edit.rule, "R15-text" | "R18" | "R19")
 }
 
 /// The source with every head's and lambda's single-word modifiers in their canonical order and each written once

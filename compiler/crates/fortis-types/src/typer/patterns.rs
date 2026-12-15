@@ -28,19 +28,38 @@ impl<'a> Typer<'a> {
 
     pub fn match_(&mut self, node: N<'a>, env: &Env, expected: Option<&Type>, as_statement: bool) -> Type {
         let kids = node.kids();
-        let moving = kids.iter().any(|k| k.text_is("move"));
+        let mut moving = kids.iter().any(|k| k.text_is("move"));
         let scrut = kids.iter().filter_map(|k| k.node()).find(|k| k.name() == "expr" || k.name() == "place");
-        self.mark_consumed(scrut); // a `match` consumes its outcome itself (14)
+        let form = kids.first().and_then(|k| k.tok()).map(|t| t.rewritten).filter(|f| !f.is_empty());
+        if form.is_none() {
+            self.mark_consumed(scrut); // a `match` consumes its outcome itself (14); an `if let` tests only an optional (D-2818)
+        }
         let scrut_type = self.infer(scrut, env, None);
         let mut st = strip(&scrut_type).clone();
         if is_strlit(&st) {
             st = string_view();
         }
         if !as_statement { self.optional_reading(node, &st, moving); }
-        let sp = match scrut {
+        let mut sp = match scrut {
             Some(s) if s.name() == "place" => Some(self.path_of_place(s)),
             other => self.path_of_expr(other),
         };
+        st = self.with_part_facts(sp.as_deref(), &st); // a place's parts' values (D-2570)
+        // `match copy p` takes apart a duplicate of its own, as of a fresh value (7.5, 9.8; D-2571, D-2811)
+        if sp.is_some() && scrut.is_some_and(|s| (!moving && marker_of(s) == Some("copy")) || Self::marked_place(s, "copy")) {
+            sp = None;
+        }
+        if sp.is_some() && !moving && scrut.is_some_and(|s| Self::marked_place(s, "move")) {
+            moving = true; // `(move p)`: parentheses keep the marker, so the match consumes `p` (5.6, 9.8; D-2814)
+            self.pending = None;
+        }
+        let quiet = match (form, scrut) {
+            (Some(form), Some(scrut)) => self.if_let_quiet(node, form, scrut, &st, sp.as_deref()),
+            _ => false,
+        };
+        if quiet {
+            st = unknown("if let"); // the one record is given: the arms see an unknown scrutinee
+        }
         // Transfer nested loans before releasing only the consumed holder (7.3; X-802; D-402, D-768).
         // Arm bindings and onward recipients keep the original owner and region, as for a lending temporary.
         let mut scrut_loans: Vec<Loan> = if sp.is_none() { self.carried.iter().filter(|l| l.borrow().holder.is_none()).cloned().collect() } else { vec![] };
@@ -70,7 +89,8 @@ impl<'a> Typer<'a> {
         let closed = self.closed_variants(&st);
         // a refined integer scrutinee (9.8, X-518): the arms' range intervals together cover its interval, or the
         // uncovered values are named (E-MAT-001); an unrefined integer keeps the catch-all rule
-        let scrut_iv: Option<Interval> = if matches!(st, Type::Refined { .. }) { int_bounds(&st) } else { None };
+        let pst = self.int_view(&st); // an arithmetic newtype is matched as its representation (6.9, X-1404)
+        let scrut_iv: Option<Interval> = if matches!(pst, Type::Refined { .. }) { int_bounds(&pst) } else { None };
         let mut covered_iv: Vec<Interval> = vec![];
         // D-76: each arm runs from the state left when the arms before it did not match (a failed `when` guard keeps its
         // effects); the state after the match joins the arms that complete
@@ -83,7 +103,7 @@ impl<'a> Typer<'a> {
         let mut own_residual = Self::snapshot_own(&own_entry);
         let mut own_ends: Vec<Owners> = vec![];
         for arm in &arms {
-            self.facts = residual.clone();
+            self.facts = if iv::fault("match-arms-independent") { entry.clone() } else { residual.clone() };
             // the live arm does not carry the residual's half: an inner join would report it early or drop it
             self.own = own_residual.copy();
             let e = env_new(Some(env));
@@ -109,6 +129,12 @@ impl<'a> Typer<'a> {
             let mut cov: BTreeSet<String> = BTreeSet::new();
             let mut is_catch = false;
             for p in &pats {
+                if quiet {
+                    for b in self.names_in(*p) {
+                        env_set(&e, &b, unknown("if let"), false, "pattern");
+                    }
+                    continue;
+                }
                 let mut arm_st = st.clone();
                 if core_name(&st) == Some("Failure") {
                     let mut fs = failure_set(&st);
@@ -146,6 +172,10 @@ impl<'a> Typer<'a> {
                     }
                 }
             }
+            let saved_if_let_loans = self.if_let_loans.clone();
+            for b in &bound {
+                self.if_let_loans.remove(b);
+            }
             if let (Some(sp), false) = (&sp, moving) {
                 for b in bound.clone() {
                     if env_local(&e, &b).is_some() {
@@ -154,6 +184,9 @@ impl<'a> Typer<'a> {
                         let l = self.own.add_loan(sp, "alias", Some(&b), d, ftok(pat).line);
                         self.own.holders.insert(&b, l);
                         arm_holders.push(b.clone());
+                        if let Some(form) = form {
+                            self.if_let_loans.insert(b.clone(), (form.to_string(), b.clone(), sp.clone())); // its messages name the form written (5.2; X-1414)
+                        }
                     }
                 }
             } else if !scrut_loans.is_empty() {
@@ -180,7 +213,7 @@ impl<'a> Typer<'a> {
                     for wider in &arm_ivs[1..] {
                         arm_iv = iv::hull(Some(arm_iv), Some(*wider)).unwrap();
                     }
-                    let base_iv = self.facts.ints.get(sp).copied().unwrap_or_else(|| int_bounds(&st).unwrap());
+                    let base_iv = self.facts.ints.get(sp).copied().unwrap_or_else(|| int_bounds(&pst).unwrap());
                     if let Some(met) = iv::meet(base_iv, arm_iv) {
                         self.facts.ints.insert(sp.clone(), met);
                     }
@@ -219,7 +252,7 @@ impl<'a> Typer<'a> {
                 if let Some(sp) = &sp {
                     if !arm_ivs.is_empty() {
                         // a later arm knows the scrutinee did not match this arm's ranges (9.8, X-518)
-                        let mut cur = residual.ints.get(sp).copied().unwrap_or_else(|| int_bounds(&st).unwrap());
+                        let mut cur = residual.ints.get(sp).copied().unwrap_or_else(|| int_bounds(&pst).unwrap());
                         for cut in &arm_ivs {
                             match Self::minus_interval(cur, *cut) {
                                 Some(nxt) => cur = nxt,
@@ -298,6 +331,7 @@ impl<'a> Typer<'a> {
                 arm_results.push((t, ftok(body_node).clone()));
             }
             self.scrub_arm_breaks(&break_at, &bound, &outer);
+            self.if_let_loans = saved_if_let_loans;
             self.guards.retain(|g| !arm_guards.iter().any(|a| a.0 == g.0 && a.1 == g.1 && a.2.line == g.2.line && a.2.col == g.2.col)); // an arm's guard ends with it
             for b in &arm_holders {
                 self.own.loans.retain(|l| l.borrow().holder.as_deref() != Some(b.as_str()));
@@ -478,6 +512,150 @@ impl<'a> Typer<'a> {
         arms.iter().any(|arm| Self::arm_patterns(*arm).iter().any(|p| self.irrefutable(*p)) && !arm.kids().iter().any(|k| k.text_is("when")))
     }
 
+    /// Whether an expression is `copy p` or `move p` of a place (`marker`), through parentheses, which keep a marker
+    /// (5.6): `copy p` is an independent duplicate (7.5), which a match over it owns as it owns a fresh value (9.8;
+    /// D-2811), and `move p` consumes the place (D-2814). checker/typer.py's `marked_place` is the same test.
+    pub fn marked_place(e: N<'a>, marker: &str) -> bool {
+        const PASS: &[&str] = &[
+            "expr", "outcomeExpr", "coalesceExpr", "orExpr", "andExpr", "bitOrExpr", "bitXorExpr", "bitAndExpr", "equalityExpr", "relationalExpr", "shiftExpr", "additiveExpr", "multiplicativeExpr", "asExpr", "unaryExpr",
+            "postfixExpr", "primaryExpr",
+        ];
+        let mut e = e;
+        loop {
+            let kids = e.kids();
+            if PASS.contains(&e.name()) && kids.len() == 1 {
+                match kids[0].node() {
+                    Some(k) => e = k,
+                    None => return false,
+                }
+                continue;
+            }
+            if e.name() == "primaryExpr" && kids.len() == 3 && kids[0].text_is("(") {
+                match kids[1].node() {
+                    Some(k) => e = k, // `(copy p)` is `copy p` (5.6; D-2815)
+                    None => return false,
+                }
+                continue;
+            }
+            return e.name() == "markerExpr" && kids.len() == 2 && kids[0].node().is_some_and(|m| m.tokens().first().is_some_and(|t| t.text == marker));
+        }
+    }
+
+    /// An `if let` test's expression as written: the parentheses the reading puts around a test that moves more than a
+    /// place (`iflets`, marked "paren") are no tokens of the source, so a correction edits inside them (D-2819).
+    /// checker/typer.py's `written_test` is the same.
+    fn written_test(scrut: N<'a>) -> N<'a> {
+        let mut e = scrut;
+        loop {
+            let kids = e.kids();
+            if kids.len() == 1 {
+                match kids[0].node() {
+                    Some(k) => e = k,
+                    None => return scrut,
+                }
+                continue;
+            }
+            if kids.len() == 3 && kids[0].tok().is_some_and(|t| t.rewritten == "paren") {
+                return kids[1].node().unwrap_or(scrut);
+            }
+            return scrut;
+        }
+    }
+
+    /// Whether `e != null` reads as a test of `e`: `Some(true)` for an expression no looser than `!=` binds, `None` for
+    /// `&&` or `||` (whose test belongs inside the block), `Some(false)` for another looser one (it needs parentheses).
+    /// checker/typer.py's `null_test_operand` is the same.
+    fn null_test_operand(e: N<'a>) -> Option<bool> {
+        const LOOSE: &[&str] = &["expr", "outcomeExpr", "coalesceExpr", "orExpr", "andExpr", "bitOrExpr", "bitXorExpr", "bitAndExpr", "equalityExpr", "relationalExpr"];
+        let mut e = e;
+        loop {
+            let kids = e.kids();
+            if LOOSE.contains(&e.name()) && kids.len() == 1 {
+                match kids[0].node() {
+                    Some(k) => e = k,
+                    None => return Some(false),
+                }
+                continue;
+            }
+            if matches!(e.name(), "orExpr" | "andExpr") {
+                return None;
+            }
+            return Some(!LOOSE.contains(&e.name()));
+        }
+    }
+
+    /// The judgements of a match the parse layer wrote for an `if let` or a `while let` (5.2, 5.3; X-1414): its pattern
+    /// is `present(name)`, else the match is one E-MAT-006 at the pattern, with the correction for Swift's `if let x = e`
+    /// and for `present(_)` (rule 1); and its scrutinee is optional, else it is one E-TYP-040 at the pattern (rule 2).
+    /// True when either record is given: the arms are then typed against an unknown scrutinee, so that the generated
+    /// `null` arm and the match's coverage add none. checker/typer.py's `if_let_quiet` is the same.
+    pub fn if_let_quiet(&mut self, node: N<'a>, form: &str, scrut: N<'a>, st: &Type, sp: Option<&str>) -> bool {
+        let Some(arm) = node.child_nodes("matchArm").into_iter().next() else { return false };
+        let pat = Self::arm_patterns(arm)[0];
+        let ts = pat.direct_tokens();
+        let inner: Vec<N<'a>> = pat.kids().iter().filter_map(|k| k.node()).filter(|k| k.name() == "pattern").collect();
+        let bound: Vec<C<'a>> = if inner.len() == 1 { inner[0].kids() } else { vec![] };
+        let named = bound.len() == 1 && bound[0].tok().is_some_and(|t| t.kind == Kind::Lower);
+        let shown: String = pat.tokens().iter().map(|t| t.text.as_str()).collect();
+        let fields = || Json::obj([("missing_variants", Json::Arr(vec![])), ("arm_set", Json::str(&shown))]);
+        let head = ts.first().map(|t| t.text.as_str());
+        let file = self.dc.file.clone();
+        if head == Some("present") && named && bound[0].tok().is_some_and(|t| t.text != "_") {
+            // the pattern the form takes
+        } else if ts.len() == 1 && pat.kids().len() == 1 && ts[0].kind == Kind::Lower && ts[0].text != "_" {
+            let x = ts[0].clone();
+            let corr = crate::decls::correction("test the optional", vec![crate::decls::edit(&file, x.line, x.col, crate::decls::tok_end(&x), &format!("present({})", x.text))]);
+            self.rec_c("E-MAT-006", format!("{} `{form}` pattern is `present({})`: `{form} present({}) = …` (5.2)", if form == "if let" { "an" } else { "a" }, x.text, x.text), "LANG-05-03", &x, fields(), Some(corr));
+            return true;
+        } else if head == Some("present") && named {
+            let kids = node.kids();
+            let at = kids.iter().position(|k| k.node().is_some_and(|n| n.same(scrut))).unwrap_or(0);
+            let brace = kids[at + 1..].iter().filter_map(|k| k.tok()).find(|t| t.text == "{").cloned(); // at `let`
+            let written = Self::written_test(scrut);
+            let st_toks = written.tokens();
+            let corr = match (brace, st_toks.first(), st_toks.last()) {
+                (Some(brace), Some(first), Some(last)) => {
+                    let simple = Self::null_test_operand(written) == Some(true);
+                    let span = |line: usize, col: usize, end_line: usize, end_col: usize, text: &str| {
+                        Json::obj([
+                            ("file", Json::str(&file)),
+                            ("line", Json::Int(line as i64)),
+                            ("column", Json::Int(col as i64)),
+                            ("end_line", Json::Int(end_line as i64)),
+                            ("end_column", Json::Int(end_col as i64)),
+                            ("replacement", Json::str(text)),
+                        ])
+                    };
+                    let end = crate::decls::tok_end(last);
+                    Some(crate::decls::correction("test for null", vec![
+                        span(brace.line, brace.col, first.line, first.col, if simple { "" } else { "(" }),
+                        span(last.line, end, last.line, end, if simple { " != null" } else { ") != null" }),
+                    ]))
+                }
+                _ => None,
+            };
+            let at = ts[0].clone();
+            self.rec_c("E-MAT-006", format!("`{form} present(_) = …` binds nothing: test `… != null` (5.2)"), "LANG-05-03", &at, fields(), corr);
+            return true;
+        } else {
+            let at = ftok(pat).clone();
+            self.rec("E-MAT-006", format!("`{form}` tests an optional; match an enum, an outcome or a failure with `match`, whose arms name every case (9.8)"), "LANG-05-03", &at, fields());
+            return true;
+        }
+        if known(st) && !st.is_optional() {
+            let what = match sp {
+                Some(p) => format!("`{p}`"),
+                None => "the value".to_string(),
+            };
+            let joined = if Self::null_test_operand(scrut).is_none() { "; test the condition inside the block" } else { "" };
+            let shown = st.show();
+            let at = ts[0].clone();
+            self.typ("E-TYP-040", format!("`{form} present(…)` tests an optional; {what} is {shown}{joined}"), &at, "T?", &shown, "present", "LANG-05-03");
+            return true;
+        }
+        false
+    }
+
     /// An arm's patterns: one, or the alternatives of an or-pattern `A | B` (9.8, X-345).
     pub fn arm_patterns(arm: N<'a>) -> Vec<N<'a>> {
         arm.child_nodes("pattern")
@@ -630,7 +808,9 @@ impl<'a> Typer<'a> {
             let lt = self.stamp_literal(literal_type(pat.tokens()[0]));
             if known(st) {
                 let a = if is_strlit(&lt) { string_view() } else { lt };
-                let (ok, _) = assignable(&a, st);
+                // an integer literal over an arithmetic newtype is read as it, as its range patterns are (9.8, 6.9; X-1404)
+                let view = if head.kind == Kind::Int { self.int_view(st) } else { st.clone() };
+                let (ok, _) = assignable(&a, &view);
                 if ok == Some(false) && *st != string() {
                     let displays = diagnostic_types(&[&a, &st]);
                     self.typ("E-TYP-040", format!("literal pattern {} against {}", displays[0], displays[1]), head, &displays[1], &displays[0], "pattern", "LANG-06-01");
@@ -656,7 +836,7 @@ impl<'a> Typer<'a> {
             // D-79: `present(0)` covers one present value, not every one; an irrefutable inner pattern covers the case, and
             // refutable ones cover it only together (`present(true)` and `present(false)` over Bool?)
             let (icov, icatch) = self.pattern(*s0, &inner, env, moving);
-            if icatch || self.irrefutable(*s0) {
+            if icatch || self.irrefutable(*s0) || iv::fault("match-final-dropped") {
                 return (one("present"), false);
             }
             return (icov.iter().map(|c| format!("present/{c}")).collect(), false);
@@ -695,8 +875,7 @@ impl<'a> Typer<'a> {
             let payload: BTreeMap<String, Type> = match &ed {
                 Some(ed) if ed.kind == "error" => ed.payload.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
                 _ => {
-                    let mut cands: Vec<String> = self.dc.table.decls.iter().filter(|(_, v)| v.kind == "error").map(|(k, _)| k.clone()).collect();
-                    cands.sort();
+                    let cands = self.error_candidates(&ename);
                     self.rec("E-NAM-001", format!("`{ename}` is not a declared error"), "LANG-04-08", ts[1], Self::nam(&ename, cands));
                     ed.as_ref().map(|ed| ed.payload.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default()
                 }
@@ -831,6 +1010,8 @@ impl<'a> Typer<'a> {
     fn range_pattern(&mut self, rp: N<'a>, st: &Type) -> (BTreeSet<String>, bool) {
         let tok = ftok(rp).clone();
         let shown: String = rp.tokens().iter().map(|t| t.text.as_str()).collect();
+        let view = self.int_view(st); // an arithmetic newtype's bounds are read as it (9.8, 6.9; X-1404)
+        let st = &view;
         if known(st) && int_bounds(st).is_none() {
             self.typ("E-TYP-040", format!("range pattern against {}, which is not an integer type", st.show()), &tok, "an integer type", &st.show(), &shown, "LANG-06-01");
             return (BTreeSet::new(), false);
@@ -862,7 +1043,8 @@ impl<'a> Typer<'a> {
         if rp.name() != "rangePattern" {
             return None;
         }
-        let Some(base) = core_name(st) else { return None };
+        let view = self.int_view(st);
+        let Some(base) = core_name(&view) else { return None };
         let Some(full) = int_types(base) else { return None };
         let (lo, hi, why) = self.dc.range_of(rp, base);
         if why.is_some() || [lo, hi].into_iter().flatten().any(|b| b < full.0 || b > full.1) {
@@ -983,6 +1165,23 @@ impl<'a> Typer<'a> {
     /// owned in a moving match and lent otherwise; field patterns destructure it as a class pattern does (9.8), so they
     /// need a moving match and name every field. It covers no case of its own: a `_` arm takes the rest.
     #[allow(clippy::too_many_arguments)]
+    /// The candidates of `is X` where X is no declared error: every error the table holds, as before, but of the
+    /// standard library's failure kinds (fortis.prelude and fortis.host, 10.3; X-1401) only those within two edits
+    /// of X, so a misspelt kind is named and every other record keeps the list it always had (checker/typer.py
+    /// `error_candidates`).
+    fn error_candidates(&self, ename: &str) -> Vec<String> {
+        let mut cands: Vec<String> = self
+            .dc
+            .table
+            .decls
+            .iter()
+            .filter(|(_, v)| v.kind == "error" && (!matches!(v.module.as_str(), "fortis.prelude" | "fortis.host") || edit_distance(ename, &v.name) <= 2))
+            .map(|(k, _)| k.clone())
+            .collect();
+        cands.sort();
+        cands
+    }
+
     fn dynamic_is_pattern(&mut self, pat: N<'a>, ts: &[&Token], words: &[String], ei: usize, ename: &str, iface: &NamedT, env: &Env, moving: bool) -> (BTreeSet<String>, bool) {
         let head = ts[0];
         let binding = words.iter().position(|w| w == "as").map(|i| ts[i + 1].text.clone());
@@ -1266,5 +1465,40 @@ impl<'a> Typer<'a> {
             let names = diagnostic_types(&[&t, &boolean()]);
             self.typ("E-TYP-010", format!("condition has type {}, not {}", names[0], names[1]), tk, &names[1], &names[0], &span, "LANG-05-03");
         }
+    }
+}
+
+/// The edit distance between two names (fortis-names `levenshtein`, conformance/tools/names.py `levenshtein`).
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1; b.len() + 1];
+        for (j, cb) in b.iter().enumerate() {
+            cur[j + 1] = (prev[j + 1] + 1).min(cur[j] + 1).min(prev[j] + usize::from(ca != *cb));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// The ownership marker an expression is, below its single-child wrappers and parentheses (`copy p`, `(alias p)`),
+/// else None (7.5). checker/typer.py's `marker_of`.
+fn marker_of(e: N<'_>) -> Option<&'static str> {
+    let mut e = e;
+    loop {
+        let kids = e.kids();
+        if e.name() == "markerExpr" {
+            let text = kids.first().and_then(|k| k.tokens().first().map(|t| t.text.clone()))?;
+            return ["copy", "alias", "move", "editable"].into_iter().find(|m| *m == text);
+        }
+        if e.name() == "primaryExpr" && kids.len() == 3 && kids[0].text_is("(") {
+            e = kids[1].node()?;
+            continue;
+        }
+        if kids.len() != 1 {
+            return None;
+        }
+        e = kids[0].node()?;
     }
 }

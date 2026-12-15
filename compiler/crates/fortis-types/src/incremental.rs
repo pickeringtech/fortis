@@ -71,6 +71,7 @@ pub fn unit_nodes<'b>(ty: &Typer<'b>, mtree: N<'b>) -> Vec<(Unit, Option<N<'b>>)
             let node = match &u {
                 Unit::Decl(name) => ty.dc.table.decls.values().find(|d| d.module == ty.module && d.name == *name).and_then(|d| d.node),
                 Unit::Implement(i, _) => ty.dc.table.implement_blocks.get(*i).map(|b| b.3),
+                Unit::Extend(i, _) => ty.dc.table.extensions.get(*i).and_then(|e| ty.dc.table.extend_blocks.iter().find(|b| b.0 == e.block && b.2 == e.module)).map(|b| b.3),
                 Unit::Test(i, _) => decls.get(*i).map(|d| d.node),
             };
             (u, node)
@@ -138,6 +139,11 @@ pub fn labels_of<'b>(ty: &mut Typer<'b>, mtree: N<'b>) -> BTreeMap<String, Strin
                             out.insert(format!("method {}.{}", target.name, sig.name), id.clone());
                         }
                     }
+                }
+            }
+            Unit::Extend(i, _) => {
+                if let Some(e) = ty.dc.table.extensions.get(*i) {
+                    out.insert(e.label(), id.clone());
                 }
             }
             Unit::Test(_, label) => {

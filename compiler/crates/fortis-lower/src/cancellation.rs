@@ -475,7 +475,7 @@ pub fn prepare(prog: &mut Program) -> Vec<Refusal> {
         if reaching.is_empty() { return; }
         reaching.sort();
         refusals.push((function.to_string(), line, format!(
-            "pool work calls a function value the native lowering cannot follow (read from a field, an element, a payload or an intrinsic's result), and `{}`, which reaches checkpoint(), may be that value; native code cannot make that call observe cancellation: hand the closure to the launched work as a capture or a parameter (D-1611)",
+            "pool work calls a function value the native lowering cannot follow (read from a field, an element, a payload or an intrinsic's result), and `{}`, which reaches checkpoint(), may be that value; native code cannot make that call observe cancellation: hand the closure to the launched work as a capture or a parameter (D-1611, D-1851)",
             reaching.join("`, `"))));
     };
     for (function, line, ty) in &open_launches { refuse(function, *line, ty, &mut refusals); }
@@ -739,6 +739,49 @@ mod lowering_tests {
         // D-1596
         let errors = crate::lower(&fixture::build(include_str!("../../../../conformance/known-defects/d1596_tuple_loan_argument.ft")), &opts()).err().expect("refused");
         assert!(errors.iter().any(|e| e.message.contains("D-1596") && e.message.contains("szs")));
+    }
+
+    #[test]
+    fn an_aggregate_holding_a_loan_into_an_aggregate_of_values_is_refused_by_name() {
+        // D-360: a loan in an optional (`(xs.get(0), 1)`), in a record, in a nested tuple, given to a parameter that is a
+        // tuple or a record of values, by a literal or a local, to a function or a method
+        let errors = crate::lower(&fixture::build(include_str!("../../../../conformance/known-defects/d360_native_aggregate_loans.ft")), &opts()).err().expect("refused");
+        assert!(errors.iter().any(|e| e.message.contains("D-360") && e.message.contains("function show") && e.message.contains("parameter `p` is a tuple of values")), "{errors:?}");
+        let head = "import fortis.host { Console }\nclass Token {\n  label: String\n}\n";
+        let refused = |body: &str, shape: &str| {
+            let errors = crate::lower(&fixture::build(&format!("{head}{body}")), &opts()).err().unwrap_or_else(|| panic!("not refused: {body}"));
+            assert!(errors.iter().any(|e| e.message.contains("D-360") && e.message.contains(shape)), "{errors:?}");
+        };
+        refused("func show(console: Console, p: (Token?, Int)) {\n  console.print(\"${p.1}\")\n}\nfunc main(console: Console) {\n  let mut xs: List[Token] = List.default()\n  xs.push(Token(label: \"a\"))\n  let t = (xs.get(0), 1)\n  show(console, t)\n}\n", "a tuple of values");
+        refused("func show(console: Console, p: { item: Token?, n: Int }) {\n  console.print(\"${p.n}\")\n}\nfunc main(console: Console) {\n  let mut xs: List[Token] = List.default()\n  xs.push(Token(label: \"a\"))\n  show(console, { item: xs.get(0), n: 1 })\n}\n", "a record of values");
+        refused("func show(console: Console, p: { item: Token, n: Int }) {\n  console.print(\"${p.n}\")\n}\nfunc main(console: Console) {\n  let own = Token(label: \"o\")\n  show(console, { item: alias own, n: 1 })\n}\n", "a record of values");
+        refused("func show(console: Console, p: ((Token?, Int), Int)) {\n  console.print(\"${p.1}\")\n}\nfunc main(console: Console) {\n  let mut xs: List[Token] = List.default()\n  xs.push(Token(label: \"a\"))\n  show(console, ((xs.get(0), 1), 2))\n}\n", "a tuple of values");
+        refused("class Shower {\n  tag: Int\n  func show(self, console: Console, p: (Token?, Int)) {\n    console.print(\"${p.1} ${self.tag}\")\n  }\n}\nfunc main(console: Console) {\n  let mut xs: List[Token] = List.default()\n  xs.push(Token(label: \"a\"))\n  let s = Shower(tag: 3)\n  s.show(console, (xs.get(0), 1))\n}\n", "method Shower.show");
+        // a trivial element is copied, and a generic parameter is instantiated at the call: both build
+        let built = |body: &str| { crate::lower(&fixture::build(&format!("{head}{body}")), &opts()).unwrap_or_else(|e| panic!("{e:?}")); };
+        built("func show(console: Console, p: (Int?, Int)) {\n  console.print(\"${p.0 ?? 0} ${p.1}\")\n}\nfunc main(console: Console) {\n  let xs = List.of(4, 5)\n  show(console, (xs.get(0), 1))\n}\n");
+        built("func count[T](p: (T?, Int)) Int {\n  return if p.0 == null { give 0 } else { give p.1 }\n}\nfunc main(console: Console) {\n  let mut xs: List[Token] = List.default()\n  xs.push(Token(label: \"a\"))\n  console.print(\"${count((xs.get(0), 1))}\")\n}\n");
+    }
+
+    #[test]
+    fn a_closure_in_a_collection_field_is_refused_with_its_dynamic_form() {
+        // D-2305: a class field or an enum payload whose collection or cell holds a closure, directly or through a class
+        let errors = crate::lower(&fixture::build(include_str!("../../../../conformance/known-defects/d2305_class_field_function_list_native.ft")), &opts()).err().expect("refused");
+        assert!(errors.iter().any(|e| e.message.contains("D-2305") && e.message.contains("field `fs`") && e.message.contains("declare it `List[dynamic fn(Int) Int]`")), "{errors:?}");
+        let head = "import fortis.host { Console }\nfunc inc(x: Int) Int => Int.wrappingAdd(x, 1)\n";
+        let refused = |body: &str, fix: &str| {
+            let errors = crate::lower(&fixture::build(&format!("{head}{body}")), &opts()).err().unwrap_or_else(|| panic!("not refused: {body}"));
+            assert!(errors.iter().any(|e| e.message.contains("D-2305") && e.message.contains(fix)), "{errors:?}");
+        };
+        refused("class Steps {\n  fs: Map[String, fn(Int) Int]\n}\nfunc main(console: Console) {\n  let mut m: Map[String, fn(Int) Int] = Map.default()\n  m.set(\"a\", move inc)\n  let s = Steps(fs: move m)\n  console.print(\"${s.fs.count()}\")\n}\n", "`Map[String, dynamic fn(Int) Int]`");
+        refused("class Steps {\n  f: Shared[fn(Int) Int]\n}\nfunc main(console: Console) {\n  let s = Steps(f: Shared.create(move inc))\n  console.print(\"made\")\n}\n", "`Shared[dynamic fn(Int) Int]`");
+        refused("enum Plan {\n  Many(fs: List[fn(Int) Int])\n  Idle\n}\nfunc count(p: Plan) Int {\n  return match p {\n    Many(fs) => fs.count()\n    Idle => 0\n  }\n}\nfunc main(console: Console) {\n  console.print(\"${count(Plan.Many(fs: List.of(move inc)))}\")\n}\n", "variant `Many`");
+        refused("class Hook {\n  f: fn(Int) Int\n}\nclass Steps {\n  hs: List[Hook]\n}\nfunc main(console: Console) {\n  let s = Steps(hs: List.of(Hook(f: move inc)))\n  console.print(\"${s.hs.count()}\")\n}\n", "make the closure field of the class it holds `dynamic fn`");
+        // a declaration nothing uses, a generic class made over a function type, and the dynamic form all build
+        let built = |body: &str| { crate::lower(&fixture::build(&format!("{head}{body}")), &opts()).unwrap_or_else(|e| panic!("{e:?}")); };
+        built("class Steps {\n  fs: List[fn(Int) Int]\n}\nfunc main(console: Console) {\n  console.print(\"end\")\n}\n");
+        built("class Steps[T] {\n  fs: List[T]\n}\nfunc main(console: Console) {\n  let s = Steps[fn(Int) Int](fs: List.of(move inc))\n  console.print(\"${s.fs.count()}\")\n}\n");
+        built("class Steps {\n  fs: List[dynamic fn(Int) Int]\n}\nfunc main(console: Console) {\n  let s = Steps(fs: List.of(move inc))\n  console.print(\"${s.fs.count()}\")\n}\n");
     }
 
     #[test]

@@ -1,0 +1,211 @@
+// The errors of the wide fixture, each with a summary long enough to reach the cap a quoted cell has.
+
+// The customer asked for in region 01 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion01 {
+  code: "wide.no_such_customer_account_in_region_01"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 02 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion02 {
+  code: "wide.no_such_customer_account_in_region_02"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 03 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion03 {
+  code: "wide.no_such_customer_account_in_region_03"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 04 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion04 {
+  code: "wide.no_such_customer_account_in_region_04"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 05 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion05 {
+  code: "wide.no_such_customer_account_in_region_05"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 06 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion06 {
+  code: "wide.no_such_customer_account_in_region_06"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 07 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion07 {
+  code: "wide.no_such_customer_account_in_region_07"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 08 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion08 {
+  code: "wide.no_such_customer_account_in_region_08"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 09 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion09 {
+  code: "wide.no_such_customer_account_in_region_09"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 10 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion10 {
+  code: "wide.no_such_customer_account_in_region_10"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 11 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion11 {
+  code: "wide.no_such_customer_account_in_region_11"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 12 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion12 {
+  code: "wide.no_such_customer_account_in_region_12"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 13 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion13 {
+  code: "wide.no_such_customer_account_in_region_13"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 14 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion14 {
+  code: "wide.no_such_customer_account_in_region_14"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 15 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion15 {
+  code: "wide.no_such_customer_account_in_region_15"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 16 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion16 {
+  code: "wide.no_such_customer_account_in_region_16"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 17 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion17 {
+  code: "wide.no_such_customer_account_in_region_17"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 18 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion18 {
+  code: "wide.no_such_customer_account_in_region_18"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 19 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion19 {
+  code: "wide.no_such_customer_account_in_region_19"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 20 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion20 {
+  code: "wide.no_such_customer_account_in_region_20"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 21 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion21 {
+  code: "wide.no_such_customer_account_in_region_21"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 22 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion22 {
+  code: "wide.no_such_customer_account_in_region_22"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 23 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion23 {
+  code: "wide.no_such_customer_account_in_region_23"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 24 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion24 {
+  code: "wide.no_such_customer_account_in_region_24"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 25 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion25 {
+  code: "wide.no_such_customer_account_in_region_25"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 26 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion26 {
+  code: "wide.no_such_customer_account_in_region_26"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 27 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion27 {
+  code: "wide.no_such_customer_account_in_region_27"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 28 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion28 {
+  code: "wide.no_such_customer_account_in_region_28"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 29 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion29 {
+  code: "wide.no_such_customer_account_in_region_29"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 30 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion30 {
+  code: "wide.no_such_customer_account_in_region_30"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 31 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion31 {
+  code: "wide.no_such_customer_account_in_region_31"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 32 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion32 {
+  code: "wide.no_such_customer_account_in_region_32"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 33 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion33 {
+  code: "wide.no_such_customer_account_in_region_33"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 34 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion34 {
+  code: "wide.no_such_customer_account_in_region_34"
+  payload { customerIdentifier: Int, regionName: String }
+}
+
+// The customer asked for in region 35 has no account of the kind the request names, so the service answers with this error and its code, which a client matches on rather than on the message; see `fortis view --card` for what each route that fails with it takes, does and fails with, and the documentation for the rest.
+export error NoSuchCustomerAccountInTheWideFixtureRegion35 {
+  code: "wide.no_such_customer_account_in_region_35"
+  payload { customerIdentifier: Int, regionName: String }
+}

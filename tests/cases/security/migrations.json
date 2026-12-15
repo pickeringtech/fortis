@@ -55,6 +55,56 @@
     "expect": true
   },
   {
+    "name": "sessions_dropped",
+    "input": "CREATE TABLE t(a); DROP TABLE fortis_sessions;",
+    "expect": false
+  },
+  {
+    "name": "sessions_emptied",
+    "input": "CREATE TABLE t(a); DELETE FROM fortis_sessions;",
+    "expect": false
+  },
+  {
+    "name": "sessions_altered",
+    "input": "CREATE TABLE t(a); ALTER TABLE fortis_sessions ADD COLUMN extra TEXT;",
+    "expect": false
+  },
+  {
+    "name": "sessions_indexed",
+    "input": "CREATE TABLE t(a); CREATE INDEX i ON FORTIS_SESSIONS(caller);",
+    "expect": false
+  },
+  {
+    "name": "sessions_trigger_on",
+    "input": "CREATE TABLE t(a); CREATE TRIGGER tr AFTER DELETE ON fortis_sessions BEGIN INSERT INTO t VALUES(1); END;",
+    "expect": false
+  },
+  {
+    "name": "openid_flows_made",
+    "input": "CREATE TABLE t(a); CREATE TABLE fortis_openid_flows(a);",
+    "expect": false
+  },
+  {
+    "name": "openid_flows_made_temp",
+    "input": "CREATE TABLE t(a); CREATE TEMP TABLE Fortis_OpenID_Flows(a);",
+    "expect": false
+  },
+  {
+    "name": "openid_flows_renamed_into",
+    "input": "CREATE TABLE t(a); CREATE TABLE x(a); ALTER TABLE x RENAME TO fortis_openid_flows;",
+    "expect": false
+  },
+  {
+    "name": "openid_flows_trigger",
+    "input": "CREATE TABLE t(a); CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM \"FORTIS_OPENID_FLOWS\"; END;",
+    "expect": false
+  },
+  {
+    "name": "openid_flows_named_column",
+    "input": "CREATE TABLE t(fortis_openid_flows INTEGER); INSERT INTO t VALUES(1); UPDATE t SET fortis_openid_flows = 2;",
+    "expect": true
+  },
+  {
     "name": "tail_nbsp",
     "input": "CREATE TABLE t(a INTEGER); ",
     "expect": false

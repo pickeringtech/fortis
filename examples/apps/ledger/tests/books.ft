@@ -9,6 +9,7 @@ import pilot.ledger.tests.fixtures { booksJournal, loadedForTest, minorOf }
 test "balances per account" {
   let loaded = loadedForTest(booksJournal)
   expect loaded.diagnostics.count() == 0
+
   let balances = balancesOf(loaded.journal, null)
   expect balances.count() == 7
   expect minorOf(balances, "assets:bank:current", "GBP") == 220000
@@ -17,6 +18,7 @@ test "balances per account" {
   expect minorOf(balances, "assets:cash", "USD") == -4000
   expect minorOf(balances, "income:salary", "GBP") == -200000
   expect minorOf(balances, "assets:nowhere", "GBP") == 0
+
   let total = balances.total()
   expect total.isZero()
 }
@@ -25,6 +27,7 @@ test "accounts come out in report order" {
   let loaded = loadedForTest(booksJournal)
   let balances = balancesOf(loaded.journal, null)
   let names = balances.accounts().map(fn(n: AccountName) String => n.text())
+
   expect names.at(0) == "assets:bank:current"
   expect names.at(1) == "assets:bank:savings"
   expect names.at(2) == "assets:cash"
@@ -38,11 +41,13 @@ test "balances roll up the tree" {
   let loaded = loadedForTest(booksJournal)
   let balances = balancesOf(loaded.journal, null)
   let tree = balances.rolledUp()
+
   expect minorOf(tree, "assets", "GBP") == 248750
   expect minorOf(tree, "assets:bank", "GBP") == 250000
   expect minorOf(tree, "assets", "USD") == -4000
   expect minorOf(tree, "expenses", "GBP") == 1250
   expect tree.count() == 12
+
   let names = tree.accounts().map(fn(n: AccountName) String => n.text())
   expect names.at(0) == "assets"
   expect names.at(1) == "assets:bank"
@@ -64,14 +69,17 @@ property "every roll-up keeps the grand total" forall (a: Int<1..1000000>, b: In
   let gbp = "GBP" as String as CommodityCode
   let food = AccountName.parse("expenses:food:lunch")
   let cash = AccountName.parse("assets:cash")
+
   balances.credit(food, copy gbp, a)
   balances.credit(cash, copy gbp, 0 - a)
   balances.credit(food, copy gbp, b)
   balances.credit(cash, copy gbp, 0 - b)
+
   let tree = balances.rolledUp()
   expect minorOf(tree, "expenses", "GBP") == a + b
   expect minorOf(tree, "expenses:food", "GBP") == a + b
   expect minorOf(tree, "assets", "GBP") == 0 - (a + b)
+
   let total = balances.total()
   expect total.isZero()
 }

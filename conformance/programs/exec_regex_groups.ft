@@ -1,0 +1,70 @@
+// execute: date 2026 12 09|not a date true|version 1.4.2: 1 4 2 final|version 1.4.2-rc.1: 1 4 2 rc.1|version 1.4: none|version 1.4.2-: none|time 09:30: 09h 30m|time 23:59: 23h 59m|time 24:00: none|time 9:30: none|either abc: word false number true|either 42: word true number false
+// requires: runtime
+// covers: LANG-16-02
+// X-1405: named groups as fields. Without an expected type a block's groups are an anonymous record, a group that can
+// be left out a `String?`; with `Regex[K]` expected they fill the class `K` (R3, R7, R11, R14), and `groups` is null
+// when the whole text does not match.
+import fortis.host { Console }
+import fortis.regex { Regex }
+
+export class DateParts {
+  export year: String
+  export month: String
+  export day: String
+}
+
+export class Version {
+  export major: String
+  export minor: String
+  export patch: String
+  export pre: String?
+}
+
+export pure func dateParts(text: StringView) DateParts? {
+  let date: Regex[DateParts] = ```regex (?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})```
+  return date.groups(text)
+}
+
+export pure func versionOf(text: StringView) Version? {
+  let semver: Regex[Version] = ```regex (?<major>\d{1,9})\.(?<minor>\d{1,9})\.(?<patch>\d{1,9})(-(?<pre>[0-9A-Za-z.-]+))?```
+  return semver.groups(text)
+}
+
+func main(console: Console) {
+  let d = dateParts("2026-12-09")
+  if d != null {
+    console.print("date ${d.year} ${d.month} ${d.day}")
+  }
+  console.print("not a date ${dateParts("2026-12-9") == null}")
+  for text in List[String].of("1.4.2", "1.4.2-rc.1", "1.4", "1.4.2-") {
+    let v = versionOf(text)
+    if v == null {
+      console.print("version ${text}: none")
+    } else {
+      let pre = alias v.pre
+      if pre == null {
+        console.print("version ${text}: ${v.major} ${v.minor} ${v.patch} final")
+      } else {
+        console.print("version ${text}: ${v.major} ${v.minor} ${v.patch} ${pre}")
+      }
+    }
+  }
+  let clock = ```regex (?<hours>[01]\d|2[0-3]):(?<minutes>[0-5]\d)```
+  for text in List[String].of("09:30", "23:59", "24:00", "9:30") {
+    let t = clock.groups(text)
+    if t == null {
+      console.print("time ${text}: none")
+    } else {
+      console.print("time ${text}: ${t.hours}h ${t.minutes}m")
+    }
+  }
+  let either = ```regex (?<word>[a-z]+)|(?<number>\d+)```
+  for text in List[String].of("abc", "42") {
+    let g = either.groups(text)
+    if g != null {
+      let word = alias g.word
+      let number = alias g.number
+      console.print("either ${text}: word ${word == null} number ${number == null}")
+    }
+  }
+}

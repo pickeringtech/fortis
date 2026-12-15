@@ -1,0 +1,11 @@
+// reject: E-NAM-001, E-EFF-001 (at the marked line, and at the manifest's name)
+// LANG-04-10, LANG-11-03 (D-3021): `fortis.…` is the standard library's namespace, which no package read from a folder may
+// take. A package named so was taken for the library: its body-less `opaque` had the library's tabled effects, which
+// are none, so a `pure noalloc` caller was accepted. The name is refused, and the package is still checked as a program's.
+func opaque() Int
+
+pure noalloc func calm() Int => opaque()     // reject: E-EFF-001 — opaque promises nothing
+
+func main() {
+  discard calm()
+}

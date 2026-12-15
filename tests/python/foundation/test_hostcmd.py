@@ -180,6 +180,45 @@ class Reader(unittest.TestCase):
             child.stdout.close()
 
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "a descriptor's number given to another pipe with dup2")
+    def test_a_pipe_that_takes_the_closed_streams_number_is_never_read(self):
+        # 1.1.0-rc.1's mcp step: the thread read the descriptor's number. A client's stream, collected once its
+        # server had ended, freed that number while the thread was between reads; the next server's pipe took it, and
+        # the old thread read the next server's answer, which that server's own reader never saw
+        import os
+        child = subprocess.Popen([sys.executable, "-I", "-c",
+                                  "import sys\nsys.stdout.write('one'); sys.stdout.flush()\nsys.stdin.readline()\n"
+                                  "sys.stdout.write('two'); sys.stdout.flush()\n"],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        number = child.stdout.fileno()
+        other_r, other_w = os.pipe()
+        try:
+            reader = hostcmd.Reader(child.stdout)
+            self.assertEqual(reader.read(30), b"one")
+            # the stream is closed, as collecting it closes it, and another pipe is given its number
+            child.stdout.close()
+            os.dup2(other_r, number)
+            os.write(other_w, b"another child's answer")
+            child.stdin.write(b"go\n")
+            child.stdin.flush()
+            got = b""
+            while (chunk := reader.read(30)):
+                got += chunk
+            self.assertEqual((got, chunk), (b"two", b""))
+            self.assertEqual(os.read(number, 100), b"another child's answer")
+            self.assertEqual(child.wait(30), 0)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+            child.stdin.close()
+            for fd in (number, other_r, other_w):
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+
 class Tools(unittest.TestCase):
     """A regression guard over the gate's tools and the showcases' checks, which the showcase step runs: none wraps a
     child in coreutils `timeout` itself, and none runs the `bin/fortis` script as a program, so each keeps working
@@ -308,3 +347,39 @@ class LoadTolerantBounds(unittest.TestCase):
             parent.kill()
             parent.wait()
         self.assertIsNone(hostcmd.tree_progress(os.getpid() + 10_000_000))
+
+
+class Threads(unittest.TestCase):
+    """What a server that has not answered is doing, thread by thread (1.1.0-rc.1's mcp step)."""
+
+    def test_each_thread_is_read_from_its_stat_and_wchan(self):
+        import os
+        import tempfile
+        rows = {"7": ("7 (fortisc) S 1 7 7 0 -1 0 0 0 0 0 250 50 0 0 20 0 3 0", "futex_wait_queue"),
+                "9": ("9 (fortisc check) R 1 7 7 0 -1 0 0 0 0 0 100 0 0 0 20 0 3 0", "0"),
+                "8": ("8 (a (b) c) S 1 7 7 0 -1 0 0 0 0 0 0 0 0 0 20 0 3 0", "")}
+        with tempfile.TemporaryDirectory() as proc:
+            for tid, (stat, wchan) in rows.items():
+                os.makedirs(os.path.join(proc, "7", "task", tid))
+                for name, text in (("stat", stat), ("wchan", wchan)):
+                    with open(os.path.join(proc, "7", "task", tid, name), "w", encoding="utf-8", newline="") as f:
+                        f.write(text)
+            tick = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+            self.assertEqual(hostcmd.threads(7, proc), [f"fortisc S {300 / tick:.1f} s futex_wait_queue", "a (b) c S 0.0 s -",
+                                                        f"fortisc check R {100 / tick:.1f} s -"])
+            self.assertEqual(hostcmd.threads(8, proc), [])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux's /proc")
+    def test_a_child_that_sleeps_shows_asleep(self):
+        child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(30)"])
+        try:
+            import time
+            t = time.monotonic()
+            while time.monotonic() - t < 20 and not any(" S " in r for r in hostcmd.threads(child.pid)):
+                time.sleep(0.05)
+            self.assertTrue(hostcmd.threads(child.pid))
+            self.assertTrue(all(" S " in r for r in hostcmd.threads(child.pid)), hostcmd.threads(child.pid))
+        finally:
+            child.kill()
+            child.wait()
+        self.assertEqual(hostcmd.threads(child.pid), [])

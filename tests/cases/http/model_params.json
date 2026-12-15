@@ -1,0 +1,190 @@
+[
+ {
+  "name": "model_body_parameter",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\n@post(\"/items\")\nexport PublicApi func add(item: Item) Int => item.stock\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "model_optional_body_parameter",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\n@put(\"/items\")\nexport PublicApi func replace(item: Item?) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "model_query_parameter",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\n@get(\"/items\")\nexport PublicApi func find(item: Item) Int => item.stock\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "model_method_parameter",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport class Shop {\n  @post(\"/items\")\n  export PublicApi func add(self, item: Item) Int => item.stock\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "model_accepted_type",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport coercion func stocked(item: Item) Int => item.stock\n\n@post(\"/stock\")\nexport PublicApi func stock(n: Int coerced by stocked) Int => n\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "model_result_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\n@get(\"/items/{id}\")\nexport PublicApi func show(id: Int) Item => Item(id: id, stock: 1)\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "request_class_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport class NewItem derive Codec {\n  export id: Int\n  export stock: Int<0..>\n}\n\n@post(\"/items\")\nexport PublicApi func add(item: NewItem) Int {\n  let made = Item(id: item.id, stock: item.stock)\n  return made.stock\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "request_class_coerced_to_model_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport class NewItem derive Codec {\n  export id: Int\n  export stock: Int<0..>\n}\n\nexport coercion func newItem(n: NewItem) Item => Item(id: n.id, stock: n.stock)\n\n@post(\"/items\")\nexport PublicApi func add(item: Item coerced by newItem) Int => item.stock\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "model_through_a_newtype",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport type ItemReq = Item\n\n@post(\"/items\")\nexport PublicApi func add(item: ItemReq?) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "model_in_a_field",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport class Wrap derive Codec {\n  export item: Item\n}\n\nexport class Box[T] derive Codec {\n  export value: T\n}\n\nexport enum Change derive Codec {\n  Made(item: Item)\n  Kept\n}\n\nexport class Plain derive Codec {\n  export stock: Int\n}\n\n@post(\"/field\")\nexport PublicApi func field(w: Wrap) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "model_in_a_list",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport class Wrap derive Codec {\n  export item: Item\n}\n\nexport class Box[T] derive Codec {\n  export value: T\n}\n\nexport enum Change derive Codec {\n  Made(item: Item)\n  Kept\n}\n\nexport class Plain derive Codec {\n  export stock: Int\n}\n\n@post(\"/list\")\nexport PublicApi func list(items: List[Item]) Int => items.count()\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "model_as_a_type_argument",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport class Wrap derive Codec {\n  export item: Item\n}\n\nexport class Box[T] derive Codec {\n  export value: T\n}\n\nexport enum Change derive Codec {\n  Made(item: Item)\n  Kept\n}\n\nexport class Plain derive Codec {\n  export stock: Int\n}\n\n@post(\"/box\")\nexport PublicApi func boxed(box: Box[Item]) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "model_in_an_optional_class",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport class Wrap derive Codec {\n  export item: Item\n}\n\nexport class Box[T] derive Codec {\n  export value: T\n}\n\nexport enum Change derive Codec {\n  Made(item: Item)\n  Kept\n}\n\nexport class Plain derive Codec {\n  export stock: Int\n}\n\n@put(\"/optional\")\nexport PublicApi func optional(w: Wrap?) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "model_in_a_payload",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport class Wrap derive Codec {\n  export item: Item\n}\n\nexport class Box[T] derive Codec {\n  export value: T\n}\n\nexport enum Change derive Codec {\n  Made(item: Item)\n  Kept\n}\n\nexport class Plain derive Codec {\n  export stock: Int\n}\n\n@post(\"/payload\")\nexport PublicApi func payload(change: Change) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "model_in_an_accepted_type",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport class Wrap derive Codec {\n  export item: Item\n}\n\nexport class Box[T] derive Codec {\n  export value: T\n}\n\nexport enum Change derive Codec {\n  Made(item: Item)\n  Kept\n}\n\nexport class Plain derive Codec {\n  export stock: Int\n}\n\nexport coercion func firstId(items: List[Item]) Int => 0\n\n@post(\"/coerced\")\nexport PublicApi func coerced(n: Int coerced by firstId) Int => n\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "model_in_a_query_class",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport class Wrap derive Codec {\n  export item: Item\n}\n\nexport class Box[T] derive Codec {\n  export value: T\n}\n\nexport enum Change derive Codec {\n  Made(item: Item)\n  Kept\n}\n\nexport class Plain derive Codec {\n  export stock: Int\n}\n\n@get(\"/query\")\nexport PublicApi func query(w: Wrap) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "request_classes_without_a_model_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport class Wrap derive Codec {\n  export item: Item\n}\n\nexport class Box[T] derive Codec {\n  export value: T\n}\n\nexport enum Change derive Codec {\n  Made(item: Item)\n  Kept\n}\n\nexport class Plain derive Codec {\n  export stock: Int\n}\n\n@post(\"/plain\")\nexport PublicApi func plain(p: Plain, ps: List[Plain], box: Box[Plain]) Int => 1\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "model_in_a_response_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get, post, put }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n}\n\nexport class Wrap derive Codec {\n  export item: Item\n}\n\nexport class Box[T] derive Codec {\n  export value: T\n}\n\nexport enum Change derive Codec {\n  Made(item: Item)\n  Kept\n}\n\nexport class Plain derive Codec {\n  export stock: Int\n}\n\n@get(\"/item/{id}\")\nexport PublicApi func show(id: Int) Box[Item] => Box(value: Item(id: id, stock: 1))\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ }
+]

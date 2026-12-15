@@ -15,7 +15,8 @@ ever disagree, the LR wins and the guide has a defect (LR 0).
 
 ## Chapters
 
-Start with the tour, then read in order; each chapter follows one section of the LR.
+Start with the tour, then read in order; each chapter follows one section of the LR. To build something first, take
+[Your first web service in ten minutes](first-service.md).
 
 | Chapter | LR |
 |---|---|
@@ -38,6 +39,9 @@ Start with the tour, then read in order; each chapter follows one section of the
 | [Embedded languages](embedded-languages.md): fenced blocks and checked HTML | 3, 16 |
 | [Keywords](appendix-a-keywords.md), [closed decisions](appendix-b-decisions.md), [lowering to Rust](appendix-c-lowering.md), [rule index](appendix-d-rules.md) | A, B, C, D |
 
+Then set up [your editor](editors.md): colours, the checker's records as you type, quick fixes and formatting, in Visual Studio
+Code, Neovim, Helix and Vim.
+
 ## Look up an error
 
 When the checker refuses a program, it gives a code, such as `E-OWN-001` (LR 7.5). [Error codes, explained](errors.md)
@@ -56,7 +60,7 @@ it and the same program put right:
 | [Syntax and embedded HTML](errors-syntax.md) | E-SYN, E-EMB |
 | [Observation and tests](errors-testing.md) | E-OBS, E-TST |
 | [Kits](errors-kits.md) | E-HTTP, E-APP, E-FORM, E-DATA, E-DI, E-TEL |
-| [Limits, tracing and the toolchain](errors-tools.md) | E-LIM, E-TRC, E-INT |
+| [Limits, tracing and the toolchain](errors-tools.md) | E-LIM, E-TRC, E-DOC, E-INT |
 
 ## Further reading
 
@@ -67,7 +71,11 @@ it and the same program put right:
 - [Build web apps](web-apps.md): the v0.4 shop, checked HTML, forms, password login, cookie sessions, CSRF and migrations.
 - [Run in production](production.md): the v0.5 shop, OTLP traces, metrics, readiness, request limits and proxies.
 - [Work at scale](scale.md): the v0.9 checkout, reviewing a change by its guarantees, tracing a feature to its
-  spec, and the checker in your editor and your agent's tools.
+  spec, and the checker in your agent's tools.
+- [Document a package](documenting.md): `fortis doc`'s reference pages and agent file, the names and failures it
+  checks in comments, and each declaration's summary card.
+- [Briefing AI agents](agents.md): the part of a package's `AGENTS.md` that `fortis agents` generates from the
+  checked code, keeps current in CI, and lets an agent read and check but never write.
 - [Worked examples](worked-examples.md): larger programs, each explained line by line.
 - Notes for readers coming from [Rust](from-rust.md), [TypeScript](from-typescript.md) and [Python](from-python.md).
 - The [glossary](glossary.md): kit, package, head, binding, verifier and the other terms.
@@ -92,3 +100,8 @@ the LR (LR 0):
 
 The check is `python3 -I conformance/tools/docset_check.py`; where a backend still has a recorded defect for an
 example, the check names the defect, and the example stays as the language says it should behave.
+
+A tutorial, such as [Your first web service in ten minutes](first-service.md), is checked as a reader follows it:
+`python3 -I conformance/tools/tutorial_check.py` runs its commands in a new folder, makes each change that it shows,
+and compares what each command prints with the page. Its blocks carry no marker of their own, so that they can be
+copied as they are; an HTML comment before each, which the page does not show, says what the block is.

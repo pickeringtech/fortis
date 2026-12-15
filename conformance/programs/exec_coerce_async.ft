@@ -1,0 +1,50 @@
+// execute: made|ran 1000|first.low
+// requires: runtime
+// reports: runtime-failure:first.low
+// covers: LANG-08-05, LANG-12-03
+// 8.5, 12.3 (X-1413): an async function's coercions run when its deferred call starts, not when the future is made;
+// coercions run in parameter order, so the first failing one is the call's failure.
+import fortis.host { Console }
+
+export error FirstLow {
+  code: "first.low"
+}
+
+export error SecondLow {
+  code: "second.low"
+}
+
+try coercion func first(n: Int) Int<0..1000> {
+  if n < 0 {
+    fail FirstLow()
+  }
+  return Int.clamp(n, 0, 1000)
+}
+
+try coercion func second(n: Int) Int<0..1000> {
+  if n < 0 {
+    fail SecondLow()
+  }
+  return Int.clamp(n, 0, 1000)
+}
+
+async try func work(console: Console, a: Int<0..1000> coerced by first, b: Int<0..1000> coerced by second) Int {
+  console.print("ran ${a}")
+  return a + b
+}
+
+async try recovers func run(console: Console) {
+  let f = work(console, 5000, 3)
+  console.print("made")
+  discard await f or fail
+  let g = work(console, -1, -2)
+  discard await g catch e {
+    console.print(e.code)
+    report e
+    return
+  }
+}
+
+async try recovers func main(console: Console) {
+  await run(console) or fail
+}

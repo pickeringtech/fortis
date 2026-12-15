@@ -1,0 +1,17 @@
+// reject: E-JOB-001 (at the marked lines)
+// covers: PLAT-05-06
+// A schedule's cron text is checked when the program is checked (Platform 5.5; X-1410): one that never fires, one
+// with a field out of range and one that restricts both day fields are refused, naming the field.
+import fortis.jobs { schedule }
+
+@schedule(cron: "0 0 30 2 *")            // reject: E-JOB-001 — 30 February never comes
+func never() {
+}
+
+@schedule(cron: "0 24 * * *")            // reject: E-JOB-001 — the hour field is 0 to 23
+func late() {
+}
+
+@schedule(cron: "0 0 1 * MON")           // reject: E-JOB-001 — cron would run when either day field matches
+func either() {
+}

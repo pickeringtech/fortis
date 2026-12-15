@@ -139,7 +139,7 @@ pub fn unavailable(code: &str, request_id: &str) -> Response {
 /// The failure a stop that reached its deadline ends the process with (X-960); interpreter/lifecycle.py's
 /// `stop_deadline_line` is the same line.
 pub fn stop_deadline_line(requests: usize) -> String {
-    format!("{{\"code\": \"{DEADLINE}\", \"kind\": \"runtime-failure\", \"payload\": {{\"requests\": {requests}}}, \"reported_by\": \"host\", \"rule\": \"LANG-12-04\"}}")
+    format!("{{\"code\":\"{DEADLINE}\",\"kind\":\"runtime-failure\",\"payload\":{{\"requests\":{requests}}},\"reported_by\":\"host\",\"rule\":\"LANG-12-04\"}}")
 }
 
 /// A stop of a server `start` started reached its deadline with `requests` still running (Platform 2.3; X-960): the

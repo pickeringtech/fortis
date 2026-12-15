@@ -1,0 +1,43 @@
+// reject: E-REF-001, E-NAM-001, E-TYP-040 (at the marked lines)
+// covers: LANG-09-09
+// X-1403 (LR 9.9): a refined target is proved of the receiver as an argument is, so an `Int` nothing has narrowed is
+// E-REF-001 and a tested one is accepted. A newtype reaches only its own extensions and its representation none of
+// them; a `List[Int]` does not reach a `ListView[String]` extension; an extension's name alone is no function; an
+// `editable self` receiver is invariant.
+type Pence = Int<0..>
+
+extend Int<0..> {
+  // Calls body with 0, 1, … up to one less than this number; zero calls nothing.
+  func times(self, body: fn(Int<0..>) Void) {
+    for i in 0..<self {
+      body(i)
+    }
+  }
+
+  pure func half(self) Int => self / 2
+
+  pure func bump(editable self) {
+  }
+}
+
+extend Pence {
+  pure func isFree(self) Bool => self == Pence(0)
+}
+
+extend ListView[String] {
+  pure func firstWord(self) Int => self.count()
+}
+
+func ticks(count: Int, known: Int<0..10>, price: Pence, plain: Int<0..>, words: List[Int]) {
+  known.times(fn(n) { })
+  if count >= 0 {
+    count.times(fn(n) { })
+  }
+  count.times(fn(n) { })                         // reject: E-REF-001 — an Int is not proved within Int<0..>
+  let a = price.half()                           // reject: E-NAM-001 — a newtype does not reach Int's extension
+  let b = plain.isFree()                         // reject: E-NAM-001 — nor its representation the newtype's
+  let c = words.firstWord()                      // reject: E-NAM-001 — a List[Int] does not reach ListView[String]
+  let d = isFree(price)                          // reject: E-NAM-001 — an extension's name is no function
+  let mut small: Int<0..10> = 3
+  small.bump()                                   // reject: E-TYP-040 — an editable receiver is invariant
+}

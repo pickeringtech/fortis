@@ -159,7 +159,7 @@ class NotKept(unittest.TestCase):
     def test_a_token_with_attributes_beyond_its_fields_is_parsed_without_the_cache(self):
         with CacheDir() as d:
             toks = lexer.lex("x\n")
-            toks[0]._html_origin = "fortis.web.ssr"
+            toks[0]._block_origin = "fortis.web.ssr"
             self.assertIsNone(parser._key(toks, "expr", "k"))
             self.rec.parse(toks, "expr")
             self.assertEqual(entries(d), [])

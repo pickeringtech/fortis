@@ -1,0 +1,17 @@
+// execute: {3, 1, 2}|{GBP, JPY}|{4, 5}|true|0
+// requires: runtime
+// covers: LANG-06-06
+// X-1160 (X-1400): `Set.of` builds a set of the items in argument order. A computed item may repeat at a member type
+// that is not linear, and the first is kept, as `add` of each item in turn keeps it.
+import fortis.host { Console }
+recovers func main(console: Console) {
+  console.print("${Set.of(3, 1, 2)}")
+  let currencies: Set[String] = Set.of("GBP", "JPY")
+  console.print("${currencies}")
+  let k = 4
+  let again: Set[Int] = Set.of(k, 5, k)
+  console.print("${again}")
+  console.print("${currencies.contains("JPY")}")
+  let empty: Set[Int] = Set.of()
+  console.print("${empty.count()}")
+}

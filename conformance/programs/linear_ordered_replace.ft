@@ -1,0 +1,48 @@
+// execute: renewed none|renewed none|released 3 (first)|renewed 3|released 9 (first)|renewed 9|3 second|9 second|renewed none|released 3 (second)|released 5 (first)|released 9 (second)|{b: 2, c: 30}|was 3
+// requires: runtime
+// covers: LANG-10-02
+// X-1160, D-1677 (X-1400): `OrderedMap.replace` keeps key order and hands back the displaced value; a class that holds a
+// `Must` is released by the caller, and the map's consuming loop visits the rest in key order.
+import fortis.host { Console }
+class Lease {
+  must: Must
+  export id: Int
+  export round: String
+  export func release(owned self, console: Console) {
+    let Lease(must: must, id: id, round: round) = move self
+    console.print("released ${id} (${round})")
+    Must.discharge(move must)
+  }
+}
+func open(id: Int, round: String) Lease => Lease(must: Must.create(), id, round: copy round)
+func renew(console: Console, leases: editable OrderedMap[Int, Lease], lease: owned Lease) {
+  let id = lease.id
+  match leases.replace(id, move lease) {
+    present(older) => {
+      move older.release(console)
+      console.print("renewed ${id}")
+    }
+    null => console.print("renewed none")
+  }
+}
+func main(console: Console) {
+  let mut leases: OrderedMap[Int, Lease] = OrderedMap.default()
+  renew(console, editable leases, open(9, "first"))
+  renew(console, editable leases, open(3, "first"))
+  renew(console, editable leases, open(3, "second"))
+  renew(console, editable leases, open(9, "second"))
+  leases.each(fn(id, lease) {
+    console.print("${id} ${lease.round}")
+  })
+  renew(console, editable leases, open(5, "first"))
+  for entry in move leases {
+    let (id, lease) = move entry
+    move lease.release(console)
+  }
+  let mut plain: OrderedMap[String, Int] = OrderedMap.default()
+  plain.set("c", 3)
+  plain.set("b", 2)
+  let old = plain.replace("c", 30) ?? 0
+  console.print("${plain}")
+  console.print("was ${old}")
+}

@@ -32,7 +32,7 @@ import socketserver
 import ssl
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import List, Optional, Tuple
 
 from interpreter import boundary as b
@@ -41,6 +41,7 @@ from interpreter import records
 from interpreter import lifecycle as lc
 
 TOO_LARGE = b.TOO_LARGE
+FIRST_WRITE = 64 * 1024                # the part of a body that is sent with its head
 BAD_BODY = b.BAD_BODY
 
 
@@ -75,6 +76,15 @@ class ProgramBackend:
 
     def record(self, rec) -> None:
         self.ph.it.emit(rec)
+
+
+def nodelay(sock: socket.socket) -> None:
+    """An accepted connection sends each piece of an answer at once (TCP_NODELAY), as fortis-runtime's host does: no piece
+    waits for the client's delayed acknowledgement (D-1856)."""
+    try:
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except OSError:
+        pass
 
 
 class _Connection(socketserver.BaseRequestHandler):
@@ -210,6 +220,7 @@ class _TCPServer(socketserver.ThreadingTCPServer):
         """On the connection's own thread: with HTTPS (X-942), the TLS handshake first, within the time a request's
         head has; a client that does not complete it is dropped, and no request of its is answered or recorded (as
         fortis-runtime's host). The boundary then reads the secured socket as it reads a plain one (X-945)."""
+        nodelay(request)
         tls = self.fortis.tls
         if tls is None:
             return super().finish_request(request, client_address)
@@ -253,6 +264,26 @@ class Server:
         self.httpd: Optional[_TCPServer] = None
         self.loop: Optional[threading.Thread] = None
         self.stopping = threading.Event()
+        # the files of the head's `files:` (Platform 4.2; X-1366), and their one bucket: they are one route to `limits:`
+        self.files = getattr(backend.ph, "files", None) if isinstance(backend, ProgramBackend) else None
+        from interpreter import request_limits
+        self.file_bucket = request_limits.Buckets()
+        # upload routes (Platform 4.2, Uploads; X-1408): the head's body bound is the largest of their limits, the
+        # route's own is checked once the route is known, and their bodies in memory at once are bounded
+        uploads = [self.upload_limit(r) for r in backend.routes if getattr(r, "upload", False)] if isinstance(backend, ProgramBackend) else []
+        self.head_limits = replace(limits, body=max([limits.body] + uploads))
+        self.upload_memory = max([b.UPLOAD_MEMORY] + [2 * n for n in uploads])
+        self.upload_held = 0
+
+    def upload_limit(self, route) -> int:
+        """An upload route's body limit: its `bodyBytes` and the server's, the smaller winning, 8 MiB by default."""
+        from interpreter import request_limits as rl
+        limit = rl.effective(route.limits, self.backend.ph.host.limits)[0].body_bytes
+        return b.UPLOAD_BODY if limit is None else limit
+
+    def file_reply(self, head, rid: str):
+        found = self.files.find(self.backend.routes, head.method, head.target) if self.files is not None else None
+        return self.files.reply(found, head.headers, rid) if found is not None else None
 
     # ---- the lifecycle ------------------------------------------------------------------------------------------
     def bind(self) -> int:
@@ -268,11 +299,16 @@ class Server:
         return self.port
 
     def stop(self) -> List[Tuple[str, str]]:
-        """Stop and wait for the requests in flight until the deadline: those still running, each reported."""
+        """Stop and wait for the requests and the runs of jobs in flight until the deadline: those still running, each
+        reported (a run by its job and run ID; Platform 5.5)."""
         stopped_at = time.monotonic()
         with self.lock:
             self.lifecycle.stop()
             self.backend.set_phase("stopping")
+        # the scheduler stops with intake, and the runs still waiting are dropped, each job's counted (X-1410)
+        ph = self.backend.ph if isinstance(self.backend, ProgramBackend) and hasattr(self.backend.ph, "stop_jobs") else None
+        if ph is not None:
+            ph.stop_jobs()
         self.stopping.set()
         who = _give()                           # the requests in flight finish meanwhile (D-1126)
         if self.httpd is not None:
@@ -281,13 +317,15 @@ class Server:
         with self.lock:
             self.lock.wait_for(lambda: self.lifecycle.in_flight() == 0, timeout=self.deadline_s)
             unfinished = self.lifecycle.unfinished()
-        # a request still running at the deadline keeps the baton: the program goes on to report and exit beside it
-        _take(who, block=not unfinished)
+        runs = ph.jobs_still_running(max(0.0, self.deadline_s - (time.monotonic() - stopped_at))) if ph is not None else []
+        # a request or a run still running at the deadline keeps the baton: the program goes on to report and exit
+        # beside it
+        _take(who, block=not unfinished and not runs)
         for rid, route in unfinished:
             self.backend.record(lc.still_running(rid, route))
         from interpreter import tracing
         tracing.flush(max(0, self.deadline_s - (time.monotonic() - stopped_at)))
-        return unfinished
+        return unfinished + [(r.id, ph.job_ends[r.job].spec.name) for r in runs]
 
     # ---- one connection -----------------------------------------------------------------------------------------
     def connection(self, sock: socket.socket) -> None:
@@ -373,7 +411,7 @@ class Server:
 
     def serve_program_connection(self, sock):
         """The socket thread owns the response deadline; the evaluator may finish later."""
-        from interpreter import request_limits as rl, tracing
+        from interpreter import files as fs, request_limits as rl, tracing
         buf = bytearray()
         ph = self.backend.ph
         while True:
@@ -382,13 +420,19 @@ class Server:
             if got[0] == "refused": return self.refused(sock, got[1])
             _, head, taken = got
             del buf[:taken]
+            if head.length > self.limits.body and not self.upload_route(head):
+                # past the host's 1 MiB, only an upload route's body is read (X-1408): any other is refused as the head was
+                return self.refused(sock, b.Refusal(413, b.TOO_LARGE, head.method, head.target, head.headers))
             started = time.monotonic_ns()
             rid = d.request_id(head.headers, secrets.token_hex(16))
             segs = d.normalise(head.target.split('#',1)[0].partition('?')[0] or '/')
             found, _ = d.route_for(ph.routes, d.request_method(ph.routes,head.method,head.target,ph), segs, rid) if segs is not None else (None,None)
             route = found[1] if found else None
-            label = route.template if route else d.UNMATCHED
-            limits, _ = rl.effective(route.limits,ph.host.limits) if route and route.kind == 'handler' else (rl.Limits(),[])
+            # a path no route matches may be a file's (Platform 4.2; X-1366): the table answers it here, without the program
+            file = self.file_reply(head,rid) if found is None else None
+            label = route.template if route else file.route if file else d.UNMATCHED
+            if label == fs.LABEL: limits, rates = rl.effective(rl.Limits(),ph.host.limits)
+            else: limits, rates = (rl.effective(route.limits,ph.host.limits)[0] if route and route.kind == 'handler' else rl.Limits()), []
             deadline = started + limits.timeout_ns if limits.timeout_ns is not None else None
             client, secure, malformed = rl.forwarded(sock.getpeername()[0], self.tls is not None, head.headers, self.trusted_proxies)
             req = d.Request(head.method,head.target,list(head.headers),"",started,secure,client,False,True)
@@ -414,7 +458,7 @@ class Server:
                         self.lifecycle.finish(ticket)
                         self.lock.notify_all()
             def evaluate_request(req=req, route=route, found=found, deadline=deadline, rid=rid, label=label, head=head,
-                                 done=done, result=result, close_early=close_early, complete=complete, trace=trace):
+                                 done=done, result=result, close_early=close_early, complete=complete, trace=trace, held=[]):
                 try:
                     with rl.activate(deadline), tracing.activate(trace):
                         with self.evaluation_slot():
@@ -423,13 +467,28 @@ class Server:
                             answer = d.preflight(ph.host,found[0],route,req,identity,rid,ph) if found else None
                             if answer is not None:
                                 if head.length > 0: close_early.set()
+                                if answer.log is not None: self.backend.record(answer.log)    # a scope refusal's record (X-1417)
                                 from interpreter import sessions
                                 sessions.finish(answer)
                                 headers = ([] if answer.content is None else [('Content-Type',answer.content)]) + answer.extra + [('X-Request-Id',rid)]
                                 result.append((d.Response(answer.status,headers,answer.body),answer.failure))
                                 return
-                        if head.expect_continue and head.length > 0: self.send(sock,b'HTTP/1.1 100 Continue\r\n\r\n')
-                        body,code = self.read_body(sock,buf,head.length)
+                        upload = route is not None and route.upload
+                        code = None
+                        if upload:
+                            # an upload route's own limit, then the host's memory, before any of the body is read (X-1408)
+                            if head.length > self.upload_limit(route): code = b.TOO_LARGE
+                            else:
+                                with self.lock:
+                                    if self.upload_held + head.length > self.upload_memory: code = lc.OVERLOADED
+                                    else: self.upload_held += head.length; held.append(head.length)
+                            if code == lc.OVERLOADED:
+                                result.append((lc.unavailable(code,rid),code))
+                                if head.length > 0: close_early.set()
+                                return
+                        if code is None:
+                            if head.expect_continue and head.length > 0: self.send(sock,b'HTTP/1.1 100 Continue\r\n\r\n')
+                            body,code = self.read_body(sock,buf,head.length,upload)
                         if code is not None:
                             status = {b.TOO_LARGE:413,b.TIMEOUT:408}.get(code,400)
                             result.append((b.answer(b.Refusal(status,code),rid),code))
@@ -440,6 +499,8 @@ class Server:
                                 out = d.dispatch(ph.host,req,identity,rid,ph)
                                 result.append((out.response,out.failure))
                 finally:
+                    if held:
+                        with self.lock: self.upload_held -= held.pop()
                     try:
                         if req.handler_started and deadline is not None and time.monotonic_ns() >= deadline:
                             with tracing.activate(trace):
@@ -447,13 +508,33 @@ class Server:
                     finally:
                         done.set()
                         complete()
-            threading.Thread(target=evaluate_request,daemon=True,name='fortis-request').start()
+            def answer_file(req=req, rid=rid, head=head, done=done, result=result, close_early=close_early, complete=complete,
+                            trace=trace, file=file, limits=limits, rates=rates):
+                try:
+                    with tracing.activate(trace):
+                        with self.lock: retry = self.file_bucket.take('address:' + rl.address_key(req.client),rates,time.monotonic_ns()) if rates else 0
+                        if retry:
+                            if head.length > 0: close_early.set()
+                            a = d.problem(429,'http.rate_limited',rid)
+                            result.append((d.Response(a.status,[('Content-Type',a.content),('Retry-After',str(retry)),('X-Request-Id',rid)],a.body),a.failure))
+                            return
+                        if limits.body_bytes is not None and head.length > limits.body_bytes: code = b.TOO_LARGE
+                        else:
+                            if head.expect_continue and head.length > 0: self.send(sock,b'HTTP/1.1 100 Continue\r\n\r\n')
+                            _,code = self.read_body(sock,buf,head.length)
+                        if code is not None: result.append((b.answer(b.Refusal({b.TOO_LARGE:413,b.TIMEOUT:408}.get(code,400),code),rid),code))
+                        else: result.append((file.response,file.failure))
+                finally:
+                    done.set()
+                    complete()
+            if file is not None and head.length == 0: answer_file()     # nothing to wait for: the connection's own thread
+            else: threading.Thread(target=evaluate_request if file is None else answer_file,daemon=True,name='fortis-request').start()
             try:
                 wait = None if deadline is None else max(0,(deadline-time.monotonic_ns())/1e9)
                 done.wait(wait)
                 timed_out = deadline is not None and time.monotonic_ns() >= deadline
                 if timed_out:
-                    a = d.limit_answer(route,503,'http.timeout',rid)
+                    a = d.limit_answer(route,503,'http.timeout',rid) if route else d.problem(503,'http.timeout',rid)
                     response = d.Response(a.status,[('Content-Type',a.content)]+a.extra+[('X-Request-Id',rid)],a.body)
                     failure = 'http.timeout'
                 elif result:
@@ -498,9 +579,9 @@ class Server:
                 del buf[:b.empty_lines(bytes(buf))]
                 if buf and buf != b"\r":
                     until, fresh = time.monotonic() + self.timeouts.head, True
-            if until is not None and (fresh or b.worth_reading(bytes(buf), unjudged, self.limits)):
+            if until is not None and (fresh or b.worth_reading(bytes(buf), unjudged, self.head_limits)):
                 fresh, unjudged = False, 0
-                got = b.read(bytes(buf), self.limits)
+                got = b.read(bytes(buf), self.head_limits)
                 if got[0] != "more":
                     return got
             left = (until if until is not None else idle_until) - time.monotonic()
@@ -516,9 +597,18 @@ class Server:
             buf += data
             unjudged += len(data)
 
-    def read_body(self, sock: socket.socket, buf: bytearray, length: int) -> Tuple[Optional[str], Optional[str]]:
-        """The body the head frames, within the body timeout: (text, None), or (None, the failure's code)."""
-        until = time.monotonic() + self.timeouts.body
+    def upload_route(self, head) -> bool:
+        """Whether the request's route binds an upload form."""
+        if not isinstance(self.backend, ProgramBackend): return False
+        ph = self.backend.ph
+        segs = d.normalise(head.target.split('#',1)[0].partition('?')[0] or '/')
+        found, _ = d.route_for(ph.routes, d.request_method(ph.routes,head.method,head.target,ph), segs, '') if segs is not None else (None,None)
+        return found is not None and found[1].upload
+
+    def read_body(self, sock: socket.socket, buf: bytearray, length: int, upload: bool = False) -> Tuple[Optional[str], Optional[str]]:
+        """The body the head frames, within the body timeout: (text, None), or (None, the failure's code). An upload
+        route's body is bytes, and has a second more for every 64 KiB it declares (Platform 4.2, Uploads; X-1408)."""
+        until = time.monotonic() + self.timeouts.body + (length // b.UPLOAD_PACE if upload else 0)
         while len(buf) < length:
             left = until - time.monotonic()
             if left <= 0:
@@ -535,6 +625,8 @@ class Server:
             buf += data
         raw = bytes(buf[:length])
         del buf[:length]
+        if upload:
+            return raw, None
         try:
             return raw.decode("utf-8"), None
         except UnicodeDecodeError:
@@ -544,6 +636,9 @@ class Server:
         """A head the boundary refused: its problem, recorded, then the connection closes."""
         rid = d.request_id(r.headers, secrets.token_hex(16)) if r.headers is not None else secrets.token_hex(16)
         route = d.label(self.backend.routes, r.method, r.target) if r.target is not None else d.UNMATCHED
+        if route == d.UNMATCHED and r.target is not None and self.files is not None:
+            found = self.files.find(self.backend.routes, r.method, r.target)
+            route = "files" if found is not None and found.kind in ("file", "redirect") else route
         self.refuse(sock, b.answer(r, rid), r.method, route, rid, r.code, headers=r.headers or [])
 
     def refuse(self, sock, resp: d.Response, method: str, route: str, rid: str, code: str, http10: bool = False, headers=(), secure: Optional[bool] = None) -> None:
@@ -603,7 +698,7 @@ class Server:
         """The response in the request's own version, `HTTP/1.0` to an HTTP/1.0 client, as hyper answers for
         fortis-runtime's host (D-1164)."""
         suppressed = b.bodyless(resp.status)
-        data = b'' if suppressed else resp.body.encode("utf-8")
+        data = b'' if suppressed else resp.body if isinstance(resp.body, bytes) else resp.body.encode("utf-8")
         lines = [f"{'HTTP/1.0' if http10 else 'HTTP/1.1'} {resp.status} {_phrase(resp.status)}"] + [f"{k}: {v}" for k, v in resp.headers if not suppressed or k.lower() != 'content-length']
         if not suppressed:
             lines.append(f"Content-Length: {len(data)}")
@@ -612,7 +707,13 @@ class Server:
         head = "\r\n".join(lines) + "\r\n\r\n"
         assert head.isascii(), "response header is not ASCII"
         head = head.encode("ascii")
-        self.send(sock, head if method == "HEAD" else head + data)
+        if method == "HEAD":
+            return self.send(sock, head)
+        # the head goes with the body's first part, in one write; the rest is sent from the body itself, so a slow client
+        # holds no copy of a file that every request shares (X-1366)
+        self.send(sock, head + data[:FIRST_WRITE])
+        if len(data) > FIRST_WRITE:
+            self.send(sock, memoryview(data)[FIRST_WRITE:])
 
 
 class Running:
@@ -634,6 +735,9 @@ class Running:
 def start(backend, port: int, deadline_s: float, address: str = "127.0.0.1", **kw) -> Running:
     s = Server(backend, address, port, deadline_s, **kw)
     s.bind()
+    # a started server runs no job by itself: its test runs them (`runJobs()`, `advance(by:)`; X-1410)
+    if isinstance(backend, ProgramBackend) and hasattr(backend.ph, "begin_jobs"):
+        backend.ph.begin_jobs(manual=True)
     return Running(s)
 
 
@@ -657,6 +761,9 @@ def serve(backend, port: int, deadline_s: float, address: str = "127.0.0.1", **k
             for sig in shutdown_signals():
                 previous[sig] = signal.signal(sig, lambda *_: s.stopping.set())
         s.bind()
+        # the jobs run on workers of their own, as many as the request pool's, each run under the baton (X-1410)
+        if isinstance(backend, ProgramBackend) and hasattr(backend.ph, "begin_jobs"):
+            backend.ph.begin_jobs(manual=False, evaluate=s.evaluation_slot, workers=lc.workers(os.cpu_count() or 1))
         with outside():                         # the handlers evaluate while the program waits here (D-1126)
             while not s.stopping.wait(0.1):
                 pass

@@ -1,0 +1,129 @@
+// accept
+// execute: ok 3|while 1|while 2|ok 6|ok 2|ok 1|failed 0|failed 1|failed 7
+// requires: runtime
+// covers: LANG-03-03, LANG-05-01
+// D-2313, LR 3.2, 5.2: `or fail` may take a value, and the `{` after it may open the body of the `if`, `while` or `for` it
+// heads. A body whose first statement is a labelled loop starts as a record does, `{ outer:`, and is still the body: no
+// value starts with `loop`, `while` or `for`. The production parser refused each of these with E-SYN-002 at `fail`.
+import fortis.host { Console }
+
+error Bad {
+  code: "run.bad"
+  payload { at: Int }
+  message: "bad"
+}
+
+try func ready(yes: Bool) Bool {
+  if yes {
+    return true
+  }
+  fail Bad(at: 0)
+}
+
+try func below(n: Int, limit: Int) Bool {
+  return n < limit
+}
+
+try func items(yes: Bool) List[Int] {
+  if yes {
+    return List.of(1, 2, 3)
+  }
+  fail Bad(at: 1)
+}
+
+try func counted(yes: Bool) Int {
+  let mut n = 0
+  if ready(yes) or fail {
+    outer: loop {
+      n = Int.saturatingAdd(n, 1)
+      loop {
+        if n == 3 {
+          break outer
+        }
+        break
+      }
+    }
+  }
+  return n
+}
+
+try func repeated(console: Console) {
+  let mut n = 0
+  while below(n, 2) or fail {
+    again: while true {
+      n = Int.saturatingAdd(n, 1)
+      console.print("while ${n}")
+      break again
+    }
+  }
+}
+
+try func summed(yes: Bool) Int {
+  let mut sum = 0
+  for x in items(yes) or fail {
+    each: for y in List.of(x, 100) {
+      if y == 100 {
+        continue each
+      }
+      sum = Int.saturatingAdd(sum, y)
+    }
+  }
+  return sum
+}
+
+try func nested(yes: Bool) Int {
+  let mut n = 0
+  if ready(yes) or fail {
+    outer: loop {
+      n = Int.saturatingAdd(n, 1)
+      if ready(yes) or fail {
+        inner: loop {
+          n = Int.saturatingAdd(n, 1)
+          if n == 2 {
+            break outer
+          }
+          break inner
+        }
+      }
+    }
+  }
+  return n
+}
+
+func known(yes: Bool) Bool? {
+  return if yes { give true } else { give null }
+}
+
+// a value after `or fail` is still read, with a labelled body behind it
+try func valued(yes: Bool) Int {
+  if known(yes) or fail Bad(at: 7) {
+    outer: loop {
+      break outer
+    }
+  }
+  return 1
+}
+
+recovers func shown(console: Console, result: owned Outcome[Int]) {
+  match move result {
+    success(n) => console.print("ok ${n}")
+    failure(e) => match move e {
+      is Bad(at: at) => console.print("failed ${at}")
+      otherwise(other) => {
+        report other
+        give console.print("other")
+      }
+    }
+  }
+}
+
+try recovers func main(console: Console) {
+  shown(console, counted(true))
+  repeated(console) or fail
+  shown(console, summed(true))
+  shown(console, nested(true))
+  shown(console, valued(true))
+  shown(console, counted(false))
+  shown(console, summed(false))
+  shown(console, valued(false))
+}

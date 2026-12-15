@@ -51,9 +51,9 @@ fn a_mutant_doing_the_programs_work_in_an_implicit_equals_survives() {
     assert_eq!(code, Some(0), "{err}");
     for id in ["7:17:integer-constant", "17:21:integer-constant", "17:28:relational-boundary", "17:31:integer-constant", "17:33:boolean"] {
         let line = out.lines().find(|l| l.contains(&format!("implicit.ft:{id}\""))).unwrap_or_else(|| panic!("{id}: {out}"));
-        assert!(line.contains("\"status\": \"survived\""), "{id}: {line}");
+        assert!(line.contains("\"status\":\"survived\""), "{id}: {line}");
     }
-    assert!(out.contains("\"killed\": 2") && out.contains("\"survived\": 5"), "{out}");
+    assert!(out.contains("\"killed\":2") && out.contains("\"survived\":5"), "{out}");
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn a_mutant_that_never_ends_in_an_implicit_equals_is_killed_by_the_count() {
     // X-879: the mutants' regions get 2R + 10,000 steps, R the unchanged run's largest, so none times out
     let (code, out, err) = run(env!("CARGO_BIN_EXE_fortisc"), &[], &["conformance/testing/mutants/loop_in_equals.ft", "--format", "json"]);
     assert_eq!(code, Some(0), "{err}");
-    assert!(out.contains("\"killed\": 8") && out.contains("\"timeout\": 0"), "{out}");
+    assert!(out.contains("\"killed\":8") && out.contains("\"timeout\":0"), "{out}");
 }
 
 #[test]
@@ -69,10 +69,10 @@ fn the_package_has_every_kind_of_verdict_but_timeout() {
     let (code, out, err) = run(env!("CARGO_BIN_EXE_fortisc"), &[], &["conformance/testing/mutants/acme.mutants", "--format", "json"]);
     assert_eq!(code, Some(0), "{err}");
     for status in ["killed", "survived", "no-coverage", "stillborn"] {
-        assert!(out.contains(&format!("\"status\": \"{status}\"")), "{status}: {out}");
+        assert!(out.contains(&format!("\"status\":\"{status}\"")), "{status}: {out}");
     }
     // the tests/ module is test code: it is never mutated
     assert!(!out.contains("tests/prices.ft"), "{out}");
     // a removed call statement is killed by the test that reads what it printed
-    assert!(out.contains("\"id\": \"src/notes.ft:4:3:statement-removal\""), "{out}");
+    assert!(out.contains("\"id\":\"src/notes.ft:4:3:statement-removal\""), "{out}");
 }

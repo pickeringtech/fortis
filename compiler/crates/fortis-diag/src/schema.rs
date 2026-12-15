@@ -109,7 +109,7 @@ mod tests {
         fn visit(rule: &Json) {
             let Json::Obj(object) = rule else { panic!("schema object") };
             for key in object.keys() {
-                assert!(["$schema", "$id", "title", "description", "type", "required", "properties", "enum", "pattern", "minimum", "minItems", "items", "allOf", "if", "then", "not", "const", "x-fortis-classes"].contains(&key.as_str()), "unsupported keyword {key}");
+                assert!(["$schema", "$id", "title", "description", "type", "required", "properties", "enum", "pattern", "minimum", "minItems", "items", "allOf", "if", "then", "not", "const", "default", "x-fortis-classes"].contains(&key.as_str()), "unsupported keyword {key}");
             }
             if let Some(Json::Obj(properties)) = rule.get("properties") { for child in properties.values() { visit(child); } }
             if let Some(children) = rule.get("allOf").and_then(Json::as_arr) { for child in children { visit(child); } }
@@ -134,6 +134,58 @@ pub fn validate_coverage(value: &Json) -> Vec<String> {
         }
     }
     out
+}
+
+/// The rule nodes of `rule` that apply to `value`: the rule itself, its `allOf` members, and the `then` of each `if`
+/// that `value` meets, at every depth of that nesting.
+fn applicable<'a>(value: &Json, rule: &'a Json, out: &mut Vec<&'a Json>) {
+    out.push(rule);
+    if let Some(all) = rule.get("allOf").and_then(Json::as_arr) {
+        for child in all { applicable(value, child, out); }
+    }
+    if let (Some(condition), Some(then)) = (rule.get("if"), rule.get("then")) {
+        if errors(value, condition, "$").is_empty() { applicable(value, then, out); }
+    }
+}
+
+/// `value` under `rules` with each field at the `default` its rules publish left out (`short`), or with each field
+/// they give a default that `value` lacks put back (`!short`), at every depth: conformance/tools/diagnostics.py's
+/// `defaults`.
+fn defaults(value: &Json, rules: &[&Json], short: bool) -> Json {
+    let Json::Obj(object) = value else { return value.clone() };
+    let mut nodes = Vec::new();
+    for rule in rules { applicable(value, rule, &mut nodes); }
+    let children = |key: &str| -> Vec<&Json> { nodes.iter().filter_map(|n| n.get("properties").and_then(|p| p.get(key))).collect() };
+    let mut out = std::collections::BTreeMap::new();
+    for (key, v) in object {
+        let subs = children(key);
+        if short && subs.iter().any(|s| s.get("default") == Some(v)) { continue; }
+        out.insert(key.clone(), defaults(v, &subs, short));
+    }
+    if !short {
+        for node in &nodes {
+            if let Some(Json::Obj(properties)) = node.get("properties") {
+                for (key, child) in properties {
+                    if let Some(default) = child.get("default") { out.entry(key.clone()).or_insert_with(|| default.clone()); }
+                }
+            }
+        }
+    }
+    Json::Obj(out)
+}
+
+/// A diagnostic record in its short form (`check --format json --short`): each field at the default that
+/// reference/schemas/diagnostic.schema.json publishes for it is left out. A record of another kind is unchanged.
+pub fn short(value: &Json) -> Json {
+    if value.get("kind").is_some() { return value.clone(); }
+    defaults(value, &[schema()], true)
+}
+
+/// A short diagnostic record made whole again: each field the schema gives a default that the record lacks is put
+/// back, so `filled(&short(r)) == r` for every record (`short`).
+pub fn filled(value: &Json) -> Json {
+    if value.get("kind").is_some() { return value.clone(); }
+    defaults(value, &[schema()], false)
 }
 
 pub(crate) fn review_schema() -> &'static Json {

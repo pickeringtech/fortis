@@ -1,0 +1,7 @@
+// A module whose alias of another module has the base's name.
+import exec.aspect.imported.base.other as capped
+import exec.aspect.imported.base.top { quarter }
+import fortis.host { Console }
+
+@quarter("aliased")
+export func aliased(console: Console) String => capped.note()

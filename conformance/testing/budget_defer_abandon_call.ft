@@ -1,0 +1,26 @@
+// When a case's budget runs out in a callee, the test's open deferred block runs and its live Abandonable local is
+// not abandoned, on every runner (LR 12.4, 14.3; D-3061). Steps: the call 1, the callee's loop the rest.
+// tests/cases/testing/step_budget.json runs it on all three runners.
+class Work implements Abandonable {
+  id: Int
+  export func abandon(owned self) {
+    log.info("abandoned ${self.id}")
+  }
+}
+
+func spin(n: Int) Int {
+  let mut i = n
+  while i >= 0 {
+    i = Int.wrappingAdd(i, 1)
+  }
+  return i
+}
+
+test "the budget runs out in a callee while an Abandonable is live" {
+  let w = Work(id: 3)
+  defer {
+    log.info("defer 3 ran")
+  }
+  expect spin(1) == 0
+  discard move w
+}

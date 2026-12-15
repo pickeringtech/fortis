@@ -220,6 +220,7 @@ pub const DECL_KINDS: &[(&str, &str)] = &[
     ("errorDecl", "error"),
     ("interfaceDecl", "interface"),
     ("implementDecl", "implement"),
+    ("extendDecl", "extend"),
     ("mixinDecl", "mixin"),
     ("contractDecl", "contract"),
     ("aspectDecl", "aspect"),
@@ -262,7 +263,8 @@ pub fn declarations<'a>(module: N<'a>) -> Vec<DeclInfo<'a>> {
                 let idx = ts.iter().position(|t| t.text == "func").unwrap();
                 Some(ts[idx + 1])
             }
-            "implement" => None,
+            // an extension's members are extension names of its target, never module names (LR 9.9)
+            "implement" | "extend" => None,
             "test" | "property" => inner.direct_tokens().get(1).copied(),
             _ => inner.direct_tokens().into_iter().find(|t| matches!(t.kind, Kind::Upper | Kind::Lower)),
         };
@@ -270,10 +272,10 @@ pub fn declarations<'a>(module: N<'a>) -> Vec<DeclInfo<'a>> {
         out.push(DeclInfo { kind, name: nm.map(|t| t.text.clone()), exported, node: inner, token: nm, aspects });
         // Only declaration and member attachment points can contain examples.
         let mut blocks = Vec::new();
-        if kind == "class" || kind == "enum" {
+        if kind == "class" || kind == "enum" || kind == "extend" {
             for member in inner.kids_iter().filter_map(|c| c.node()) {
                 let member = if member.name() == "enumMember" { member.child_node("classMember") } else { Some(member) };
-                if let Some(member) = member.filter(|m| m.name() == "classMember") { blocks.extend(member.child_nodes("examplesBlock")); }
+                if let Some(member) = member.filter(|m| m.name() == "classMember" || m.name() == "extendMember") { blocks.extend(member.child_nodes("examplesBlock")); }
             }
         }
         blocks.extend(decl.child_nodes("examplesBlock"));
@@ -282,6 +284,26 @@ pub fn declarations<'a>(module: N<'a>) -> Vec<DeclInfo<'a>> {
                 let kind = match test.name() { "testDecl" => "test", "propertyDecl" => "property", _ => continue };
                 let title = test.direct_tokens()[1];
                 out.push(DeclInfo { kind, name: Some(title.text.clone()), exported: false, node: test, token: Some(title), aspects: vec![] });
+            }
+        }
+    }
+    out
+}
+
+/// The names of an `extend` block's exported methods (LR 9.9; X-1403): what a braced import of its module may list
+/// (tree.extension_names).
+pub fn extension_names(node: N<'_>) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for m in node.child_nodes("extendMember") {
+        if !m.kids_iter().any(|c| c.text_is("export")) {
+            continue;
+        }
+        if let Some(head) = m.child_node("funcHead") {
+            let ts = head.direct_tokens();
+            if let Some(i) = ts.iter().position(|t| t.text == "func") {
+                if let Some(t) = ts.get(i + 1) {
+                    out.insert(t.text.clone());
+                }
             }
         }
     }

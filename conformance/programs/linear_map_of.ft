@@ -1,0 +1,67 @@
+// execute: {GBP: 2, JPY: 0, BTC: 8}|{1: a, 2: b, 3: c}|{4: y, 5: z}|{4: y, 5: z}|1 failed probe.bad|2 2|Active 1|Closed -1|Active 1|Closed 2|4 released|9 released|0
+// requires: runtime
+// covers: LANG-10-02
+// X-1160 (X-1400): `Map.of` and `OrderedMap.of` build a map from known entries, a map in argument order and an ordered
+// map in key order. A computed key may repeat at a non-linear value, the last value winning at the first key's
+// place; at a linear value every key is one the checker can see, so nothing is displaced.
+import fortis.host { Console }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int {
+  fail Bad()
+}
+enum Status derive Hashable, Equatable, Displayable {
+  Active
+  Closed
+}
+class Lease {
+  must: Must
+  export id: Int
+  export func release(owned self, console: Console) {
+    let Lease(must: must, id: id) = move self
+    console.print("${id} released")
+    Must.discharge(move must)
+  }
+}
+func scales() Map[String, Int] {
+  return Map.of(("GBP", 2), ("JPY", 0), ("BTC", 8))
+}
+recovers func main(console: Console) {
+  console.print("${scales()}")
+  let letters: OrderedMap[Int, String] = OrderedMap.of((3, "c"), (1, "a"), (2, "b"))
+  console.print("${letters}")
+  let k = 4
+  let again: Map[Int, String] = Map.of((k, "x"), (5, "z"), (k, "y"))
+  console.print("${again}")
+  let sorted: OrderedMap[Int, String] = OrderedMap.of((5, "z"), (k, "x"), (k, "y"))
+  console.print("${sorted}")
+  let results = Map.of((1, failer()), (2, Outcome.success(2)))
+  for entry in move results {
+    let (id, result) = move entry
+    let n = result catch e {
+      console.print("${id} failed ${e.code}")
+      recover -1
+    }
+    if n >= 0 {
+      console.print("${id} ${n}")
+    }
+  }
+  let states = Map.of((Status.Active, 1), (Status.Closed, 2))
+  let pending: Map[Status, Outcome[Int]] = Map.of((Active, Outcome.success(1)), (Closed, failer()))
+  for entry in move pending {
+    let (state, result) = move entry
+    let n = result or recover -1
+    console.print("${state} ${n}")
+  }
+  for entry in states {
+    console.print("${entry.0} ${entry.1}")
+  }
+  let leases = OrderedMap.of((9, Lease(must: Must.create(), id: 9)), (4, Lease(must: Must.create(), id: 4)))
+  for entry in move leases {
+    let (id, lease) = move entry
+    move lease.release(console)
+  }
+  let empty: Map[String, Int] = Map.of()
+  console.print("${empty.count()}")
+}

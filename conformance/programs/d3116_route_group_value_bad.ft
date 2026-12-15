@@ -1,0 +1,34 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: PLAT-04-09
+// Platform 4.1 (D-3116): a route group is registered when the program is compiled, named in an application head's
+// `routes:` or in a constant's `Routes.of`, and no backend holds one at run time. Read or built as a value, both
+// checkers accepted it; the interpreter and the VM stopped (`kit not available`) and native code did not build.
+import fortis.http.server { PublicApi, Routes, get, operations }
+
+class Shop {
+  n: Int
+
+  @get("/count")
+  export PublicApi func count(self) Int => self.n
+}
+
+@get("/one")
+export PublicApi func one() Int => 1
+
+const group: Routes = Routes.of(one, operations)
+
+application Store {
+  state: Shop
+  routes: [Shop.count, group]
+}
+
+func width(r: Routes) Int => 1
+
+func copied() Int {
+  let a = copy group                    // reject: E-TYP-040 — a group read as a value
+  discard a
+  return width(Routes.of(one))          // reject: E-TYP-040 — and one built in a body
+}
+
+func main() {
+}

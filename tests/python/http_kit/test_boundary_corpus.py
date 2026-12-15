@@ -1,5 +1,6 @@
 """The release check's item 7 (Platform 4.2; v0.3 R5; PLAT-08-04; X-945): the corpus of malformed requests in
-tests/cases/http/boundary.json, sent over real loopback sockets. compiler/crates/fortisc/tests/http_backends.rs sends
+tests/cases/http/boundary.json, and the upload corpus in tests/cases/http/uploads.json (X-1408), sent over real loopback
+sockets. compiler/crates/fortisc/tests/http_backends.rs sends
 the same rows to the VM, the interpreter and native code.
 
 A row with a `program` is served by `fortis run` as tests/python/http_kit/test_backends.py serves one (its `run` call
@@ -303,11 +304,12 @@ class Corpus(unittest.TestCase):
 
 
 table_tests(Corpus, "http/boundary.json", check)
+table_tests(Corpus, "http/uploads.json", check)       # uploads (Platform 4.2; X-1408)
 
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--observe":
-        row = next(r for r in read_cases("http/boundary.json") if r["name"] == sys.argv[2])
+        row = next(r for r in read_cases("http/boundary.json") + read_cases("http/uploads.json") if r["name"] == sys.argv[2])
         data = row["input"]
         print(json.dumps(run_host(data) if "settings" in data else run_program(data), indent=1))
     else:

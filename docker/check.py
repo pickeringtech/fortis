@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """The container images, checked as a user meets them (docker/README.md).
 
-    python3 -I docker/check.py [--keep] [--tag TAG]
+    python3 -I docker/check.py [--keep] [--tag TAG] [--save FILE]
 
-Builds both images from this checkout and the example application on them, then runs the application as a careful operator
-would: a read-only file system, no Linux capabilities, no new privileges and a volume for its data. It must answer from
-outside the container, run as a user who is not root, stop on SIGTERM with exit status 0, and have its data after a
-restart. The program itself must be one static executable, and the same one when it is built again. Docker is the only tool needed; nothing is pushed.
+On x86-64 or ARM64, builds both images from this checkout and the example application on them, then runs the application as
+a careful operator would: a read-only file system, no Linux capabilities, no new privileges and a volume for its data. It must
+answer from outside the container, run as a user who is not root, stop on SIGTERM with exit status 0, and have its data after a
+restart. The program itself must be one static executable, and the same one when it is built again. Docker is the only tool
+needed; nothing is pushed. `--save FILE` writes the two images, once they have passed, to FILE, each under its tag and this
+machine's architecture (fortis:TAG-amd64), for docker/publish.py.
 """
 from __future__ import annotations
 
@@ -25,11 +27,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 EXAMPLE = os.path.join(HERE, "example")
 USER = "10001:10001"
+EXPLAIN = b"".join(json.dumps(m).encode() + b"\n" for m in (
+    {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "check", "version": "1"}}},
+    {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "explain", "arguments": {"code": "E-OWN-020"}}}))
 failures = []
 
 
-def docker(*args, timeout=120, check=True):
-    r = subprocess.run(["docker", *args], capture_output=True, timeout=timeout)
+def docker(*args, timeout=120, check=True, given=None):
+    r = subprocess.run(["docker", *args], capture_output=True, timeout=timeout, input=given)
     out, err = r.stdout.decode("utf-8", "replace").strip(), r.stderr.decode("utf-8", "replace").strip()
     if check and r.returncode:
         sys.exit(f"docker {' '.join(args)}: exit {r.returncode}\n{err[-3000:]}")
@@ -53,8 +58,22 @@ def interpreter(elf):
     return None
 
 
+def revision():
+    """The commit this checkout is at, or None outside git or with changes that are not committed: the images' label, by which
+    docker/publish.py knows what it has."""
+    def git(*args):
+        r = subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True, timeout=60)
+        return r.stdout.strip() if r.returncode == 0 else None
+    try:
+        return git("rev-parse", "HEAD") if git("status", "--porcelain") == "" else None
+    except OSError:
+        return None
+
+
 def build(tag, dockerfile, context, *args):
     start = time.monotonic()
+    if os.environ.get("CARGO_BUILD_JOBS") and context == ROOT:
+        args += ("--build-arg", f"CARGO_BUILD_JOBS={os.environ['CARGO_BUILD_JOBS']}")
     docker("build", "--quiet", "-t", tag, "-f", dockerfile, *args, context, timeout=3000)
     size = int(docker("image", "inspect", "-f", "{{.Size}}", tag))
     print(f"     {tag}: {size / 1e6:.0f} MB, built in {time.monotonic() - start:.0f} s", flush=True)
@@ -95,10 +114,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--tag", default="check", help="the images' tag (default: check)")
     ap.add_argument("--keep", action="store_true", help="keep the example's image")
+    ap.add_argument("--save", metavar="FILE", help="write the images to FILE once they have passed")
+    ap.add_argument("--prefix", default="", help="put this before the name of every image and container")
     a = ap.parse_args()
-    toolchain, runtime, example = f"fortis:{a.tag}", f"fortis-runtime:{a.tag}", f"fortis-example:{a.tag}"
-    build(toolchain, os.path.join(HERE, "fortis.Dockerfile"), ROOT)
-    build(runtime, os.path.join(HERE, "fortis-runtime.Dockerfile"), HERE)
+    toolchain, runtime, example = (f"{a.prefix}{image}:{a.tag}" for image in ("fortis", "fortis-runtime", "fortis-example"))
+    commit = revision()
+    if a.save and not commit:
+        sys.exit("docker check: --save is for a checkout without changes, so that the images can say which commit they are")
+    label = ["--label", f"org.opencontainers.image.revision={commit}"] if commit else []
+    build(toolchain, os.path.join(HERE, "fortis.Dockerfile"), ROOT, *label)
+    build(runtime, os.path.join(HERE, "fortis-runtime.Dockerfile"), HERE, *label)
     on = ["--build-arg", f"FORTIS={toolchain}", "--build-arg", f"RUNTIME={runtime}"]
     build(example, os.path.join(EXAMPLE, "Dockerfile"), EXAMPLE, *on)
 
@@ -108,7 +133,12 @@ def main():
         out = docker("run", "--rm", toolchain, command, "--version")
         expect(f"{command} in the image is {version}", version in out, out)
 
-    name = f"fortis-check-{os.getpid()}"
+    out = docker("run", "--rm", "-i", toolchain, "fortis", "mcp", given=EXPLAIN)
+    expect("fortis mcp in the image explains a code", '"rows"' in out, out[-600:])
+    out = docker("run", "--rm", toolchain, "sh", "-c", "fortis skill install --agent claude --scope user && grep ^name: ~/.claude/skills/fortis-code/SKILL.md", check=False)
+    expect("fortis skill install in the image finds the skill", "name: fortis-code" in out, out[-600:])
+
+    name = f"{a.prefix}fortis-check-{os.getpid()}"
     volume = f"{name}-data"
     docker("volume", "create", volume)
     try:
@@ -146,6 +176,15 @@ def main():
         docker("volume", "rm", volume, check=False)
         if not a.keep:
             docker("image", "rm", example, check=False)
+    if a.save and not failures:
+        saved = []
+        for image in (toolchain, runtime):
+            saved.append(f"{image}-{docker('image', 'inspect', '-f', '{{.Architecture}}', image)}")
+            docker("tag", image, saved[-1])
+        with open(a.save, "wb") as f, subprocess.Popen(["docker", "save", *saved], stdout=subprocess.PIPE) as images:
+            packed = subprocess.run(["gzip", "-1"], stdin=images.stdout, stdout=f, timeout=1800).returncode
+        docker("image", "rm", *saved)
+        expect(f"the images are saved to {a.save}", packed == 0 and images.returncode == 0)
     print(f"docker check: {'FAIL, ' + str(len(failures)) if failures else 'OK'}")
     return 1 if failures else 0
 

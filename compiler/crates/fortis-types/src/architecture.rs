@@ -10,13 +10,14 @@ use fortis_syntax::view::N;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const LAYERS: [&str; 3] = ["domain", "application", "adapters"];
-const CORE: [&str; 9] = [
+const CORE: [&str; 10] = [
     "collections",
     "config",
     "host",
     "money",
     "numeric",
     "prelude",
+    "regex",
     "security",
     "text",
     "time",
@@ -792,8 +793,43 @@ pub fn authority_types(dc: &DeclChecker<'_>, t: &Type, seen: &mut BTreeSet<Strin
     for part in parts { authority_types(dc, &part, seen, out); }
 }
 
+/// The checked architecture `view` prints, as data (`fortis agents` reads it too; X-1416): each module of a layer
+/// with the authority its declarations hold, each port with its adapters, and the root.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Layout {
+    /// the root package's name
+    pub package: String,
+    /// each layer's modules, in the order of LAYERS and then the mapping's: (layer, qualified module, what it holds)
+    pub modules: Vec<(String, String, Vec<String>)>,
+    /// each port: (its module, its name, its adapters: each `module.Class` short of the root's name, and what it holds)
+    pub ports: Vec<(String, String, Vec<(String, Vec<String>)>)>,
+    /// the manifest's `entry:`
+    pub root: Option<String>,
+}
+
 /// A checked view of declarations, not a guess at runtime bindings in main.
 pub fn view(ps: &mut PackageSet) -> Result<String, Vec<Record>> {
+    let layout = layout(ps)?;
+    let short = |name: &str| name.strip_prefix(&format!("{}.", layout.package)).unwrap_or(name).to_string();
+    let held = |names: &[String]| if names.is_empty() { "no authority".to_string() } else { format!("holds {}", names.join(", ")) };
+    let mut out = format!("{}  (hexagonal, checked)\n", layout.package);
+    for (layer, module, holds) in &layout.modules {
+        out.push_str(&format!("  {layer:<12} {:<28} {}\n", short(module), held(holds)));
+        for (_, name, adapters) in layout.ports.iter().filter(|(m, _, _)| m == module) {
+            let adapters = if adapters.is_empty() {
+                "(no adapter)".into()
+            } else {
+                adapters.iter().map(|(a, h)| format!("{a} ({})", held(h))).collect::<Vec<_>>().join(", ")
+            };
+            out.push_str(&format!("    port {name} <- {adapters}\n"));
+        }
+    }
+    out.push_str(&format!("  root         {}\n", layout.root.as_deref().unwrap_or("(none)")));
+    Ok(out)
+}
+
+/// The checked architecture of the package set's root, as data: `view`'s facts.
+pub fn layout(ps: &mut PackageSet) -> Result<Layout, Vec<Record>> {
     let Some(_) = ps.root().architecture else {
         return Err(vec![record(
             "E-ARC-004",
@@ -887,44 +923,18 @@ pub fn view(ps: &mut PackageSet) -> Result<String, Vec<Record>> {
     if errors.iter().any(|r| r.severity == "error") {
         return Err(errors);
     }
-    let held = |key: &str| {
-        authorities
-            .get(key)
-            .map(|ts| {
-                format!(
-                    "holds {}",
-                    ts.iter().cloned().collect::<Vec<_>>().join(", ")
-                )
-            })
-            .unwrap_or_else(|| "no authority".into())
-    };
-    let mut out = format!("{}  (hexagonal, checked)\n", ps.root().name);
+    let held = |key: &str| authorities.get(key).map(|ts| ts.iter().cloned().collect::<Vec<_>>()).unwrap_or_default();
+    let mut layout = Layout { package: ps.root().name.clone(), root: ps.root().entry.clone(), ..Default::default() };
     for layer in LAYERS {
         for (module, _) in mapping.iter().filter(|(_, l)| l.as_str() == layer) {
-            out.push_str(&format!(
-                "  {layer:<12} {:<28} {}\n",
-                short(module),
-                held(module)
-            ));
-            for (identity, (_, name)) in ports.iter().filter(|(_, (m, _))| m == module) {
-                let adapters = implementations
-                    .get(identity)
-                    .map(|xs| {
-                        xs.iter()
-                            .map(|a| format!("{a} ({})", held(a)))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    })
-                    .unwrap_or_else(|| "(no adapter)".into());
-                out.push_str(&format!("    port {name} <- {adapters}\n"));
+            layout.modules.push((layer.to_string(), module.clone(), held(module)));
+            for (identity, (m, name)) in ports.iter().filter(|(_, (m, _))| m == module) {
+                let adapters = implementations.get(identity).map(|xs| xs.iter().map(|a| (a.clone(), held(a))).collect()).unwrap_or_default();
+                layout.ports.push((m.clone(), name.clone(), adapters));
             }
         }
     }
-    out.push_str(&format!(
-        "  root         {}\n",
-        ps.root().entry.as_deref().unwrap_or("(none)")
-    ));
-    Ok(out)
+    Ok(layout)
 }
 
 #[derive(Clone, Debug)]

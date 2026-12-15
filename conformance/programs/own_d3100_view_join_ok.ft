@@ -1,0 +1,75 @@
+// accept
+// covers: LANG-07-05, LANG-07-06
+// D-3100 (LR 7.3, 7.6, 7.7): a view holds every loan any path gave it, and each shape that D-3100 refuses with one
+// path's loan of a local or of a second parameter stays accepted when every path lends from the declared origin. A view
+// given by both branches of an `if` (tests/cases/types/returned_values.json, view_given_by_both_branches) is judged
+// there and in conformance/known-defects/d3071_view_given_by_branches_native.ft, as native code refuses it (D-3071); an
+// early `return` after the binding is given a second parameter's view is judged in the shared table too
+// (view_early_return_of_the_origin_accepted) and in conformance/known-defects/d3170_view_binding_two_parameters_native.ft
+// (D-3170).
+import fortis.host { Console }
+
+func branches(a: String, b: String) StringView from a {
+  let mut outer: StringView = ""
+  if b.byteCount() > 2 {
+    outer = a.trimStart()
+  } else {
+    outer = a.trim()
+  }
+  return outer
+}
+
+func elseIf(a: String) StringView from a {
+  let mut outer: StringView = ""
+  if a.byteCount() > 2 {
+    outer = a.trim()
+  } else if a.byteCount() > 1 {
+    outer = a.trimEnd()
+  } else {
+    outer = a.trimStart()
+  }
+  return outer
+}
+
+func arms(a: String, n: Int) Int {
+  let local = " arm " as String
+  let mut outer: StringView = ""
+  match n {
+    0 => {
+      outer = local.trim()
+    }
+    _ => {
+      outer = a.trim()
+    }
+  }
+  return outer.byteCount()
+}
+
+func looped(a: String, n: Int) StringView from a {
+  let mut outer: StringView = ""
+  outer = a.trimEnd()
+  let mut i = 0
+  while i < n {
+    outer = a.trim()
+    i = i + 1
+  }
+  return outer
+}
+
+func drawn(a: String) StringView from a {
+  let outer = a.trim()
+  let w = outer.trimStart()
+  return w
+}
+
+func drawnReturned(a: String) StringView from a {
+  let outer = a.trim()
+  return outer.trimEnd()
+}
+
+func main(console: Console) {
+  let a = " hello " as String
+  let b = " world " as String
+  console.print("[${branches(alias a, b)}] [${elseIf(alias a)}] ${arms(a, 0)} [${looped(alias a, 1)}]")
+  console.print("[${drawn(alias a)}] [${drawnReturned(alias a)}]")
+}

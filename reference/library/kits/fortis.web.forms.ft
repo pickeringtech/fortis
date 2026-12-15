@@ -1,4 +1,4 @@
-// Kit module `fortis.web.forms` (Platform 4.1, 7.1; v0.4 R5; X-1000).
+// Kit module `fortis.web.forms` (Platform 4.1, 4.2, 7.1; v0.4 R5; X-1000; uploads X-1408).
 import fortis.web.ssr { Html, Flow }
 
 /// A validated form value, or the submitted non-secret values and field messages.
@@ -16,4 +16,21 @@ export class Shown[T] {
   export trusted pure func error(self, field: StringView) String?
   /// An accessible labelled input with its field's message.
   export trusted pure func input(self, field: StringView, label: StringView) Html[Flow]
+}
+/// A file a browser sent in a multipart form (Platform 4.2, Uploads). Every field is what the browser sent, and none is
+/// trusted.
+export class Upload {
+  /// The file's name: its last segment after any `/` or `\`, in NFC, without control characters; empty when none.
+  export name: String
+  /// The media type the browser declared, in lower case and without parameters; `application/octet-stream` when it
+  /// declared none, or one that is not `type/subtype`.
+  export mediaType: String
+  /// The file's content.
+  export bytes: Bytes
+
+  /// The content's length in bytes.
+  export trusted pure func size(self) Int<0..1073741824>
+  /// The media type the content's first bytes show, from a fixed table (PNG, JPEG, GIF, WebP, AVIF, PDF, ZIP), or
+  /// null. Never the declared type.
+  export trusted pure func detectedType(self) String?
 }

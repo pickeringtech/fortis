@@ -1,0 +1,8 @@
+// reject: E-SYN-000
+// covers: LANG-03-03
+// X-1415: the first element's `:` makes a bracketed literal a map, and a literal mixes no kinds, so a list element after
+// a map entry is a syntax error where the `:` should be.
+func ages() Int {
+  let m: Map[Int, Int] = [1: 2, 3]  // reject: E-SYN-000
+  return 0
+}

@@ -11,19 +11,23 @@ try func main(fileSystem: FileSystem, console: Console) {
   let mut processed = 0
   let mut failed = 0
   let mut revenue = Money.zero(GBP)
+
   for line in Text.words(text) {
     let order = Order.fromText(line) catch problem {
       failed = Int.wrappingAdd(failed, 1)
       report problem
       continue
     }
+
     let total = process(order) catch problem {
       failed = Int.wrappingAdd(failed, 1)
       report problem
       continue
     }
+
     processed = Int.wrappingAdd(processed, 1)
     revenue = Money.add(revenue, total) or fail
   }
+
   console.print("processed ${processed} orders, ${failed} failed, revenue ${revenue.amount} GBP")
 }

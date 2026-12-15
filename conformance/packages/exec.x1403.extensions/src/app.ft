@@ -1,0 +1,16 @@
+// X-1403 (LR 9.9): extension methods brought into scope by braced imports, from a module of the package and from a
+// dependency; two of one name whose targets do not overlap stand together, and a listed name brings a module's
+// function and its extension method alike. Every backend calls each directly.
+import fortis.host { Console }
+import exec.x1403.extensions.ledger { AccountClass, Problem, Line }
+import exec.x1403.extensions.reports { label, total }
+import exec.x1403.extensions.problems { label }
+import ext.x1403.lib.calendar { isLeapYear }
+import ext.x1403.lib.text { slug }
+
+try func main(console: Console) {
+  let lines = List.of(Line(pence: 120, quantity: 2), Line(pence: 5, quantity: 1))
+  let sum = lines.total() or fail
+  let year = 2024
+  console.print("${AccountClass.Assets.label()} ${Problem.Late.label()} ${sum} ${year.isLeapYear()} ${1900.isLeapYear()} ${slug("Hello World")} ${"Hello World".slug()}")
+}

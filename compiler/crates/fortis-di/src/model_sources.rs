@@ -106,7 +106,7 @@ impl Sources {
     fn resolve_shape(&mut self,file:&Path,name:&str,seen:&BTreeSet<(PathBuf,String)>)->Option<Scalar>{
         if canonical(file)==canonical(&repo().join("reference/library/prelude.ft")) && super::scalar_base(name){return super::resolve_type(name,&BTreeMap::new(),&mut BTreeSet::new());}
         if canonical(file)==canonical(&repo().join("reference/library/security.ft")) && name=="PasswordHash" {
-            return Some(Scalar{base:"PasswordHash".into(),optional:false,nominal:false,variants:vec![],lo:None,hi:None});
+            return Some(Scalar{base:"PasswordHash".into(),optional:false,nominal:false,variants:vec![],lo:None,hi:None,pg_integer:""});
         }
         let identity=(file.to_path_buf(),name.to_string());if seen.contains(&identity){return None;}if let Some(s)=self.shapes.get(&identity){return Some(s.clone());}
         let text=self.text(file);let p=self.tree(file)?;let mut defs=super::type_defs(N::new(&p.root,&p.toks),&text);

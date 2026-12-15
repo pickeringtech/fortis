@@ -1,0 +1,10 @@
+// reject: E-SYN-000
+// covers: LANG-03-03
+// X-1379: there are no list patterns. A `[` where a pattern begins reads as a constant list literal, the bound of a
+// range pattern (9.8), which a `..` must follow, so an arm `[1] =>` is a syntax error at its `=>`.
+func first(xs: List[Int]) Int {
+  return match xs.count() {
+    [1] => 1
+    _ => 0
+  }
+}

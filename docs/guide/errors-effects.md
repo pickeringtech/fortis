@@ -255,7 +255,8 @@ test "it cannot fail" {
 ## E-EFF-060: a failure escapes that the `fails` list does not name (LR 8.1)
 
 `fails NotFound` in a head is a closed list: these failures, and no others. The body can fail with one that is missing
-from the list. The message gives both sets: compare them to find the one that is missing.
+from the list. The record points at the place where the missing one enters the function: a `fail`, or a call that passes it
+on. The message gives both sets.
 
 ```fortis
 // reject: E-EFF-060
@@ -268,11 +269,11 @@ error Expired {
 }
 
 try func find(id: Int) Int fails NotFound {
-  if id == 1 {
-    fail Expired()                // reject: E-EFF-060
-  }
   if id == 0 {
     fail NotFound()
+  }
+  if id == 1 {
+    fail Expired()                // reject: E-EFF-060
   }
   return id
 }
@@ -295,11 +296,11 @@ error Expired {
 }
 
 try func find(id: Int) Int fails NotFound, Expired {
-  if id == 1 {
-    fail Expired()
-  }
   if id == 0 {
     fail NotFound()
+  }
+  if id == 1 {
+    fail Expired()
   }
   return id
 }
@@ -310,8 +311,9 @@ test "both failures are named" {
 }
 ```
 
-Where the message shows `...` in the set, the body also passes on failures that have no name you can write, such as those
-of a library conversion. Leave `fails` out, or `catch` those and fail with an error of your own.
+Where the message shows `...` in the set, the body also passes on an open set of failures, which no list can name in
+full, such as a decoder's (`fromJson`) or a `tryMap` callback's. Leave `fails` out, or `catch` those and fail with an
+error of your own.
 
 *Read more:* [Fallible functions](10-outcomes.md#fallible-functions), LR 8.1, LR 10.1. The incomplete `match` is
 `E-MAT-001` (LR 10.5).

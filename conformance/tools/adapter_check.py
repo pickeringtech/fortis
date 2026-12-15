@@ -74,7 +74,8 @@ def library_operations():
             ops[name] = {"module": "fortis.host", "owner": owner, "name": m.group(2), "modifiers": mods, "receiver": receiver, "authority": implements, "codes": codes,
                          "authority_params": auth_params}
             comment = ""
-    # Scope.detach lives in the prelude; its summary has no effects and no failures (12.5)
+    # Scope.detach lives in the prelude; its summary has alloc (the detached task's driver is boxed: D-3140) and no
+    # failures (12.5)
     ops["Scope.detach"] = {"module": "fortis.prelude", "owner": "Scope", "name": "detach", "modifiers": [], "receiver": "self", "authority": False, "codes": []}
     return ops, caps
 

@@ -1,0 +1,20 @@
+// reject: E-OWN-002 (at the marked lines)
+// covers: LANG-06-07
+// D-2556 (X-1381): a generic class is judged at its type arguments (6.11). Both checkers judged `Box`'s field `T`
+// against the bounds of the body being checked, matched by name, so inside a function whose own `T` is bounded
+// Copyable a `Box[AtomicInt]` or a `Box[Shared[Int]]` was copied: the interpreter then stopped with an internal error
+// and the VM refused it at IR validation. Neither argument is copyable, so neither instantiation is.
+class Box[T] {
+  export value: T
+}
+
+func twin[T](b: Box[AtomicInt], unused: T) Box[AtomicInt] where T implements Copyable {
+  return copy b   // reject: E-OWN-002
+}
+
+func leak[T](b: Box[Shared[Int]], unused: T) Box[Shared[Int]] where T implements Copyable {
+  return copy b   // reject: E-OWN-002
+}
+
+func main() {
+}

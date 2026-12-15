@@ -1,0 +1,90 @@
+// accept
+// covers: PLAT-04-08, LANG-08-05
+// Platform 4.1 (X-1413): the reference service of the boundary corpus's coerced parameters. A whole body, a query key
+// and a path segment are each decoded as their coercion's parameter type and coerced before the handler runs, and one
+// route's `failures:` maps a coercion's error. tests/cases/http/boundary.json sends it requests over loopback on every
+// backend: a coercion's failure is a 422 problem naming the parameter, and the service goes on serving.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get, operations, post }
+import fortis.text { Text }
+
+export error UnknownItem {
+  code: "orders.unknown_item"
+}
+
+export error TooMany {
+  code: "orders.too_many"
+}
+
+export enum Item {
+  Tea
+  Coffee
+}
+
+pure func itemName(item: Item) String => match item {
+  Tea => "tea"
+  Coffee => "coffee"
+}
+
+pure func itemOf(sku: StringView) Item? {
+  if sku == "TEA-01" {
+    return Item.Tea
+  }
+  if sku == "COF-01" {
+    return Item.Coffee
+  }
+  return null
+}
+
+// The body of `POST /orders` as clients send it.
+export class OrderForm derive Codec {
+  export sku: String<scalars: 1..40>
+  export quantity: Int<1..1000>
+}
+
+// An order as the shop works with it.
+export class OrderRequest {
+  export item: Item
+  export quantity: Int<1..20>
+}
+
+// An order request from the form: the SKU names an item, the quantity fits one order.
+export try coercion func orderRequest(form: OrderForm) OrderRequest {
+  let item = itemOf(form.sku) or fail UnknownItem()
+  if form.quantity > 20 {
+    fail TooMany()
+  }
+  return OrderRequest(item, quantity: form.quantity)
+}
+
+export coercion func searchLimit(n: Int<1..10>?) Int<1..10> => n ?? 1
+
+export coercion func lowerName(name: String<scalars: 1..20>) String => Text.lower(name)
+
+export try coercion func skuItem(sku: String<scalars: 1..40>) Item => itemOf(sku) or fail UnknownItem()
+
+export class Shop {
+  @post("/orders", status: 201)
+  export PublicApi try func place(self, order: OrderRequest coerced by orderRequest) String => "${itemName(order.item)} x ${order.quantity}"
+
+  @post("/gifts", status: 201, failures: { TooMany: 409 })
+  export PublicApi try func gift(self, gift: OrderRequest coerced by orderRequest) String => "gift ${itemName(gift.item)}"
+
+  @get("/search")
+  export PublicApi func search(self, name: String coerced by lowerName, limit: Int<1..10> coerced by searchLimit) String => "${limit} of ${name}"
+
+  @get("/items/{sku}")
+  export PublicApi try func item(self, sku: Item coerced by skuItem) String => itemName(sku)
+
+  export func loaded(self) Bool => true
+}
+
+application Coerced {
+  state: Shop
+  routes: [Shop.place, Shop.gift, Shop.search, Shop.item, operations]
+  readiness: [Shop.loaded]
+}
+
+try func main(network: Network) {
+  Coerced.run(network, state: Shop()) or fail
+}

@@ -8,6 +8,7 @@ the lockfile's standard-library pin names a set of the same major version as thi
 or standard-library digest that differs is a warning on `check`, `run` and `test`, and stays an error for
 `lock --check` (pins `all`) and a release build, which is `fortisc build`'s.
 """
+import contextlib
 from dataclasses import dataclass
 import hashlib
 import os
@@ -83,7 +84,8 @@ def dir_digest(directory):
     h = hashlib.sha256()
     for rel, path in sorted(files):
         try:
-            data = path.read_bytes()
+            with project.open_regular(path) as stream:
+                data = stream.read()
         except OSError as error:
             raise project.ManifestError(f"{directory}/project.yaml: cannot read package entry") from error
         h.update(rel.encode())
@@ -141,8 +143,10 @@ def toolchain_warning():
 
 
 def rust_digest():
+    """The Rust that a build runs, as fortis-names' `rust_digest` asks for it: from the root that fortisc builds in, never from
+    the project or the working directory, where rustup would run the compiler that a rust-toolchain.toml names (D-2430)."""
     try:
-        result = subprocess.run(['rustc', '-vV'], capture_output=True, timeout=30)
+        result = subprocess.run(['rustc', '-vV'], capture_output=True, timeout=30, cwd=os.environ.get('FORTIS_ROOT') or ROOT)
     except (OSError, subprocess.TimeoutExpired):
         return 'none'
     if result.returncode:
@@ -289,6 +293,17 @@ def is_pin(record):
 # this process reads text, as `effects` does: its package sets leave a lockfile's pins out (`is_pin`), and keep every
 # record of a lockfile that cannot be read (X-1297; D-2039; fortis-names' `lock::read_text_only`)
 TEXT_ONLY = False
+
+
+@contextlib.contextmanager
+def text_only():
+    """Reads text inside the `with`, and not after it: a later command of the same process has the pins' records again."""
+    global TEXT_ONLY
+    before, TEXT_ONLY = TEXT_ONLY, True
+    try:
+        yield
+    finally:
+        TEXT_ONLY = before
 
 
 def load_records(root_dir, search, pins='in-process', required=False):

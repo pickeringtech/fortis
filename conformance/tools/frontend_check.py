@@ -16,7 +16,13 @@ Python parser and the recogniser against `fortisc parse`, the ambiguity corpus i
 validated against the DEL-03 schema (diagnostics.validate); `--binary` names another build of fortisc (the debug
 build), whose observations must equal the release build's (PROG-VM-04).
 
-  python3 -I conformance/tools/frontend_check.py [--slice DEL-13] [--binary compiler/target/debug/fortisc] [--all] [--records-only]
+`--shard J/K` (the gate's CI shards) checks the J-th of K parts: every K-th module fixture from the J-th, with its
+declaration IR, CFGs, effect rows and parse tree, and every K-th correction, package and ambiguity fixture; part 1 also
+compares the effect report on the pilot. The K parts together compare what one run compares, the other build's records
+included. A part writes build/rust-frontend/results-JofK.json, and leaves the comparison of the two builds that a whole
+run keeps for features_check.py (gate_results) to that check, which then makes it itself.
+
+  python3 -I conformance/tools/frontend_check.py [--slice DEL-13] [--binary compiler/target/debug/fortisc] [--all] [--records-only] [--shard J/K]
   ... --binary BINARY --builds-only        only whether the two builds give the same records
 Writes build/rust-frontend/results.json (fixture -> {reference, frontend, slice, agree}) and the summary."""
 from __future__ import annotations
@@ -143,16 +149,21 @@ def effect_rows(command, paths):
     return out
 
 
+# the codes of the syntax layer's records, which a syntax rejection is compared by (the source quotas' E-LIM-002 among them)
+SYNTAX_CODES = ("E-SYN", "E-LIM")
+
+
 def module_syntax(rec, src, path):
-    """The reference checker's first syntax record for a source, `CODE@LINE` and its correction, as `fortis check`
-    gives it: the module reading alone (run.py's `try_parse` from `module`), or None when the module parses."""
+    """The reference checker's syntax records for a source, each `CODE@LINE` and its correction, in their order, as
+    `fortis check` gives them: the module reading alone (run.py's `try_parse` from `module`), or None when the module
+    parses. Every record, not only the first: a file reports each keyword used as a name (D-2975)."""
     import run
     saved, file = run.RECORDS[:], run.CURRENT_FILE[0]
     try:
         del run.RECORDS[:]
         run.CURRENT_FILE[0] = path
         ok = run.try_parse(rec, src, "module")[0]
-        return None if ok or not run.RECORDS else [f"{run.RECORDS[0]['code']}@{run.RECORDS[0]['line']}{corrected(run.RECORDS[0])}"]
+        return None if ok or not run.RECORDS else [f"{r['code']}@{r['line']}{corrected(r)}" for r in run.RECORDS if r["code"].startswith(SYNTAX_CODES)]
     finally:
         run.RECORDS[:] = saved
         run.CURRENT_FILE[0] = file
@@ -204,7 +215,10 @@ def reference_case(case):
     if kind == "correction":
         path = case[1]
         src = open(os.path.join(ROOT, path), encoding="utf-8").read()
-        return obs(names.with_import_lints(False, lambda: check.check_source(lib, src, path)))
+        # a pinned correction may mend a module that does not parse (an error without its code; D-2360); its records
+        # are compared as `obs` gives fortisc's, as a set in text order
+        syntax = module_syntax(rec, src, path)
+        return sorted(set(syntax)) if syntax else obs(names.with_import_lints(False, lambda: check.check_source(lib, src, path)))
     if kind == "package":
         import resolve
         pkg_dir = os.path.join(ROOT, "conformance", "packages")
@@ -248,11 +262,12 @@ def deep_case(path, ambiguity):
     raw = open(os.path.join(ROOT, path), encoding="utf-8").read()
     src = heads.elaborate(raw, path).text
     try:
+        written = rec.parse_written(lexer.lex(raw), "module")
         mt = rec.parse(lexer.lex(raw), "module")
     except Exception:  # noqa: BLE001
         return None
     lines = []
-    pydump(mt, 0, lines)
+    pydump(written, 0, lines)
     gen = fortis_parser.FortisParser(lexer.lex(raw)).parse("module")
     glines = []
     pydump(gen, 0, glines)
@@ -283,10 +298,26 @@ def deep_case(path, ambiguity):
     return out
 
 
+def shard(argv):
+    """`--shard J/K` as (J, K); (1, 1) without it."""
+    if "--shard" not in argv:
+        return 1, 1
+    spec = argv[argv.index("--shard") + 1] if argv.index("--shard") + 1 < len(argv) else ""
+    if not re.fullmatch(r"[1-9]\d*/[1-9]\d*", spec) or int(spec.split("/")[0]) > int(spec.split("/")[1]):
+        raise SystemExit("frontend check: --shard takes J/K with 1 <= J <= K")
+    return tuple(int(x) for x in spec.split("/"))
+
+
+def dealt(items, j, k):
+    """The J-th of K parts of a list: every K-th item from the J-th, so that neighbours, often alike in cost, are spread."""
+    return list(items)[j - 1::k]
+
+
 def main(argv):
     import concurrent.futures
     import packages_check
     import parallel
+    part, parts = shard(argv)
     slice_to = chunk_num(argv[argv.index("--slice") + 1]) if "--slice" in argv else 13
     import planning
     own_path = planning.optional(planning.OWNERSHIP, "frontend", "the slice by completing chunk (every fixture must agree instead)")
@@ -297,16 +328,21 @@ def main(argv):
         if r["verdict"] == "illustrative" or "statements" in (r.get("detail") or "") or r["status"] not in ("PASS", "INFO"):
             continue
         fixtures.append(r)
-    paths = [r["path"] for r in fixtures]
     pkg_dir = os.path.join(ROOT, "conformance", "packages")
     pkgs = sorted(d for d in os.listdir(pkg_dir) if os.path.exists(os.path.join(pkg_dir, d, "expect.json")))
     cor_dir = os.path.join(ROOT, "conformance", "corrections")
     # every fixture is named relative to the checkout with `/`, as results.json names the syntax fixtures, so the report
     # names each one alike on every host; fortisc's `=== PATH` lines echo each operand as given (D-2200)
     corrections = sorted(f"conformance/corrections/{f}" for f in os.listdir(cor_dir) if f.endswith(".ft")) if os.path.isdir(cor_dir) else []
+    amb = sorted(f"conformance/ambiguity/{f}" for f in os.listdir(os.path.join(ROOT, "conformance", "ambiguity")) if f.endswith(".ft"))
+    if parts > 1:
+        # this part's share of each list; a module fixture's deeper comparisons go with it
+        fixtures, pkgs, corrections, amb = (dealt(x, part, parts) for x in (fixtures, pkgs, corrections, amb))
+        print(f"frontend: part {part} of {parts}: {len(fixtures)} module fixtures, {len(corrections)} corrections, {len(pkgs)} packages, "
+              f"{len(amb)} ambiguity fixtures" + ("; the pilot's effect report" if part == 1 else ""), flush=True)
+    paths = [r["path"] for r in fixtures]
     pkg_paths = {d: f"conformance/packages/{d}" for d in pkgs}
     module_paths = [r["path"] for r in fixtures if not r["observed"].startswith("reject:E-SYN")]
-    amb = sorted(f"conformance/ambiguity/{f}" for f in os.listdir(os.path.join(ROOT, "conformance", "ambiguity")) if f.endswith(".ft"))
     if "--records-only" in argv:
         # the gate's quick tier: the two checkers' records on every fixture, without the deeper comparisons
         print("frontend: --records-only: the declaration IR, CFGs, effect summaries and parse trees are not compared")
@@ -338,8 +374,9 @@ def main(argv):
             # the effect report (R30): fortisc's rows against the reference's, module by module, and on the pilot
             later["rows"] = children.submit(effect_rows, [FORTISC, "effects", "--format", "json"], module_paths)
             later["cfg"] = children.submit(rust_sections, "cfg", module_paths)
-            later["pilot_reference"] = children.submit(effect_rows, [sys.executable, "-I", os.path.join(ROOT, "bin", "fortis"), "effects", "--format", "json"], [pilot])
-            later["pilot_production"] = children.submit(effect_rows, [FORTISC, "effects", "--format", "json"], [pilot])
+            if part == 1:
+                later["pilot_reference"] = children.submit(effect_rows, [sys.executable, "-I", os.path.join(ROOT, "bin", "fortis"), "effects", "--format", "json"], [pilot])
+                later["pilot_production"] = children.submit(effect_rows, [FORTISC, "effects", "--format", "json"], [pilot])
         if module_paths + amb:
             later["parse"] = children.submit(rust_sections, "parse", module_paths + amb)
     _setup()
@@ -362,7 +399,9 @@ def main(argv):
         ref = by_case[("fixture", r["path"])]
         mine = obs(rust.get(r["path"], [{"code": "E-INT-001", "line": 0}]))
         if r["observed"].startswith("reject:E-SYN"):
-            mine = [m for m in mine if m.startswith("E-SYN")][:1]
+            # fortisc's syntax records in their own order, as the reference side's are: a file may have several, every
+            # keyword used as a name among them (D-2975), and each must agree, in order, not only the first
+            mine = [f"{x['code']}@{x.get('line')}{corrected(x)}" for x in rust.get(r["path"], []) if x.get("code", "").startswith(SYNTAX_CODES)]
         cc = completing(src, r.get("codes", []), own)
         results[r["id"]] = {"path": r["path"], "reference": ref, "frontend": mine, "completing": cc, "slice": cc is not None and cc <= slice_to, "agree": ref == mine}
     for path in corrections:   # the pinned fixtures of corrections_check.py
@@ -433,7 +472,7 @@ def main(argv):
         print(f"SUMMARIES DIFFER {k}")
     for k in parse_bad[:20]:
         print(f"TREE DIFFERS {k}")
-    if module_paths:
+    if "pilot_reference" in later:
         reference = later["pilot_reference"].result()
         production = later["pilot_production"].result()
         report_n += sum(len(v) for v in reference.values())
@@ -466,11 +505,12 @@ def main(argv):
         for k in bad_all:
             if k not in bad_slice:
                 print(f"disagree {k}: reference {results[k]['reference']} frontend {results[k]['frontend']}")
+    out_path = OUT if parts == 1 else OUT[:-len(".json")] + f"-{part}of{parts}.json"
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     summary = {"slice": [len(sl), len(bad_slice)], "corpus": [len(results), len(bad_all)], "decl_ir": [len(module_paths), len(ir_bad)], "cfg": [cfg_n, len(cfg_bad)],
                "parse": [parse_n, len(parse_bad)], "ambiguity": len(amb), "records": sum(len(v) for v in rust.values()), "invalid_records": len(invalid),
                "builds": None if build_diff is None else [len(rust), len(build_diff)], "pinned": pinned_bad}
-    json.dump({"slice_to": f"DEL-{slice_to:02d}", "summary": summary, "results": results}, open(OUT, "w", encoding="utf-8", newline=""), indent=1)
+    json.dump({"slice_to": f"DEL-{slice_to:02d}", "summary": summary, "results": results}, open(out_path, "w", encoding="utf-8", newline=""), indent=1)
     print(f"slice DEL-01..DEL-{slice_to:02d}: {len(sl)} fixtures, {len(sl) - len(bad_slice)} agree, {len(bad_slice)} disagree")
     print(f"whole corpus: {len(results)} fixtures, {len(results) - len(bad_all)} agree, {len(bad_all)} disagree")
     print(f"declaration IR: {len(module_paths)} modules, {len(ir_bad)} differ; CFGs: {cfg_n} functions, {len(cfg_bad)} differ")
@@ -480,9 +520,11 @@ def main(argv):
     print(f"records: {summary['records']} from the frontend, {len(invalid)} schema-invalid")
     if build_diff is not None:
         print(builds_text)
-        # features_check.py's PROG-VM-04 check reads it in the same gate run, instead of running this check again (D-2268)
-        import gate_results
-        gate_results.write("frontend-builds", {"binary": other_binary, "line": builds_text})
+        if parts == 1:
+            # features_check.py's PROG-VM-04 check reads it in the same gate run, instead of running this check again
+            # (D-2268); a part's comparison covers its share only, so a split run leaves the whole one to that check
+            import gate_results
+            gate_results.write("frontend-builds", {"binary": other_binary, "line": builds_text})
     summary["summaries"] = [sum_n, len(sum_bad)]
     summary["effect_reports"] = [report_n, len(report_bad)]
     if pinned_bad:

@@ -22,7 +22,9 @@ The ownership corpus of SP-01 (its preregistration lists the programs) is report
 `--core` (DEL-40) takes every core-stage whole program instead of the G1 subset, compares each execute fixture's
 trace on all three as well (the interpreter's, the VM's and native code's executor trace), and requires every test
 case of application A to agree. A native defect aborts the process (10.8): its output and trace stop at the defect,
-which is the permitted consequence when the lines before it are the interpreter's.
+which is the permitted consequence when the lines before it are the interpreter's. A fixture whose header says
+`// schedule: timing` launches pool work that native code runs at the same time as its siblings, sharing state, so how
+often a task polls that state depends on timing (LR 12.7; X-1451): its native trace is not compared, its results are.
 
 `--shard J/K` (the gate's CI shards) takes the J-th of K parts: every K-th fixture, from the J-th, and its share of
 the ownership corpus; part 1 also runs application A and the corpus's fragments. Its report is
@@ -86,7 +88,7 @@ def sha(path):
 
 
 def standalone(src):
-    return all(m.startswith("fortis.") and m.split(".")[1] in ("prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security")
+    return all(m.startswith("fortis.") and m.split(".")[1] in ("prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security", "regex")
                for m in re.findall(r"^import\s+([\w.]+)", src, re.M))
 
 
@@ -206,7 +208,8 @@ def main(argv):
                     nt = "|".join(next((x.get("events", []) for x in n["records"] if x.get("kind") == "executor-trace"), []))
                     if v.get("trace", "") != it:
                         problems.append(f"vm trace {v.get('trace', '')[:200]!r}, interpreter {it[:200]!r}")
-                    if nt != it and not (aborted and it.startswith(nt)):
+                    timing = "// schedule: timing" in open(os.path.join(ROOT, p), encoding="utf-8").read()
+                    if nt != it and not (aborted and it.startswith(nt)) and not timing:
                         problems.append(f"native trace {nt[:200]!r}, interpreter {it[:200]!r}")
                 # a log record (13, X-345) is compared by its level, message, writing function and named fields (Q8,
                 # X-906) as well, and a reported failure by its rendered message (10.3; D-340)

@@ -9,37 +9,8 @@
 //! keeps the characters themselves.
 
 use fortis_diag::Json;
-use fortis_runtime::failure::{failure_text, text_value};
-
-/// A value as a record's text shows it: a string as its own content, anything else as its JSON.
-fn plain(j: &Json) -> String {
-    match j {
-        Json::Str(x) => x.clone(),
-        other => other.to_line(),
-    }
-}
-
-/// A named field list (a payload, a log's or an observation's fields) in its text order (`order`, LR 10.3, 13; X-1227):
-/// the keys `order` names, then any it does not, in the record's sorted order. Without an order, the record's order.
-fn ordered(obj: Option<&Json>, order: Option<&[String]>) -> Vec<(String, String)> {
-    let Some(Json::Obj(fields)) = obj else { return vec![] };
-    let mut out: Vec<(String, String)> = Vec::with_capacity(fields.len());
-    if let Some(keys) = order {
-        for k in keys {
-            if let Some(v) = fields.get(k) {
-                if !out.iter().any(|(seen, _)| seen == k) {
-                    out.push((k.clone(), plain(v)));
-                }
-            }
-        }
-    }
-    for (k, v) in fields {
-        if !out.iter().any(|(seen, _)| seen == k) {
-            out.push((k.clone(), plain(v)));
-        }
-    }
-    out
-}
+use fortis_runtime::failure::text_value;
+use fortis_runtime::record_text::plain;
 
 /// The conformance harness's line for one of the VM's flat records (`fortisc vm`'s `record: k=v; k=v`): each entry as
 /// `key=value`, the value through `text_value`, so a value a program supplies never breaks the line or forges another
@@ -66,55 +37,21 @@ pub fn harness_line(rec: &crate::machine::Record) -> String {
     entries.join("; ")
 }
 
-/// The text of one runtime record. `order` is the text order of its named fields (`fortis_vm::text_order`): a
-/// failure's payload as its error declares them, a log's fields as its statement writes them, an observation's as the
-/// activation captured them or the `record` statement names them. A kind this renderer does not know is written as
-/// its JSON line, so nothing is lost.
+/// The text of one runtime record: `fortis_runtime::record_text` for the records a running program writes, and here the
+/// host's access record and the test runner's. `order` is the text order of its named fields (`fortis_vm::text_order`).
+/// A kind this renderer does not know is written as its JSON line, so nothing is lost.
 pub fn record_text(r: &Json, order: Option<&[String]>) -> String {
+    if let Some(text) = fortis_runtime::record_text::record_text(r, order) {
+        return text;
+    }
     let s = |k: &str| r.get(k).map(plain).unwrap_or_default();
     // a program's text, escaped (X-1228)
     let t = |k: &str| text_value(&s(k)).into_owned();
-    let shown = |key: &str, sep: &str| {
-        ordered(r.get(key), order).into_iter().map(|(k, v)| format!("{k}{sep}{}", text_value(&v))).collect::<Vec<_>>().join(", ")
-    };
     match s("kind").as_str() {
-        "audit" => format!("audit {} {} at {}", t("event"), t("secret"), t("at")),
-        "runtime-failure" => {
-            let origin = |k: &str| r.get("origin").and_then(|o| o.get(k)).map(plain).unwrap_or_default();
-            let line = match r.get("origin").and_then(|o| o.get("line")) {
-                Some(Json::Int(n)) if *n > 0 => *n as u32,
-                _ => 0,
-            };
-            let pay = ordered(r.get("payload"), order);
-            let notes: Vec<String> = match r.get("annotations") {
-                Some(Json::Arr(a)) => a.iter().map(plain).collect(),
-                _ => vec![],
-            };
-            // failure_text escapes the payload's values, the message and the notes itself (D-1759)
-            failure_text(&s("code"), &origin("function"), Some((&origin("file"), line)), &pay, &s("message"), &notes)
-        }
-        "observation-frame" => {
-            let fields = shown("fields", "=");
-            format!("frame {} of {} [{}]", t("schema"), t("function"), t("outcome")) + &if fields.is_empty() { String::new() } else { format!(": {fields}") }
-        }
-        "observation-event" => {
-            let fields = shown("fields", "=");
-            format!("event {}", t("schema")) + &if fields.is_empty() { String::new() } else { format!(": {fields}") }
-        }
-        "log" => {
-            let fields = shown("fields", ": ");
-            let fields = if fields.is_empty() { fields } else { format!(" ({fields})") };
-            let place = if r.get("request").is_some() { format!(" [request {} {}]", t("request"), t("route")) } else { String::new() };
-            format!("{}: {}{fields}{place}", t("level"), t("message"))
-        }
         "access" => {
             let failed = if r.get("failure").is_some() { format!(" failed {}", t("failure")) } else { String::new() };
             format!("access: {} {} {} in {}s{failed} [request {}]", t("method"), t("route"), s("status"), t("duration"), t("request"))
         }
-        "defect" => format!("defect {} terminated task {}", t("class"), t("task")),
-        "buffer-overflow" => format!("observation buffer overflow: bound {}, {} record(s) dropped", s("bound"), s("dropped")),
-        "task-lifecycle" => format!("task {}: {}", t("function"), t("state")),
-        "task-completion" => format!("task {} completed: {}", t("task"), t("outcome")),
         "test-result" => {
             let case = if s("case").is_empty() { String::new() } else { format!(" / {}", t("case")) };
             let ev = r.get("evidence");

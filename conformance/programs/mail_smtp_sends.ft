@@ -1,0 +1,67 @@
+// accept
+// covers: PLAT-04-12
+// X-1419 (Platform 4.7): a program's mailer submits to a mail server, over STARTTLS with a login, over TLS from the
+// first byte and in plain text to a relay, and meets its refusals, and every backend prints the same lines.
+// tests/cases/mail/smtp_programs.json runs it against the scripted SMTP server (tests/python/mail_kit/scripted_smtp.py),
+// whose port and test authority the harness writes in place of the two constants below, and whose scripts answer the
+// program's sessions in the order it makes them, on the interpreter, the VM and natively.
+import fortis.host { Clock, Console, Environment, Network, Secret, SecretAccess }
+import fortis.mail { Address, Mailer, Message, Rejected, Smtp, SmtpLogin, SmtpSecurity }
+
+const port: Int<1..65535> = 2525
+const authority: String = "no authority"
+
+recovers func outcome(mailer: Mailer, message: owned Message) String {
+  mailer.send(move message) catch e {
+    return "${e.code}"
+  }
+  return "sent"
+}
+
+try recovers func refusal(mailer: Mailer, message: owned Message) String {
+  mailer.send(move message) catch e {
+    match move e {
+      is Rejected(stage: stage, reply: reply, status: status) => {
+        return "rejected at ${stage}: ${reply} ${status}"
+      }
+      otherwise(other) => {
+        fail move other
+      }
+    }
+  }
+  return "sent"
+}
+
+recovers func plainLogin(network: Network, clock: Clock, password: Secret[String], secrets: SecretAccess) String {
+  discard Mailer.create(network, clock, Smtp(host: "127.0.0.1", port, security: Plain, login: SmtpLogin.of("orders", password, secrets))) catch e {
+    return "${e.code}"
+  }
+  return "made"
+}
+
+try recovers func main(network: Network, clock: Clock, console: Console, environment: Environment, secrets: SecretAccess) {
+  let password = match environment.get("SMTP_PASSWORD") {
+    present(p) => move p
+    null => {
+      console.print("SMTP_PASSWORD is not set")
+      return
+    }
+  }
+  let shop = Address.parse("orders@shop.example") or fail
+  let ada = Address.parse("ada@example.com") or fail
+  let eve = Address.parse("eve@example.com") or fail
+  let login = SmtpLogin.of("orders", password, secrets)
+  let secure = Mailer.create(network, clock, Smtp(host: "127.0.0.1", port, login: move login)) or fail
+  let verified = secure.trusting(authority) or fail
+  console.print("starttls: ${outcome(verified, Message(sender: copy shop, to: List.of(copy ada), subject: "Hi", text: "Hello.\n"))}")
+  console.print("untrusted: ${outcome(secure, Message(sender: copy shop, to: List.of(copy ada), subject: "Hi", text: "Hello.\n"))}")
+  let tls = Mailer.create(network, clock, Smtp(host: "127.0.0.1", port, security: Tls)) or fail
+  let tlsVerified = tls.trusting(authority) or fail
+  console.print("tls: ${outcome(tlsVerified, Message(sender: copy shop, to: List.of(copy ada), subject: "Hi", text: "Hello.\n"))}")
+  let relay = Mailer.create(network, clock, Smtp(host: "127.0.0.1", port, security: Plain)) or fail
+  let refused = refusal(relay, Message(sender: copy shop, to: List.of(copy ada, copy eve), subject: "Hi", text: "Hello.\n")) or fail
+  console.print("relay: ${refused}")
+  console.print("deferred: ${outcome(relay.withTimeout(Duration.seconds(30)), Message(sender: copy shop, to: List.of(copy ada), subject: "Hi", text: "Hello.\n"))}")
+  console.print("refused before sending: ${outcome(relay, Message(sender: copy shop, to: List.of(copy ada), subject: "Hi\r\nBcc: x@y", text: "Hello.\n"))}")
+  console.print("a login without TLS: ${plainLogin(network, clock, password, secrets)}")
+}

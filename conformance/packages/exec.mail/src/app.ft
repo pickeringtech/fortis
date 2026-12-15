@@ -1,0 +1,53 @@
+// The mail kit's writing through an outbox (Platform 4.7; X-1419): every backend writes the same bytes for the same
+// messages, dated by one frozen clock, and refuses the same faults before anything is kept. Each message's data is
+// printed with its line ends shown as `~`.
+import exec.mail.messages
+import fortis.host { Clock, Console }
+import fortis.mail { Address, Attachment, BadMessage, Message, Outbox }
+import fortis.web.ssr { Flow, Html }
+
+func receipt(item: String, quantity: Int<1..1000>) Html[Flow] => ```html
+<p>Thank you for your order.</p>
+<p>${item} × ${quantity}</p>
+```
+
+try recovers func refused(outbox: Outbox, clock: Clock, message: owned Message) String {
+  outbox.mailer(clock).send(move message) catch e {
+    match move e {
+      is BadMessage(field: field) => {
+        return "bad_message ${field}"
+      }
+      otherwise(other) => {
+        fail move other
+      }
+    }
+  }
+  return "sent"
+}
+
+try recovers func main(console: Console, clock: Clock) {
+  let day = Timestamp.add(Timestamp.epoch(), Duration.days(20431)) or fail
+  let at = clock.frozen(day)
+  let outbox = Outbox.create()
+  let mailer = outbox.mailer(at)
+  let shop = messages.shop() or fail
+  let ada = Address.parse("ada@example.com") or fail
+  mailer.send(Message(sender: copy shop, to: List.of(copy ada), subject: "Your order 1", text: "Thank you.\n")) or fail
+  mailer.send(Message(sender: copy shop, to: List.of(ada.withName("Adä Lovelace, Countess")), subject: "Votre commande à Paris", text: "Merci !\n", html: receipt("thé", 2))) or fail
+  let csv = "id,item\n1,tea\n" as Bytes
+  mailer.send(Message(sender: copy shop, to: List.of(copy ada), cc: List.of(messages.address("eve@example.com") or fail), bcc: List.of(messages.address("audit@shop.example") or fail), subject: "Your statement", text: "Your orders are attached.\n", html: receipt("tea", 1), attachments: List.of(Attachment(name: "reçu.csv", contentType: "text/csv", content: move csv)))) or fail
+  console.print(refused(outbox, at, Message(sender: copy shop, to: List.of(copy ada), subject: "Hello\r\nBcc: everyone@example.com", text: "Hi")) or fail)
+  console.print(refused(outbox, at, Message(sender: copy shop, to: List.of(), subject: "Hello", text: "Hi")) or fail)
+  console.print(messages.parsed("ada@[192.0.2.1]") or fail)
+  console.print(messages.parsed("Ada@Example.COM") or fail)
+  let sent = outbox.sent()
+  console.print("${sent.count()} kept")
+  for s in sent {
+    console.print("${s.sender} to ${s.recipients} subject ${s.subject} files ${s.attachments}")
+    console.print(s.data.replace("\r\n", "~"))
+  }
+  let first = sent.at(0) or fail
+  let again = outbox.sent().at(0) or fail
+  let second = sent.at(1) or fail
+  console.print("${first == again} ${first == second}")
+}

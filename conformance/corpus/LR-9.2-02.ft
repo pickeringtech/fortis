@@ -1,0 +1,5 @@
+// accept
+class Ticket {
+  number: Int<1..999>
+  export func issue(n: Int<1..999>) Ticket => Ticket(number: n)
+}

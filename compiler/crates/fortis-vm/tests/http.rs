@@ -41,7 +41,7 @@ fn ask(p: &Program, ready: bool, authenticator: bool, who: Option<&str>, method:
     let state = value(&mut vm, "main::function testBook", vec![("ready".into(), Value::Bool(ready))]);
     let identity = who.map(|f| value(&mut vm, &format!("main::function {f}"), vec![]));
     let app = p.http.as_ref().expect("the route table");
-    let table = routes(app);
+    let table = routes(p, app);
     let registry = Registry::new();
     let host = Host { routes: &table, phase: Phase::Serving, authenticator, metrics: &registry };
     // the caller is given to `dispatch` here, so the handlers need no authenticator of their own

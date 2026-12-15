@@ -19,7 +19,7 @@ the benchmarks, `fortisc fmt` formats it once and then formats the result again.
    old form v0.0.2 rewrites (X-345): a `Void` return type after `)`, an `editable` before a receiver or a callee
    (a place followed by `(`), and the `move` of `return move` or `return (move` (the formatter checks that the
    module then checks with the same records, and the program's tokens must be the original's with only those
-   removed);
+   removed), and a `pure` written beside `coercion`, which implies it (LR 8.5, X-1413);
 3. layout does not matter: the file with every line re-indented at random (lines inside a multi-line token
    untouched), trailing spaces and extra blank lines added, formats to the same text as the file itself;
 4. the formatter never reports a defect;
@@ -162,7 +162,8 @@ def old_forms_removed(src, once):
     """The old forms `fortis fmt` dropped (X-345), when the only differences between the two texts' tokens are those
     and reprinted facts; None when anything else differs. A dropped token must be a `Void` right after `)`, a `move`
     right after `return` (or `return (`), or an `editable` before a place that a `(` follows (a receiver or a
-    callee)."""
+    callee), a list's element included (`editable us[0].fill(6)`; D-2549), or a `pure` among the modifiers before
+    `coercion`, which implies it (LR 8.5)."""
     def toks(text):
         try:
             return [t for t in lexer.lex(text) if t.kind not in ("NL", "NEWLINE", "EOF")]
@@ -186,13 +187,21 @@ def old_forms_removed(src, once):
                 pass
             elif t.text == "move" and prev is not None and (prev.text == "return" or returned_in_parens(a, i)):
                 pass                # `return move x`, and `return (move x)`, which is `return (x)` (D-313)
+            elif t.text == "pure" and any(x.text == "coercion" for x in a[i + 1:i + 6]) and \
+                    all(x.text in ("noalloc", "async", "try", "recovers", "coercion") for x in a[i + 1:next(k for k in range(i + 1, len(a)) if a[k].text == "coercion") + 1]):
+                pass                # `pure` beside `coercion`, which implies it (LR 8.5, X-1413)
             elif t.text == "editable":
                 j = i + 1
                 if j >= len(a) or not (a[j].kind == "LOWER" or a[j].text == "self"):
                     return None
                 j += 1
-                while j + 1 < len(a) and a[j].text == "." and a[j + 1].kind in ("LOWER", "KW"):
-                    j += 2
+                while j + 1 < len(a):
+                    if a[j].text == "." and a[j + 1].kind in ("LOWER", "KW"):
+                        j += 2
+                    elif a[j].text == "[" and j + 2 < len(a) and a[j + 1].kind in ("INT", "LOWER") and a[j + 2].text == "]":
+                        j += 3              # a list's element, at a literal index or a binding's (D-2549)
+                    else:
+                        break
                 if j >= len(a) or a[j].text != "(":
                     return None
             else:

@@ -1,2 +1,11 @@
-// Kit signature fixture (DEL-06).
-export class Postgres {}
+// PostgreSQL adapter declarations (Platform 5.2's PostgreSQL subsection; X-1407).
+import fortis.data { Database }
+import fortis.host { Network, Secret }
+
+/// Opens PostgreSQL databases through a Network authority. The URL is a secret: it holds the password.
+export class Postgres {
+  // private (4.4), so no program constructs one: `Postgres.open` gives the `Database` (9.2; D-1182); a `Void` holds nothing
+  handle: Void
+  /// Connects once to check the server and the credentials, and keeps up to `poolSize` connections.
+  export trusted try func open(network: Network, url: Secret[String], poolSize: Int<1..64> = 10, certificates: String? = null) Database
+}

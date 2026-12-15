@@ -1,0 +1,35 @@
+// execute: literal 3 6|own 7|theirs 2 7|empty 0|hole 2
+// requires: runtime
+// covers: LANG-04-03, LANG-06-11
+// X-1379, the owner's decision of 9 December 2026: a list literal always builds the standard `List`, never a module's
+// own type of that name. This module declares a class `List` with an associated `of`, so a written `List` and
+// `List.of(...)` name the class (4.3: the prelude is a fallback), while `[...]` is the standard list, its elements of
+// any type, the class's included, and `[]` takes the standard element type the prelude's alias names, on every backend.
+import fortis.host { Console }
+import fortis.prelude as prelude
+
+class List {
+  total: Int
+
+  export func of(a: Int, b: Int) List => List(total: Int.wrappingAdd(a, b))
+}
+
+func sum(xs: ListView[Int]) Int {
+  let mut total = 0
+  for x in xs {
+    total = Int.wrappingAdd(total, x)
+  }
+  return total
+}
+
+func main(console: Console) {
+  let xs = [1, 2, 3]
+  console.print("literal ${xs.count()} ${sum(xs)}")
+  let own = List.of(3, 4)
+  console.print("own ${own.total}")
+  let theirs = [move own, List(total: 1)]
+  console.print("theirs ${theirs.count()} ${theirs.get(0)?.total ?? 0}")
+  let none: prelude.List[String] = []
+  console.print("empty ${none.count()}")
+  console.print("hole ${[[1], []].count()}")
+}

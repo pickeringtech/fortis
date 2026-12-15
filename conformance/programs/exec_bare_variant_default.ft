@@ -1,0 +1,41 @@
+// execute: open closed|closed open|1
+// requires: runtime
+// covers: LANG-04-08
+// A constant written as a bare variant that a default names, and bare variants as defaults themselves: the VM and native code
+// did not build the constant (D-2366). conformance/packages/exec.writernames takes such defaults from another module.
+import fortis.host { Console }
+
+enum Door {
+  Closed
+  Open
+
+  func label(self) String => match self {
+    Closed => "closed"
+    Open => "open"
+  }
+}
+
+const usual: Door = Open
+
+aspect shut(named: Door = usual, bare: Door = Closed) {
+  needs console: Console
+  before {
+    console.print("${named.label()} ${bare.label()}")
+  }
+}
+
+class Room {
+  door: Door = usual
+}
+
+func show(a: Door = Closed, b: Door = usual) String => "${a.label()} ${b.label()}"
+
+@shut
+func go(console: Console) Int => 1
+
+func main(console: Console) {
+  let went = go(console)
+  console.print(show())
+  discard Room()
+  console.print("${went}")
+}

@@ -1,0 +1,20 @@
+// reject: E-REF-002, E-REF-001, E-NAM-001 (at the marked lines)
+// covers: LANG-06-04
+// 6.4 (X-1378): `clamp` is total, so its call must prove its low bound at most its high bound (`E-REF-002`, as
+// `Array.set`'s index is), and `T.max(low, T.min(value, high))` is the form for bounds no rule orders; `pow`'s
+// exponent is an `Int<0..>`, so an exponent not proved non-negative is `E-REF-001`; an unsigned type declares no
+// `abs`, which would be the identity (`E-NAM-001`).
+func bounds(n: Int, low: Int, high: Int, u: UInt8) Int {
+  let a = Int.clamp(n, low, high)               // reject: E-REF-002 — low may exceed high
+  let b = Int.clamp(n, 10, 0)                   // reject: E-REF-002 — low exceeds high
+  let c = Int.max(low, Int.min(n, high))        // accepted: no order to prove
+  let d = UInt8.abs(u)                          // reject: E-NAM-001 — an unsigned type has no abs
+  discard a
+  discard b
+  discard d
+  return c
+}
+
+try func powers(n: Int, e: Int) Int {
+  return Int.pow(n, e) or fail                  // reject: E-REF-001 — the exponent may be negative
+}

@@ -1,0 +1,16 @@
+// X-1403 (LR 9.9): a dependency's exported extension method, which an importer brings into scope by name.
+extend Int<1..9999> {
+  // Whether the year is a leap year.
+  export pure func isLeapYear(self) Bool {
+    if self % 400 == 0 {
+      return true
+    }
+    if self % 100 == 0 {
+      return false
+    }
+    return self.isQuarter()
+  }
+
+  // Private to this module: no import can name it.
+  pure func isQuarter(self) Bool => self % 4 == 0
+}

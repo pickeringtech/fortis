@@ -25,6 +25,7 @@ interval domain; SP-18's further rules are a later edition (X-146).*
 | LANG-06-14 | `x as T` resolves at compile time to exactly one conversion for the pair, a table row or a declared one (`E-TYP-180`); an identity is `E-TYP-181`; a built-in conversion is total or fails exactly as the table lists, alike on every backend; a newtype unwrap keeps its representation refinement and is `E-NAM-004` outside its declaring module (X-475, X-552). | LR 6.13 |
 | LANG-06-15 | A class or enum declares or explicitly derives its conversions, one per pair, keyed by the whole type: a pair declared twice is `E-TYP-182`, a member for a pair the table decides is `E-TYP-183`, a generic class or enum and a newtype have no `convert` member (`E-TYP-184`); a consuming member takes `move x as T` (X-475, X-551). | LR 6.13 |
 | LANG-06-16 | The functional methods take the callback types their signatures state: `pure fn` where the method only computes (`E-TYP-040` for a lambda that does not qualify), `fn mut` for `each`, an outcome-returning function for the `try` methods; a method returning elements requires `Copyable`; a `pure` function never calls `each` or `tryEach` (`E-EFF-001`); every backend runs them with the same results and visit order. | LR 6.7 |
+| LANG-06-17 | A newtype has arithmetic only when it derives `Arithmetic` (`E-TYP-040` otherwise), and only the unit table's: `N ± N`, `N × B`, `N ÷ B`, `N % B` and `N % N` give `N`, `N ÷ N` gives `B`, a literal beside `+`, `-` or a comparison is read as `N` and beside `*`, `/`, `%` as `B`; each is the representation's operation then the construction of `N`, proved (`E-REF-002`, `E-REF-001`) or checked in a region (`numeric.*`, `refinement.out_of_range`); the derivation needs an integer, `Decimal`, `Float` or `Float32` representation (`E-TYP-090`; X-1404); a `Decimal` one's arithmetic is always a checked region's, a float one's is IEEE's, comparisons included, with no `%`. | LR 6.9 |
 
 ## Diagnostics
 
@@ -35,14 +36,17 @@ interval domain; SP-18's further rules are a later edition (X-146).*
 | E-TYP-090 | enum text derivation has payloads, type parameters, ASCII-case-clashing names or a source other than `String` | use a non-generic payload-free enum with distinct names, or write the conversion | LR 6.13 |
 | E-TYP-040 | an interpolated string bound to a `StringView` binding | annotate the binding `String`, or drop the annotation | LR 3.5 |
 | E-TYP-040 | a binary `Decimal` operator outside `or fail`/`or recover`/`catch`, or an integer operand of one (`price * 2`) | apply the record's correction: `(a + b or fail)`; `2d` for a literal, `n as Decimal` for another integer (X-1164) | LR 6.4, 6.5 |
+| E-TYP-040 | an operator on a newtype without `derive Arithmetic`, or one the unit table does not give (`price * price`, `price + quantity`, `100 / price`, two newtypes, shifts, bitwise) | scale by a plain number, make the newtype (`Pence(quantity)`), or derive `Arithmetic` on a quantity newtype | LR 6.9 |
+| E-REF-001 | an arithmetic newtype's result not proved within its representation (`budget - spent` on `Int<0..>`), or a literal read as the newtype outside it | write it in a checked region, `budget - spent or fail`, which fails `refinement.out_of_range` | LR 6.9 |
+| E-TYP-090 | `derive Arithmetic` on a representation that is not an integer type, `Decimal`, `Float` or `Float32`, or a newtype deriving anything else | derive it only on a newtype over a number; a newtype already has its representation's interfaces | LR 6.9 |
 | E-TYP-050, E-TYP-070, E-NAM-001 | a `VariantMap` literal with a variant left out, a variant twice, or a key naming no variant | give each variant of the enum exactly one entry | LR 6.9 |
 | E-TYP-040 | a container or view whose type argument differs only in its refinement, in any direction (`List[Int<0..5>]` as a `List[Int]`, or the reverse as `E-REF-001`) | keep one refinement per container type; convert element by element with `map`, or validate each element (X-514) | LR 6.3 |
 | E-REF-001 | a literal outside its target refinement, a value the interval rules do not prove, or a `List[Int]` where a `List[Int<0..5>]` is expected (its elements are never proved) | widen the declared type, or convert with `x as T` and handle the outcome | LR 3.5, 6.3 |
 | E-TYP-020 | a refinement that is not of its base: a float base (`Float<0..1>`), a base the forms do not name, a measure the base lacks, a bound that does not fold at compile time, an empty or inverted range (`Int<5..1>`), or one outside the base's own range (`UInt8<0..300>`) | refine an integer representation (for example a count of thousandths), fix the range, or use a `const` bound of the base type (X-512) | LR 6.3 |
 | E-REF-003 | a length-refined collection loaned `editable` or mutated | mutate an unrefined collection, then convert with `move c as T` | LR 6.3 |
 | E-TYP-030 | a tuple, record or variant map in an exported signature (aspect parameters and the `fortis` package's own signatures excepted), or a non-exported type in one | declare and export a named class | LR 6.9, 4.4 |
-| E-TYP-090 | `derive I` where a field does not implement `I`; a derivation rule not met; the codec pair on a non-`Encodable`/`Decodable` type; a `Set`/`Map` whose key lacks `Hashable` and `Equatable` (X-615) | implement or derive the interface for the field or key type, change the type, or write the implementation by hand | LR 6.10, 6.7 |
-| E-TYP-160 | type arguments not fixed (`let names = List.default()`; `null` fixes nothing) | annotate the receiving binding: `let names: List[String] = List.default()` | LR 6.10 |
+| E-TYP-090 | `derive I` where a field does not implement `I`; a derivation rule not met; the codec pair on a non-`Encodable`/`Decodable` type; a `Set`/`Map` whose key lacks `Hashable` and `Equatable` (X-615); `Array.filled` or `List.at` at an element type that is not Copyable (D-1007, D-2980) | implement or derive the interface for the field or key type, change the type, or write the implementation by hand; read a list element that is not Copyable by loan, with `get(i)` or an index `xs[i]` proved in range | LR 6.10, 6.7, 6.11 |
+| E-TYP-160 | type arguments not fixed (`let names = List.default()`, `let names = []`; `null` fixes nothing) | annotate the receiving binding: `let names: List[String] = List.default()` | LR 6.10 |
 | E-TYP-170 | an associated call on a type parameter (`T.default()`, `T.fromText(text)`, `T.create()`) | take a value of `T`, or a function that makes one (`make: fn() T`), as a parameter (X-180) | LR 6.10 |
 | E-TYP-180 | `x as T` with no conversion for the pair: no row of the built-in table and no declared member; conversions never chain by search | convert through the named function the record cites (`Decimal.fromFloat(x, scale, mode)`), or in steps the table has (`s as Int as Decimal`); declare a `convert` member for a class or enum pair | LR 6.13 |
 | E-TYP-181 | `x as T` where `x` already has type `T`: two names of one range, a refinement to its base or a wider refinement | drop the `as`: the value is already a `T` | LR 6.13 |
@@ -68,6 +72,36 @@ interval domain; SP-18's further rules are a later edition (X-146).*
 `Weak[T]` `Mutex[T]` `AtomicInt` `AtomicBool`; `fn`/`fn mut`/`fn once` types. `N` is an integer literal; no
 generics over `N`. `List.of(...items: T)` is the only variadic form (standard library only) (LR 6.2).
 
+List literal (LR 6.2, X-1379): `[a, b, c]` where an expression begins is exactly `List.of(a, b, c)`: same type,
+element markers (`[move a, copy b]`), effects, allocation and records (a call's record sits at the `[`). Trailing
+comma and multi-line allowed as in an argument list. `[]` takes its element type from the expected type; without one
+it is `E-TYP-160` (annotate the binding). Allowed wherever `List.of(…)` is, constants and field defaults included.
+Builds a `List` only: expected `Array`, `FixedList`, `Set` is `E-TYP-040`; a `ListView` parameter borrows it. No set
+literals, no list or map patterns (`E-SYN-000`). `[` after an operand is still an index or type arguments; a line
+starting with `[` is a new statement. `fortis fmt` keeps both spellings as written. Always the standard `List`
+(the owner's decision of 9 December 2026): in a module that declares or imports its own `List`, `List.of(…)` names
+that type and `[…]` still builds `prelude.List`.
+
+Map literal (LR 6.2, X-1415): `[k1: v1, k2: v2]` where an expression begins is exactly `Map.of((k1, v1), (k2, v2))`:
+same type, markers (`[copy id: move order]`), order of evaluation (key, then value, entry by entry), effects and
+records, each at the literal's tokens. A key written twice that the checker can see (a literal, a `const` of one, a
+payload-free variant, bare where the key type is its enum) is `E-TYP-070` at the second; at a linear value an entry
+whose key it cannot see is `E-OBL-003` (use `replace` or `add`). `[:]` is `Map.of()`: types from the expected type,
+else `E-TYP-160`. The first element's `:` decides: `[1, 2: 3]` is `E-SYN-000`. Keys are expressions: `[name: x]` keys
+by the value of `name` (a record is `{ name: x }`). Allowed wherever `Map.of(…)` is, constants and field defaults
+included (`const scales: Map[String, Int] = ["GBP": 2]`). Builds the standard `Map` only: an expected `OrderedMap`
+(write `OrderedMap.of(…)`), `VariantMap` (write `{ Variant: value }`), `Set` or other type is `E-TYP-040`. Unannotated
+text keys are `StringView` (`E-OWN-053`: annotate `Map[String, V]`). No set literal: `Set.of(a, b)`.
+
+```fortis
+// accept
+func main() {
+  let empty: Map[String, Int] = [:]
+  let stock: Map[String, Int] = ["pear": 3, "fig": empty.count()]
+  discard stock.count()
+}
+```
+
 ## Facts used when writing code
 
 - Refinement forms: `Int<0..100>`, `Int<0..<100>`, `Int<1..>`, `Int<..0>`, `String<scalars: 1..120>`,
@@ -83,12 +117,32 @@ generics over `N`. `List.of(...items: T)` is the only variadic form (standard li
   outcome; `fortis fmt` rewrites them (X-552, X-553).
 - Integer arithmetic (LR 6.4): an operator the checker cannot prove safe is written as the left operand of an
   outcome operator, `a * b + c or fail`, and is the checked operation, failing `numeric.overflow`,
-  `numeric.divide_by_zero`, `numeric.shift_range` (X-345). The named families, on `Int` only (the
-  sized integer types have none yet; v1.1, X-1179: compute in `Int` and narrow with `wide as Int32 or fail`,
-  failing `conversion.out_of_range`): checked `Int.add/sub/mul/div/rem/shiftLeft` → `Outcome` (the same
-  operations; `fortis fmt` writes the operator where the two are equivalent); `wrapping…` and `saturating…` are total. Division truncates toward zero; `%` has the dividend's sign; `>>` arithmetic on signed, logical on unsigned.
+  `numeric.divide_by_zero`, `numeric.shift_range` (X-345), on `Int` and on each sized integer type
+  (`Int8`..`Int64`, `UInt8`..`UInt64`, `UInt`; X-1377), where it is that type's operation (`Int32.add`). The named
+  families, on `Int` and each sized type but `Byte` (use `UInt8`'s): checked `T.add/sub/mul/div/rem/shiftLeft/shiftRight`
+  → `Outcome[T]`, bounds and shift range `0..<width` of `T`, a shift amount of type `T` (the same operations;
+  `fortis fmt` writes the operator where the two are equivalent, on `Int`); `wrapping…` (modulo 2^width) and
+  `saturating…` (clamped to `T`'s bounds) are total. An unsuffixed literal (or `-` and one) beside a sized operand
+  takes its type, with or without an expected type: `b + 1`, `1 - b`, `x += 1`, `x = x + 1 or fail` on `b, x: Int8`
+  are `Int8` arithmetic; a literal outside it is `E-REF-001` (D-2517). Distinct integer types never mix otherwise:
+  compute in `Int` and narrow with `wide as Int32 or fail`, failing `conversion.out_of_range`. A named operation's
+  arguments widen as at any call when `T`'s range contains their type (`Int.add` on an `Int32` and a `UInt8`); one it
+  does not contain is `E-TYP-040`, `Int.add` on a `UInt64` too, whose correction converts it,
+  `Int.add(a as Int or fail, b) or fail` (D-2516). A refined integer widens to another integer type only when that
+  type's range contains its interval (`Int<0..200>` to `UInt8`); `Int<0..1000>` where a `UInt8` is expected is
+  `E-TYP-040` at any position, whose correction writes `a as UInt8 or fail` (LR 6.13; D-2960).
+- Integer functions (LR 6.4, X-1378), on `Int` and each sized type but `Byte`: `T.abs(a)` (signed types only; `try`,
+  `numeric.overflow` at MIN), `T.min(a, b)`, `T.max(a, b)`, `T.clamp(value, low, high)` (total; `E-REF-002` unless
+  `low <= high` is proved: use constants or refined bounds, else `T.max(low, T.min(value, high))`), `T.pow(base,
+  exponent: Int<0..>)` (`try`, `numeric.overflow`). `min`, `max`, `clamp` and `abs` give their interval
+  (`Int.clamp(n, 0, 100)` is `Int<0..100>`); `pow` its declared type. Division truncates toward zero; `%` has the dividend's sign; `>>` arithmetic on signed, logical on unsigned.
 - The success value of a checked intrinsic has the interval of the operation on its operands (LR 6.3, X-93), so
   `Int.div(-7, 2) or recover 0` is `E-REF-001` (0 is outside `[-3, -3]`); annotate the binding `Int`.
+- A tuple's or record's integer literal with no expected type is an `Int` (`let r = { n: 1 }` binds `{ n: Int }`,
+  `List.of({ n: 1 })` is a `List[{ n: Int }]`); a binding's part keeps its value as a fact (`r.n + 1` is proved)
+  until written, and a list's element keeps none (LR 6.3; D-2570). Inside an optional too: `List.of(present(1))` is a
+  `List[Int?]`, `let mut x = present(1)` an `Int?`; branches join tuple, record and optional parts by the hull; a
+  binding's part facts count where a type is expected (`return r` at `{ n: Int<1..1> }`; D-3052).
 - Floats (LR 6.5): no `Equatable`/`Hashable`/`Comparable`; `==` is IEEE; keys via `Float.totalOrder(x)` or
   `Float.bitsEqual(a, b)`; display is shortest round-trip with a fractional part (`2000.0`), `NaN`, `Infinity`.
 - `Decimal` (LR 6.4, 6.5, X-1164): binary `+ - * / %` on two `Decimal` operands are checked operators only, under
@@ -103,7 +157,8 @@ generics over `N`. `List.of(...items: T)` is the only variadic form (standard li
 - Text (LR 6.6): literal is `StringView from static`; implicit literal-to-`String` conversion allocates (refused
   in `noalloc`); `view as String` is the explicit copy (`String.from(view)` retired, accepted, fmt rewrites it);
   no integer indexing; `byteCount()` O(1), `scalarCount()` O(n),
-  `slice(from, to)` → `Outcome[StringView from view]`, `scalarAt(i)` → `Outcome[Scalar]`; `text.Builder`
+  `slice(from, to)` → `Outcome[StringView from view]`, `scalarAt(i)` → `Outcome[Scalar]`, on `String` as on
+  `StringView` (a `String`'s slice is `StringView from` the string; review Q7); `text.Builder`
   `create/append/appendLine/appendScalar/finish`.
 - Text essentials on `String` and `StringView` alike (X-595; none fails, none indexes by integer):
   `trim`/`trimStart`/`trimEnd` → `StringView from self` (no allocation; a loan of the text), `find(needle)` →
@@ -123,11 +178,20 @@ generics over `N`. `List.of(...items: T)` is the only variadic form (standard li
 - Collections (LR 6.7): `list[i]` needs a proof ([Proofs](06-proofs.md)); otherwise `get(i)` → `(alias T from
   self)?`, `at(i)` → `Outcome[T]`; `set(i, v)` → `Outcome[Void]`; `push(item)` → `Void`; `pop()` → `T?`;
   `clear()` empties the list and is rejected for linear elements (`E-OBL-001`, LR 10.7); `set` on any collection,
-  `remove` on a map or set and `Set.add` are `E-OBL-003` at a linear element, key or value, so linear values live in a
-  `List` (X-1181). `Array.set(i, v)` cannot fail, so its index needs the proof `a[i]` needs (`E-REF-002`;
+  `remove` on a set and `Set.add` are `E-OBL-003` at a linear element or value, as is every insertion or removal at a
+  linear key (X-1181), so linear values live in a `List` (`push`, `pop`) or a `Map` or `OrderedMap` (`replace(k, v)`
+  → `V?`, the displaced value, which the caller consumes; `remove(k)` → `V?`; X-1160). `Map.of((k, v), …)` and
+  `OrderedMap.of(…)` build from entries: a key the checker can see (literal, `const` of one, payload-free enum
+  variant) written twice is `E-TYP-070`; at a linear value every key must be one it can see (`E-OBL-003`); otherwise
+  a repeated computed key keeps its last value at its first place (LR 6.7). `Set.of(x, …)` judges its items the same
+  way (a repeated computed item keeps the first) and is `E-OBL-003` at any linear member type. A map's `add(k, v)` is `try`: a present
+  key fails `collection.duplicate_key`, map unchanged, the value destroyed (not linear), abandoned (linear and
+  Abandonable) or, for an `Outcome[T]` with `T` not linear, its failure made the new failure's cause; any other linear value type, and a linear key, is `E-OBL-003` (use `replace`). `Set.replace(x)` → `T?`
+  puts `x` in place of the equal member and hands that member back, and `Set.take(x)` → `T?` takes the equal member out
+  (`add` and `remove` stay `E-OBL-003` at a linear member). `Array.set(i, v)` cannot fail, so its index needs the proof `a[i]` needs (`E-REF-002`;
   X-1282). An index write `xs[0] = v` needs the read's proof (`0 < xs.count()`; `E-REF-002`), and only a `List`,
   `Array` or `FixedList` has index places: `m[k]` on a map is `E-TYP-040`, written `m.get(k)` (X-1181).
-  `Map.set/get/count`, `Set.add` (→ `Bool`, true when new) `/contains/count`; iteration in first-insertion order, replacement keeps the
+  `Map.set/replace/get/count`, `Set.add` (→ `Bool`, true when new) `/contains/count`; iteration in first-insertion order, replacement keeps the
   position; both provide `for` and `each`, with no public `iterate()` or cursor type (X-782); `for entry in map` binds a
   `(key, value)` tuple by read loan. `get` on a `Map[String, V]` takes a `StringView` key, so `counts.get(word)`
   takes a view or a `String` with no `copy`; `set` takes an owned key.
@@ -144,8 +208,8 @@ generics over `N`. `List.of(...items: T)` is the only variadic form (standard li
   before borrowing it. Non-failing map may produce linear results; tryMap results and fold accumulators
   must be non-linear (LR 10.7).
 - `Deque[T]` and `SortedSet[T]` are written in Fortis in `fortis.collections` and imported from it (LR 6.7, X-576,
-  X-577): built with `default()`/`fromList(items)` (variadic `of` is `List`'s alone); not `Copyable` (`copy` is
-  `E-OWN-002`; `toList()` copies the items and `fromList` consumes an owned list); `Deque` pushes and pops at both ends amortised O(1) and holds
+  X-577): built with `default()`/`fromList(items)` (variadic `of` is `List`'s alone); `Copyable` exactly when `T`
+  is (LR 6.11, X-1381); `toList()` copies the items and `fromList` consumes an owned list; `Deque` pushes and pops at both ends amortised O(1) and holds
   resources; `SortedSet` needs `T implements Comparable`, keeps members ascending, each once, with `between(low, high)`,
   `union`, `intersection`, `difference`; a `for` over either, or over any class implementing `Iterable[T, I]`,
   walks its cursor (D-545). `Array.get(i)` → `(alias T from self)?` (null outside `[0, N)`), `asView()` →
@@ -155,10 +219,17 @@ generics over `N`. `List.of(...items: T)` is the only variadic form (standard li
   or element, `E-TYP-090` even when empty, inside nested types and after instantiation; generic code needs
   `where K implements Hashable` (which grants `Equatable`); a class has no interface `where` bound in v0.1, so
   a field `Map[K, V]` over the class's own unbounded parameter is rejected; tuples and anonymous records are
-  never keys; an enum is a key only by derivation or implementation. Make a key with `derive Equatable,
+  never keys; an enum is a key only by derivation or implementation. `==`, `<`, a written `equals`/`hash`/`compare` and every
+  `implements` bound judge the interface the same way, at the instantiation: `Box[{ x: Int }] == …` and
+  `List[(Int, Int)] == …` are `E-TYP-040` (D-2982); `equals` on a type that only displays or encodes is too (D-2983); in a generic body the `where` bounds decide, `display`/`encode`
+  need their interfaces, `equals`/`compare` take one argument of the receiver's type, and a derived field `Box[{ x: Int }]` is
+  `E-TYP-090` (D-3063); each of the five takes its interface's one argument, by its label, type and marker
+  (`p.equals(other: q)`, `p.display(editable b)`; D-3101). Make a key with `derive Equatable,
   Hashable`; a hand-written `hash` writes nothing (`Hasher` has no members in Language 1.0), so membership is
   decided by `equals` alone (X-516).
-- Optionals (LR 6.8): `T` → `T?` implicit; `??` lazy; `a?.f`; `match` with `present(x)` / `null`; narrowing after
+- Optionals (LR 6.8): `T` → `T?` implicit; `??` lazy; `a?.f`; `match` with `present(x)` / `null`, or
+  `if let present(x) = e { … } else { … }` and `while let present(x) = e { … }`, which mean that match (LR 5.2,
+  5.3; X-1414); narrowing after
   `x != null`, after `if x == null { return … }`, and in `x != null && e`; `maybe.map(fn(x) => …)` → `U?` is
   the one method called with `.` on a `T?` without narrowing (`null` stays `null`; X-479).
 - Optional method calls (LR 6.8, X-632): `a?.m(args)` evaluates `a` once; null skips arguments and returns null.
@@ -225,8 +296,12 @@ generics over `N`. `List.of(...items: T)` is the only variadic form (standard li
   encodable, and neither is a class or enum that holds one at any depth, even with a hand-written `encode` (D-1130).
 - Trivial (LR 6.11): primitives, `Decimal`, `Scalar`, time types, newtypes over trivial, enums/optionals/tuples/
   records of trivial, `trivial class`. Copyable: trivial, `String`, `Bytes`, `BigInt`, collections and
-  aggregates of copyable. Not copyable: `Shared`, `Weak`, `Mutex`, atomics, loans, views, resources, `Future`,
-  `Task`, `Outcome`, `Failure`, closures.
+  aggregates of copyable; a generic class, enum or newtype judged at its type arguments (`Deque[Int]` yes,
+  `Deque[Shared[Int]]` no; a `Deque[U]` in a body under `U implements Copyable` yes; X-1381). Not copyable: `Shared`, `Weak`, `Mutex`, atomics, loans, views, resources, `Future`,
+  `Task`, `Outcome`, `Failure`, closures, and the resources `File`, `Scope` and `RunningServer` (D-2984). `Array.filled`,
+  `List.at` and `fortis.host`'s `reveal` copy a value they only read, so each needs a
+  Copyable element type (`E-TYP-090`; D-1007, D-2980): read any other list element by loan, with `get(i)` or an index
+  `xs[i]` proved in range. `at` hands back the element's `copy` on every backend, never the element itself.
 - Linear (LR 6.12): `Outcome[T]`, `Failure`, `Future[T]`, `Task[T]`, `Must`, `fn once` capturing one, and any
   type that can contain one. Type parameters are non-linear unless `T: linear`; a generic function holding a
   `T` by value declares it and consumes the value, and a user generic class or enum is instantiated at a linear
@@ -378,6 +453,62 @@ test "limit" {
 }
 ```
 
+### E-TYP-040: an arithmetic newtype times itself (LR 6.9)
+
+```fortis
+// reject: E-TYP-040
+type Pence = Int<0..> derive Arithmetic
+
+pure try func line(each: Pence, quantity: Int<1..100>) Pence {
+  return each * Pence(quantity) or fail   // reject: E-TYP-040
+}
+
+test "line" {
+  expect line(Pence(250), 3) == 750
+}
+```
+
+```fortis
+// accept
+type Pence = Int<0..> derive Arithmetic
+
+pure try func line(each: Pence, quantity: Int<1..100>) Pence {
+  return each * quantity or fail
+}
+
+test "line" {
+  expect line(Pence(250), 3) == 750
+}
+```
+
+### E-REF-001: an arithmetic newtype's result outside its representation (LR 6.9)
+
+```fortis
+// reject: E-REF-001
+type Pence = Int<0..> derive Arithmetic
+
+pure func left(budget: Pence, spent: Pence) Pence {
+  return budget - spent                   // reject: E-REF-001
+}
+
+test "left" {
+  expect left(Pence(500), Pence(200)) == 300
+}
+```
+
+```fortis
+// accept
+type Pence = Int<0..> derive Arithmetic
+
+pure try func left(budget: Pence, spent: Pence) Pence {
+  return budget - spent or fail
+}
+
+test "left" {
+  expect left(Pence(500), Pence(200)) == 300
+}
+```
+
 ### E-REF-003: mutating a length-refined collection (LR 6.3)
 
 ```fortis
@@ -497,6 +628,55 @@ func empty() Map[Key, Int] => Map.default()    // reject: E-TYP-090
 class Key derive Equatable, Hashable { export n: Int }
 func empty() Map[Key, Int] => Map.default()
 test "empty map" { expect empty().count() == 0 }
+```
+
+`List.at(i)` hands back a copy of the element, so its element type must be Copyable, as `Array.filled`'s must
+(LR 6.11; D-2980). Add the `Copyable` bound where the function needs an owned copy, or read the element by loan with
+`get(i)` (or an index proved in range).
+
+```fortis
+// reject: E-TYP-090
+interface Shape {
+  pure func area(self) Int
+}
+
+try func head[T](items: List[T]) T {
+  return items.at(0) or fail              // reject: E-TYP-090
+}
+
+try func firstArea(shapes: List[dynamic Shape]) Int {
+  let s = shapes.at(0) or fail            // reject: E-TYP-090
+  return s.area()
+}
+```
+
+```fortis
+// accept
+interface Shape {
+  pure func area(self) Int
+}
+
+try func head[T](items: List[T]) T where T implements Copyable {
+  return items.at(0) or fail
+}
+
+pure func firstArea(shapes: List[dynamic Shape]) Int {
+  return shapes.get(0)?.area() ?? 0
+}
+
+class Square {
+  side: Int
+}
+
+implement Shape for Square {
+  export pure func area(self) Int => Int.saturatingMul(self.side, self.side)
+}
+
+test "head copies, get lends" {
+  let shapes: List[dynamic Shape] = List.of(Square(side: 3))
+  expect firstArea(shapes) == 9
+  expect head(List.of(4, 5)) == 4
+}
 ```
 
 ### E-TYP-020: a float refinement (LR 6.3)

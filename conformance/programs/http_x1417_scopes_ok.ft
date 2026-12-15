@@ -1,0 +1,53 @@
+// accept
+// covers: PLAT-04-01, PLAT-08-07
+// X-1417: `scopes:` on the HTTP aspect, written with a list literal or `List.of` of scope literals, with `auth:` or
+// without it; an endpoint with `scopes:` takes `who` or does not; keys hold scopes, and an issuer's verifier is an API
+// credential for `Authenticators.of`.
+import fortis.host { Network, Secret }
+import fortis.http.client { Client }
+import fortis.http.server { PublicApi, get, operations, post }
+import fortis.security { ApiKeys, Authenticator, Authenticators, Authorisation, Bearer, Claims, Identity }
+import fortis.security.issuers { Issuer }
+
+export class Caller implements Identity {
+  export account: Int
+  export roles: List[String]
+
+  export pure func fromClaims(claims: Claims) Caller => Caller(account: 1, roles: claims.texts("roles"))
+}
+
+export enum Access implements Authorisation[Caller] {
+  Admin
+
+  export pure func grantedTo(self, who: Caller) Bool => who.roles.contains("admin")
+}
+
+export class Book {
+  count: Int
+
+  @get("/orders", scopes: ["orders:read"])
+  export PublicApi func orders(self, who: Caller) Int => who.account
+
+  @post("/orders", scopes: List.of("orders:write", "orders:read",))
+  export PublicApi func place(self) Int => self.count
+
+  @get("/admin", scopes: ["orders:read", "admin.read!#[]~"], auth: Access.Admin)
+  export PublicApi func admin(self, who: Caller) Int => self.count
+
+  @get("/public", scopes: null)
+  export PublicApi func open(self) Int => self.count
+}
+
+application Orders {
+  state: Book
+  caller: Caller
+  routes: [Book.orders, Book.place, Book.admin, Book.open, operations]
+}
+
+try func authenticator(network: Network, key: Secret[String], token: Secret[String]) Authenticator[Caller] {
+  let issuer = Issuer.create(Client.create(network), url: "https://id.example") or fail
+  let tokens = issuer.verifier(audience: "orders", identify: Caller.fromClaims) or fail
+  let keys = ApiKeys.scoped("X-Api-Key", key, caller: Caller(account: 2, roles: []), scopes: ["orders:read"])
+  let bearer = Bearer.scoped(key: token, caller: Caller(account: 3, roles: []), scopes: [])
+  return Authenticators.of(move tokens, Authenticators.of(move keys, move bearer))
+}

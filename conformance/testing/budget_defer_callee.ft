@@ -1,0 +1,30 @@
+// A deferred block when the case's budget runs out in a callee's own loop (LR 13.3, 14.3; D-2981, the rest of
+// D-1000): the callee's `defer` runs where its loop runs out, then the test's own, through the call (D-1103), on
+// every runner; natively the callee's was skipped. Steps: the call 1, the loop the rest.
+// tests/cases/testing/step_budget.json runs it on all three runners.
+export error Mark {
+  code: "t.mark"
+  payload { n: Int }
+}
+
+func tell(n: Int) Int {
+  report Mark(n: n)
+  return n
+}
+
+func forever(n: Int) Int {
+  defer {
+    discard tell(100)
+  }
+  for k in 0..1000000000 {
+    discard Int.wrappingAdd(k, n)
+  }
+  return n
+}
+
+test "the budget runs out in a callee's own loop" {
+  defer {
+    discard tell(7)
+  }
+  expect forever(1) == 1
+}

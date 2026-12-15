@@ -111,9 +111,19 @@ impl Drop for TempDir {
     }
 }
 
+/// git in `dir`, without the programs that a repository's own configuration can have it run while it reads: the watcher that
+/// `ls-files` would ask for changes (`core.fsmonitor`) and hooks (D-2430). Nothing here shows a diff or a page, so git starts no
+/// pager, diff program or text converter. What is left is what any git command there has: a repository that came with its
+/// `.git` folder and calls itself a partial clone can have git fetch an object that it lacks, by its own settings.
+fn git_command(dir: &Path) -> Command {
+    let mut c = Command::new("git");
+    c.args(["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C"]).arg(dir);
+    c
+}
+
 /// `git -C dir ARGS`: its standard output, or its first line of complaint.
 fn git(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = Command::new("git").arg("-C").arg(dir).args(args).stdin(Stdio::null()).output().map_err(|e| format!("cannot run git: {e}"))?;
+    let out = git_command(dir).args(args).stdin(Stdio::null()).output().map_err(|e| format!("cannot run git: {e}"))?;
     if out.status.success() {
         Ok(out.stdout)
     } else {
@@ -147,9 +157,7 @@ fn extract(top: &Path, commit: &str, rel: &str, into: &Path) -> Result<Vec<Strin
     if blobs.is_empty() {
         return Ok(vec![]);
     }
-    let mut child = Command::new("git")
-        .arg("-C")
-        .arg(top)
+    let mut child = git_command(top)
         .args(["cat-file", "--batch"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -429,7 +437,7 @@ pub fn main(args: &[String]) -> ExitCode {
         let lines = text.lines().filter(|l| !l.trim().is_empty());
         let out: String = match &opts.sides {
             Sides::Base(_) => lines.map(|l| match Json::parse(l) {
-                Ok(j) => format!("{}\n", rewrite_paths(j, &shown).to_line()),
+                Ok(j) => format!("{}\n", rewrite_paths(j, &shown).to_record_line()),
                 Err(_) => format!("{l}\n"),
             }).collect(),
             Sides::Paths(..) => lines.map(|l| format!("{l}\n")).collect(),
@@ -462,7 +470,14 @@ pub fn main(args: &[String]) -> ExitCode {
         let ft = name.ends_with(".ft");
         let (op, np) = (ft.then(|| fortis_view::parse(&ot)).flatten(), ft.then(|| fortis_view::parse(&nt)).flatten());
         let mut old_side = rv::Side::new(&ot, op.as_ref());
-        let new_side = rv::Side::new(&nt, np.as_ref());
+        let mut new_side = rv::Side::new(&nt, np.as_ref());
+        // each version's coerced arguments, as the view marks them (LR 8.5; D-3002)
+        if let (Some(path), Some(src)) = (o.as_deref(), op.as_ref()) {
+            add_coerced(&mut old_side.markers, path, &ot, src);
+        }
+        if let (Some(path), Some(src)) = (n.as_deref(), np.as_ref()) {
+            add_coerced(&mut new_side.markers, path, &nt, src);
+        }
         if let (Some(path), Ok(toks)) = (o, fortis_syntax::lexer::lex(&ot)) {
             let real = canonical(&path).ok();
             let this = |f: &str| canonical(f).ok() == real && real.is_some();
@@ -477,6 +492,14 @@ pub fn main(args: &[String]) -> ExitCode {
     }
     print(&out.iter().map(|l| format!("{l}\n")).collect::<String>());
     ExitCode::SUCCESS
+}
+
+/// A version's arguments that a coercion converts (LR 8.5; D-3002), checked in the package the file is a module of,
+/// added to its markers in source order.
+fn add_coerced(marks: &mut Vec<rv::Marker>, path: &Path, text: &str, src: &fortis_view::Source) {
+    let file = fortis_diag::paths::shown(path);
+    marks.extend(fortis_view::coercion_markers(text, src, &file, crate::package_dir_of(path).as_deref()));
+    marks.sort_by_key(|m| (m.line, m.column));
 }
 
 /// `fortisc view --review PATH...`: each file's markers, routine ones dimmed and exceptional ones highlighted
@@ -523,7 +546,11 @@ pub fn view(args: &[String]) -> ExitCode {
         let shown = fortis_diag::paths::shown(p);
         let text = crate::read_source_or_exit(p);
         let marks = match fortis_view::parse(&text) {
-            Some(src) => rv::markers(&src),
+            Some(src) => {
+                let mut marks = rv::markers(&src);
+                add_coerced(&mut marks, p, &text, &src);
+                marks
+            }
             None => {
                 eprintln!("{shown}: does not parse, so its markers are not shown; `fortisc check` reports why");
                 unparsed += 1;

@@ -1,0 +1,1033 @@
+[
+ {
+  "name": "routes_in_head_order_then_operations_then_unmatched",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, get, operations, post }\n\nexport error NoSuchNote {\n  code: \"notes.no_such_note\"\n  payload { id: Int }\n}\n\nexport class NewNote derive Codec {\n  export text: String<scalars: 1..280>\n}\n\nexport class Notes {\n  export func create() Notes => Notes()\n\n  @post(\"/notes\", status: 201)\n  export PublicApi func add(self, note: NewNote) Int => 1\n\n  @get(\"/notes/{id}\", failures: { NoSuchNote: 404 })\n  export PublicApi try func find(self, id: Int<1..>) Int => id\n\n  @get(\"/notes\", limits: { rate: { requests: 5, per: 1min } })\n  export PublicApi func count(self) Int => 0\n}\n\nexport application NotesService {\n  state: Notes\n  routes: [Notes.add, Notes.find, Notes.count, operations]\n}\n\ntry func main(network: Network) {\n  NotesService.run(network, port: 8123, state: Notes.create()) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "metrics.http_requests_total.route": {
+    "values": [
+     "/notes",
+     "/notes/{id}",
+     "/health",
+     "/ready",
+     "/metrics",
+     "unmatched"
+    ],
+    "exact": true
+   },
+   "metrics.http_requests_total.method": {
+    "values": [
+     "DELETE",
+     "GET",
+     "HEAD",
+     "OPTIONS",
+     "PATCH",
+     "POST",
+     "PUT",
+     "other"
+    ],
+    "exact": true
+   },
+   "spans.SERVER.http.request.method": {
+    "values": [
+     "DELETE",
+     "GET",
+     "HEAD",
+     "OPTIONS",
+     "PATCH",
+     "POST",
+     "PUT",
+     "_OTHER"
+    ],
+    "exact": true
+   },
+   "service.routes": [
+    [
+     "POST",
+     "/notes",
+     "main.Notes.add",
+     201
+    ],
+    [
+     "GET",
+     "/notes/{id}",
+     "main.Notes.find",
+     200
+    ],
+    [
+     "GET",
+     "/notes",
+     "main.Notes.count",
+     200
+    ],
+    [
+     "GET",
+     "/health",
+     "host",
+     200
+    ],
+    [
+     "GET",
+     "/ready",
+     "host",
+     200
+    ],
+    [
+     "GET",
+     "/metrics",
+     "host",
+     200
+    ]
+   ]
+  }
+ },
+ {
+  "name": "statuses_the_host_and_the_routes_can_answer",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, get, operations, post }\n\nexport error NoSuchNote {\n  code: \"notes.no_such_note\"\n  payload { id: Int }\n}\n\nexport class NewNote derive Codec {\n  export text: String<scalars: 1..280>\n}\n\nexport class Notes {\n  export func create() Notes => Notes()\n\n  @post(\"/notes\", status: 201)\n  export PublicApi func add(self, note: NewNote) Int => 1\n\n  @get(\"/notes/{id}\", failures: { NoSuchNote: 404 })\n  export PublicApi try func find(self, id: Int<1..>) Int => id\n\n  @get(\"/notes\", limits: { rate: { requests: 5, per: 1min } })\n  export PublicApi func count(self) Int => 0\n}\n\nexport application NotesService {\n  state: Notes\n  routes: [Notes.add, Notes.find, Notes.count, operations]\n}\n\ntry func main(network: Network) {\n  NotesService.run(network, port: 8123, state: Notes.create()) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "metrics.http_requests_total.status": {
+    "values": [
+     "200",
+     "201",
+     "400",
+     "404",
+     "405",
+     "408",
+     "411",
+     "413",
+     "414",
+     "415",
+     "422",
+     "429",
+     "431",
+     "500",
+     "503"
+    ],
+    "exact": false
+   }
+  }
+ },
+ {
+  "name": "the_operational_routes_answer_200_whatever_the_routes_answer",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, operations, post }\n\nexport class NewNote derive Codec {\n  export text: String<scalars: 1..280>\n}\n\nexport class Notes {\n  @post(\"/notes\", status: 202)\n  export PublicApi func add(self, note: NewNote) Int => 1\n}\n\nexport application NotesService {\n  state: Notes\n  routes: [Notes.add, operations]\n}\n\ntry func main(network: Network) {\n  NotesService.run(network, port: 8123, state: Notes()) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "metrics.http_requests_total.status": {
+    "values": [
+     "200",
+     "202",
+     "400",
+     "404",
+     "405",
+     "408",
+     "411",
+     "413",
+     "414",
+     "415",
+     "422",
+     "431",
+     "500",
+     "503"
+    ],
+    "exact": false
+   },
+   "spans.SERVER.http.response.status_code": {
+    "key": "http.response.status_code",
+    "type": "int",
+    "values": [
+     200,
+     202,
+     400,
+     404,
+     405,
+     408,
+     411,
+     413,
+     414,
+     415,
+     422,
+     431,
+     500,
+     503
+    ],
+    "exact": false
+   }
+  }
+ },
+ {
+  "name": "without_operations_no_span_answers_200",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, post }\n\nexport class NewNote derive Codec {\n  export text: String<scalars: 1..280>\n}\n\nexport class Notes {\n  @post(\"/notes\", status: 202)\n  export PublicApi func add(self, note: NewNote) Int => 1\n}\n\nexport application NotesService {\n  state: Notes\n  routes: [Notes.add]\n}\n\ntry func main(network: Network) {\n  NotesService.run(network, port: 8123, state: Notes()) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "spans.SERVER.http.response.status_code": {
+    "key": "http.response.status_code",
+    "type": "int",
+    "values": [
+     202,
+     400,
+     404,
+     405,
+     408,
+     411,
+     413,
+     414,
+     415,
+     422,
+     431,
+     500,
+     503
+    ],
+    "exact": false
+   }
+  }
+ },
+ {
+  "name": "failure_codes_are_open_with_the_known_ones",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, get, operations, post }\n\nexport error NoSuchNote {\n  code: \"notes.no_such_note\"\n  payload { id: Int }\n}\n\nexport class NewNote derive Codec {\n  export text: String<scalars: 1..280>\n}\n\nexport class Notes {\n  export func create() Notes => Notes()\n\n  @post(\"/notes\", status: 201)\n  export PublicApi func add(self, note: NewNote) Int => 1\n\n  @get(\"/notes/{id}\", failures: { NoSuchNote: 404 })\n  export PublicApi try func find(self, id: Int<1..>) Int => id\n\n  @get(\"/notes\", limits: { rate: { requests: 5, per: 1min } })\n  export PublicApi func count(self) Int => 0\n}\n\nexport application NotesService {\n  state: Notes\n  routes: [Notes.add, Notes.find, Notes.count, operations]\n}\n\ntry func main(network: Network) {\n  NotesService.run(network, port: 8123, state: Notes.create()) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "metrics.http_request_failures_total.code": {
+    "open": {
+     "pattern": "[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)+",
+     "known": [
+      "codec.invalid",
+      "codec.unknown_field",
+      "http.bad_body",
+      "http.bad_path",
+      "http.bad_query",
+      "http.bad_request",
+      "http.forbidden",
+      "http.headers_too_large",
+      "http.internal_error",
+      "http.length_required",
+      "http.method_not_allowed",
+      "http.not_found",
+      "http.not_ready",
+      "http.rate_limited",
+      "http.timeout",
+      "http.too_large",
+      "http.unauthorized",
+      "http.uri_too_long",
+      "notes.no_such_note"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "the_host_families_then_the_gauges",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, get, operations, post }\n\nexport error NoSuchNote {\n  code: \"notes.no_such_note\"\n  payload { id: Int }\n}\n\nexport class NewNote derive Codec {\n  export text: String<scalars: 1..280>\n}\n\nexport class Notes {\n  export func create() Notes => Notes()\n\n  @post(\"/notes\", status: 201)\n  export PublicApi func add(self, note: NewNote) Int => 1\n\n  @get(\"/notes/{id}\", failures: { NoSuchNote: 404 })\n  export PublicApi try func find(self, id: Int<1..>) Int => id\n\n  @get(\"/notes\", limits: { rate: { requests: 5, per: 1min } })\n  export PublicApi func count(self) Int => 0\n}\n\nexport application NotesService {\n  state: Notes\n  routes: [Notes.add, Notes.find, Notes.count, operations]\n}\n\ntry func main(network: Network) {\n  NotesService.run(network, port: 8123, state: Notes.create()) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "families": [
+    [
+     "http_requests_total",
+     "counter",
+     "always"
+    ],
+    [
+     "http_request_duration_seconds",
+     "histogram",
+     "always"
+    ],
+    [
+     "http_requests_in_flight",
+     "gauge",
+     "always"
+    ],
+    [
+     "http_request_failures_total",
+     "counter",
+     "always"
+    ],
+    [
+     "telemetry_spans_dropped_total",
+     "counter",
+     "when tracing is enabled"
+    ],
+    [
+     "service_ready",
+     "gauge",
+     "always"
+    ],
+    [
+     "process_start_time_seconds",
+     "gauge",
+     "always"
+    ]
+   ],
+   "metrics.http_request_duration_seconds.buckets": [
+    "0.005",
+    "0.01",
+    "0.025",
+    "0.05",
+    "0.1",
+    "0.25",
+    "0.5",
+    "1",
+    "2.5",
+    "5",
+    "10",
+    "+Inf"
+   ]
+  }
+ },
+ {
+  "name": "a_literal_port_and_the_default_address",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, get, operations, post }\n\nexport error NoSuchNote {\n  code: \"notes.no_such_note\"\n  payload { id: Int }\n}\n\nexport class NewNote derive Codec {\n  export text: String<scalars: 1..280>\n}\n\nexport class Notes {\n  export func create() Notes => Notes()\n\n  @post(\"/notes\", status: 201)\n  export PublicApi func add(self, note: NewNote) Int => 1\n\n  @get(\"/notes/{id}\", failures: { NoSuchNote: 404 })\n  export PublicApi try func find(self, id: Int<1..>) Int => id\n\n  @get(\"/notes\", limits: { rate: { requests: 5, per: 1min } })\n  export PublicApi func count(self) Int => 0\n}\n\nexport application NotesService {\n  state: Notes\n  routes: [Notes.add, Notes.find, Notes.count, operations]\n}\n\ntry func main(network: Network) {\n  NotesService.run(network, port: 8123, state: Notes.create()) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "service.listens": {
+    "address": {
+     "from": "default",
+     "value": "127.0.0.1"
+    },
+    "port": {
+     "from": "literal",
+     "value": 8123
+    },
+    "https": "never"
+   },
+   "collect.metrics": {
+    "signal": "metrics",
+    "how": "scrape /metrics",
+    "target": "http://127.0.0.1:8123/metrics"
+   }
+  }
+ },
+ {
+  "name": "a_package_names_its_version",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, get, operations, post }\n\nexport error NoSuchNote {\n  code: \"notes.no_such_note\"\n  payload { id: Int }\n}\n\nexport class NewNote derive Codec {\n  export text: String<scalars: 1..280>\n}\n\nexport class Notes {\n  export func create() Notes => Notes()\n\n  @post(\"/notes\", status: 201)\n  export PublicApi func add(self, note: NewNote) Int => 1\n\n  @get(\"/notes/{id}\", failures: { NoSuchNote: 404 })\n  export PublicApi try func find(self, id: Int<1..>) Int => id\n\n  @get(\"/notes\", limits: { rate: { requests: 5, per: 1min } })\n  export PublicApi func count(self) Int => 0\n}\n\nexport application NotesService {\n  state: Notes\n  routes: [Notes.add, Notes.find, Notes.count, operations]\n}\n\ntry func main(network: Network) {\n  NotesService.run(network, port: 8123, state: Notes.create()) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "package": {
+    "name": "truth.rows",
+    "version": "0.3.0",
+    "entry": "main"
+   },
+   "resource": [
+    "service.name",
+    "service.version",
+    "service.instance.id",
+    "telemetry.sdk.name",
+    "telemetry.sdk.version"
+   ]
+  }
+ },
+ {
+  "name": "counted_fields_by_their_domains",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, post, operations }\n\nexport enum Size derive Encodable {\n  Single\n  Few\n  Many\n}\n\n// one event per order placed\nobservation OrderPlaced {\n  large: Bool\n  size: Size\n  count: Int<1..3>\n}\n\nexport class Book {\n  export func create() Book => Book()\n\n  @post(\"/orders\", status: 201)\n  export PublicApi func place(self, quantity: Int<1..20>) Int {\n    record OrderPlaced(large: quantity > 10, size: Size.Few, count: 2)\n    return quantity\n  }\n}\n\nexport application Orders {\n  state: Book\n  routes: [Book.place, operations]\n  metrics: [OrderPlaced]\n}\n\ntry func main(network: Network) {\n  Orders.run(network, port: 8080, state: Book.create()) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "metrics.order_placed_total.large": {
+    "values": [
+     "false",
+     "true"
+    ],
+    "exact": true
+   },
+   "metrics.order_placed_total.size": {
+    "values": [
+     "Single",
+     "Few",
+     "Many"
+    ],
+    "exact": true
+   },
+   "metrics.order_placed_total.count": {
+    "values": [
+     "1",
+     "2",
+     "3"
+    ],
+    "exact": true
+   },
+   "counter.order_placed_total": {
+    "source": "metrics: OrderPlaced.v1",
+    "recorded_in": [
+     "main.Book.place"
+    ],
+    "doc": "one event per order placed",
+    "present": "once it has a series"
+   },
+   "records": [
+    "access",
+    "log",
+    "observation-event",
+    "runtime-failure",
+    "defect",
+    "buffer-overflow"
+   ]
+  }
+ },
+ {
+  "name": "no_operations_serves_nothing",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.config { Config }\nimport fortis.host { Environment, FileSystem, Network }\nimport fortis.http.server { PublicApi, RequestContext, get, post }\n\nobservation Seen {\n  ok: Bool\n}\n\nexport class Settings {\n  export port: Int<1..65535> = 9090\n  export address: String = \"0.0.0.0\"\n}\n\nexport class Desk {\n  export func create() Desk => Desk()\n\n  @observe(Seen)\n  func note(self, ok: Bool) {\n    capture ok = ok\n  }\n\n  @get(\"/hello\")\n  export PublicApi func hello(self, request: RequestContext) Int {\n    request.log.info(\"said hello to ${request.id}\", who: \"someone\")\n    self.note(true)\n    return 1\n  }\n}\n\nexport application Front {\n  state: Desk\n  routes: [Desk.hello]\n}\n\ntry func main(network: Network, environment: Environment, files: FileSystem) {\n  let settings: Settings = Config.load(environment, files, List.of()) or fail\n  log.warn(\"starting\", port: settings.port)\n  Front.run(network, port: settings.port, state: Desk.create(), address: settings.address) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "families": [],
+   "endpoints.metrics": null,
+   "collect.metrics": {
+    "signal": "metrics",
+    "how": "none",
+    "why": "no /metrics: list operations in the head's routes:"
+   }
+  }
+ },
+ {
+  "name": "a_configured_port_with_its_setting_and_flag",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.config { Config }\nimport fortis.host { Environment, FileSystem, Network }\nimport fortis.http.server { PublicApi, RequestContext, get, post }\n\nobservation Seen {\n  ok: Bool\n}\n\nexport class Settings {\n  export port: Int<1..65535> = 9090\n  export address: String = \"0.0.0.0\"\n}\n\nexport class Desk {\n  export func create() Desk => Desk()\n\n  @observe(Seen)\n  func note(self, ok: Bool) {\n    capture ok = ok\n  }\n\n  @get(\"/hello\")\n  export PublicApi func hello(self, request: RequestContext) Int {\n    request.log.info(\"said hello to ${request.id}\", who: \"someone\")\n    self.note(true)\n    return 1\n  }\n}\n\nexport application Front {\n  state: Desk\n  routes: [Desk.hello]\n}\n\ntry func main(network: Network, environment: Environment, files: FileSystem) {\n  let settings: Settings = Config.load(environment, files, List.of()) or fail\n  log.warn(\"starting\", port: settings.port)\n  Front.run(network, port: settings.port, state: Desk.create(), address: settings.address) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "service.listens": {
+    "address": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "address",
+     "setting": "APP__ADDRESS",
+     "flag": "--address",
+     "value": "0.0.0.0"
+    },
+    "port": {
+     "from": "configuration",
+     "class": "main.Settings",
+     "field": "port",
+     "setting": "APP__PORT",
+     "flag": "--port",
+     "value": 9090
+    },
+    "https": "never"
+   }
+  }
+ },
+ {
+  "name": "log_statements_with_their_holes_and_fields",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.config { Config }\nimport fortis.host { Environment, FileSystem, Network }\nimport fortis.http.server { PublicApi, RequestContext, get, post }\n\nobservation Seen {\n  ok: Bool\n}\n\nexport class Settings {\n  export port: Int<1..65535> = 9090\n  export address: String = \"0.0.0.0\"\n}\n\nexport class Desk {\n  export func create() Desk => Desk()\n\n  @observe(Seen)\n  func note(self, ok: Bool) {\n    capture ok = ok\n  }\n\n  @get(\"/hello\")\n  export PublicApi func hello(self, request: RequestContext) Int {\n    request.log.info(\"said hello to ${request.id}\", who: \"someone\")\n    self.note(true)\n    return 1\n  }\n}\n\nexport application Front {\n  state: Desk\n  routes: [Desk.hello]\n}\n\ntry func main(network: Network, environment: Environment, files: FileSystem) {\n  let settings: Settings = Config.load(environment, files, List.of()) or fail\n  log.warn(\"starting\", port: settings.port)\n  Front.run(network, port: settings.port, state: Desk.create(), address: settings.address) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "statements": [
+    [
+     "hello",
+     "info",
+     "said hello to {}",
+     [
+      "who"
+     ],
+     true
+    ],
+    [
+     "main",
+     "warn",
+     "starting",
+     [
+      "port"
+     ],
+     false
+    ],
+    [
+     "http",
+     "warn",
+     "invalid forwarded hop; using peer address",
+     [],
+     true
+    ],
+    [
+     "http",
+     "warn",
+     "handler finished after request deadline",
+     [
+      "lateness_ns"
+     ],
+     true
+    ],
+    [
+     "host",
+     "error",
+     "request still running at the shutdown deadline",
+     [],
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "name": "an_observed_method_is_a_package_qualified_span",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.config { Config }\nimport fortis.host { Environment, FileSystem, Network }\nimport fortis.http.server { PublicApi, RequestContext, get, post }\n\nobservation Seen {\n  ok: Bool\n}\n\nexport class Settings {\n  export port: Int<1..65535> = 9090\n  export address: String = \"0.0.0.0\"\n}\n\nexport class Desk {\n  export func create() Desk => Desk()\n\n  @observe(Seen)\n  func note(self, ok: Bool) {\n    capture ok = ok\n  }\n\n  @get(\"/hello\")\n  export PublicApi func hello(self, request: RequestContext) Int {\n    request.log.info(\"said hello to ${request.id}\", who: \"someone\")\n    self.note(true)\n    return 1\n  }\n}\n\nexport application Front {\n  state: Desk\n  routes: [Desk.hello]\n}\n\ntry func main(network: Network, environment: Environment, files: FileSystem) {\n  let settings: Settings = Config.load(environment, files, List.of()) or fail\n  log.warn(\"starting\", port: settings.port)\n  Front.run(network, port: settings.port, state: Desk.create(), address: settings.address) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "spans": [
+    [
+     "SERVER",
+     "{http.request.method} {http.route}"
+    ],
+    [
+     "INTERNAL",
+     "truth.rows.main.Desk.note"
+    ]
+   ],
+   "spans.INTERNAL.observation.ok": {
+    "values": [
+     "false",
+     "true"
+    ],
+    "exact": false,
+    "when": "the FORTIS_TELEMETRY plan permits Seen.ok"
+   },
+   "records": [
+    "access",
+    "log",
+    "observation-frame",
+    "runtime-failure",
+    "defect",
+    "buffer-overflow"
+   ]
+  }
+ },
+ {
+  "name": "a_single_file_has_no_version_and_a_main_span",
+  "input": {
+   "files": {
+    "orders.ft": "import fortis.config { Config }\nimport fortis.host { Environment, FileSystem, Network }\nimport fortis.http.server { PublicApi, RequestContext, get, post }\n\nobservation Seen {\n  ok: Bool\n}\n\nexport class Settings {\n  export port: Int<1..65535> = 9090\n  export address: String = \"0.0.0.0\"\n}\n\nexport class Desk {\n  export func create() Desk => Desk()\n\n  @observe(Seen)\n  func note(self, ok: Bool) {\n    capture ok = ok\n  }\n\n  @get(\"/hello\")\n  export PublicApi func hello(self, request: RequestContext) Int {\n    request.log.info(\"said hello to ${request.id}\", who: \"someone\")\n    self.note(true)\n    return 1\n  }\n}\n\nexport application Front {\n  state: Desk\n  routes: [Desk.hello]\n}\n\ntry func main(network: Network, environment: Environment, files: FileSystem) {\n  let settings: Settings = Config.load(environment, files, List.of()) or fail\n  log.warn(\"starting\", port: settings.port)\n  Front.run(network, port: settings.port, state: Desk.create(), address: settings.address) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "package": {
+    "name": "orders",
+    "entry": "main"
+   },
+   "spans": [
+    [
+     "SERVER",
+     "{http.request.method} {http.route}"
+    ],
+    [
+     "INTERNAL",
+     "main.Desk.note"
+    ]
+   ],
+   "resource": [
+    "service.name",
+    "service.instance.id",
+    "telemetry.sdk.name",
+    "telemetry.sdk.version"
+   ]
+  }
+ },
+ {
+  "name": "a_program_that_runs_and_ends",
+  "input": {
+   "files": {
+    "batch.ft": "func main() {\n  log.info(\"nothing to serve\")\n}\n"
+   }
+  },
+  "expect": {
+   "service": null,
+   "families": [],
+   "traces": null,
+   "records": [
+    "log",
+    "runtime-failure",
+    "defect",
+    "buffer-overflow"
+   ],
+   "statements": [
+    [
+     "main",
+     "info",
+     "nothing to serve",
+     [],
+     false
+    ]
+   ],
+   "exit": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "endpoints.metrics": null
+  }
+ },
+ {
+  "name": "a_served_folder_counts_its_files_under_one_route",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: truth.rows\nversion: 0.3.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, get, operations }\n\nexport class Guests {\n  signed: Int\n\n  @get(\"/count\")\n  export PublicApi func count(self) Int => self.signed\n}\n\napplication Site {\n  state: Guests\n  routes: [Guests.count, operations]\n  files: \"public\"\n}\n\ntry func main(network: Network) {\n  Site.run(network, port: 8080, state: Guests(signed: 3)) or fail\n}\n",
+    "public/index.html": "<p>Hello</p>\n"
+   }
+  },
+  "expect": {
+   "metrics.http_requests_total.route": {
+    "values": [
+     "/count",
+     "/health",
+     "/ready",
+     "/metrics",
+     "files",
+     "unmatched"
+    ],
+    "exact": true
+   },
+   "metrics.http_requests_total.status": {
+    "values": [
+     "200",
+     "304",
+     "400",
+     "404",
+     "405",
+     "408",
+     "411",
+     "413",
+     "414",
+     "431",
+     "500",
+     "503"
+    ],
+    "exact": false
+   },
+   "service.files": "public"
+  }
+ },
+ {
+  "name": "a_database_by_system_operation_and_table",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: example.guestbook\nversion: 1.0.0\nentry: main\nexports: [main]\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "// A guest book: a small JSON service with a database, as an application to put in a container.\nimport fortis.config { Config }\nimport fortis.data { BadRow, Busy, Conflict, Database, Unavailable }\nimport fortis.data.sqlite { Sqlite }\nimport fortis.host { Clock, Environment, FileSystem, Network }\nimport fortis.http.server { PublicApi, get, operations, post }\n\nexport type EntryId = Int<1..>\n\nexport model Entry {\n  table: \"entries\"\n  key id: EntryId\n  name: String<scalars: 1..80>\n  message: String<scalars: 1..500>\n}\n\nexport class NewEntry derive Codec {\n  export name: String<scalars: 1..80>\n  export message: String<scalars: 1..500>\n}\n\nexport class Guestbook derive Codec {\n  export entries: Int\n}\n\nexport class GuestConfig {\n  export databasePath: String<scalars: 1..200> = \"guests.db\"\n  export port: Int<1..65535> = 8080\n  // Loopback unless the configuration says otherwise: a container is reached from outside, so its image sets 0.0.0.0.\n  export address: String = \"127.0.0.1\"\n}\n\nexport class Guests {\n  database: Database\n\n  export func create(database: owned Database) Guests => Guests(database: move database)\n\n  @get(\"/entries\", failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })\n  export PublicApi try func count(self) Guestbook {\n    let db = self.database.connect() or fail\n    return Guestbook(entries: Entry.where().count(db) or fail)\n  }\n\n  @post(\"/entries\", failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })\n  export PublicApi try func sign(self, entry: NewEntry) Guestbook {\n    let mut db = self.database.connect() or fail\n    discard Entry.create(editable db, name: copy entry.name, message: copy entry.message) or fail\n    return Guestbook(entries: Entry.where().count(db) or fail)\n  }\n}\n\nexport application GuestService {\n  state: Guests\n  routes: [Guests.count, Guests.sign, operations]\n}\n\nexport try func openDatabase(files: FileSystem, path: StringView) Database {\n  let database = Sqlite.open(files, path) or fail\n  let mut db = database.connect() or fail\n  Entry.createTable(editable db) or fail\n  return database\n}\n\ntry func main(network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {\n  let config: GuestConfig = Config.load(environment, files, args) or fail\n  let database = openDatabase(files, config.databasePath) or fail\n  GuestService.run(network, clock, port: config.port, state: Guests.create(move database), address: config.address) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "metrics.db_client_operation_duration_seconds.system": {
+    "values": [
+     "sqlite"
+    ],
+    "exact": true
+   },
+   "metrics.db_client_operation_duration_seconds.operation": {
+    "values": [
+     "BEGIN",
+     "COMMIT",
+     "CONNECT",
+     "CREATE",
+     "DELETE",
+     "INSERT",
+     "OTHER",
+     "REACHABLE",
+     "ROLLBACK",
+     "SELECT",
+     "UPDATE"
+    ],
+    "exact": false
+   },
+   "metrics.db_client_operation_duration_seconds.collection": {
+    "values": [
+     "",
+     "entries"
+    ],
+    "exact": false
+   },
+   "endpoints.ready.checks": [
+    "main.Guests.database.reachable()"
+   ],
+   "spans": [
+    [
+     "SERVER",
+     "{http.request.method} {http.route}"
+    ],
+    [
+     "CLIENT",
+     "{db.operation.name} {db.collection.name}"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "outgoing_requests_by_method_host_and_status",
+  "input": {
+   "files": {
+    "project.yaml": "schema: fortis.project/v1\nname: showcase.quotes\nversion: 0.7.0\nentry: main\nexports: [service]\ndependencies:\n  fortis: \"1.0\"\n",
+    "src/main.ft": "import fortis.host { Network, FileSystem, Environment }\nimport fortis.config { Config }\nimport fortis.http.client { Client }\nimport showcase.quotes.service { Quotes, QuoteService }\n\nclass Settings {\n  port: Int<1..65535> = 8080\n  north: String = \"http://127.0.0.1:8081\"\n  south: String = \"http://127.0.0.1:8082\"\n}\n\ntry func main(network: Network, files: FileSystem, environment: Environment) {\n  let settings: Settings = Config.load(environment, files, List.of()) or fail\n  QuoteService.run(network, port: settings.port, state: Quotes.create(Client.create(network), settings.north, settings.south)) or fail\n}\n",
+    "src/service.ft": "import fortis.http.client { Client, Response }\nimport fortis.http.server { PublicApi, get, operations }\n\nexport class QuotePair derive Codec {\n  export north: String\n  export south: String\n}\n\nexport class Quotes {\n  client: Client\n  north: String\n  south: String\n  requests: AtomicInt\n\n  export func create(client: owned Client, north: String, south: String) Quotes {\n    return Quotes(client: move client, north: copy north, south: copy south, requests: AtomicInt.create(0))\n  }\n\n  @get(\"/quotes/{kind}\", limits: { timeout: 2s })\n  export PublicApi async try func both(self, kind: String) QuotePair {\n    discard self.requests.fetchAdd(1)\n    let prices = copy self.client\n    let first = \"${self.north}/${kind}\"\n    let second = \"${self.south}/${kind}\"\n    scope calls {\n      let a = calls.launchBlocking(fn once[copy prices, copy first]() Outcome[Response] {\n        checkpoint()\n        return prices.get(first)\n      })\n      let b = calls.launchBlocking(fn once[copy prices, copy second]() Outcome[Response] {\n        checkpoint()\n        return prices.get(second)\n      })\n      let ra = await a or fail\n      let rb = await b or fail\n      return QuotePair(north: copy ra.body, south: copy rb.body)\n    }\n  }\n\n  @get(\"/requests\")\n  export PublicApi func count(self) Int => self.requests.load()\n}\n\nexport application QuoteService {\n  state: Quotes\n  routes: [Quotes.both, Quotes.count, operations]\n}\n"
+   }
+  },
+  "expect": {
+   "metrics.http_client_request_duration_seconds.server_address": {
+    "open": {
+     "bound": 64,
+     "overflow": "other",
+     "known": []
+    }
+   },
+   "metrics.http_client_request_duration_seconds.status": {
+    "open": {
+     "pattern": "[1-5][0-9][0-9]|error"
+    }
+   },
+   "metrics.http_client_request_duration_seconds.method": {
+    "values": [
+     "DELETE",
+     "GET",
+     "HEAD",
+     "OPTIONS",
+     "PATCH",
+     "POST",
+     "PUT",
+     "other"
+    ],
+    "exact": true
+   },
+   "spans": [
+    [
+     "SERVER",
+     "{http.request.method} {http.route}"
+    ],
+    [
+     "CLIENT",
+     "{http.request.method}"
+    ]
+   ],
+   "service.routes": [
+    [
+     "GET",
+     "/quotes/{kind}",
+     "service.Quotes.both",
+     200
+    ],
+    [
+     "GET",
+     "/requests",
+     "service.Quotes.count",
+     200
+    ],
+    [
+     "GET",
+     "/health",
+     "host",
+     200
+    ],
+    [
+     "GET",
+     "/ready",
+     "host",
+     200
+    ],
+    [
+     "GET",
+     "/metrics",
+     "host",
+     200
+    ]
+   ]
+  }
+ },
+ {
+  "name": "outgoing_mail_by_server_and_outcome",
+  "input": {
+   "files": {
+    "main.ft": "import fortis.host { Clock, Network }\nimport fortis.http.client { Header }\nimport fortis.http.server { PublicApi, operations, post }\nimport fortis.mail { Address, BadAddress, Deferred, Mailer, Message, Outbox, Rejected }\n\nexport class Receipt derive Codec {\n  export email: String\n  export order: Int<1..>\n}\n\nexport class Receipts {\n  mailer: Mailer\n  shop: Address\n\n  @post(\"/receipts\", status: 202, failures: { BadAddress: 422, Rejected: 502, Deferred: 503 })\n  export PublicApi try func send(self, receipt: Receipt) Receipt {\n    let customer = Address.parse(receipt.email) or fail\n    self.mailer.send(Message(sender: copy self.shop, to: List.of(move customer), subject: \"Your order ${receipt.order}\", text: \"Thank you for your order.\\n\")) or fail\n    return copy receipt\n  }\n}\n\napplication Shop {\n  state: Receipts\n  routes: [Receipts.send, operations]\n}\n\ntest \"an order sends its receipt\" (network: Network, clock: Clock) {\n  let outbox = Outbox.create()\n  let shop = Address.parse(\"orders@shop.example\").withName(\"Orders\")\n  let server = Shop.start(network, state: Receipts(mailer: outbox.mailer(clock), shop: move shop))\n  let json = List.of(Header.of(\"Content-Type\", \"application/json\"))\n  expect server.client().send(\"POST\", \"/receipts\", json, \"{\\\"email\\\":\\\"ada@example.com\\\",\\\"order\\\":1}\").status == 202\n  expect server.client().send(\"POST\", \"/receipts\", json, \"{\\\"email\\\":\\\"ada\\\",\\\"order\\\":2}\").status == 422\n  let receipt = outbox.sent().at(0)\n  expect outbox.sent().count() == 1\n  expect receipt.recipients == List.of(\"ada@example.com\")\n  expect receipt.subject == \"Your order 1\"\n  expect receipt.data.contains(\"From: Orders <orders@shop.example>\\r\\n\")\n}\n\ntest \"a subject that would start a header is refused\" (clock: Clock) {\n  let outbox = Outbox.create()\n  let shop = Address.parse(\"orders@shop.example\")\n  let customer = Address.parse(\"ada@example.com\")\n  expect outbox.mailer(clock).send(Message(sender: copy shop, to: List.of(copy customer), subject: \"Hello\\r\\nBcc: everyone@example.com\", text: \"Hi\")) fails\n  expect outbox.sent().count() == 0\n}\n"
+   }
+  },
+  "expect": {
+   "metrics.mail_send_duration_seconds.server_address": {
+    "open": {
+     "bound": 64,
+     "overflow": "other",
+     "known": []
+    }
+   },
+   "metrics.mail_send_duration_seconds.outcome": {
+    "values": [
+     "deferred",
+     "failed",
+     "rejected",
+     "sent"
+    ],
+    "exact": true
+   },
+   "metrics.mail_send_duration_seconds.buckets": [
+    "0.001",
+    "0.005",
+    "0.01",
+    "0.05",
+    "0.1",
+    "0.5",
+    "1",
+    "5",
+    "10",
+    "+Inf"
+   ],
+   "spans": [
+    [
+     "SERVER",
+     "{http.request.method} {http.route}"
+    ],
+    [
+     "CLIENT",
+     "{http.request.method}"
+    ],
+    [
+     "CLIENT",
+     "mail send"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "jobs_families_spans_and_records_of_a_head_that_lists_jobs",
+  "input": {
+   "files": {
+    "pinger.ft": "import fortis.host { Clock, Network }\nimport fortis.http.server { PublicApi, operations, post }\nimport fortis.jobs { Queue, TaskContext, job, schedule }\n\nexport class Ping derive Codec {\n  export n: Int\n}\n\nexport class Box {\n  @post(\"/pings\", status: 202)\n  export PublicApi try func ping(self, pings: Queue[Ping], n: Int) {\n    pings.enqueue(Ping(n: n)) or fail\n  }\n\n  @job(retry: { attempts: 3 })\n  export try func send(self, ping: Ping, run: TaskContext) {\n    run.log.warn(\"ping ${ping.n} sent\", n: ping.n)\n  }\n\n  @schedule(every: 1h)\n  export try func hourly(self) {\n  }\n}\n\nexport application Pinger {\n  state: Box\n  routes: [Box.ping, operations]\n  jobs: [Box.send, Box.hourly]\n}\n\ntry func main(network: Network, clock: Clock) {\n  Pinger.run(network, clock, port: 8124, state: Box()) or fail\n}\n"
+   }
+  },
+  "expect": {
+   "families": [
+    [
+     "http_requests_total",
+     "counter",
+     "always"
+    ],
+    [
+     "http_request_duration_seconds",
+     "histogram",
+     "always"
+    ],
+    [
+     "http_requests_in_flight",
+     "gauge",
+     "always"
+    ],
+    [
+     "http_request_failures_total",
+     "counter",
+     "always"
+    ],
+    [
+     "job_runs_total",
+     "counter",
+     "always"
+    ],
+    [
+     "job_run_duration_seconds",
+     "histogram",
+     "always"
+    ],
+    [
+     "jobs_waiting",
+     "gauge",
+     "always"
+    ],
+    [
+     "jobs_running",
+     "gauge",
+     "always"
+    ],
+    [
+     "telemetry_spans_dropped_total",
+     "counter",
+     "when tracing is enabled"
+    ],
+    [
+     "service_ready",
+     "gauge",
+     "always"
+    ],
+    [
+     "process_start_time_seconds",
+     "gauge",
+     "always"
+    ]
+   ],
+   "spans": [
+    [
+     "SERVER",
+     "{http.request.method} {http.route}"
+    ],
+    [
+     "INTERNAL",
+     "job {fortis.job.name}"
+    ]
+   ],
+   "records": [
+    "access",
+    "job",
+    "log",
+    "runtime-failure",
+    "defect",
+    "buffer-overflow"
+   ],
+   "statements": [
+    [
+     "send",
+     "warn",
+     "ping {} sent",
+     [
+      "n"
+     ],
+     false
+    ],
+    [
+     "http",
+     "warn",
+     "invalid forwarded hop; using peer address",
+     [],
+     true
+    ],
+    [
+     "http",
+     "warn",
+     "handler finished after request deadline",
+     [
+      "lateness_ns"
+     ],
+     true
+    ],
+    [
+     "host",
+     "error",
+     "request still running at the shutdown deadline",
+     [],
+     true
+    ],
+    [
+     "host",
+     "warn",
+     "waiting runs dropped at shutdown",
+     [
+      "reason",
+      "count"
+     ],
+     false
+    ],
+    [
+     "host",
+     "error",
+     "job still running at the shutdown deadline",
+     [],
+     false
+    ]
+   ],
+   "metrics.job_runs_total.name": {
+    "values": [
+     "main.Box.send",
+     "main.Box.hourly"
+    ],
+    "exact": true
+   },
+   "metrics.job_runs_total.outcome": {
+    "values": [
+     "failed",
+     "retrying",
+     "skipped",
+     "succeeded"
+    ],
+    "exact": true
+   },
+   "metrics.job_run_duration_seconds.buckets": [
+    "0.005",
+    "0.01",
+    "0.025",
+    "0.05",
+    "0.1",
+    "0.25",
+    "0.5",
+    "1",
+    "2.5",
+    "5",
+    "10",
+    "+Inf"
+   ],
+   "spans.INTERNAL.fortis.job.attempt": {
+    "key": "fortis.job.attempt",
+    "type": "int",
+    "values": [
+     1,
+     2,
+     3
+    ],
+    "exact": false
+   },
+   "spans.INTERNAL.fortis.job.trigger": {
+    "key": "fortis.job.trigger",
+    "type": "string",
+    "values": [
+     "queue",
+     "schedule"
+    ],
+    "exact": true
+   },
+   "metrics.http_requests_total.status": {
+    "values": [
+     "200",
+     "202",
+     "400",
+     "404",
+     "405",
+     "408",
+     "411",
+     "413",
+     "414",
+     "415",
+     "422",
+     "431",
+     "500",
+     "503"
+    ],
+    "exact": false
+   }
+  }
+ }
+]

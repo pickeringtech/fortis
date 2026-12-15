@@ -1,0 +1,35 @@
+// execute: 1|refinement.out_of_range 200|7 2|207
+// requires: runtime
+// covers: LANG-06-02
+// 3.5, 6.13 (Appendix B; D-2570): a list of `{ n: 1 }` is a list of `{ n: Int }`, so it takes `{ n: 200 }`, and a
+// read of an element's `n` is narrowed with a check, which fails for the element outside the refinement; a binding a
+// record literal initialises keeps its part's value as a fact, and a branch's parts join by the hull. Every backend
+// gives the same results and failures.
+import fortis.host { Console }
+
+try func narrowed(r: { n: Int }) Int<1..1> => r.n as Int<1..1> or fail
+
+recovers func each(console: Console, rs: List[{ n: Int }]) {
+  for r in rs {
+    let k = narrowed(r) catch e {
+      console.print("${e.code} ${r.n}")
+      report e
+      continue
+    }
+    console.print("${k}")
+  }
+}
+
+func joined(c: Bool) Int {
+  let t = if c { give (1, 7) } else { give (200, 7) }
+  return t.0 + t.1
+}
+
+recovers func main(console: Console) {
+  let mut rs = List.of({ n: 1 })
+  rs.push({ n: 200 })
+  each(console, rs)
+  let r = { n: 5, m: 2 }
+  console.print("${r.n + r.m} ${rs.count()}")
+  console.print("${joined(false)}")
+}

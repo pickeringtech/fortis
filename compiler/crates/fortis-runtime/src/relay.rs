@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::dispatch::{Arg, Body, Handlers, Route};
+use crate::dispatch::{Arg, Body, Failed, Handlers, Route};
 use crate::json::Invalid;
 use crate::server::{self, Backend, Metrics, Running, Settings, Stopped};
 
@@ -31,6 +31,8 @@ pub const GONE: &str = "runtime.program_stopped";
 pub struct Decoded {
     pub json: String,
     pub lenient: bool,
+    /// an upload form's body, which the program's thread decodes when the handler is called (X-1408)
+    pub upload: Option<crate::multipart::FormBody>,
 }
 
 /// A request's caller as a worker holds it: the handle of the value the program's thread keeps. Dropping it tells
@@ -58,13 +60,20 @@ pub enum Call {
     #[cfg(feature = "data")]
     PrepareSession { req: crate::dispatch::Request, reply: mpsc::Sender<crate::sessions::Context> },
     PageEndpoint { route: usize, reply: mpsc::Sender<bool> },
-    /// the authenticator's caller for a request's credentials: the handle's id, or the failure's code
-    Authenticate { #[cfg(feature = "data")] session: crate::sessions::Context, credentials: Vec<(String, String)>, reply: mpsc::Sender<Result<u64, String>> },
+    /// the authenticator's caller for a request's credentials: the handle's id and the scopes the credential holds
+    /// (X-1417), or the failure's code
+    Authenticate { #[cfg(feature = "data")] session: crate::sessions::Context, credentials: Vec<(String, String)>, reply: mpsc::Sender<Result<(u64, Vec<String>), String>> },
     Decode { route: usize, param: usize, json: String, lenient: bool, reply: mpsc::Sender<Result<(), Invalid>> },
     /// the route's `auth:` rule's `grantedTo` the held caller
     Granted { route: usize, caller: u64, reply: mpsc::Sender<bool> },
-    Call { #[cfg(feature = "data")] session: crate::sessions::Context, route: usize, args: Vec<Arg<Decoded, Caller>>, request_id: String, template: String, started: Arc<AtomicBool>, reply: mpsc::Sender<Result<Body, String>> },
+    /// a handler's call, with the request's session and the request `fortis.security.openid` reads (X-1418)
+    Call { #[cfg(feature = "data")] session: crate::sessions::Context, #[cfg(feature = "data")] signin: crate::openid::Context, route: usize, args: Vec<Arg<Decoded, Caller>>, request_id: String, template: String, started: Arc<AtomicBool>, reply: mpsc::Sender<Result<Body, Failed>> },
     Ready { reply: mpsc::Sender<bool> },
+    /// one attempt of a run of a job (Platform 5.5; X-1410): the failure's code or None, and whether it was a defect
+    RunJob { job: usize, run: crate::jobs::Run, reply: mpsc::Sender<(Option<String>, bool)> },
+    /// a test's `runJobs()` (`by` None) or `advance(by:)` on a started server's runner, on the thread that answers its
+    /// handlers' questions (X-1410)
+    Drive { runner: Arc<crate::jobs::Runner>, by: Option<i128>, reply: mpsc::Sender<Result<Vec<crate::jobs::Report>, &'static str>> },
     /// a worker dropped the handle of a caller: its request has ended
     Forget(u64),
     /// the host has stopped (`serve`): its result
@@ -155,17 +164,28 @@ impl Handlers for Remote {
     }
 
     fn authenticate(&mut self, credentials: &[(String, String)]) -> Result<Caller, String> {
+        self.authenticate_scoped(credentials).map(|(who, _)| who)
+    }
+
+    /// The caller's handle and the scopes its credential holds, which cross with it (X-1417).
+    fn authenticate_scoped(&mut self, credentials: &[(String, String)]) -> Result<(Caller, Vec<String>), String> {
         let (reply, answer) = mpsc::channel();
         self.send(Call::Authenticate { #[cfg(feature = "data")] session: self.session.clone(), credentials: credentials.to_vec(), reply }).map_err(|_| GONE.to_string())?;
-        let id = answer.recv().unwrap_or_else(|_| Err(GONE.to_string()))?;
-        Ok(Caller { id, tx: self.tx.clone() })
+        let (id, scopes) = answer.recv().unwrap_or_else(|_| Err(GONE.to_string()))?;
+        Ok((Caller { id, tx: self.tx.clone() }, scopes))
     }
 
     fn decode(&mut self, route: usize, param: usize, json: &str, lenient: bool) -> Result<Decoded, Invalid> {
         let (reply, answer) = mpsc::channel();
         self.send(Call::Decode { route, param, json: json.to_string(), lenient, reply }).map_err(|_| gone())?;
         answer.recv().map_err(|_| gone())??;
-        Ok(Decoded { json: json.to_string(), lenient })
+        Ok(Decoded { json: json.to_string(), lenient, upload: None })
+    }
+
+    /// An upload form always decodes, to `Valid` or `Invalid`: its body crosses to the program's thread whole, and is
+    /// decoded there when the handler is called (Platform 4.2, Uploads; X-1408).
+    fn decode_upload(&mut self, _route: usize, _param: usize, body: &crate::multipart::FormBody) -> Result<Decoded, Invalid> {
+        Ok(Decoded { json: String::new(), lenient: false, upload: Some(body.clone()) })
     }
 
     fn granted(&mut self, route: usize, who: &Caller) -> bool {
@@ -173,15 +193,15 @@ impl Handlers for Remote {
         self.send(Call::Granted { route, caller: who.id, reply }).is_ok() && answer.recv().unwrap_or(false)
     }
 
-    fn call(&mut self, route: usize, args: Vec<Arg<Decoded, Caller>>, request_id: &str, template: &str) -> Result<Body, String> {
+    fn call(&mut self, route: usize, args: Vec<Arg<Decoded, Caller>>, request_id: &str, template: &str) -> Result<Body, Failed> {
         self.call_live(route, args, request_id, template, Arc::new(AtomicBool::new(false)))
     }
 
     fn call_live(&mut self, route: usize, args: Vec<Arg<Decoded, Caller>>, request_id: &str, template: &str,
-        started: Arc<AtomicBool>) -> Result<Body, String> {
+        started: Arc<AtomicBool>) -> Result<Body, Failed> {
         let (reply, answer) = mpsc::channel();
-        self.send(Call::Call { #[cfg(feature = "data")] session: self.session.clone(), route, args, request_id: request_id.to_string(), template: template.to_string(), started, reply }).map_err(|_| GONE.to_string())?;
-        answer.recv().unwrap_or_else(|_| Err(GONE.to_string()))
+        self.send(Call::Call { #[cfg(feature = "data")] session: self.session.clone(), #[cfg(feature = "data")] signin: crate::openid::capture(), route, args, request_id: request_id.to_string(), template: template.to_string(), started, reply }).map_err(|_| Failed::from(GONE))?;
+        answer.recv().unwrap_or_else(|_| Err(GONE.into()))
     }
 
     fn ready(&mut self) -> bool {
@@ -189,8 +209,25 @@ impl Handlers for Remote {
         self.send(Call::Ready { reply }).is_ok() && answer.recv().unwrap_or(false)
     }
 
+    fn run_job(&mut self, job: usize, run: &crate::jobs::Run) -> (Option<String>, bool) {
+        let (reply, answer) = mpsc::channel();
+        if self.send(Call::RunJob { job, run: run.clone(), reply }).is_err() {
+            return (Some(GONE.to_string()), true);
+        }
+        answer.recv().unwrap_or_else(|_| (Some(GONE.to_string()), true))
+    }
+
     fn now_ns(&mut self) -> i128 {
         now_ns()
+    }
+}
+
+impl Remote {
+    /// A test's `runJobs()` or `advance(by:)` (X-1410), asked of the thread that answers the server's questions.
+    pub fn drive(&self, runner: Arc<crate::jobs::Runner>, by: Option<i128>) -> Result<Vec<crate::jobs::Report>, &'static str> {
+        let (reply, answer) = mpsc::channel();
+        self.tx.send(Call::Drive { runner, by, reply }).map_err(|_| GONE)?;
+        answer.recv().map_err(|_| GONE)?
     }
 }
 
@@ -241,7 +278,7 @@ pub fn answer<H: Handlers>(h: &mut H, callers: &mut Callers<H::Identity>, call: 
         Call::PageEndpoint { route, reply } => { let _ = reply.send(h.page_endpoint(route)); }
         Call::Authenticate { #[cfg(feature = "data")] session, credentials, reply } => {
             #[cfg(feature = "data")] let _guard = crate::sessions::activate(session);
-            let _ = reply.send(h.authenticate(&credentials).map(|who| callers.keep(who)));
+            let _ = reply.send(h.authenticate_scoped(&credentials).map(|(who, scopes)| (callers.keep(who), scopes)));
         }
         Call::Decode { route, param, json, lenient, reply } => {
             let _ = reply.send(h.decode(route, param, &json, lenient).map(|_| ()));
@@ -255,8 +292,10 @@ pub fn answer<H: Handlers>(h: &mut H, callers: &mut Callers<H::Identity>, call: 
         Call::Forget(id) => {
             callers.held.remove(&id);
         }
-        Call::Call { #[cfg(feature = "data")] session, route, args, request_id, template, started, reply } => {
+        Call::Call { #[cfg(feature = "data")] session, #[cfg(feature = "data")] signin, route, args, request_id, template, started, reply } => {
             #[cfg(feature = "data")] let _guard = crate::sessions::activate(session);
+            // the request's time is the application's clock, which this thread's handlers read (X-1418)
+            #[cfg(feature = "data")] let _signin = crate::openid::activate(crate::openid::at(signin, h.session_now()));
             let mut values = Vec::with_capacity(args.len());
             for (param, a) in args.into_iter().enumerate() {
                 values.push(match a {
@@ -266,15 +305,15 @@ pub fn answer<H: Handlers>(h: &mut H, callers: &mut Callers<H::Identity>, call: 
                     Arg::Who(handle) => match callers.held.remove(&handle.id) {
                         Some(who) => Arg::Who(who),
                         None => {
-                            let _ = reply.send(Err(GONE.to_string()));
+                            let _ = reply.send(Err(GONE.into()));
                             return None;
                         }
                     },
-                    Arg::Value(d) => match h.decode(route, param, &d.json, d.lenient) {
+                    Arg::Value(d) => match match &d.upload { Some(body) => h.decode_upload(route, param, body), None => h.decode(route, param, &d.json, d.lenient) } {
                         Ok(v) => Arg::Value(v),
                         // the text decoded when the dispatcher asked, so this is a defect of the backend
                         Err(e) => {
-                            let _ = reply.send(Err(e.code.to_string()));
+                            let _ = reply.send(Err(e.code.into()));
                             return None;
                         }
                     },
@@ -284,6 +323,13 @@ pub fn answer<H: Handlers>(h: &mut H, callers: &mut Callers<H::Identity>, call: 
         }
         Call::Ready { reply } => {
             let _ = reply.send(h.ready());
+        }
+        Call::RunJob { job, run, reply } => {
+            let _ = reply.send(h.run_job(job, &run));
+        }
+        Call::Drive { runner, by, reply } => {
+            let record = |json: &str, text: &str| crate::records::write(json, text);
+            let _ = reply.send(crate::jobs::drive(&runner, h, by, crate::metrics::registry(), &record));
         }
         Call::Stopped(r) => return Some(r),
     }
@@ -345,10 +391,18 @@ fn end_at_deadline(busy: &AtomicBool, grace: Duration) {
 /// `start` (R13): the running server, and the questions its handlers ask, which another thread answers with
 /// `answer_all`; they end when the server has stopped and every worker is gone.
 pub fn start_relay(routes: Vec<Route>, metrics: Metrics, settings: Settings, record: Recorder) -> io::Result<(Running, mpsc::Receiver<Call>)> {
+    let (running, calls, _program) = start_relay_with(routes, metrics, settings, record)?;
+    Ok((running, calls))
+}
+
+/// `start_relay`, with a `Remote` the program keeps to ask the same thread for a test's runs of jobs (X-1410); the
+/// questions end once the server has stopped, every worker is gone and the program has dropped it.
+pub fn start_relay_with(routes: Vec<Route>, metrics: Metrics, settings: Settings, record: Recorder) -> io::Result<(Running, mpsc::Receiver<Call>, Remote)> {
     let (tx, calls) = mpsc::channel();
+    let program = Remote { #[cfg(feature = "data")] session: None, tx: tx.clone() };
     let relay = Arc::new(Relay { tx: Mutex::new(tx), record });
     let running = server::start(routes, metrics, relay, settings)?;
-    Ok((running, calls))
+    Ok((running, calls, program))
 }
 
 /// Answer every question until the server that asks them has stopped.
@@ -390,6 +444,10 @@ mod tests {
                 None => Err("auth.missing".into()),
             }
         }
+        // `alice`'s key holds the scope `orders:read` (X-1417)
+        fn authenticate_scoped(&mut self, credentials: &[(String, String)]) -> Result<(String, Vec<String>), String> {
+            self.authenticate(credentials).map(|who| (who, vec!["orders:read".to_string()]))
+        }
         fn decode(&mut self, _route: usize, _param: usize, json: &str, _lenient: bool) -> Result<String, Invalid> {
             Ok(json.to_string())
         }
@@ -397,7 +455,7 @@ mod tests {
             self.asked.push((route, who.clone()));
             route == 0
         }
-        fn call(&mut self, _route: usize, args: Vec<Arg<String, String>>, _request_id: &str, _template: &str) -> Result<Body, String> {
+        fn call(&mut self, _route: usize, args: Vec<Arg<String, String>>, _request_id: &str, _template: &str) -> Result<Body, Failed> {
             for a in args {
                 if let Arg::Who(who) = a {
                     self.called_with.push(who);
@@ -425,7 +483,7 @@ mod tests {
         let worker = std::thread::spawn(move || {
             let _deadline = crate::request_limits::activate(Some(Instant::now()));
             let mut remote = Remote { #[cfg(feature = "data")] session: None, tx };
-            remote.call_live(0, vec![], "expired", "/t", worker_started).err()
+            remote.call_live(0, vec![], "expired", "/t", worker_started).err().map(|f| f.code)
         });
         let call = calls.recv_timeout(Duration::from_secs(2)).unwrap();
         answer(&mut program, &mut callers, call);
@@ -514,10 +572,30 @@ mod tests {
         assert!(!granted.recv().unwrap());
         let (reply, called) = mpsc::channel();
         let args = vec![Arg::Who(Caller { id: 7, tx: tx.clone() })];
-        answer(&mut program, &mut callers, Call::Call { #[cfg(feature = "data")] session: None, route: 0, args, request_id: "r".into(), template: "/t".into(), started: Arc::new(AtomicBool::new(false)), reply });
-        assert_eq!(called.recv().unwrap().err().as_deref(), Some(GONE));
+        answer(&mut program, &mut callers, Call::Call { #[cfg(feature = "data")] session: None, #[cfg(feature = "data")] signin: None, route: 0, args, request_id: "r".into(), template: "/t".into(), started: Arc::new(AtomicBool::new(false)), reply });
+        assert_eq!(called.recv().unwrap().err().map(|f| f.code).as_deref(), Some(GONE));
         assert!(program.called_with.is_empty() && program.asked.is_empty());
         drop(tx);
         assert!(matches!(calls.recv(), Ok(Call::Forget(7))));
+    }
+
+    #[test]
+    fn the_credentials_scopes_cross_with_the_callers_handle() {
+        let (tx, calls) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let mut remote = Remote { #[cfg(feature = "data")] session: None, tx };
+            let (who, scopes) = remote.authenticate_scoped(&key("good")).unwrap();
+            assert_eq!(scopes, vec!["orders:read".to_string()]);
+            assert!(remote.call(0, vec![Arg::Who(who)], "r1", "/orders").is_ok());
+            assert_eq!(remote.authenticate_scoped(&key("bad")).unwrap_err(), "auth.unknown_key");
+        });
+        let mut program = Program::default();
+        let mut callers = Callers::default();
+        while let Ok(c) = calls.recv() {
+            answer(&mut program, &mut callers, c);
+        }
+        worker.join().unwrap();
+        assert_eq!(program.called_with, vec!["alice".to_string()]);
+        assert!(callers.is_empty());
     }
 }

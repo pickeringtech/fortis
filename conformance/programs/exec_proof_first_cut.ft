@@ -1,0 +1,85 @@
+// execute: 42 0 100|3 2 1|9 -1|1 2 3 4 5 6|7 0|true false|true 1
+// requires: runtime
+// covers: LANG-06-02, LANG-06-04
+// SP-18's first cut (6.3, 6.4; X-1402), the fair pairs' natural code, run on every backend. R12: `||` narrows its
+// false branch, so one guard bounds a percentage. R3: a length is in [0, Int.MAX], so `count() - 1` is proved, and
+// `n == 0` then returning cuts 0 out of a count. R5-i: `i < xs.count()` bounds `i` by the count, so each cursor's
+// step is proved. A proved operator is a plain one: its value is the arithmetic's own on every backend.
+import fortis.host { Console }
+
+pure func percent(v: Int) Int<0..100> {
+  if v < 0 || v > 100 {
+    return 0
+  }
+  return v
+}
+
+pure func lastIndex(parts: ListView[Int]) Int {
+  return parts.count() - 1
+}
+
+pure func leaf(parts: ListView[Int], whole: Int) Int {
+  let n = parts.count()
+  return parts.get(n - 1) ?? whole
+}
+
+pure func merge(a: ListView[Int], b: ListView[Int]) List[Int] {
+  let mut out: List[Int] = List.default()
+  let mut i: Int<0..> = 0
+  let mut j: Int<0..> = 0
+  while i < a.count() && j < b.count() {
+    if a[i] <= b[j] {
+      out.push(a[i])
+      i = i + 1
+    } else {
+      out.push(b[j])
+      j = j + 1
+    }
+  }
+  while i < a.count() {
+    out.push(a[i])
+    i = i + 1
+  }
+  while j < b.count() {
+    out.push(b[j])
+    j = j + 1
+  }
+  return out
+}
+
+pure func ringAt(buf: ListView[Int], start: Int<0..1000>, k: Int<0..1000>) Int {
+  let n = buf.count()
+  if n == 0 {
+    return 0
+  }
+  return buf.get((start + k) % n) ?? 0
+}
+
+pure func isSorted(xs: ListView[Int]) Bool {
+  for i in 0..<xs.count() {
+    let next = i + 1
+    if next < xs.count() && xs[i] > xs[next] {
+      return false
+    }
+  }
+  return true
+}
+
+pure func first(xs: ListView[Int], i: Int) Int {
+  if i < 0 || i >= xs.count() {
+    return -1
+  }
+  return xs[i]
+}
+
+func main(console: Console) {
+  console.print("${percent(42)} ${percent(-5)} ${percent(100)}")
+  let none: List[Int] = List.default()
+  console.print("${lastIndex(List.of(1, 2, 3, 4))} ${lastIndex(List.of(1, 2, 3))} ${lastIndex(List.of(1, 2))}")
+  console.print("${leaf(List.of(4, 5, 9), 0)} ${lastIndex(none)}")
+  let merged = merge(List.of(1, 3, 5), List.of(2, 4, 6))
+  console.print("${merged.get(0) ?? 0} ${merged.get(1) ?? 0} ${merged.get(2) ?? 0} ${merged.get(3) ?? 0} ${merged.get(4) ?? 0} ${merged.get(5) ?? 0}")
+  console.print("${ringAt(List.of(5, 6, 7), 1, 4)} ${ringAt(List.default(), 1, 2)}")
+  console.print("${isSorted(List.of(1, 2, 2, 9))} ${isSorted(List.of(3, 1))}")
+  console.print("${first(List.of(1, 2), 0) == 1} ${first(List.of(1), 0)}")
+}

@@ -1,0 +1,44 @@
+// execute: 1 1|2 failed|released 3|released 4
+// requires: runtime
+// covers: LANG-10-01, LANG-10-02
+// D-2581: a consuming loop whose body destructures its item with `let (key, value) = move entry` and then moves the
+// linear part was refused by the IR validator on the VM and natively ("used after it was moved"), because a `let`
+// pattern's bindings were not seen as initialised afresh on each iteration.
+import fortis.host { Console }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int {
+  fail Bad()
+}
+class Lease {
+  must: Must
+  export id: Int
+  export func release(owned self, console: Console) {
+    let Lease(must: must, id: id) = move self
+    console.print("released ${id}")
+    Must.discharge(move must)
+  }
+}
+func main(console: Console) {
+  let mut results: List[(Int, Outcome[Int])] = List.default()
+  results.push((1, Outcome.success(1)))
+  results.push((2, failer()))
+  for entry in move results {
+    let (id, result) = move entry
+    match move result {
+      success(n) => console.print("${id} ${n}")
+      failure(f) => {
+        console.print("${id} failed")
+        report f
+      }
+    }
+  }
+  let mut leases: List[(Int, Lease)] = List.default()
+  leases.push((3, Lease(must: Must.create(), id: 3)))
+  leases.push((4, Lease(must: Must.create(), id: 4)))
+  for entry in move leases {
+    let (id, lease) = move entry
+    move lease.release(console)
+  }
+}

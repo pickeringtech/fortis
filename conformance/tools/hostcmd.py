@@ -107,6 +107,32 @@ def shutdown(process, host=None):
     process.send_signal(getattr(signal, "CTRL_BREAK_EVENT", CTRL_BREAK_EVENT) if windows(host) else signal.SIGTERM)
 
 
+def threads(pid, proc="/proc"):
+    """What each thread of the process `pid` is doing, read from Linux's /proc, which the process's parent may read: its
+    name, state (R running, S asleep, D waiting in the kernel), its CPU seconds and the kernel function it waits in. A
+    server that has not answered is hung, or waiting for input, when every thread sleeps (its wait says which), and still
+    working when one runs. Empty where there is no such directory (another host, or a process that has ended)."""
+    base = os.path.join(proc, str(pid), "task")
+    try:
+        tids = sorted(os.listdir(base), key=int)
+    except (OSError, ValueError):
+        return []
+    tick = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+    out = []
+    for tid in tids:
+        try:
+            with open(os.path.join(base, tid, "stat"), encoding="utf-8", errors="replace") as f:
+                stat = f.read()
+            with open(os.path.join(base, tid, "wchan"), encoding="utf-8", errors="replace") as f:
+                wchan = f.read().strip()
+            name, fields = stat[stat.index("(") + 1:stat.rindex(")")], stat[stat.rindex(")") + 2:].split()
+            seconds = (int(fields[11]) + int(fields[12])) / tick
+        except (OSError, ValueError, IndexError):
+            continue
+        out.append(f"{name} {fields[0]} {seconds:.1f} s {wchan if wchan not in ('', '0') else '-'}")
+    return out
+
+
 class Reader:
     """A child's output pipe, read on a thread of its own, so that its caller waits for the next bytes under a deadline
     on every host: `select` waits for a pipe on POSIX only, and Windows' takes sockets alone (D-2219)."""
@@ -114,18 +140,25 @@ class Reader:
     def __init__(self, stream):
         self.chunks = queue.Queue()
         self.ended = False
-        self.thread = threading.Thread(target=self._pump, args=(stream.fileno(),), daemon=True)
+        # The thread reads a descriptor of its own, never the stream's number. It read that number, so when the caller's
+        # stream was closed (as collecting it closes it) while the thread was between reads, the number was free, the
+        # next pipe opened for another child took it, and this thread read that child's output, which its own reader
+        # never saw: 1.1.0-rc.1's mcp step waited 300 s for an answer the server had given.
+        self.thread = threading.Thread(target=self._pump, args=(os.dup(stream.fileno()),), daemon=True)
         self.thread.start()
 
     def _pump(self, fd):
-        while True:
-            try:
-                chunk = os.read(fd, 1 << 16)
-            except OSError:
-                chunk = b""
-            self.chunks.put(chunk)
-            if not chunk:
-                return
+        try:
+            while True:
+                try:
+                    chunk = os.read(fd, 1 << 16)
+                except OSError:
+                    chunk = b""
+                self.chunks.put(chunk)
+                if not chunk:
+                    return
+        finally:
+            os.close(fd)
 
     def read(self, seconds):
         """The next bytes the child wrote; b"" once its output has ended; None when nothing came within `seconds`."""

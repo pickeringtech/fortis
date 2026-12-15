@@ -1,0 +1,15 @@
+// reject: E-TYP-120 (at the marked lines)
+// covers: LANG-14-04
+// D-3077: a member of `fortis.security.testing` taken as a function value is test code as its call is, so a program's
+// `main` cannot reach the test issuer's fixed keys through a stored function (Antigravity's review, finding 1).
+import fortis.host { Clock, Console, Network }
+import fortis.security { Algorithm }
+import fortis.security.testing { TestClaims, TestIssuer }
+
+try func main(network: Network, clock: Clock, console: Console) {
+  let start = TestIssuer.start   // reject: E-TYP-120: a stored member of the test kit
+  let make = TestClaims.of   // reject: E-TYP-120: a stored member of the test kit
+  let local = start(network, clock, RS256) or fail
+  let claims = make("alice", "orders")
+  console.print("url=${local.url}")
+}

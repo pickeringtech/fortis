@@ -1,0 +1,19 @@
+// reject: E-NAM-004 (at the marked lines)
+// covers: LANG-09-02
+// 4.4, 9.2 (D-2961): the core value types and collections are written as literals or made by their factories, never
+// constructed: each has a field that is not exported. A construction is one finding, E-NAM-004, whose correction
+// writes the literal for a literal type with no arguments (`0`, `""`, `false`) and otherwise the factory that takes
+// the arguments given (`List.default()`, `List.of(1, 2)`).
+func zero() Int => Int()                                  // reject: E-NAM-004 — 0
+
+func empty() String => String()                           // reject: E-NAM-004 — ""
+
+func no() Bool => Bool()                                  // reject: E-NAM-004 — false
+
+func none() List[Int] => List[Int]()                      // reject: E-NAM-004 — List.default()
+
+func some() List[Int] => List[Int](1, 2)                  // reject: E-NAM-004 — List.of(1, 2)
+
+func table() Map[String, Int] => Map[String, Int]()       // reject: E-NAM-004 — Map.default()
+
+func five() Int => Int(5)                                 // reject: E-NAM-004 — write 5

@@ -28,7 +28,11 @@ The documentation set is `README.md` and every Markdown file under `docs/guide` 
 - A `yaml` block is either a package manifest (`# file: …`) or starts `# illustrative`.
 - A `text` block whose first line is `# file: PKG/tests/snapshots/MODULE.NAME.txt` is a snapshot file of the package
   `PKG` (LR 14, X-860): the rest of the block, with a final newline, is written there before the package is tested.
+- An `html` block whose first line is `<!-- file: PKG/PATH.html -->` is a file of the package `PKG` that its application
+  serves (Platform 4.2, X-1366): the whole block, that line included, is written there.
 - An `output` or `records` block belongs to the `fortis` block before it (only blank lines between).
+- On a tutorial's page (TUTORIALS), a block with `<!-- tutorial: … -->` on the line before it is a step of the tutorial,
+  which tutorial_check.py runs in a new folder, as a reader does it, and this check leaves to it (X-1376).
 
 Every check is attributed to the tool it judges: `checker` (the two static checkers), `interpreter`, `vm`,
 `native`, or `docs` (the page itself). A failing fixture is KNOWN when every one of its failing checks is of a
@@ -73,6 +77,14 @@ BACKENDS = ("interpreter", "vm", "native")
 RUN_BACKENDS = BACKENDS
 CODE = r"E-[A-Z]{2,4}-\d{3}"
 TIMEOUT = 900
+# the tutorials, whose marked blocks tutorial_check.py runs step by step (X-1376)
+TUTORIALS = ("docs/guide/first-service.md",)
+TUTORIAL_MARK = re.compile(r"^<!-- tutorial: (.+?) -->$")
+
+
+def tutorial_step(page, lines, block):
+    """Whether a block of a page is a step of a tutorial: on a tutorial's page, with a marker on the line before it."""
+    return page in TUTORIALS and block["open"] > 0 and TUTORIAL_MARK.match(lines[block["open"] - 1]) is not None
 
 
 def doc_pages():
@@ -157,15 +169,16 @@ def judge_marker(first):
 def release_counts():
     """The release check's count (DW-11): over README.md, docs/guide/** and docs/agent/** (.md, .html, .txt), the
     fortis blocks whose first line is not `// illustrative` (examples) and those whose first line starts with
-    `// reject` (negatives)."""
+    `// reject` (negatives); a tutorial's steps are tutorial_check.py's, and not counted here."""
     files = ["README.md"]
     for d in ("docs/guide", "docs/agent"):
         for root, _, fs in sorted(os.walk(os.path.join(ROOT, d))):
             files += [os.path.relpath(os.path.join(root, f), ROOT).replace(os.sep, "/") for f in sorted(fs) if f.endswith((".md", ".html", ".txt"))]
     n = m = 0
     for f in files:
-        for b in fences(open(os.path.join(ROOT, f), encoding="utf-8").read()):
-            if b["lang"] == "fortis":
+        text = open(os.path.join(ROOT, f), encoding="utf-8").read()
+        for b in fences(text):
+            if b["lang"] == "fortis" and not tutorial_step(f, text.split("\n"), b):
                 first = b["lines"][0].strip() if b["lines"] else ""
                 n += first != "// illustrative"
                 m += first.startswith("// reject")
@@ -243,12 +256,15 @@ def collect(pages):
     for page in pages:
         text = open(os.path.join(ROOT, page), encoding="utf-8").read()
         blocks = fences(text)
+        lines = text.split("\n")
         n = 0
         packages = {}
         for b in blocks:
             if b["bad"]:
                 problems.append({"id": f"{page}:{b['start']}", "line": b["start"], "detail": b["bad"]})
                 continue
+            if tutorial_step(page, lines, b):
+                continue                                   # tutorial_check.py runs it, as a step of its tutorial
             if b["lang"] == "fortis":
                 n += 1
                 fid = f"{page}#{n}"
@@ -306,6 +322,14 @@ def collect(pages):
                     continue
                 p = packages.setdefault(fm.group(1), {"id": f"{page}#{fm.group(1)}", "page": page, "line": b["start"], "package": fm.group(1), "files": {}, "blocks": [], "expect": None, "manifest": None})
                 p.setdefault("snapshots", {})[f"{fm.group(1)}/tests/snapshots/{fm.group(2)}"] = "\n".join(b["lines"][1:]) + "\n"
+            elif b["lang"] == "html" and b["lines"] and re.match(r"^<!--\s*file:", b["lines"][0]):
+                # a file that a package's application serves (Platform 4.2, X-1366)
+                fm = re.match(r"^<!-- file: ([a-z][a-z0-9_.]*)/((?:[a-z0-9][a-z0-9_-]*/)+[a-z0-9][a-z0-9_-]*\.html) -->$", b["lines"][0])
+                if not fm:
+                    problems.append({"id": f"{page}:{b['start']}", "line": b["start"], "detail": "an `html` block with `<!-- file:` is a file a package serves, `<!-- file: PKG/FOLDER/NAME.html -->`"})
+                    continue
+                p = packages.setdefault(fm.group(1), {"id": f"{page}#{fm.group(1)}", "page": page, "line": b["start"], "package": fm.group(1), "files": {}, "blocks": [], "expect": None, "manifest": None})
+                p.setdefault("snapshots", {})[f"{fm.group(1)}/{fm.group(2)}"] = "\n".join(b["lines"]) + "\n"
         for b in blocks:
             if b["lang"] in ("output", "records") and not b.get("owned"):
                 problems.append({"id": f"{page}:{b['start']}", "line": b["start"], "detail": f"an `{b['lang']}` block that follows no fortis block"})

@@ -35,6 +35,7 @@ def lanes():
         "output": {"fx": set(), "fb": {crate(v) for v in ("progress", "diagnostics", "telemetry", "cancellation")}},
         "config": {"fx": stems("conformance/config"), "fb": stems("conformance/config")},
         "data": {"fx": set(), "fb": {crate(f) for f, _ in data_review_check.FIXTURE_CAUSES}},
+        "parallel": {"fx": set(), "fb": stems("tests/fixtures/parallel")},
     }
 
 

@@ -60,6 +60,15 @@ test "a started server's client keeps its network's list" (network: Network) {
   expect outcome(open.client(), "http://localhost:${open.port()}/count") == "network.not_allowed"
 }
 
+// X-1420 (Antigravity's review of NET, 1): a name under `localhost` is loopback as the URL reads it, on every backend;
+// the VM and native code refused `a-.localhost` with `network.unreachable`, where the interpreter reached it.
+test "a test's network reaches a name under localhost as the URL reads it" (network: Network) {
+  let server = Shop.start(network, state: Shelf(count: 7))
+  let client = Client.create(network)
+  expect outcome(client, "http://a-.localhost:${server.port()}/count") == "7"
+  expect outcome(client, "http://api.localhost:${server.port()}/count") == "7"
+}
+
 test "a lookup obeys the list" (network: Network) {
   expect network.resolve("localhost") == "127.0.0.1"
   expect network.allowHosts(List.of("localhost")).resolve("localhost") == "127.0.0.1"

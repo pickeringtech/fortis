@@ -1,0 +1,1395 @@
+[
+ {
+  "name": "text_field",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nhello\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "hello"
+    }
+   ]
+  }
+ },
+ {
+  "name": "text_and_file",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nNotes\r\n--X\r\nContent-Disposition: form-data; name=\"file\"; filename=\"contacts.csv\"\r\nContent-Type: text/csv\r\n\r\nAnn,ann@example.com\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "title",
+     "text": "Notes"
+    },
+    {
+     "name": "file",
+     "fileName": "contacts.csv",
+     "file": "contacts.csv",
+     "mediaType": "text/csv",
+     "content": "Ann,ann@example.com"
+    }
+   ]
+  }
+ },
+ {
+  "name": "binary_file",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"p.png\"\r\nContent-Type: image/png\r\n\r\n",
+    {
+     "hex": "89504e470d0a1a0a00ff0d0a2d2d"
+    },
+    "\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "picture",
+     "fileName": "p.png",
+     "file": "p.png",
+     "mediaType": "image/png",
+     "hex": "89504e470d0a1a0a00ff0d0a2d2d"
+    }
+   ]
+  }
+ },
+ {
+  "name": "zero_parts",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": []
+  }
+ },
+ {
+  "name": "quoted_boundary",
+  "input": {
+   "contentType": "multipart/form-data; boundary=\"a b'()+_,-./:=?\"",
+   "body": [
+    "--a b'()+_,-./:=?\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--a b'()+_,-./:=?--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "v"
+    }
+   ]
+  }
+ },
+ {
+  "name": "media_type_case",
+  "input": {
+   "contentType": "Multipart/Form-Data; BOUNDARY=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "v"
+    }
+   ]
+  }
+ },
+ {
+  "name": "other_parameters",
+  "input": {
+   "contentType": "multipart/form-data; charset=utf-8; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "v"
+    }
+   ]
+  }
+ },
+ {
+  "name": "boundary_70",
+  "input": {
+   "contentType": "multipart/form-data; boundary=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "body": [
+    "--bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "v"
+    }
+   ]
+  }
+ },
+ {
+  "name": "boundary_71",
+  "input": {
+   "contentType": "multipart/form-data; boundary=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "body": [
+    "--bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "boundary_missing",
+  "input": {
+   "contentType": "multipart/form-data",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "boundary_repeated",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "boundary_empty",
+  "input": {
+   "contentType": "multipart/form-data; boundary=",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "boundary_empty_quoted",
+  "input": {
+   "contentType": "multipart/form-data; boundary=\"\"",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "boundary_trailing_space",
+  "input": {
+   "contentType": "multipart/form-data; boundary=\"ab \"",
+   "body": [
+    "--ab \r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--ab --\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "boundary_unquoted_space",
+  "input": {
+   "contentType": "multipart/form-data; boundary=a b",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "boundary_bad_character",
+  "input": {
+   "contentType": "multipart/form-data; boundary=a[b",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "parameter_without_value",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X; secure",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "url_encoded_type",
+  "input": {
+   "contentType": "application/x-www-form-urlencoded",
+   "body": [
+    "a=1"
+   ]
+  },
+  "expect": {
+   "refused": "unsupported"
+  }
+ },
+ {
+  "name": "mixed_type",
+  "input": {
+   "contentType": "multipart/mixed; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "unsupported"
+  }
+ },
+ {
+  "name": "json_type",
+  "input": {
+   "contentType": "application/json",
+   "body": [
+    "{}"
+   ]
+  },
+  "expect": {
+   "refused": "unsupported"
+  }
+ },
+ {
+  "name": "preamble_and_epilogue",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "This is the preamble.\r\n--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X--\r\nThis is the epilogue.\r\n--X\r\nignored"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "v"
+    }
+   ]
+  }
+ },
+ {
+  "name": "transport_padding",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X \t \r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X\t\r\nContent-Disposition: form-data; name=\"b\"\r\n\r\nw\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "v"
+    },
+    {
+     "name": "b",
+     "text": "w"
+    }
+   ]
+  }
+ },
+ {
+  "name": "boundary_inside_content",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\na--X and --X--\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "a--X and --X--"
+    }
+   ]
+  }
+ },
+ {
+  "name": "delimiter_with_junk",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\na\r\n--Xjunk\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "no_delimiter",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "just text"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "missing_closing_delimiter",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "part_cut_short",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "head_cut_short",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "delimiter_without_crlf",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--XContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "cr_without_lf_in_head",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "lf_without_cr_in_head",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "bare_cr_in_content",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.txt\"\r\n\r\none\rtwo\nthree\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "a.txt",
+     "file": "a.txt",
+     "mediaType": "application/octet-stream",
+     "content": "one\rtwo\nthree"
+    }
+   ]
+  }
+ },
+ {
+  "name": "head_8_kib",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\nX-Pad: ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "v"
+    }
+   ]
+  }
+ },
+ {
+  "name": "head_over_8_kib",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\nX-Pad: pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "head_16_lines",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\nX-Line: 0\r\nX-Line: 1\r\nX-Line: 2\r\nX-Line: 3\r\nX-Line: 4\r\nX-Line: 5\r\nX-Line: 6\r\nX-Line: 7\r\nX-Line: 8\r\nX-Line: 9\r\nX-Line: 10\r\nX-Line: 11\r\nX-Line: 12\r\nX-Line: 13\r\nX-Line: 14\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "v"
+    }
+   ]
+  }
+ },
+ {
+  "name": "head_17_lines",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\nX-Line: 0\r\nX-Line: 1\r\nX-Line: 2\r\nX-Line: 3\r\nX-Line: 4\r\nX-Line: 5\r\nX-Line: 6\r\nX-Line: 7\r\nX-Line: 8\r\nX-Line: 9\r\nX-Line: 10\r\nX-Line: 11\r\nX-Line: 12\r\nX-Line: 13\r\nX-Line: 14\r\nX-Line: 15\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "parts_256",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"p0\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p1\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p2\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p3\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p4\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p5\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p6\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p7\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p8\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p9\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p10\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p11\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p12\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p13\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p14\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p15\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p16\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p17\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p18\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p19\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p20\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p21\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p22\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p23\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p24\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p25\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p26\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p27\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p28\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p29\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p30\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p31\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p32\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p33\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p34\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p35\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p36\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p37\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p38\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p39\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p40\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p41\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p42\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p43\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p44\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p45\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p46\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p47\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p48\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p49\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p50\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p51\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p52\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p53\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p54\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p55\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p56\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p57\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p58\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p59\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p60\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p61\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p62\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p63\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p64\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p65\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p66\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p67\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p68\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p69\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p70\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p71\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p72\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p73\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p74\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p75\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p76\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p77\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p78\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p79\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p80\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p81\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p82\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p83\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p84\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p85\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p86\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p87\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p88\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p89\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p90\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p91\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p92\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p93\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p94\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p95\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p96\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p97\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p98\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p99\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p100\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p101\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p102\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p103\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p104\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p105\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p106\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p107\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p108\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p109\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p110\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p111\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p112\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p113\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p114\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p115\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p116\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p117\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p118\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p119\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p120\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p121\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p122\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p123\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p124\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p125\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p126\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p127\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p128\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p129\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p130\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p131\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p132\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p133\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p134\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p135\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p136\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p137\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p138\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p139\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p140\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p141\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p142\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p143\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p144\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p145\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p146\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p147\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p148\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p149\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p150\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p151\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p152\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p153\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p154\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p155\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p156\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p157\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p158\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p159\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p160\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p161\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p162\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p163\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p164\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p165\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p166\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p167\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p168\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p169\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p170\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p171\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p172\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p173\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p174\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p175\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p176\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p177\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p178\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p179\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p180\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p181\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p182\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p183\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p184\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p185\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p186\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p187\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p188\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p189\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p190\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p191\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p192\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p193\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p194\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p195\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p196\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p197\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p198\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p199\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p200\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p201\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p202\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p203\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p204\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p205\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p206\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p207\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p208\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p209\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p210\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p211\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p212\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p213\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p214\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p215\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p216\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p217\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p218\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p219\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p220\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p221\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p222\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p223\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p224\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p225\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p226\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p227\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p228\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p229\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p230\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p231\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p232\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p233\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p234\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p235\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p236\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p237\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p238\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p239\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p240\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p241\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p242\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p243\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p244\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p245\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p246\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p247\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p248\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p249\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p250\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p251\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p252\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p253\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p254\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p255\"\r\n\r\n\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "count": 256
+  }
+ },
+ {
+  "name": "parts_257",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"p0\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p1\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p2\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p3\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p4\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p5\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p6\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p7\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p8\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p9\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p10\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p11\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p12\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p13\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p14\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p15\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p16\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p17\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p18\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p19\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p20\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p21\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p22\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p23\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p24\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p25\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p26\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p27\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p28\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p29\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p30\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p31\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p32\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p33\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p34\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p35\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p36\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p37\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p38\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p39\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p40\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p41\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p42\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p43\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p44\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p45\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p46\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p47\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p48\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p49\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p50\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p51\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p52\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p53\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p54\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p55\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p56\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p57\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p58\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p59\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p60\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p61\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p62\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p63\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p64\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p65\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p66\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p67\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p68\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p69\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p70\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p71\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p72\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p73\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p74\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p75\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p76\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p77\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p78\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p79\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p80\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p81\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p82\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p83\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p84\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p85\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p86\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p87\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p88\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p89\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p90\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p91\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p92\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p93\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p94\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p95\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p96\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p97\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p98\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p99\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p100\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p101\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p102\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p103\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p104\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p105\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p106\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p107\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p108\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p109\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p110\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p111\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p112\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p113\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p114\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p115\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p116\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p117\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p118\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p119\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p120\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p121\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p122\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p123\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p124\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p125\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p126\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p127\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p128\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p129\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p130\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p131\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p132\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p133\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p134\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p135\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p136\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p137\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p138\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p139\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p140\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p141\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p142\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p143\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p144\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p145\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p146\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p147\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p148\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p149\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p150\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p151\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p152\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p153\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p154\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p155\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p156\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p157\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p158\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p159\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p160\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p161\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p162\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p163\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p164\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p165\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p166\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p167\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p168\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p169\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p170\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p171\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p172\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p173\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p174\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p175\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p176\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p177\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p178\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p179\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p180\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p181\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p182\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p183\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p184\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p185\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p186\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p187\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p188\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p189\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p190\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p191\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p192\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p193\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p194\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p195\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p196\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p197\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p198\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p199\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p200\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p201\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p202\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p203\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p204\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p205\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p206\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p207\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p208\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p209\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p210\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p211\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p212\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p213\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p214\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p215\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p216\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p217\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p218\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p219\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p220\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p221\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p222\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p223\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p224\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p225\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p226\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p227\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p228\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p229\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p230\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p231\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p232\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p233\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p234\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p235\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p236\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p237\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p238\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p239\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p240\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p241\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p242\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p243\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p244\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p245\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p246\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p247\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p248\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p249\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p250\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p251\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p252\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p253\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p254\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p255\"\r\n\r\n\r\n--X\r\nContent-Disposition: form-data; name=\"p256\"\r\n\r\n\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "traversal_dot_dot",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"../../etc/passwd\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "../../etc/passwd",
+     "file": "passwd",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "traversal_backslash",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"..\\..\\windows\\win.ini\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "..\\..\\windows\\win.ini",
+     "file": "win.ini",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "traversal_windows_path",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"C:\\Users\\Ann\\photo.png\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "C:\\Users\\Ann\\photo.png",
+     "file": "photo.png",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "traversal_only_dots",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"..\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "..",
+     "file": "",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "traversal_trailing_dots",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a/b/..\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "a/b/..",
+     "file": "",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "traversal_trailing_slash",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"folder/\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "folder/",
+     "file": "",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "traversal_absolute",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"/etc/shadow\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "/etc/shadow",
+     "file": "shadow",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "name_escapes",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a%22b\"; filename=\"x%22y%0d%0Az.txt\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a\"b",
+     "fileName": "x\"y\r\nz.txt",
+     "file": "x\"yz.txt",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "name_other_percent",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"100%25.txt\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "100%25.txt",
+     "file": "100%25.txt",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "name_tab_removed",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a\tb.txt\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "a\tb.txt",
+     "file": "ab.txt",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "name_c1_removed",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"ab.txt\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "ab.txt",
+     "file": "ab.txt",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "name_control_byte",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a",
+    {
+     "hex": "00"
+    },
+    "b\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "name_delete_byte",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a",
+    {
+     "hex": "7f"
+    },
+    "b\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "name_nfc",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"café.txt\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "café.txt",
+     "file": "café.txt",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "name_unicode",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"東京.png\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "東京.png",
+     "file": "東京.png",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "name_not_utf8",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a",
+    {
+     "hex": "ff"
+    },
+    "\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "file_name_not_utf8",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"",
+    {
+     "hex": "c3"
+    },
+    ".txt\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "text_not_utf8",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n",
+    {
+     "hex": "ff"
+    },
+    "\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "unknown_text_not_utf8",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"other\"\r\n\r\n",
+    {
+     "hex": "c3"
+    },
+    "\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "file_not_utf8",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.bin\"\r\n\r\n",
+    {
+     "hex": "ff00fe"
+    },
+    "\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "a.bin",
+     "file": "a.bin",
+     "mediaType": "application/octet-stream",
+     "hex": "ff00fe"
+    }
+   ]
+  }
+ },
+ {
+  "name": "filename_star_ignored",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename*=UTF-8''x.png; filename=\"y.png\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "y.png",
+     "file": "y.png",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "filename_star_only",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename*=UTF-8''x.png\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "text": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "empty_file_input",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "",
+     "file": "",
+     "mediaType": "application/octet-stream",
+     "content": "",
+     "absent": true
+    }
+   ]
+  }
+ },
+ {
+  "name": "empty_name_with_content",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "",
+     "file": "",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "empty_file_with_name",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"empty.txt\"\r\nContent-Type: text/plain\r\n\r\n\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "empty.txt",
+     "file": "empty.txt",
+     "mediaType": "text/plain",
+     "content": ""
+    }
+   ]
+  }
+ },
+ {
+  "name": "nested_multipart_file",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"both.mime\"\r\nContent-Type: multipart/mixed; boundary=Y\r\n\r\n--Y\r\nContent-Disposition: file; filename=\"a.txt\"\r\n\r\naaa\r\n--Y--\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "both.mime",
+     "file": "both.mime",
+     "mediaType": "multipart/mixed",
+     "content": "--Y\r\nContent-Disposition: file; filename=\"a.txt\"\r\n\r\naaa\r\n--Y--"
+    }
+   ]
+  }
+ },
+ {
+  "name": "nested_multipart_text",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"files\"\r\nContent-Type: multipart/mixed; boundary=Y\r\n\r\n--Y\r\nContent-Disposition: file; filename=\"a.txt\"\r\n\r\naaa\r\n--Y--\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "files",
+     "text": "--Y\r\nContent-Disposition: file; filename=\"a.txt\"\r\n\r\naaa\r\n--Y--"
+    }
+   ]
+  }
+ },
+ {
+  "name": "transfer_encoding_binary",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.bin\"\r\nContent-Transfer-Encoding: binary\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "a.bin",
+     "file": "a.bin",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "transfer_encoding_8bit_case",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Transfer-Encoding: 8BIT\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "transfer_encoding_base64",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.bin\"\r\nContent-Transfer-Encoding: base64\r\n\r\neA==\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "transfer_encoding_repeated",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Transfer-Encoding: binary\r\nContent-Transfer-Encoding: binary\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "disposition_missing",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Type: text/plain\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "disposition_repeated",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Disposition: form-data; name=\"b\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "disposition_attachment",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: attachment; name=\"a\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "disposition_no_name",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; filename=\"a.txt\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "disposition_name_repeated",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"; name=\"b\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "disposition_unterminated_quote",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "disposition_unquoted",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\ncontent-disposition: FORM-DATA ; NAME=a ;filename=b.txt;\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "fileName": "b.txt",
+     "file": "b.txt",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "disposition_other_parameters",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; size=3; name=\"a\"\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "content_type_repeated",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\nContent-Type: text/html\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "media_type_parameters",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.png\"\r\nContent-Type:  IMAGE/PNG ; charset=x\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "a.png",
+     "file": "a.png",
+     "mediaType": "image/png",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "media_type_no_subtype",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a\"\r\nContent-Type: text\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "a",
+     "file": "a",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "media_type_three_segments",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a\"\r\nContent-Type: a/b/c\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "a",
+     "file": "a",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "media_type_empty_subtype",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a\"\r\nContent-Type: image/\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "f",
+     "fileName": "a",
+     "file": "a",
+     "mediaType": "application/octet-stream",
+     "content": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "unknown_header_ignored",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\nX-Other: anything\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "a",
+     "text": "x"
+    }
+   ]
+  }
+ },
+ {
+  "name": "header_without_colon",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\nBroken\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "header_bad_name",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"a\"\r\nBad Name: x\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "empty_head",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\n\r\nx\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "refused": "bad"
+  }
+ },
+ {
+  "name": "csrf_field",
+  "input": {
+   "contentType": "multipart/form-data; boundary=X",
+   "body": [
+    "--X\r\nContent-Disposition: form-data; name=\"_csrf\"\r\n\r\ntoken\r\n--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--X--\r\n"
+   ]
+  },
+  "expect": {
+   "parts": [
+    {
+     "name": "_csrf",
+     "text": "token"
+    },
+    {
+     "name": "a",
+     "text": "v"
+    }
+   ]
+  }
+ }
+]

@@ -14,6 +14,8 @@ class ModelValues(unittest.TestCase):
         spec.loader.exec_module(module)
         rows = json.loads(module.TABLE.read_text(encoding='utf-8'))
         self.assertEqual(module.OUTPUT.read_text(encoding='utf-8'), module.generate(rows))
+        # the same round trips on PostgreSQL, which the gate's postgres step runs (X-1407)
+        self.assertEqual(module.POSTGRES_OUTPUT.read_text(encoding='utf-8'), module.generate(rows, postgres=True))
         types = {r['input']['model_type'] for r in rows if 'model_type' in r['input']}
         self.assertTrue({'Int', 'Int8', 'Int16', 'Int32', 'Int64', 'UInt8', 'UInt16', 'UInt32',
                          'UInt64', 'Float', 'Bool', 'String', 'Amount', 'Label', 'Flag', 'Measure',

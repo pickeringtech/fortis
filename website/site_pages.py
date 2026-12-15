@@ -419,7 +419,7 @@ def pages(site, examples):
                   "The case for Fortis, reason by reason: a real program for each, and what the checker says when the rule is broken.", "why", None),
         "/versions/": (marks.fill(source("versions.html"), "versions.html").replace("<!--rail-->", rail).replace("<!--versions-->", timeline),
                        f"Fortis versions: {entries[0]['version']} to {entries[-1]['version']}, line by line", "How Fortis grew from version to version, with the lines that each one changed.", "versions", None),
-        "/start/": (marks.fill(source("start.html"), "start.html"), "Get started with Fortis", "Build the Fortis tools, run a first program, and put one in a container.", "start", None)}
+        "/start/": (marks.fill(source("start.html"), "start.html"), "Get started with Fortis", "Install Fortis with one command, start a web service, and put it in a container.", "start", None)}
     for k, e in enumerate(order):
         out[f"/examples/{e['id']}/"] = (commands(site, example_page(site, order, k)), f"{e['title']}: a Fortis example", site.plain(e["why"]), "examples", f"/examples/{e['id']}.md")
     return out

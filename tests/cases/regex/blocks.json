@@ -1,0 +1,991 @@
+[
+ {
+  "name": "accept_matches",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) Bool => ```regex [A-Z]{1,10}```.matches(t)\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "accept_record_groups",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) String? {\n  let r = ```regex (?<a>x)(?<b>y)?```\n  let g = r.groups(t)\n  if g == null {\n    return null\n  }\n  return copy g.b\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "accept_class_groups",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass P {\n  a: String\n  b: String?\n}\npure func f(t: StringView) P? {\n  let r: Regex[P] = ```regex (?<a>x)(?<b>y)?```\n  return r.groups(t)\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "accept_optional_field_for_required_group",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass P {\n  a: String?\n}\npure func f() Regex[P] => ```regex (?<a>x)```\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "accept_record_expected",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f() Regex[{ a: String?, b: String? }] => ```regex (?<a>x)|(?<b>y)```\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "accept_void_expected",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f() Regex[Void] => ```regex abc```\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "accept_optional_expected",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f() Regex[Void]? => ```regex abc```\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "accept_holes",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView, p: StringView, n: Int) Bool => ```regex ${p}-${n}+x?${p}*```.matches(t)\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "accept_marked_hole",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView, p: StringView) Bool => ```regex$$ \\$\\{$${p}\\}```.matches(t)\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "accept_multiline",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) Bool {\n  let r = ```regex\n    [a-z]+\\d\n    ```\n  return r.matches(t)\n}\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "accept_module_alias",
+  "input": {
+   "source": "import fortis.regex as rx\npure func f(t: StringView) rx.Regex[Void] => ```regex abc```\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "accept_shadowed_core_names",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass String {}\nclass List {}\npure func f(t: StringView, p: StringView) Bool => ```regex (?<a>${p})x```.matches(t)\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "uninstalled",
+  "input": {
+   "source": "pure func f(t: StringView) Bool => ```regex [A-Z]```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-001",
+     "line": 1,
+     "column": 36,
+     "message": "block tag `regex` names no installed binding; import fortis.web.ssr for html, fortis.regex for regex or fortis.data.sqlite for sqlite",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "backreference",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) Bool => ```regex (\\w)\\1```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-002",
+     "line": 2,
+     "column": 49,
+     "message": "a backreference (`\\1`) is not supported: Fortis patterns match in linear time; match the parts and compare them in code",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "backreference"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "lookahead",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) Bool => ```regex a(?=b)```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-002",
+     "line": 2,
+     "column": 46,
+     "message": "lookahead is not supported: Fortis patterns match in linear time; match more and test the group",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "lookahead"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "line_end_multiline",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) Bool {\n  let r = ```regex\n    [a-z]+\n    \\d\n    ```\n  return r.matches(t)\n}\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-002",
+     "line": 4,
+     "column": 11,
+     "message": "a pattern cannot hold a line end; write \\n",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "line end"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "error_after_hole",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView, p: StringView) Bool => ```regex ${p}x{2,1}```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-002",
+     "line": 2,
+     "column": 65,
+     "message": "the bounds 2 and 1 are out of order",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "bounds out of order"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "error_on_second_line",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) Bool {\n  let r = ```regex\n    [a-z]+(\n    ```\n  return r.matches(t)\n}\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-002",
+     "line": 4,
+     "column": 11,
+     "message": "a `(` with no `)` to close it",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "unbalanced parenthesis"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "group_keyword",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) Bool => ```regex v(?<version>\\d+)```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-002",
+     "line": 2,
+     "column": 49,
+     "message": "`version` is a keyword, so it cannot name a group's field",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "group name"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "group_repeated",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) Bool => ```regex (?<a>x)(?<a>y)```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-002",
+     "line": 2,
+     "column": 55,
+     "message": "two groups are named `a`",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "repeated group name"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "too_large",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) Bool => ```regex (?:abcdefghij){1000}```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-002",
+     "line": 2,
+     "column": 36,
+     "message": "the pattern's compiled size is over the limit of 10,000 steps; split it, or check part of the text in code",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "pattern too large"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "hole_in_class",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView, p: StringView) Bool => ```regex [${p}]```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-003",
+     "line": 2,
+     "column": 61,
+     "message": "a hole cannot stand in a class; to match one of several texts, write an alternation of holes",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "class"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "hole_counted",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView, p: StringView) Bool => ```regex ${p}{3}```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-003",
+     "line": 2,
+     "column": 60,
+     "message": "a hole cannot be under a counted repetition; use ?, * or +, or repeat the value in code",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "counted repetition"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "hole_after_backslash",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView, p: StringView) Bool => ```regex a\\${p}```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-003",
+     "line": 2,
+     "column": 62,
+     "message": "a hole cannot follow `\\`",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "after a backslash"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "hole_fallible",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure try func g() String {\n  return \"x\"\n}\npure try func f(t: StringView) Bool => ```regex ${g() or fail}```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-SYN-013",
+     "line": 5,
+     "column": 55,
+     "message": "an interpolated expression may not await or handle an outcome",
+     "fields": {
+      "expected_tokens": [],
+      "found_token": "or"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "hole_not_displayable",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass Box {\n  v: Int\n}\npure func f(t: StringView, b: Box) Bool => ```regex ${b}```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 5,
+     "column": 55,
+     "message": "a regex hole is matched as its display text, and Box is not Displayable",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "",
+      "group": ""
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "hole_unknown_name",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) Bool => ```regex ${missing}```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-NAM-001",
+     "line": 2,
+     "column": 47,
+     "message": "`missing` is not declared",
+     "fields": {
+      "name": "missing",
+      "candidates": [
+       "Map",
+       "Must",
+       "Mutex",
+       "MutexDeadlock",
+       "MutexGuard"
+      ]
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "expected_not_regex",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f() String => ```regex abc```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 2,
+     "column": 25,
+     "message": "a regex block is a Regex[C], not String",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "",
+      "group": ""
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "expected_generic_class",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass Box[T] {\n  a: T\n}\npure func f() Regex[Box[String]] => ```regex (?<a>x)```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 5,
+     "column": 37,
+     "message": "a regex block's groups are a record, or a class declared in this module; Box[String] is neither",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "",
+      "group": ""
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "expected_int",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f() Regex[Int] => ```regex (?<a>x)```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 2,
+     "column": 29,
+     "message": "a regex block's groups are a record, or a class declared in this module; Int is neither",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "",
+      "group": ""
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "class_missing_field",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass P {\n  a: String\n}\npure func f() Regex[P] => ```regex (?<a>x)(?<b>y)```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 5,
+     "column": 27,
+     "message": "P has no field `b` for the group `b`: add the field `b: String`",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "b",
+      "group": "b"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "class_extra_field",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass P {\n  a: String\n  z: String\n  c: String\n}\npure func f() Regex[P] => ```regex (?<a>x)```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 7,
+     "column": 27,
+     "message": "the field `c` of P names no group of the pattern",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "c",
+      "group": ""
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "class_required_field_optional_group",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass P {\n  a: String\n}\npure func f() Regex[P] => ```regex (?<a>x)?```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 5,
+     "column": 27,
+     "message": "the field `a` of P is a `String`, but the group can be left out of a match: make it `String?`",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "a",
+      "group": "a"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "class_wrong_field_type",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass P {\n  a: Int\n}\npure func f() Regex[P] => ```regex (?<a>\\d)```\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "class_refined_string",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass P {\n  a: String<scalars: 1..>\n}\npure func f() Regex[P] => ```regex (?<a>x)```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 5,
+     "column": 27,
+     "message": "the field `a` of P has type String<scalars: 1..>: a group's field is a `String`, or an integer type for a group of digits",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "a",
+      "group": "a"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "record_missing_field",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f() Regex[{ a: String }] => ```regex (?<a>x)(?<b>y)```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 2,
+     "column": 39,
+     "message": "the record has no field `b` for the group `b`: add the field `b: String`",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "b",
+      "group": "b"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "record_required_field_optional_group",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f() Regex[{ a: String }] => ```regex (?<a>x)?```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 2,
+     "column": 39,
+     "message": "the field `a` of the record is a `String`, but the group can be left out of a match: make it `String?`",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "a",
+      "group": "a"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "error_after_non_ascii",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) Bool => ```regex é😀(?=x)```.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-002",
+     "line": 2,
+     "column": 47,
+     "message": "lookahead is not supported: Fortis patterns match in linear time; match more and test the group",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "lookahead"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "error_after_hole_multiline",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView, p: StringView) Bool {\n  let r = ```regex\n    ${p}\\k<a>\n    ```\n  return r.matches(t)\n}\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-002",
+     "line": 4,
+     "column": 9,
+     "message": "a backreference (`\\k<…>`) is not supported: Fortis patterns match in linear time; match the parts and compare them in code",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "backreference"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "error_in_wide_fence",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) Bool => ````regex a```b(*````.matches(t)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-002",
+     "line": 2,
+     "column": 52,
+     "message": "`*` repeats nothing; write \\* for the character",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "construct": "repetition of nothing"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "int_fields_class",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass D {\n  year: Int<0..9999>\n  month: Int\n  day: Int?\n  tiny: Int8\n  small: UInt16?\n}\npure func f() Regex[D] => ```regex (?<year>\\d{4})-(?<month>[01]\\d)(-(?<day>\\d\\d))?(?<tiny>\\d{2})(?<small>\\d{1,4})?```\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "int_fields_record",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f() Regex[{ a: Int, b: Int<0..99>?, c: String }] => ```regex (?<a>\\d{1,18}):(?<b>\\d\\d)?(?<c>.*)```\n"
+  },
+  "expect": {
+   "records": []
+  }
+ },
+ {
+  "name": "int_field_too_narrow",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass D {\n  month: Int<1..12>\n}\npure func f() Regex[D] => ```regex m(?<month>\\d{2})```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-REF-001",
+     "line": 5,
+     "column": 40,
+     "message": "the group `month` spells a number from 0 to 99, which Int<1..12> does not admit: widen the field to Int<0..99>, or narrow the number after matching",
+     "fields": {
+      "required_range": "Int<1..12>",
+      "proved_interval": "[0, 99]",
+      "widening_point": "",
+      "group": "month"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "int_field_sized_too_narrow",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass D {\n  n: Int8\n}\npure func f() Regex[D] => ```regex (?<n>\\d{3})```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-REF-001",
+     "line": 5,
+     "column": 39,
+     "message": "the group `n` spells a number from 0 to 999, which Int8 does not admit: widen the field to Int<0..999>, or narrow the number after matching",
+     "fields": {
+      "required_range": "Int8",
+      "proved_interval": "[0, 999]",
+      "widening_point": "",
+      "group": "n"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "int_field_negative_floor",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass D {\n  n: Int<5..>\n}\npure func f() Regex[D] => ```regex (?<n>\\d)```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-REF-001",
+     "line": 5,
+     "column": 39,
+     "message": "the group `n` spells a number from 0 to 9, which Int<5..> does not admit: widen the field to Int<0..9>, or narrow the number after matching",
+     "fields": {
+      "required_range": "Int<5..>",
+      "proved_interval": "[0, 9]",
+      "widening_point": "",
+      "group": "n"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "int_field_not_digits",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass D {\n  n: Int\n}\npure func f() Regex[D] => ```regex (?<n>[a-z0-9]+)```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 5,
+     "column": 27,
+     "message": "the field `n` of D has type Int, but the group can match text other than one to 18 ASCII digits: make it a `String`",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "n",
+      "group": "n"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "int_field_unbounded_digits",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass D {\n  n: Int\n}\npure func f() Regex[D] => ```regex (?<n>\\d+)```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 5,
+     "column": 27,
+     "message": "the field `n` of D has type Int, but the group can match text other than one to 18 ASCII digits: make it a `String`",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "n",
+      "group": "n"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "int_field_nineteen_digits",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass D {\n  n: Int\n}\npure func f() Regex[D] => ```regex (?<n>\\d{19})```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 5,
+     "column": 27,
+     "message": "the field `n` of D has type Int, but the group can match text other than one to 18 ASCII digits: make it a `String`",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "n",
+      "group": "n"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "int_field_optional_group",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass D {\n  n: Int\n}\npure func f() Regex[D] => ```regex x(?<n>\\d)?```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 5,
+     "column": 27,
+     "message": "the field `n` of D is Int, but the group can be left out of a match: make it `Int?`",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "n",
+      "group": "n"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "int_field_hole_in_group",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass D {\n  n: Int\n}\npure func f(p: StringView) Regex[D] => ```regex (?<n>${p})```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 5,
+     "column": 40,
+     "message": "the field `n` of D has type Int, but the group can match text other than one to 18 ASCII digits: make it a `String`",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "n",
+      "group": "n"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "float_field",
+  "input": {
+   "source": "import fortis.regex { Regex }\nclass D {\n  n: Float\n}\npure func f() Regex[D] => ```regex (?<n>\\d)```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 5,
+     "column": 27,
+     "message": "the field `n` of D has type Float: a group's field is a `String`, or an integer type for a group of digits",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "n",
+      "group": "n"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "void_with_groups",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f() Regex[Void] => ```regex (?<a>x)```\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-EMB-004",
+     "line": 2,
+     "column": 30,
+     "message": "Void has no field `a` for the group `a`: add the field `a: String`",
+     "fields": {
+      "binding": "regex",
+      "context": "regex block",
+      "field": "a",
+      "group": "a"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "private_constructor",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f() Regex[Void] => Regex[Void].fortisRegexBlock(\"a\", List[String].of(), pure fn(t: StringView, a: ListView[Int]) Void {})\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-NAM-004",
+     "line": 2,
+     "column": 42,
+     "message": "associated function `fortisRegexBlock` of Regex is not exported; Regex is declared in fortis.regex",
+     "fields": {
+      "name": "fortisRegexBlock",
+      "candidates": [
+       "find",
+       "findAll",
+       "groups",
+       "matches",
+       "replace",
+       "split"
+      ]
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "private_group",
+  "input": {
+   "source": "import fortis.regex { Regex }\npure func f(t: StringView) String => Regex[Void].fortisGroup(t, List[Int].of(0, 1), 0)\n"
+  },
+  "expect": {
+   "records": [
+    {
+     "code": "E-NAM-004",
+     "line": 2,
+     "column": 50,
+     "message": "associated function `fortisGroup` of Regex is not exported; Regex is declared in fortis.regex",
+     "fields": {
+      "name": "fortisGroup",
+      "candidates": [
+       "find",
+       "findAll",
+       "groups",
+       "matches",
+       "replace",
+       "split"
+      ]
+     }
+    }
+   ]
+  }
+ }
+]

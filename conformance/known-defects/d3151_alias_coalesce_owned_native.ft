@@ -1,0 +1,21 @@
+// D-3151, open: `alias place ?? fallback`, where the place holds an optional of its own (`kept.code`, a `String?` field
+// of a local) and the result is a value of its own (both checkers type `let k = alias kept.code ?? "-"` as `String`, and
+// `let v: StringView = alias kept.code ?? "-"` alike). The interpreter and the VM print `b b`. Natively the present
+// value would be moved out of the place the program only lends, into a reference where a value is wanted: native code
+// refuses the program by name with E-INT-001 before generating Rust (it gave E-INT-002, rustc E0308). Found by stream
+// H-INT (1.1.0) beside D-2740's fix.
+// Workaround: write `copy kept.code ?? "-"` for a value of its own, or use the `??` where it is read
+// (`"${kept.code ?? "-"}"`).
+// native-refusal: D-3151
+import fortis.host { Console }
+
+class R {
+  export code: String?
+}
+
+func main(console: Console) {
+  let kept = R(code: "b")
+  let k = alias kept.code ?? "-"
+  let v: StringView = alias kept.code ?? "-"
+  console.print("${k} ${v}")
+}

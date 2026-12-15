@@ -1,0 +1,33 @@
+// execute: 101|102|103|104
+// requires: runtime
+// covers: LANG-04-05
+// LR 4.5 (D-3000): a name resolves to the innermost binding that declares it, then to the module, so a function's or a
+// method's parameter named as a module constant is the parameter, in its body and in a lambda the body writes. The
+// interpreter read the constant first: `take(label: 100)` gave 6, where the VM and native code gave 101.
+import fortis.host { Console }
+
+const label = 5
+
+func take(label: Int<0..1000>) Int => label + 1
+
+func later(label: Int<0..1000>) Int {
+  let add = fn[copy label](n: Int<0..10>) Int => label + n
+  return add(3)
+}
+
+class Till {
+  n: Int<0..10>
+
+  func take(self, label: Int<0..1000>) Int => self.n + label + 1
+
+  func keep(self, label: Int<0..1000>) Int {
+    return label + 4
+  }
+}
+
+func main(console: Console) {
+  console.print("${take(label: 100)}")
+  console.print("${Till(n: 1).take(label: 100)}")
+  console.print("${later(label: 100)}")
+  console.print("${Till(n: 1).keep(label: 100)}")
+}

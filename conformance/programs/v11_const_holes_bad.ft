@@ -1,0 +1,30 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-04-02
+// D-3022: a constant runs no code of the program. A hole of a constant's string is evaluated where the string is built,
+// so it calls only what a constant may; and a derived `default()` that would run a `default()` written by hand is not
+// a constant expression either. Both ran at each read of the constant, inside `pure noalloc` readers.
+class Inner implements Default {
+  n: Int
+
+  pure func default() Inner => Inner(n: 3)
+}
+
+class Box derive Default {
+  inner: Inner
+}
+
+func ioFn() Int {
+  log.info("ran")
+  return 42
+}
+
+const n = 3
+const fine: String = "n=${n}"
+const s: String = "${ioFn()}"                    // reject: E-TYP-040 — a function's call
+const start = Box.default()                      // reject: E-TYP-040 — it runs Inner's own default()
+
+func main() {
+  discard fine
+  discard s
+  discard start
+}

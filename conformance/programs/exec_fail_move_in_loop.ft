@@ -1,0 +1,34 @@
+// execute: kept failed
+// requires: runtime
+// covers: LANG-07-01
+// A `fail` that moves a value declared before a loop, inside the loop (D-3205): the failure leaves the function, so
+// nothing uses the value after the move, and every backend runs the program; the VM and native code once refused it
+// ("the typed IR is invalid", C1.move), though both checkers accept it.
+import fortis.host { Console }
+
+export error Stop {
+  code: "app.stop"
+  payload { text: String }
+}
+
+pure try func find(words: ListView[String]) String fails Stop {
+  let text: String = "kept"
+  for word in words {
+    if word == "x" {
+      fail Stop(text: move text)
+    }
+  }
+  return text
+}
+
+recovers func main(console: Console) {
+  let one: List[String] = List.of("a")
+  let two: List[String] = List.of("a", "x")
+  let first = find(one) catch e {
+    recover "failed"
+  }
+  let second = find(two) catch e {
+    recover "failed"
+  }
+  console.print("${first} ${second}")
+}

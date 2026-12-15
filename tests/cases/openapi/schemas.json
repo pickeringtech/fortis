@@ -1,0 +1,848 @@
+{
+ "comment": "Platform 4.4, 4.5 (X-1409): each Fortis type's JSON Schema. compiler/crates/fortisc/tests/openapi.rs makes one program (`table`) whose route `/rows/N` takes a `value` of row N's type: a class takes the whole body, any other type is the body's member `value`; `lenient` marks a lenient parameter. `components` are the components the rows reach.",
+ "declarations": "// A count from one to ten.\nexport type Small = Int<1..10>\n\nexport type Wide = Int<1..>\n\n// The colours.\nexport enum Colour derive Codec {\n  Red\n  // the colour of grass\n  Green\n}\n\nexport enum Shape derive Codec {\n  Dot\n  Circle(radius: Int<1..100>)\n  Rect(width: Int<1..100>, height: Int<1..100>)\n}\n\nexport enum Event derive Codec {\n  Opened(at: Timestamp)\n  Closed(reason: String?)\n}\n\n// A point on the grid.\nexport class Point derive Codec {\n  // across\n  export x: Int<0..100>\n  export y: Int<0..100> = 0\n  export label: String?\n}\n\nexport class Node derive Codec {\n  export name: String\n  export children: List[Node]\n}\n\nexport class Box[T] derive Codec {\n  export item: T\n}\n\nclass Holder derive Codec {\n  export point: Point\n  export tags: List[{ tag: String }]\n}\n",
+ "rows": [
+  {
+   "type": "Bool",
+   "schema": {
+    "type": "boolean"
+   }
+  },
+  {
+   "type": "Int",
+   "schema": {
+    "$ref": "#/components/schemas/fortis.Int"
+   }
+  },
+  {
+   "type": "Int64",
+   "schema": {
+    "$ref": "#/components/schemas/fortis.Int64"
+   }
+  },
+  {
+   "type": "UInt",
+   "schema": {
+    "$ref": "#/components/schemas/fortis.UInt"
+   }
+  },
+  {
+   "type": "UInt64",
+   "schema": {
+    "$ref": "#/components/schemas/fortis.UInt64"
+   }
+  },
+  {
+   "type": "Int32",
+   "schema": {
+    "type": "integer",
+    "minimum": -2147483648,
+    "maximum": 2147483647
+   }
+  },
+  {
+   "type": "Int16",
+   "schema": {
+    "type": "integer",
+    "minimum": -32768,
+    "maximum": 32767
+   }
+  },
+  {
+   "type": "Int8",
+   "schema": {
+    "type": "integer",
+    "minimum": -128,
+    "maximum": 127
+   }
+  },
+  {
+   "type": "UInt32",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 4294967295
+   }
+  },
+  {
+   "type": "UInt16",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 65535
+   }
+  },
+  {
+   "type": "UInt8",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 255
+   }
+  },
+  {
+   "type": "Byte",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 255
+   }
+  },
+  {
+   "type": "Int<1..1000>",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000
+   }
+  },
+  {
+   "type": "Int<0..<10>",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 9
+   }
+  },
+  {
+   "type": "Int<1..>",
+   "schema": {
+    "oneOf": [
+     {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+     },
+     {
+      "type": "string",
+      "pattern": "^-?[0-9]{16,}$"
+     }
+    ],
+    "x-fortis-integer": {
+     "minimum": "1",
+     "maximum": "9223372036854775807"
+    }
+   }
+  },
+  {
+   "type": "UInt64<10..>",
+   "schema": {
+    "oneOf": [
+     {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 9007199254740991
+     },
+     {
+      "type": "string",
+      "pattern": "^-?[0-9]{16,}$"
+     }
+    ],
+    "x-fortis-integer": {
+     "minimum": "10",
+     "maximum": "18446744073709551615"
+    }
+   }
+  },
+  {
+   "type": "Float",
+   "schema": {
+    "$ref": "#/components/schemas/fortis.Float"
+   }
+  },
+  {
+   "type": "Float32",
+   "schema": {
+    "$ref": "#/components/schemas/fortis.Float32"
+   }
+  },
+  {
+   "type": "Decimal",
+   "schema": {
+    "type": "string",
+    "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+    "x-fortis-type": "Decimal"
+   }
+  },
+  {
+   "type": "String",
+   "schema": {
+    "type": "string"
+   }
+  },
+  {
+   "type": "String<scalars: 1..5>",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 5
+   }
+  },
+  {
+   "type": "String<scalars: 0..5>",
+   "schema": {
+    "type": "string",
+    "maxLength": 5
+   }
+  },
+  {
+   "type": "Scalar",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 1
+   }
+  },
+  {
+   "type": "Bytes",
+   "schema": {
+    "type": "string",
+    "contentEncoding": "base64url",
+    "pattern": "^[A-Za-z0-9_-]*$"
+   }
+  },
+  {
+   "type": "Bytes<length: 1..3>",
+   "schema": {
+    "type": "string",
+    "contentEncoding": "base64url",
+    "pattern": "^[A-Za-z0-9_-]*$",
+    "minLength": 2,
+    "maxLength": 4,
+    "x-fortis-length": {
+     "minimum": 1,
+     "maximum": 3
+    }
+   }
+  },
+  {
+   "type": "Duration",
+   "schema": {
+    "$ref": "#/components/schemas/fortis.Duration"
+   }
+  },
+  {
+   "type": "Timestamp",
+   "schema": {
+    "type": "string",
+    "format": "date-time"
+   }
+  },
+  {
+   "type": "List[Int<0..9>]",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9
+    }
+   }
+  },
+  {
+   "type": "List[Bool]<length: 1..3>",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "boolean"
+    },
+    "minItems": 1,
+    "maxItems": 3
+   }
+  },
+  {
+   "type": "Array[Bool, 3]",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "boolean"
+    },
+    "minItems": 3,
+    "maxItems": 3
+   }
+  },
+  {
+   "type": "FixedList[Bool, 4]",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "boolean"
+    },
+    "maxItems": 4
+   }
+  },
+  {
+   "type": "Set[String]",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "uniqueItems": true
+   }
+  },
+  {
+   "type": "Map[String, Bool]",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "array",
+     "prefixItems": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean"
+      }
+     ],
+     "items": false,
+     "minItems": 2
+    }
+   }
+  },
+  {
+   "type": "OrderedMap[Int<0..9>, Bool]",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "array",
+     "prefixItems": [
+      {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 9
+      },
+      {
+       "type": "boolean"
+      }
+     ],
+     "items": false,
+     "minItems": 2
+    }
+   }
+  },
+  {
+   "type": "FixedMap[String, Bool, 2]",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "array",
+     "prefixItems": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean"
+      }
+     ],
+     "items": false,
+     "minItems": 2
+    },
+    "maxItems": 2
+   }
+  },
+  {
+   "type": "Int<0..9>?",
+   "schema": {
+    "oneOf": [
+     {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9
+     },
+     {
+      "type": "null"
+     }
+    ]
+   }
+  },
+  {
+   "type": "(Bool, String)",
+   "schema": {
+    "type": "array",
+    "prefixItems": [
+     {
+      "type": "boolean"
+     },
+     {
+      "type": "string"
+     }
+    ],
+    "items": false,
+    "minItems": 2
+   }
+  },
+  {
+   "type": "{ a: Bool, b: String? }",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "a": {
+      "type": "boolean"
+     },
+     "b": {
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "a",
+     "b"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "type": "Small",
+   "schema": {
+    "$ref": "#/components/schemas/Small"
+   }
+  },
+  {
+   "type": "Wide",
+   "schema": {
+    "$ref": "#/components/schemas/Wide"
+   }
+  },
+  {
+   "type": "Colour",
+   "schema": {
+    "$ref": "#/components/schemas/Colour"
+   }
+  },
+  {
+   "type": "Shape",
+   "schema": {
+    "$ref": "#/components/schemas/Shape"
+   }
+  },
+  {
+   "type": "Event",
+   "schema": {
+    "$ref": "#/components/schemas/Event"
+   }
+  },
+  {
+   "type": "List[Point]",
+   "schema": {
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/Point"
+    }
+   }
+  },
+  {
+   "type": "Point",
+   "whole": true,
+   "schema": {
+    "$ref": "#/components/schemas/Point"
+   }
+  },
+  {
+   "type": "Node",
+   "whole": true,
+   "schema": {
+    "$ref": "#/components/schemas/Node"
+   }
+  },
+  {
+   "type": "Box[Point]",
+   "whole": true,
+   "schema": {
+    "$ref": "#/components/schemas/Box_Point"
+   }
+  },
+  {
+   "type": "Holder",
+   "whole": true,
+   "lenient": true,
+   "schema": {
+    "$ref": "#/components/schemas/Holder-lenient"
+   }
+  }
+ ],
+ "components": {
+  "fortis.Int": {
+   "oneOf": [
+    {
+     "type": "integer",
+     "minimum": -9007199254740991,
+     "maximum": 9007199254740991
+    },
+    {
+     "type": "string",
+     "pattern": "^-?[0-9]{16,}$"
+    }
+   ],
+   "x-fortis-integer": {
+    "minimum": "-9223372036854775808",
+    "maximum": "9223372036854775807"
+   },
+   "x-fortis-type": "Int"
+  },
+  "fortis.Int64": {
+   "oneOf": [
+    {
+     "type": "integer",
+     "minimum": -9007199254740991,
+     "maximum": 9007199254740991
+    },
+    {
+     "type": "string",
+     "pattern": "^-?[0-9]{16,}$"
+    }
+   ],
+   "x-fortis-integer": {
+    "minimum": "-9223372036854775808",
+    "maximum": "9223372036854775807"
+   },
+   "x-fortis-type": "Int64"
+  },
+  "fortis.UInt": {
+   "oneOf": [
+    {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    {
+     "type": "string",
+     "pattern": "^-?[0-9]{16,}$"
+    }
+   ],
+   "x-fortis-integer": {
+    "minimum": "0",
+    "maximum": "18446744073709551615"
+   },
+   "x-fortis-type": "UInt"
+  },
+  "fortis.UInt64": {
+   "oneOf": [
+    {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    {
+     "type": "string",
+     "pattern": "^-?[0-9]{16,}$"
+    }
+   ],
+   "x-fortis-integer": {
+    "minimum": "0",
+    "maximum": "18446744073709551615"
+   },
+   "x-fortis-type": "UInt64"
+  },
+  "fortis.Duration": {
+   "oneOf": [
+    {
+     "type": "integer",
+     "minimum": -9007199254740991,
+     "maximum": 9007199254740991
+    },
+    {
+     "type": "string",
+     "pattern": "^-?[0-9]{16,}$"
+    }
+   ],
+   "x-fortis-integer": {
+    "minimum": "-9223372036854775808",
+    "maximum": "9223372036854775807"
+   },
+   "x-fortis-type": "Duration"
+  },
+  "fortis.Float": {
+   "oneOf": [
+    {
+     "type": "number",
+     "format": "double"
+    },
+    {
+     "enum": [
+      "NaN",
+      "Infinity",
+      "-Infinity"
+     ]
+    }
+   ],
+   "x-fortis-type": "Float"
+  },
+  "fortis.Float32": {
+   "oneOf": [
+    {
+     "type": "number",
+     "format": "float"
+    },
+    {
+     "enum": [
+      "NaN",
+      "Infinity",
+      "-Infinity"
+     ]
+    }
+   ],
+   "x-fortis-type": "Float32"
+  },
+  "Small": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 10,
+   "description": "A count from one to ten.",
+   "x-fortis-type": "table.Small"
+  },
+  "Wide": {
+   "oneOf": [
+    {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 9007199254740991
+    },
+    {
+     "type": "string",
+     "pattern": "^-?[0-9]{16,}$"
+    }
+   ],
+   "x-fortis-integer": {
+    "minimum": "1",
+    "maximum": "9223372036854775807"
+   },
+   "x-fortis-type": "table.Wide"
+  },
+  "Colour": {
+   "type": "string",
+   "description": "The colours.",
+   "enum": [
+    "Red",
+    "Green"
+   ],
+   "x-fortis-type": "table.Colour"
+  },
+  "Shape": {
+   "oneOf": [
+    {
+     "const": "Dot"
+    },
+    {
+     "type": "object",
+     "properties": {
+      "kind": {
+       "const": "Circle"
+      },
+      "radius": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     },
+     "required": [
+      "kind",
+      "radius"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "kind": {
+       "const": "Rect"
+      },
+      "width": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      "height": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     },
+     "required": [
+      "kind",
+      "width",
+      "height"
+     ],
+     "additionalProperties": false
+    }
+   ],
+   "x-fortis-type": "table.Shape"
+  },
+  "Event": {
+   "oneOf": [
+    {
+     "type": "object",
+     "properties": {
+      "kind": {
+       "const": "Opened"
+      },
+      "at": {
+       "type": "string",
+       "format": "date-time"
+      }
+     },
+     "required": [
+      "kind",
+      "at"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "kind": {
+       "const": "Closed"
+      },
+      "reason": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "required": [
+      "kind"
+     ],
+     "additionalProperties": false
+    }
+   ],
+   "discriminator": {
+    "propertyName": "kind"
+   },
+   "x-fortis-type": "table.Event"
+  },
+  "Point": {
+   "type": "object",
+   "description": "A point on the grid.",
+   "properties": {
+    "x": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "description": "across"
+    },
+    "y": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "label": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "x"
+   ],
+   "additionalProperties": false,
+   "x-fortis-type": "table.Point"
+  },
+  "Node": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "children": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/Node"
+     }
+    }
+   },
+   "required": [
+    "name",
+    "children"
+   ],
+   "additionalProperties": false,
+   "x-fortis-type": "table.Node"
+  },
+  "Box_Point": {
+   "type": "object",
+   "properties": {
+    "item": {
+     "$ref": "#/components/schemas/Point"
+    }
+   },
+   "required": [
+    "item"
+   ],
+   "additionalProperties": false,
+   "x-fortis-type": "table.Box[table.Point]"
+  },
+  "Holder-lenient": {
+   "type": "object",
+   "properties": {
+    "point": {
+     "$ref": "#/components/schemas/Point-lenient"
+    },
+    "tags": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "tag": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "tag"
+      ]
+     }
+    }
+   },
+   "required": [
+    "point",
+    "tags"
+   ],
+   "x-fortis-type": "table.Holder"
+  },
+  "Point-lenient": {
+   "type": "object",
+   "description": "A point on the grid.",
+   "properties": {
+    "x": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "description": "across"
+    },
+    "y": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "label": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "x"
+   ],
+   "x-fortis-type": "table.Point"
+  }
+ }
+}

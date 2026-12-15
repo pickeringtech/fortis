@@ -1,0 +1,429 @@
+[
+ {
+  "name": "d3020_refinement_of_a_user_int_prefixed",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: fortisapp\nversion: 1.0.0\nentry: main\nexports: []\n",
+   "files": {
+    "main": "class Int {\n  n: String\n}\n\nfunc show(x: Int<0..5>) String => copy x.n\n\nfunc main() {\n}\n"
+   }
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-020"
+   ]
+  }
+ },
+ {
+  "name": "d3020_refinement_of_a_user_int",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: app\nversion: 1.0.0\nentry: main\nexports: []\n",
+   "files": {
+    "main": "class Int {\n  n: String\n}\n\nfunc show(x: Int<0..5>) String => copy x.n\n\nfunc main() {\n}\n"
+   }
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-020"
+   ]
+  }
+ },
+ {
+  "name": "d3020_authority_interface_prefixed",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: fortisapp\nversion: 1.0.0\nentry: main\nexports: []\n",
+   "files": {
+    "main": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, get }\n\nexport interface Authority {\n}\n\nexport class Mine implements Authority {\n  export name: String\n}\n\nexport class Desk {\n  n: Int\n\n  @get(\"/mine\")\n  export PublicApi func mine(self, mine: Mine) String => \"${mine.name}\"\n}\n\napplication Office {\n  state: Desk\n  routes: [Desk.mine]\n}\n\ntry func main(network: Network) {\n  let server = Office.start(network, state: Desk(n: 3)) or fail\n  discard server\n}\n"
+   }
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "d3020_authority_interface",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: app\nversion: 1.0.0\nentry: main\nexports: []\n",
+   "files": {
+    "main": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, get }\n\nexport interface Authority {\n}\n\nexport class Mine implements Authority {\n  export name: String\n}\n\nexport class Desk {\n  n: Int\n\n  @get(\"/mine\")\n  export PublicApi func mine(self, mine: Mine) String => \"${mine.name}\"\n}\n\napplication Office {\n  state: Desk\n  routes: [Desk.mine]\n}\n\ntry func main(network: Network) {\n  let server = Office.start(network, state: Desk(n: 3)) or fail\n  discard server\n}\n"
+   }
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "d3020_bodiless_prefixed_is_opaque",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: fortisapp\nversion: 1.0.0\nentry: main\nexports: []\n",
+   "files": {
+    "main": "func opaque() Int\n\npure noalloc func calm() Int => opaque()\n\nfunc main() {\n  discard calm()\n}\n"
+   }
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "d3021_namespace_dotted",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: fortis.tools\nversion: 1.0.0\nentry: main\nexports: []\n",
+   "files": {
+    "main": "func opaque() Int\n\npure noalloc func calm() Int => opaque()\n\nfunc main() {\n  discard calm()\n}\n"
+   }
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001",
+    "E-NAM-001"
+   ],
+   "line": 2,
+   "candidates": [
+    "tools"
+   ]
+  }
+ },
+ {
+  "name": "d3021_namespace_exact",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: fortis\nversion: 1.0.0\nentry: main\nexports: []\n",
+   "files": {
+    "main": "import fortis.host { Console }\n\npure func quiet(console: Console) {\n  console.print(\"pure, yet printed\")\n}\n\nfunc main(console: Console) {\n  quiet(console)\n}\n",
+    "host": "export class Console {\n  n: Int\n\n  export pure func print(self, s: String) {\n  }\n}\n"
+   }
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ],
+   "line": 2,
+   "candidates": []
+  }
+ },
+ {
+  "name": "d3021_namespace_name_after_a_comment",
+  "input": {
+   "manifest": "schema: fortis.project/v1\n# the toolchain's namespace\nname: fortis.mine   # refused\nversion: 1.0.0\nentry: main\n",
+   "files": {
+    "main": "func main() {\n}\n"
+   }
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ],
+   "line": 3,
+   "candidates": [
+    "mine"
+   ]
+  }
+ },
+ {
+  "name": "d3021_prefix_is_not_the_namespace",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: fortissimo\nversion: 1.0.0\nentry: main\nexports: []\n",
+   "files": {
+    "main": "func main() {\n}\n"
+   }
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3023_constant_calls_a_user_of",
+  "input": {
+   "source": "class Box {\n  n: Int\n\n  func of(s: String) Box {\n    let parts = s.split(\",\")\n    return Box(n: parts.count())\n  }\n}\n\nconst big = Box.of(\"a,b\")\n\nfunc main() {\n  discard big\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3023_constant_calls_a_user_of_prefixed",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: fortisapp\nversion: 1.0.0\nentry: main\nexports: []\n",
+   "files": {
+    "main": "class Box {\n  n: Int\n\n  func of(s: String) Box {\n    let parts = s.split(\",\")\n    return Box(n: parts.count())\n  }\n}\n\nconst big = Box.of(\"a,b\")\n\nfunc main() {\n  discard big\n}\n"
+   }
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3023_constant_calls_a_library_of",
+  "input": {
+   "source": "const primes = List.of(2, 3, 5)\n\nfunc main() {\n  discard primes\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3023_constant_calls_a_hand_written_default",
+  "input": {
+   "source": "class Box implements Default {\n  n: Int\n\n  pure func default() Box => Box(n: 7)\n}\n\nconst start = Box.default()\n\nfunc main() {\n  discard start\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3023_constant_calls_a_derived_default",
+  "input": {
+   "source": "class Box derive Default {\n  n: Int\n}\n\nconst start = Box.default()\n\nfunc main() {\n  discard start\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3023_field_default_calls_a_user_of",
+  "input": {
+   "source": "class Box {\n  n: Int\n\n  func of(n: Int) Box => Box(n: n)\n}\n\nclass Holder {\n  box: Box = Box.of(1)\n}\n\nfunc main() {\n  discard Holder()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3022_constant_hole_calls_a_function",
+  "input": {
+   "source": "func ioFn() Int {\n  log.info(\"ran\")\n  return 42\n}\n\nconst s: String = \"${ioFn()}\"\n\nfunc main() {\n  discard s\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3022_constant_hole_calls_a_method",
+  "input": {
+   "source": "const base = \"abc\"\nconst s: String = \"${base.byteCount()}\"\n\nfunc main() {\n  discard s\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3022_constant_hole_reads_a_constant",
+  "input": {
+   "source": "const n = 3\nconst s: String = \"n=${n}\"\n\nfunc main() {\n  discard s\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3022_derived_default_runs_a_hand_written_one",
+  "input": {
+   "source": "class Inner implements Default {\n  n: Int\n\n  pure func default() Inner => Inner(n: 3)\n}\n\nclass Box derive Default {\n  inner: Inner\n}\n\nconst start = Box.default()\n\nfunc main() {\n  discard start\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3022_derived_default_with_an_initialiser",
+  "input": {
+   "source": "class Inner implements Default {\n  n: Int\n\n  pure func default() Inner => Inner(n: 3)\n}\n\nclass Box derive Default {\n  inner: Inner = Inner(n: 1)\n  count: Int\n}\n\nconst start = Box.default()\n\nfunc main() {\n  discard start\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3065_name_line_is_top_level",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nfeatures:\n  name: { spec: \"a.md\", modules: [\"main\"] }\nname: fortis.tools\nversion: 1.0.0\nentry: main\n",
+   "files": {
+    "main": "func main() {\n}\n"
+   }
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ],
+   "line": 4,
+   "candidates": [
+    "tools"
+   ]
+  }
+ },
+ {
+  "name": "d3111_constant_hole_calls_a_function_value",
+  "input": {
+   "source": "func side() Int => 99\n\nconst s = \"${(side)()}\"\n\nfunc main() {\n  discard s\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3111_constant_hole_hand_written_display",
+  "input": {
+   "source": "class Loud implements Displayable {\n  n: Int\n\n  pure func display(self, into: editable Builder) {\n    into.append(\"loud\")\n  }\n}\n\nconst s = \"${Loud(n: 1)}\"\n\nfunc main() {\n  discard s\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3111_constant_hole_display_inside_a_derived_one",
+  "input": {
+   "source": "class Loud implements Displayable {\n  n: Int\n\n  pure func display(self, into: editable Builder) {\n    into.append(\"loud\")\n  }\n}\n\nclass Holder derive Displayable {\n  inner: Loud\n}\n\nconst s = \"${Holder(inner: Loud(n: 1))}\"\n\nfunc main() {\n  discard s\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3111_constant_hole_display_in_a_list",
+  "input": {
+   "source": "class Loud implements Displayable {\n  n: Int\n\n  pure func display(self, into: editable Builder) {\n    into.append(\"loud\")\n  }\n}\n\nconst s = \"${List.of(Loud(n: 1))}\"\n\nfunc main() {\n  discard s\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3111_constant_hole_nested_string",
+  "input": {
+   "source": "class Loud implements Displayable {\n  n: Int\n\n  pure func display(self, into: editable Builder) {\n    into.append(\"loud\")\n  }\n}\n\nconst s = \"${\"in ${Loud(n: 2)}\"}\"\n\nfunc main() {\n  discard s\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3111_constant_hole_reads_a_field_of_a_constant",
+  "input": {
+   "source": "class Point derive Displayable {\n  x: Int\n  y: Int\n}\n\nconst origin = Point(x: 1, y: 2)\nconst s = \"${origin.x}\"\n\nfunc main() {\n  discard s\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3111_field_default_hole_calls_a_function",
+  "input": {
+   "source": "func side() Int => 99\n\nclass Label {\n  text: String = \"${side()}\"\n}\n\nfunc main() {\n  discard Label()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3111_constant_hole_library_of_with_type_arguments",
+  "input": {
+   "source": "const s = \"${List[Int].of(1)}\"\n\nfunc main() {\n  discard s\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3111_constant_hole_derived_display",
+  "input": {
+   "source": "class Point derive Displayable {\n  x: Int\n  y: Int\n}\n\nenum Color derive Displayable {\n  Red\n  Green\n}\n\nconst base = 40\nconst s = \"${base + 2} ${Color.Red} ${Point(x: 1, y: 2)} ${List.of(1, 2)} ${\"n${base}\"}\"\n\nfunc main() {\n  discard s\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3111_derived_default_tuple_field",
+  "input": {
+   "source": "class Hand implements Default {\n  n: Int\n\n  pure func default() Hand => Hand(n: 3)\n}\n\nclass Pair derive Default {\n  t: (Int, Hand)\n}\n\nclass Box[T] derive Default {\n  inner: T\n}\n\nconst p = Pair.default()\nconst b = Box[Hand].default()\n\nfunc main() {\n  discard p\n  discard b\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3116_route_group_read_as_a_value",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, Routes, get }\n\n@get(\"/one\")\nexport PublicApi func one() Int => 1\n\nconst group: Routes = Routes.of(one)\n\nfunc main() {\n  let a = copy group\n  discard a\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3116_route_group_built_in_a_body",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, Routes, get }\n\n@get(\"/one\")\nexport PublicApi func one() Int => 1\n\nfunc main() {\n  let b = Routes.of(one)\n  discard b\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3116_kit_group_passed_as_a_value",
+  "input": {
+   "source": "import fortis.http.server { Routes, operations }\n\nfunc count(r: Routes) Int => 1\n\nfunc main() {\n  discard count(operations)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "d3116_route_groups_in_a_head_and_a_group",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, Routes, get, operations }\n\nclass Shop {\n  n: Int\n\n  @get(\"/count\")\n  export PublicApi func count(self) Int => self.n\n}\n\n@get(\"/one\")\nexport PublicApi func one() Int => 1\n\nconst group: Routes = Routes.of(one, operations)\n\napplication Store {\n  state: Shop\n  routes: [Shop.count, group]\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3116_program_class_named_routes",
+  "input": {
+   "source": "class Routes {\n  n: Int\n}\n\nconst r = Routes(n: 1)\n\nfunc main() {\n  let a = copy r\n  discard a\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ }
+]

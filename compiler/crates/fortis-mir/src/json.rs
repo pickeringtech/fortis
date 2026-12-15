@@ -185,13 +185,21 @@ pub fn program(p: &Program) -> Json {
     if !p.metrics.is_empty() {
         j.push(("metrics", Json::Arr(p.metrics.iter().map(|m| s(m)).collect())));
     }
+    // an elaborated module's line origins (D-1735): only a program with such a module has the key
+    if !p.origins.is_empty() {
+        j.push(("origins", Json::Obj(p.origins.iter().map(|(m, o)| (m.clone(), Json::Arr(o.iter().map(|l| Json::Int(*l as i64)).collect()))).collect())));
+    }
     // the route table of an `application` head (X-923): only a program with such a head has the key
     if let Some(app) = &p.http {
         j.push(("http", http_app(app)));
     }
+    // the other applications' route tables, each another module's (D-2401): only a program with two or more has the key
+    if !p.http_others.is_empty() {
+        j.push(("http_others", arr(&p.http_others, http_app)));
+    }
     // a module's own endpoints, for another module's head (D-1056): an assembled program has none
-    if !p.http_endpoints.is_empty() {
-        j.push(("http_endpoints", http_app(&HttpApp { routes: p.http_endpoints.clone(), readiness: vec![], name: String::new() })));
+    if !p.http_endpoints.is_empty() || !p.http_jobs.is_empty() {
+        j.push(("http_endpoints", http_app(&HttpApp { routes: p.http_endpoints.clone(), jobs: p.http_jobs.clone(), ..HttpApp::default() })));
     }
     obj("program", j)
 }
@@ -236,25 +244,100 @@ fn de_statuses(j: &Json, key: &str) -> R<Vec<(String, u16)>> {
         })
         .collect()
 }
+fn http_param(p: &HttpParam) -> Json {
+    let mut j = vec![
+        ("name", s(&p.name)),
+        ("place", s(&p.place)),
+        ("scalar", s(&p.scalar)),
+        ("optional", Json::Bool(p.optional)),
+        ("whole", Json::Bool(p.whole)),
+        ("lenient", Json::Bool(p.lenient)),
+        ("ty", ty(&p.ty)),
+    ];
+    // only a `Queue[T]` parameter has the key: the job it enqueues into (X-1410)
+    if let Some(k) = p.job {
+        j.push(("job", Json::Int(k as i64)));
+    }
+    // only a coerced parameter has the key (LR 8.5)
+    if let Some(c) = &p.coercion {
+        j.push((
+            "coercion",
+            obj(
+                "coercion",
+                vec![
+                    ("name", s(&c.name)),
+                    ("function", s(&c.function)),
+                    ("body", ty(&c.body)),
+                    ("codes", Json::Arr(c.codes.iter().map(|k| s(k)).collect())),
+                    ("open", Json::Bool(c.open)),
+                ],
+            ),
+        ));
+    }
+    obj("param", j)
+}
+fn de_http_param(p: &Json) -> R<HttpParam> {
+    Ok(HttpParam {
+        name: gs(p, "name")?,
+        place: gs(p, "place")?,
+        job: p.get("job").and_then(Json::as_i64).map(|k| k as usize),
+        scalar: gs(p, "scalar")?,
+        optional: gb(p, "optional")?,
+        whole: gb(p, "whole")?,
+        lenient: gb(p, "lenient")?,
+        ty: de_ty(get(p, "ty")?)?,
+        coercion: gopt(p, "coercion", |c: &Json| -> R<HttpCoercion> {
+            Ok(HttpCoercion { name: gs(c, "name")?, function: gs(c, "function")?, body: de_ty(get(c, "body")?)?, codes: gstrs(c, "codes")?, open: gb(c, "open")? })
+        })?,
+    })
+}
+/// A job or schedule of the head's `jobs:` (Platform 5.5; X-1410).
+fn http_job(x: &HttpJob) -> Json {
+    let ns = |n: Option<u64>| n.map(|n| Json::Int(n as i64)).unwrap_or(Json::Null);
+    obj(
+        "job",
+        vec![
+            ("kind", s(&x.kind)),
+            ("function", s(&x.function)),
+            ("on_state", Json::Bool(x.on_state)),
+            ("name", s(&x.name)),
+            ("payload", opt(&x.payload, ty)),
+            ("params", arr(&x.params, http_param)),
+            ("attempts", Json::Int(x.attempts.into())),
+            ("backoff_ns", Json::Int(x.backoff_ns as i64)),
+            ("max_backoff_ns", Json::Int(x.max_backoff_ns as i64)),
+            ("timeout_ns", ns(x.timeout_ns)),
+            ("concurrency", Json::Int(x.concurrency.into())),
+            ("queue", Json::Int(x.queue.into())),
+            ("every_ns", ns(x.every_ns)),
+            ("cron", opt(&x.cron, |v| s(v))),
+        ],
+    )
+}
+fn de_http_job(j: &Json) -> R<HttpJob> {
+    let ns = |k: &str| j.get(k).and_then(Json::as_i64).map(|n| n as u64);
+    Ok(HttpJob {
+        kind: gs(j, "kind")?,
+        function: gs(j, "function")?,
+        on_state: gb(j, "on_state")?,
+        name: gs(j, "name")?,
+        payload: gopt(j, "payload", de_ty)?,
+        params: gvec(j, "params", de_http_param)?,
+        attempts: gi(j, "attempts")? as u32,
+        backoff_ns: gi(j, "backoff_ns")? as u64,
+        max_backoff_ns: gi(j, "max_backoff_ns")? as u64,
+        timeout_ns: ns("timeout_ns"),
+        concurrency: gi(j, "concurrency")? as u32,
+        queue: gi(j, "queue")? as u32,
+        every_ns: ns("every_ns"),
+        cron: j.get("cron").and_then(Json::as_str).map(str::to_string),
+    })
+}
 fn http_app(a: &HttpApp) -> Json {
     let route = |r: &HttpRoute| {
         let seg = |g: &HttpSegment| match g {
             HttpSegment::Literal(t) => obj("literal", vec![("text", s(t))]),
             HttpSegment::Param(n, d) => obj("param", vec![("name", s(n)), ("domain", http_domain(d))]),
-        };
-        let param = |p: &HttpParam| {
-            obj(
-                "param",
-                vec![
-                    ("name", s(&p.name)),
-                    ("place", s(&p.place)),
-                    ("scalar", s(&p.scalar)),
-                    ("optional", Json::Bool(p.optional)),
-                    ("whole", Json::Bool(p.whole)),
-                    ("lenient", Json::Bool(p.lenient)),
-                    ("ty", ty(&p.ty)),
-                ],
-            )
         };
         obj(
             "route",
@@ -263,13 +346,14 @@ fn http_app(a: &HttpApp) -> Json {
                 ("rate", r.rate.map(|(n,p)| Json::Arr(vec![Json::Int(n as i64),Json::Int(p as i64)])).unwrap_or(Json::Null)),
                 ("page", Json::Bool(r.page)),
                 ("body_bytes", r.body_bytes.map(|n| Json::Int(n as i64)).unwrap_or(Json::Null)),
+                ("file_bytes", r.file_bytes.map(|n| Json::Int(n as i64)).unwrap_or(Json::Null)),
                 ("method", s(&r.method)),
                 ("template", s(&r.template)),
                 ("kind", s(&r.kind)),
                 ("function", s(&r.function)),
                 ("on_state", Json::Bool(r.on_state)),
                 ("segments", arr(&r.segments, seg)),
-                ("params", arr(&r.params, param)),
+                ("params", arr(&r.params, http_param)),
                 ("status", int(r.status as i64)),
                 ("responses", statuses(&r.responses)),
                 ("fallback", opt(&r.fallback, |v| s(v))),
@@ -278,8 +362,25 @@ fn http_app(a: &HttpApp) -> Json {
             ],
         )
     };
+    // only a route with `scopes:` has the key (X-1417)
+    let route = |r: &HttpRoute| {
+        let mut j = route(r);
+        if let (Json::Obj(m), false) = (&mut j, r.scopes.is_empty()) {
+            m.insert("scopes".into(), Json::Arr(r.scopes.iter().map(|t| s(t)).collect()));
+        }
+        j
+    };
     let ready = |(f, m): &(String, bool)| Json::Arr(vec![s(f), Json::Bool(*m)]);
-    obj("http", vec![("name", Json::str(&a.name)), ("routes", arr(&a.routes, route)), ("readiness", arr(&a.readiness, ready))])
+    let mut j = vec![("name", Json::str(&a.name)), ("routes", arr(&a.routes, route)), ("readiness", arr(&a.readiness, ready))];
+    // only a head with `files:` has the key (X-1366)
+    if let Some(f) = &a.files {
+        j.push(("files", Json::Arr(vec![Json::str(&f.folder), Json::Int(f.line.into()), Json::Int(f.column.into())])));
+    }
+    // only a head with `jobs:` has the key (X-1410)
+    if !a.jobs.is_empty() {
+        j.push(("jobs", arr(&a.jobs, http_job)));
+    }
+    obj("http", j)
 }
 fn de_http_app(j: &Json) -> R<HttpApp> {
     let seg = |g: &Json| -> R<HttpSegment> {
@@ -288,35 +389,26 @@ fn de_http_app(j: &Json) -> R<HttpApp> {
             _ => HttpSegment::Param(gs(g, "name")?, de_http_domain(get(g, "domain")?)?),
         })
     };
-    let param = |p: &Json| -> R<HttpParam> {
-        Ok(HttpParam {
-            name: gs(p, "name")?,
-            place: gs(p, "place")?,
-            scalar: gs(p, "scalar")?,
-            optional: gb(p, "optional")?,
-            whole: gb(p, "whole")?,
-            lenient: gb(p, "lenient")?,
-            ty: de_ty(get(p, "ty")?)?,
-        })
-    };
     let route = |r: &Json| -> R<HttpRoute> {
         Ok(HttpRoute {
             timeout_ns: r.get("timeout_ns").and_then(Json::as_i64).map(|n| n as u64),
             rate: r.get("rate").and_then(Json::as_arr).and_then(|a| Some((a.first()?.as_i64()? as u32,a.get(1)?.as_i64()? as u64))),
             page: matches!(r.get("page"), Some(Json::Bool(true))),
             body_bytes: r.get("body_bytes").and_then(Json::as_i64).map(|n| n as usize),
+            file_bytes: r.get("file_bytes").and_then(Json::as_i64).map(|n| n as usize),
             method: gs(r, "method")?,
             template: gs(r, "template")?,
             kind: gs(r, "kind")?,
             function: gs(r, "function")?,
             on_state: gb(r, "on_state")?,
             segments: gvec(r, "segments", seg)?,
-            params: gvec(r, "params", param)?,
+            params: gvec(r, "params", de_http_param)?,
             status: gi(r, "status")? as u16,
             responses: de_statuses(r, "responses")?,
             fallback: r.get("fallback").and_then(Json::as_str).map(str::to_string),
             failures: de_statuses(r, "failures")?,
             auth: gopt(r, "auth", de_expr)?,
+            scopes: r.get("scopes").and_then(Json::as_arr).map(|a| a.iter().filter_map(Json::as_str).map(str::to_string).collect()).unwrap_or_default(),
         })
     };
     let ready = |x: &Json| -> R<(String, bool)> {
@@ -325,7 +417,12 @@ fn de_http_app(j: &Json) -> R<HttpApp> {
             _ => Err("readiness pair".to_string()),
         }
     };
-    Ok(HttpApp { name: j.get("name").and_then(Json::as_str).unwrap_or("").to_string(), routes: gvec(j, "routes", route)?, readiness: gvec(j, "readiness", ready)? })
+    let files = j.get("files").and_then(Json::as_arr).map(|f| -> R<HttpFiles> {
+        let at = |i: usize| f.get(i).and_then(Json::as_i64).map(|n| n as u32).ok_or("files position");
+        Ok(HttpFiles { folder: f.first().and_then(Json::as_str).ok_or("files folder")?.to_string(), line: at(1)?, column: at(2)?, ..HttpFiles::default() })
+    });
+    let jobs = if j.get("jobs").is_some() { gvec(j, "jobs", de_http_job)? } else { vec![] };
+    Ok(HttpApp { name: j.get("name").and_then(Json::as_str).unwrap_or("").to_string(), routes: gvec(j, "routes", route)?, readiness: gvec(j, "readiness", ready)?, files: files.transpose()?, jobs })
 }
 
 fn impl_def(i: &ImplDef) -> Json {
@@ -418,9 +515,24 @@ pub fn de_program(j: &Json) -> R<Program> {
             None | Some(Json::Null) => None,
             Some(h) => Some(de_http_app(h)?),
         },
+        http_others: match j.get("http_others") {
+            None | Some(Json::Null) => vec![],
+            Some(_) => gvec(j, "http_others", de_http_app)?,
+        },
         http_endpoints: match j.get("http_endpoints") {
             None | Some(Json::Null) => vec![],
             Some(h) => de_http_app(h)?.routes,
+        },
+        http_jobs: match j.get("http_endpoints") {
+            None | Some(Json::Null) => vec![],
+            Some(h) => de_http_app(h)?.jobs,
+        },
+        origins: match j.get("origins") {
+            Some(Json::Obj(ms)) => ms
+                .iter()
+                .map(|(m, o)| Ok((m.clone(), o.as_arr().ok_or("origins")?.iter().map(|l| l.as_i64().map(|l| l as u32).ok_or("origin".to_string())).collect::<R<Vec<_>>>()?)))
+                .collect::<R<_>>()?,
+            _ => Default::default(),
         },
     })
 }
@@ -455,6 +567,7 @@ fn type_def(t: &TypeDef) -> Json {
             ("def", k),
             ("trivial", Json::Bool(t.trivial)),
             ("copyable", Json::Bool(t.copyable)),
+            ("copyable_at_arguments", Json::Bool(t.copyable_at_arguments)),
             ("implements", strs(&t.implements)),
             ("mixins", strs(&t.mixins)),
             ("lifetimes", strs(&t.lifetimes)),
@@ -560,6 +673,7 @@ fn de_type_def(j: &Json) -> R<TypeDef> {
         kind,
         trivial: gb(j, "trivial")?,
         copyable: gb(j, "copyable")?,
+        copyable_at_arguments: gb(j, "copyable_at_arguments")?,
         implements: gstrs(j, "implements")?,
         derives: match j.get("derives") {
             None | Some(Json::Null) => vec![],
@@ -949,6 +1063,7 @@ pub fn place(p: &Place) -> Json {
                             Proj::Field(n) => obj("field", vec![("name", s(n))]),
                             Proj::Tuple(i) => obj("tuple", vec![("index", int(*i))]),
                             Proj::Index(i) => obj("index", vec![("index", int(*i))]),
+                            Proj::IndexLocal(l) => obj("index_local", vec![("local", int(*l))]),
                         })
                         .collect(),
                 ),
@@ -964,6 +1079,7 @@ pub fn de_place(j: &Json) -> R<Place> {
                 "field" => Proj::Field(gs(x, "name")?),
                 "tuple" => Proj::Tuple(u32_of(x, "index")?),
                 "index" => Proj::Index(u32_of(x, "index")?),
+                "index_local" => Proj::IndexLocal(u32_of(x, "local")?),
                 k => return Err(format!("unknown projection `{k}`")),
             })
         })?,
@@ -1436,5 +1552,42 @@ fn de_source(j: &Json) -> R<Vec<SourcePoint>> {
             if let Json::Obj(m)=&mut j {m.insert("coverage_site".into(),Json::parse(text).unwrap());}
             assert!(de_expr(&j).is_err(),"{text}");
         }
+    }
+}
+
+#[cfg(test)]
+mod job_tests {
+    use super::*;
+    use fortis_types::types::named;
+
+    fn queue(job: usize) -> HttpParam {
+        HttpParam { name: "receipts".into(), place: "queue".into(), job: Some(job), scalar: String::new(), optional: false, whole: false, lenient: false, ty: named("Queue"), coercion: None }
+    }
+
+    /// X-1410: a head's jobs and a route's or job's `Queue` parameter survive the IR's JSON; a head without jobs, and a
+    /// parameter that is no queue, write no key, so a 1.0 program's IR is unchanged.
+    #[test]
+    fn jobs_round_trip_and_are_absent_without_jobs() {
+        let send = HttpJob {
+            kind: "job".into(), function: "main::method Book.send".into(), on_state: true, name: "main.Book.send".into(),
+            payload: Some(named("Receipt")),
+            params: vec![
+                HttpParam { name: "receipt".into(), place: "payload".into(), job: None, scalar: "json".into(), optional: false, whole: false, lenient: false, ty: named("Receipt"), coercion: None },
+                HttpParam { name: "run".into(), place: "task".into(), job: None, scalar: String::new(), optional: false, whole: false, lenient: false, ty: named("TaskContext"), coercion: None },
+                queue(0),
+            ],
+            attempts: 5, backoff_ns: 2_000_000_000, max_backoff_ns: 600_000_000_000, timeout_ns: Some(10_000_000_000), concurrency: 2, queue: 1000,
+            every_ns: None, cron: None,
+        };
+        let purge = HttpJob { kind: "schedule".into(), function: "main::function purge".into(), name: "main.purge".into(), attempts: 1, backoff_ns: 1_000_000_000,
+            max_backoff_ns: 600_000_000_000, concurrency: 1, cron: Some("0 3 * * *".into()), ..HttpJob::default() };
+        let tick = HttpJob { kind: "schedule".into(), every_ns: Some(3_600_000_000_000), cron: None, ..purge.clone() };
+        let app = HttpApp { name: "Orders".into(), jobs: vec![send, purge, tick], ..HttpApp::default() };
+        assert_eq!(de_http_app(&http_app(&app)).unwrap(), app);
+        let plain = HttpApp { name: "Orders".into(), ..HttpApp::default() };
+        let text = http_app(&plain).to_line();
+        assert!(!text.contains("\"jobs\""), "{text}");
+        assert_eq!(de_http_app(&http_app(&plain)).unwrap(), plain);
+        assert!(!http_param(&HttpParam { job: None, ..queue(0) }).to_line().contains("\"job\""));
     }
 }

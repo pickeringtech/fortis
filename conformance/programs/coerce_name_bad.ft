@@ -1,0 +1,9 @@
+// reject: E-NAM-001 (at the marked lines)
+// covers: LANG-08-05, LANG-04-08
+// 8.5 (X-1413): the name after `coerced by` is resolved as a callee's.
+import fortis.text as text
+
+pure func a(n: Int coerced by missing) Int => n                            // reject: E-NAM-001 — not declared
+pure func b(n: Int coerced by nowhere.clamp) Int => n                      // reject: E-NAM-001 — no such module alias
+pure func c(n: Int coerced by Nothing.clamp) Int => n                      // reject: E-NAM-001 — no such type
+pure func d(n: String coerced by text.lowered) String => copy n            // reject: E-NAM-001 — the module declares none

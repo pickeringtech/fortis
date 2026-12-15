@@ -205,6 +205,8 @@
     layer.layer.style.setProperty('--fs', `${fs}px`);
     settle(layer, layer.rows.map(row => Math.max(1, Math.round(row.lastElementChild.offsetHeight / lh))));
   }
+  // a line is measured in the typeface that is there: when the page's own has come, it may fold elsewhere, and its neighbours make room
+  const measured = again => document.fonts?.addEventListener?.('loadingdone', again);
   function place(layer, after) {
     let lit = 0;
     const ys = layer.places[after], other = layer.places[1 - after];
@@ -240,6 +242,7 @@
     if (!still.matches) after = 0;
     size();
     window.addEventListener('resize', size);
+    measured(size);
     requestAnimationFrame(() => pane.classList.add('live'));
     const stop = () => { clearInterval(timer); timer = -1; };
     turns.forEach(b => b.addEventListener('click', () => { stop(); turn(Number(b.dataset.to)); }));
@@ -311,7 +314,9 @@
     arrange();
     requestAnimationFrame(() => pane.classList.add('live'));                  // the first version is simply there; what follows moves
     wide.addEventListener('change', arrange);
-    window.addEventListener('resize', () => { if (wide.matches) { size(); ask(); } });
+    const resized = () => { if (wide.matches) { size(); ask(); } };
+    window.addEventListener('resize', resized);
+    measured(resized);
     window.addEventListener('scroll', ask, {passive: true});
     if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
   }

@@ -65,8 +65,11 @@ class PackageLoadCommands(unittest.TestCase):
                         status = command([cmd, '--format', 'json', target] + flags)
                     test_result = (status, out.getvalue(), err.getvalue())
                     self.assertEqual(status, 1, test_result)
-                    records = [json.loads(line) for line in out.getvalue().splitlines() if line.startswith('{')]
+                    # `run` writes the refusal where it writes its records, on standard error (D-2311)
+                    written, quiet = (err, out) if cmd == 'run' else (out, err)
+                    records = [json.loads(line) for line in written.getvalue().splitlines() if line.startswith('{')]
                     self.assertEqual(len(records), 1, test_result)
+                    self.assertFalse([line for line in quiet.getvalue().splitlines() if line.startswith('{')], test_result)
                     self.assertEqual(records[0]['file'], shown_path(path))
                     if reference is None:
                         reference = records

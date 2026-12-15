@@ -1,0 +1,12 @@
+// Not D-2356: `class Db` beside `Sqlite.open`, which gives a `Database` only; it builds.
+// Both checkers accept it, every backend runs it. The outside review's follow-up, 10 December 2026.
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+class Db {
+  export name: String
+}
+try func main(console: Console, files: FileSystem) {
+  let d = Db(name: "x")
+  let db = Sqlite.open(files, "k.db") or fail
+  console.print("${d.name} ${db.reachable()}")
+}

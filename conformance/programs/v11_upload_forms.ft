@@ -1,0 +1,139 @@
+// accept
+// covers: PLAT-04-06, PLAT-04-10, PLAT-08-04
+// v1.1 uploads (Platform 4.2, Uploads; X-1408): a form with files over loopback, with the same bytes asserted on all three
+// backends: binding, the name made safe, the declared and detected types, the file and body limits, and hostile bodies.
+import fortis.host { Network }
+import fortis.http.client { FormPart, Header }
+import fortis.http.server { PublicApi, post }
+import fortis.web.ssr { Html, Flow }
+import fortis.web.forms { Form, Shown, Upload }
+
+export class NewPicture {
+  caption: String<scalars: 0..40>
+  picture: Upload
+  note: Upload?
+}
+
+export class Contacts {
+  file: Upload
+}
+
+export error NotText {
+  code: "contacts.not_text"
+}
+
+export class Item derive Codec {
+  export name: String<scalars: 1..20>
+}
+
+export class Pages {
+  @post("/pictures", limits: { bodyBytes: 4096, fileBytes: 64 })
+  export PublicApi func add(self, form: Form[NewPicture]) Html[Flow] {
+    match form {
+      Valid(entry) => {
+        let kind = entry.picture.detectedType() ?? "none"
+        let note = entry.note?.name ?? "no note"
+        return Shown[NewPicture].blank().input("caption", label: "${entry.caption}|${entry.picture.name}|${entry.picture.mediaType}|${entry.picture.size()}|${kind}|${note}")
+      }
+      Invalid(shown) => { return shown.input("picture", label: "Picture") }
+    }
+  }
+
+  @post("/contacts", failures: { NotText: 422 })
+  export PublicApi try func contacts(self, form: Form[Contacts]) Html[Flow] {
+    match form {
+      Valid(entry) => {
+        let text = entry.file.bytes as String catch e {
+          report e
+          fail NotText()
+        }
+        return Shown[Contacts].blank().input("file", label: "${text}")
+      }
+      Invalid(shown) => { return shown.input("file", label: "File") }
+    }
+  }
+
+  @post("/items")
+  export PublicApi func item(self, item: Item) String {
+    return copy item.name
+  }
+}
+
+application Shop {
+  state: Pages
+  routes: [Pages.add, Pages.contacts, Pages.item]
+}
+
+try func main(network: Network) {
+  Shop.run(network, state: Pages()) or fail
+}
+
+func doc(body: StringView) String => "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Shop</title></head><body>${body}</body></html>"
+
+func caption(text: StringView) String => doc("<label for=\"caption\">${text}</label><input id=\"caption\" name=\"caption\" type=\"text\" value=\"\" required>")
+
+func picture(message: StringView) String => doc("<label for=\"picture\">Picture</label><input id=\"picture\" name=\"picture\" type=\"file\" required aria-invalid=\"true\" aria-describedby=\"picture-error\"><span id=\"picture-error\">${message}</span>")
+
+test "an upload form binds its files" (network: Network) {
+  let server = Shop.start(network, state: Pages())
+  let client = server.client()
+  let gif = "GIF89a, a picture" as Bytes
+  let valid = client.postForm("/pictures", List.of(FormPart.text("caption", "A cat"), FormPart.file("picture", fileName: "../photos/cat.gif", mediaType: "IMAGE/GIF; q=1", bytes: gif)))
+  expect valid.status == 200
+  expect valid.body == caption("A cat|cat.gif|image/gif|17|image/gif|no note")
+  let both = client.postForm("/pictures", List.of(FormPart.file("note", fileName: "note.txt", mediaType: "text/plain", bytes: "hi" as Bytes), FormPart.file("picture", fileName: "C:\\docs\\a.pdf", mediaType: "", bytes: "%PDF-1.7" as Bytes), FormPart.text("caption", "Both")))
+  expect both.body == caption("Both|a.pdf|application/octet-stream|8|application/pdf|note.txt")
+  let empty = client.postForm("/pictures", List.of(FormPart.text("caption", "Empty"), FormPart.file("picture", fileName: "", mediaType: "application/octet-stream", bytes: "" as Bytes)))
+  expect empty.body == picture("Choose a file")
+  let missing = client.postForm("/pictures", List.of(FormPart.text("caption", "None")))
+  expect missing.body == picture("Choose a file")
+  let text = client.postForm("/pictures", List.of(FormPart.text("caption", "Text"), FormPart.text("picture", "cat.gif")))
+  expect text.body == picture("Choose a file")
+  let twice = client.postForm("/pictures", List.of(FormPart.file("picture", fileName: "a.gif", mediaType: "image/gif", bytes: gif), FormPart.file("picture", fileName: "b.gif", mediaType: "image/gif", bytes: gif)))
+  expect twice.body == picture("Enter this field once")
+  let file = client.postForm("/contacts", List.of(FormPart.file("file", fileName: "contacts.csv", mediaType: "text/csv", bytes: "Ann,ann@example.com" as Bytes)))
+  expect file.body == doc("<label for=\"file\">Ann,ann@example.com</label><input id=\"file\" name=\"file\" type=\"file\" required>")
+}
+
+test "upload limits and media types" (network: Network) {
+  let server = Shop.start(network, state: Pages())
+  let client = server.client()
+  let large = client.postForm("/pictures", List.of(FormPart.text("caption", "Large"), FormPart.file("picture", fileName: "big.txt", mediaType: "text/plain", bytes: "0123456789012345678901234567890123456789012345678901234567890123456789" as Bytes)))
+  expect large.status == 200
+  expect large.body == picture("Choose a file of at most 64 bytes")
+  let body = "x".repeat(5000)
+  let tooLarge = client.postForm("/pictures", List.of(FormPart.text("caption", body)))
+  expect tooLarge.status == 413
+  expect tooLarge.header("Content-Type") == "application/problem+json"
+  let encoded = client.send("POST", "/pictures", List.of(Header.of("Content-Type", "application/x-www-form-urlencoded")), "caption=A")
+  expect encoded.status == 415
+  let json = client.post("/pictures", "{}")
+  expect json.status == 415
+  let item = client.post("/items", "{\"name\":\"tea\"}")
+  expect item.status == 200
+  expect item.body == "\"tea\""
+  expect client.postForm("/pictures", List.of(FormPart.file("picture", fileName: "a.gif", mediaType: "image/gif\r\nX-Evil: 1", bytes: "GIF89a" as Bytes))) fails
+}
+
+test "hostile multipart bodies" (network: Network) {
+  let server = Shop.start(network, state: Pages())
+  let client = server.client()
+  let form = List.of(Header.of("Content-Type", "multipart/form-data; boundary=X"))
+  let traversal = client.send("POST", "/pictures", form, "--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nT\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"..\\\\..\\\\..%0A..%22/etc/passwd\"\r\n\r\nGIF89a\r\n--X--\r\n")
+  expect traversal.body == caption("T|passwd|application/octet-stream|6|image/gif|no note")
+  let dots = client.send("POST", "/pictures", form, "--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nD\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"a/..\"\r\n\r\nx\r\n--X--\r\n")
+  expect dots.body == caption("D||application/octet-stream|1|none|no note")
+  let nested = client.send("POST", "/pictures", form, "--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nN\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"both.mime\"\r\nContent-Type: multipart/mixed; boundary=Y\r\n\r\n--Y\r\nContent-Disposition: file\r\n\r\nGIF89a\r\n--Y--\r\n--X--\r\n")
+  expect nested.body == caption("N|both.mime|multipart/mixed|47|none|no note")
+  let noBoundary = client.send("POST", "/pictures", List.of(Header.of("Content-Type", "multipart/form-data")), "--X\r\n\r\n--X--\r\n")
+  expect noBoundary.status == 400
+  expect noBoundary.body.contains("http.bad_body")
+  let cutShort = client.send("POST", "/pictures", form, "--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nT")
+  expect cutShort.status == 400
+  let unclosed = client.send("POST", "/pictures", form, "--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nT\r\n")
+  expect unclosed.status == 400
+  let base64 = client.send("POST", "/pictures", form, "--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"a\"\r\nContent-Transfer-Encoding: base64\r\n\r\neA==\r\n--X--\r\n")
+  expect base64.status == 400
+  let bareCr = client.send("POST", "/pictures", form, "--X\r\nContent-Disposition: form-data; name=\"caption\"\r\r\n\r\nT\r\n--X--\r\n")
+  expect bareCr.status == 400
+}

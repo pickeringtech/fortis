@@ -1,0 +1,23 @@
+// execute: 0|0|0|3
+// requires: runtime
+// covers: LANG-10-04
+// D-3010: an empty List, Map or Set (`default()`) allocates nothing until its first element (C.3), so a `noalloc`
+// function makes one, on every backend.
+import fortis.host { Console }
+
+noalloc func names() Map[Int, String] => Map.default()
+
+noalloc func items() List[Int] => List.default()
+
+noalloc func seen() Set[Int] => Set.default()
+
+func main(console: Console) {
+  console.print("${names().count()}")
+  console.print("${items().count()}")
+  console.print("${seen().count()}")
+  let mut more = items()
+  editable more.push(1)
+  editable more.push(2)
+  editable more.push(3)
+  console.print("${more.count()}")
+}

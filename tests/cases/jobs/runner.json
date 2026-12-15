@@ -1,0 +1,1784 @@
+[
+ {
+  "name": "runs_start_in_the_order_they_were_enqueued",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job"
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "\"a\"",
+     0
+    ],
+    [
+     "enqueue",
+     0,
+     "\"b\"",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "finish",
+     "r1",
+     0,
+     null
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "finish",
+     "r2",
+     0,
+     null
+    ],
+    [
+     "take",
+     0
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    null,
+    [
+     "r1",
+     0,
+     1,
+     "queue",
+     "\"a\""
+    ],
+    null,
+    [
+     "succeeded",
+     null,
+     null
+    ],
+    [
+     "r2",
+     0,
+     1,
+     "queue",
+     "\"b\""
+    ],
+    [
+     "succeeded",
+     null,
+     null
+    ],
+    null
+   ]
+  }
+ },
+ {
+  "name": "past_its_queue_bound_enqueue_fails_job_full",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job",
+     "queue": 2
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "1",
+     0
+    ],
+    [
+     "enqueue",
+     0,
+     "2",
+     0
+    ],
+    [
+     "enqueue",
+     0,
+     "3",
+     0
+    ],
+    [
+     "waiting",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "enqueue",
+     0,
+     "4",
+     0
+    ],
+    [
+     "waiting",
+     0
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    null,
+    "job.full",
+    2,
+    [
+     "r1",
+     0,
+     1,
+     "queue",
+     "1"
+    ],
+    null,
+    2
+   ]
+  }
+ },
+ {
+  "name": "concurrency_bounds_the_runs_of_a_job_at_once",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job",
+     "concurrency": 2
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "1",
+     0
+    ],
+    [
+     "enqueue",
+     0,
+     "2",
+     0
+    ],
+    [
+     "enqueue",
+     0,
+     "3",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "running",
+     0
+    ],
+    [
+     "finish",
+     "r2",
+     5,
+     null
+    ],
+    [
+     "take",
+     5
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    null,
+    null,
+    [
+     "r1",
+     0,
+     1,
+     "queue",
+     "1"
+    ],
+    [
+     "r2",
+     0,
+     1,
+     "queue",
+     "2"
+    ],
+    null,
+    2,
+    [
+     "succeeded",
+     null,
+     null
+    ],
+    [
+     "r3",
+     0,
+     1,
+     "queue",
+     "3"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "each_job_has_its_own_slots",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job"
+    },
+    {
+     "name": "shop.Book.other",
+     "kind": "job"
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "1",
+     0
+    ],
+    [
+     "enqueue",
+     0,
+     "2",
+     0
+    ],
+    [
+     "enqueue",
+     1,
+     "3",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "take",
+     0
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    null,
+    null,
+    [
+     "r1",
+     0,
+     1,
+     "queue",
+     "1"
+    ],
+    [
+     "r3",
+     1,
+     1,
+     "queue",
+     "3"
+    ],
+    null
+   ]
+  }
+ },
+ {
+  "name": "the_wait_doubles_from_backoff_up_to_max_backoff",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job",
+     "attempts": 6,
+     "backoff_ns": 1000000000,
+     "max_backoff_ns": 5000000000
+    }
+   ],
+   "events": [
+    [
+     "retry_wait",
+     0,
+     1
+    ],
+    [
+     "retry_wait",
+     0,
+     2
+    ],
+    [
+     "retry_wait",
+     0,
+     3
+    ],
+    [
+     "retry_wait",
+     0,
+     4
+    ],
+    [
+     "retry_wait",
+     0,
+     5
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    1000000000,
+    2000000000,
+    4000000000,
+    5000000000,
+    5000000000
+   ]
+  }
+ },
+ {
+  "name": "a_failure_with_attempts_left_runs_again_after_its_wait",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job",
+     "attempts": 3,
+     "backoff_ns": 1000000000
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "\"p\"",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "finish",
+     "r1",
+     0,
+     "mail.refused"
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "next",
+     0
+    ],
+    [
+     "take",
+     1000000000
+    ],
+    [
+     "finish",
+     "r1",
+     1000000000,
+     "mail.refused"
+    ],
+    [
+     "next",
+     1000000000
+    ],
+    [
+     "take",
+     3000000000
+    ],
+    [
+     "finish",
+     "r1",
+     3000000000,
+     "network.unreachable"
+    ],
+    [
+     "take",
+     100000000000
+    ],
+    [
+     "next",
+     3000000000
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    [
+     "r1",
+     0,
+     1,
+     "queue",
+     "\"p\""
+    ],
+    [
+     "retrying",
+     "mail.refused",
+     1000000000
+    ],
+    null,
+    1000000000,
+    [
+     "r1",
+     0,
+     2,
+     "queue",
+     "\"p\""
+    ],
+    [
+     "retrying",
+     "mail.refused",
+     2000000000
+    ],
+    3000000000,
+    [
+     "r1",
+     0,
+     3,
+     "queue",
+     "\"p\""
+    ],
+    [
+     "failed",
+     "network.unreachable",
+     null
+    ],
+    null,
+    null
+   ]
+  }
+ },
+ {
+  "name": "a_defect_is_not_retried",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job",
+     "attempts": 3
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "1",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "finish",
+     "r1",
+     0,
+     "runtime.defect",
+     true
+    ],
+    [
+     "waiting",
+     0
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    [
+     "r1",
+     0,
+     1,
+     "queue",
+     "1"
+    ],
+    [
+     "failed",
+     "runtime.defect",
+     null
+    ],
+    0
+   ]
+  }
+ },
+ {
+  "name": "a_waiting_retry_counts_against_the_queue_bound",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job",
+     "attempts": 2,
+     "queue": 1
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "1",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "enqueue",
+     0,
+     "2",
+     0
+    ],
+    [
+     "finish",
+     "r1",
+     0,
+     "x.failed"
+    ],
+    [
+     "enqueue",
+     0,
+     "3",
+     0
+    ],
+    [
+     "waiting",
+     0
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    [
+     "r1",
+     0,
+     1,
+     "queue",
+     "1"
+    ],
+    null,
+    [
+     "retrying",
+     "x.failed",
+     1000000000
+    ],
+    "job.full",
+    2
+   ]
+  }
+ },
+ {
+  "name": "a_retry_due_with_a_new_run_starts_first",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job",
+     "attempts": 2
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "\"old\"",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "finish",
+     "r1",
+     0,
+     "x.failed"
+    ],
+    [
+     "enqueue",
+     0,
+     "\"new\"",
+     1000000000
+    ],
+    [
+     "take",
+     1000000000
+    ],
+    [
+     "take",
+     1000000000
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    [
+     "r1",
+     0,
+     1,
+     "queue",
+     "\"old\""
+    ],
+    [
+     "retrying",
+     "x.failed",
+     1000000000
+    ],
+    null,
+    [
+     "r1",
+     0,
+     2,
+     "queue",
+     "\"old\""
+    ],
+    null
+   ]
+  }
+ },
+ {
+  "name": "a_run_enqueued_before_a_retry_falls_due_starts_first",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job",
+     "attempts": 2,
+     "backoff_ns": 2000000000
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "\"old\"",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "finish",
+     "r1",
+     0,
+     "x.failed"
+    ],
+    [
+     "enqueue",
+     0,
+     "\"new\"",
+     1000000000
+    ],
+    [
+     "take",
+     2000000000
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    [
+     "r1",
+     0,
+     1,
+     "queue",
+     "\"old\""
+    ],
+    [
+     "retrying",
+     "x.failed",
+     2000000000
+    ],
+    null,
+    [
+     "r2",
+     0,
+     1,
+     "queue",
+     "\"new\""
+    ]
+   ]
+  }
+ },
+ {
+  "name": "every_falls_due_on_the_epoch_multiples_after_the_start",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.purge",
+     "kind": "schedule",
+     "every_ns": 3600000000000
+    }
+   ],
+   "events": [
+    [
+     "next",
+     0
+    ],
+    [
+     "tick",
+     3599999999999
+    ],
+    [
+     "take",
+     3599999999999
+    ],
+    [
+     "tick",
+     3600000000000
+    ],
+    [
+     "take",
+     3600000000000
+    ],
+    [
+     "finish",
+     "r1",
+     3600000000000,
+     null
+    ],
+    [
+     "next",
+     3600000000000
+    ],
+    [
+     "tick",
+     7200000000000
+    ],
+    [
+     "take",
+     7200000000000
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    3600000000000,
+    [],
+    null,
+    [],
+    [
+     "r1",
+     0,
+     1,
+     "schedule",
+     null
+    ],
+    [
+     "succeeded",
+     null,
+     null
+    ],
+    7200000000000,
+    [],
+    [
+     "r2",
+     0,
+     1,
+     "schedule",
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "name": "nothing_before_the_start_is_caught_up",
+  "input": {
+   "start": 25000000000,
+   "jobs": [
+    {
+     "name": "shop.Book.purge",
+     "kind": "schedule",
+     "every_ns": 10000000000
+    }
+   ],
+   "events": [
+    [
+     "next",
+     25000000000
+    ],
+    [
+     "tick",
+     25000000000
+    ],
+    [
+     "take",
+     25000000000
+    ],
+    [
+     "tick",
+     30000000000
+    ],
+    [
+     "take",
+     30000000000
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    30000000000,
+    [],
+    null,
+    [],
+    [
+     "r1",
+     0,
+     1,
+     "schedule",
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "name": "an_occurrence_while_the_previous_is_in_progress_is_skipped",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.purge",
+     "kind": "schedule",
+     "every_ns": 60000000000,
+     "attempts": 2,
+     "backoff_ns": 120000000000
+    }
+   ],
+   "events": [
+    [
+     "tick",
+     60000000000
+    ],
+    [
+     "take",
+     60000000000
+    ],
+    [
+     "finish",
+     "r1",
+     60000000000,
+     "db.busy"
+    ],
+    [
+     "tick",
+     120000000000
+    ],
+    [
+     "tick",
+     180000000000
+    ],
+    [
+     "take",
+     180000000000
+    ],
+    [
+     "finish",
+     "r1",
+     180000000000,
+     null
+    ],
+    [
+     "tick",
+     240000000000
+    ],
+    [
+     "take",
+     240000000000
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    [],
+    [
+     "r1",
+     0,
+     1,
+     "schedule",
+     null
+    ],
+    [
+     "retrying",
+     "db.busy",
+     120000000000
+    ],
+    [
+     [
+      0,
+      "skipped"
+     ]
+    ],
+    [
+     [
+      0,
+      "skipped"
+     ]
+    ],
+    [
+     "r1",
+     0,
+     2,
+     "schedule",
+     null
+    ],
+    [
+     "succeeded",
+     null,
+     null
+    ],
+    [],
+    [
+     "r2",
+     0,
+     1,
+     "schedule",
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "name": "an_occurrence_waiting_to_start_is_in_progress",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.purge",
+     "kind": "schedule",
+     "every_ns": 60000000000
+    }
+   ],
+   "events": [
+    [
+     "tick",
+     60000000000
+    ],
+    [
+     "tick",
+     120000000000
+    ],
+    [
+     "take",
+     120000000000
+    ],
+    [
+     "take",
+     120000000000
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    [],
+    [
+     [
+      0,
+      "skipped"
+     ]
+    ],
+    [
+     "r1",
+     0,
+     1,
+     "schedule",
+     null
+    ],
+    null
+   ]
+  }
+ },
+ {
+  "name": "behind_by_several_the_latest_runs_and_the_others_are_skipped",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.purge",
+     "kind": "schedule",
+     "every_ns": 10000000000
+    }
+   ],
+   "events": [
+    [
+     "tick",
+     35000000000
+    ],
+    [
+     "take",
+     35000000000
+    ],
+    [
+     "next",
+     35000000000
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    [
+     [
+      0,
+      "skipped"
+     ],
+     [
+      0,
+      "skipped"
+     ]
+    ],
+    [
+     "r1",
+     0,
+     1,
+     "schedule",
+     null
+    ],
+    40000000000
+   ]
+  }
+ },
+ {
+  "name": "a_stop_drops_the_waiting_runs_and_refuses_new_ones",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job"
+    },
+    {
+     "name": "shop.Book.other",
+     "kind": "job",
+     "attempts": 3
+    },
+    {
+     "name": "shop.Book.purge",
+     "kind": "schedule",
+     "every_ns": 1000000000
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "1",
+     0
+    ],
+    [
+     "enqueue",
+     0,
+     "2",
+     0
+    ],
+    [
+     "enqueue",
+     0,
+     "3",
+     0
+    ],
+    [
+     "enqueue",
+     1,
+     "4",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "stop"
+    ],
+    [
+     "enqueue",
+     0,
+     "5",
+     0
+    ],
+    [
+     "take",
+     0
+    ],
+    [
+     "tick",
+     10000000000
+    ],
+    [
+     "finish",
+     "r4",
+     0,
+     "x.failed"
+    ],
+    [
+     "flight"
+    ],
+    [
+     "finish",
+     "r1",
+     0,
+     null
+    ],
+    [
+     "flight"
+    ],
+    [
+     "next",
+     0
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    null,
+    null,
+    null,
+    [
+     "r1",
+     0,
+     1,
+     "queue",
+     "1"
+    ],
+    [
+     "r4",
+     1,
+     1,
+     "queue",
+     "4"
+    ],
+    [
+     [
+      0,
+      2
+     ]
+    ],
+    "job.stopping",
+    null,
+    [],
+    [
+     "failed",
+     "x.failed",
+     null
+    ],
+    [
+     "r1"
+    ],
+    [
+     "succeeded",
+     null,
+     null
+    ],
+    [],
+    null
+   ]
+  }
+ },
+ {
+  "name": "a_stop_with_nothing_waiting_drops_nothing",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job"
+    }
+   ],
+   "events": [
+    [
+     "stop"
+    ],
+    [
+     "stop"
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    [],
+    []
+   ]
+  }
+ },
+ {
+  "name": "run_jobs_runs_what_is_due_and_what_it_enqueues",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job"
+    },
+    {
+     "name": "shop.Book.other",
+     "kind": "job"
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "1",
+     null
+    ],
+    [
+     "enqueue",
+     0,
+     "2",
+     null
+    ],
+    [
+     "run_jobs",
+     [
+      {
+       "enqueue": [
+        [
+         1,
+         "9"
+        ]
+       ]
+      },
+      "mail.refused",
+      null
+     ]
+    ],
+    [
+     "run_jobs",
+     []
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    null,
+    [
+     [
+      "shop.Book.send",
+      1,
+      "succeeded",
+      null
+     ],
+     [
+      "shop.Book.send",
+      1,
+      "failed",
+      "mail.refused"
+     ],
+     [
+      "shop.Book.other",
+      1,
+      "succeeded",
+      null
+     ]
+    ],
+    []
+   ]
+  }
+ },
+ {
+  "name": "a_retry_not_yet_due_waits_for_advance",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job",
+     "attempts": 3,
+     "backoff_ns": 1000000000
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "1",
+     null
+    ],
+    [
+     "run_jobs",
+     [
+      "x.failed"
+     ]
+    ],
+    [
+     "run_jobs",
+     []
+    ],
+    [
+     "advance",
+     10000000000,
+     [
+      "x.failed",
+      "x.failed"
+     ]
+    ],
+    [
+     "now"
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    [
+     [
+      "shop.Book.send",
+      1,
+      "retrying",
+      "x.failed"
+     ]
+    ],
+    [],
+    [
+     [
+      "shop.Book.send",
+      2,
+      "retrying",
+      "x.failed"
+     ],
+     [
+      "shop.Book.send",
+      3,
+      "failed",
+      "x.failed"
+     ]
+    ],
+    10000000000
+   ]
+  }
+ },
+ {
+  "name": "advance_runs_each_occurrence_at_its_instant",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.purge",
+     "kind": "schedule",
+     "every_ns": 3600000000000
+    }
+   ],
+   "events": [
+    [
+     "advance",
+     3540000000000,
+     []
+    ],
+    [
+     "advance",
+     60000000000,
+     [
+      null
+     ]
+    ],
+    [
+     "advance",
+     10800000000000,
+     [
+      null,
+      "x.failed",
+      null
+     ]
+    ],
+    [
+     "now"
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    [],
+    [
+     [
+      "shop.Book.purge",
+      1,
+      "succeeded",
+      null
+     ]
+    ],
+    [
+     [
+      "shop.Book.purge",
+      1,
+      "succeeded",
+      null
+     ],
+     [
+      "shop.Book.purge",
+      1,
+      "failed",
+      "x.failed"
+     ],
+     [
+      "shop.Book.purge",
+      1,
+      "succeeded",
+      null
+     ]
+    ],
+    14400000000000
+   ]
+  }
+ },
+ {
+  "name": "advance_skips_an_occurrence_while_a_retry_waits",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.purge",
+     "kind": "schedule",
+     "every_ns": 60000000000,
+     "attempts": 2,
+     "backoff_ns": 90000000000
+    }
+   ],
+   "events": [
+    [
+     "advance",
+     180000000000,
+     [
+      "x.failed",
+      null,
+      null
+     ]
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    [
+     [
+      "shop.Book.purge",
+      1,
+      "retrying",
+      "x.failed"
+     ],
+     [
+      "shop.Book.purge",
+      1,
+      "skipped",
+      null
+     ],
+     [
+      "shop.Book.purge",
+      2,
+      "succeeded",
+      null
+     ],
+     [
+      "shop.Book.purge",
+      1,
+      "succeeded",
+      null
+     ]
+    ]
+   ]
+  }
+ },
+ {
+  "name": "advance_by_zero_runs_what_is_due_now",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job"
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "1",
+     null
+    ],
+    [
+     "advance",
+     0,
+     [
+      null
+     ]
+    ],
+    [
+     "advance",
+     -5000000000,
+     []
+    ],
+    [
+     "now"
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    [
+     [
+      "shop.Book.send",
+      1,
+      "succeeded",
+      null
+     ]
+    ],
+    [],
+    0
+   ]
+  }
+ },
+ {
+  "name": "job_time_starts_at_the_clock_of_the_start",
+  "input": {
+   "start": 5400000000000,
+   "jobs": [
+    {
+     "name": "shop.Book.purge",
+     "kind": "schedule",
+     "every_ns": 3600000000000
+    }
+   ],
+   "events": [
+    [
+     "now"
+    ],
+    [
+     "advance",
+     1800000000000,
+     [
+      null
+     ]
+    ],
+    [
+     "now"
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    5400000000000,
+    [
+     [
+      "shop.Book.purge",
+      1,
+      "succeeded",
+      null
+     ]
+    ],
+    7200000000000
+   ]
+  }
+ },
+ {
+  "name": "a_job_that_enqueues_itself_forever_is_unfinished",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job",
+     "queue": 10
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "1",
+     null
+    ],
+    [
+     "run_jobs",
+     [
+      {
+       "enqueue": [
+        [
+         0,
+         "1"
+        ]
+       ]
+      }
+     ]
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    "job.unfinished"
+   ]
+  }
+ },
+ {
+  "name": "a_defect_in_a_run_is_failed_and_the_driver_goes_on",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "shop.Book.send",
+     "kind": "job",
+     "attempts": 2
+    }
+   ],
+   "events": [
+    [
+     "enqueue",
+     0,
+     "1",
+     null
+    ],
+    [
+     "enqueue",
+     0,
+     "2",
+     null
+    ],
+    [
+     "run_jobs",
+     [
+      "!defect",
+      null
+     ]
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    null,
+    null,
+    [
+     [
+      "shop.Book.send",
+      1,
+      "failed",
+      "runtime.defect"
+     ],
+     [
+      "shop.Book.send",
+      1,
+      "succeeded",
+      null
+     ]
+    ]
+   ]
+  }
+ },
+ {
+  "name": "cron_falls_due_at_its_instants_in_utc",
+  "input": {
+   "start": 0,
+   "jobs": [
+    {
+     "name": "main.Quotes.digest",
+     "kind": "schedule",
+     "cron": "30 7 * * MON-FRI"
+    }
+   ],
+   "events": [
+    [
+     "next",
+     0
+    ],
+    [
+     "advance",
+     86400000000000,
+     [
+      null
+     ]
+    ],
+    [
+     "next",
+     86400000000000
+    ],
+    [
+     "advance",
+     259200000000000,
+     [
+      null
+     ]
+    ],
+    [
+     "now"
+    ],
+    [
+     "next",
+     345600000000000
+    ]
+   ]
+  },
+  "expect": {
+   "results": [
+    27000000000000,
+    [
+     [
+      "main.Quotes.digest",
+      1,
+      "succeeded",
+      null
+     ]
+    ],
+    113400000000000,
+    [
+     [
+      "main.Quotes.digest",
+      1,
+      "succeeded",
+      null
+     ]
+    ],
+    345600000000000,
+    372600000000000
+   ]
+  }
+ }
+]

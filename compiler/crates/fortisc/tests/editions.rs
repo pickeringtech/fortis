@@ -148,7 +148,7 @@ fn edition_two_is_refused_without_the_test_edition_and_its_retired_form_with_it(
     let retired = fortisc(&["check".as_ref(), "--format".as_ref(), "json".as_ref(), fixture("edition2.retired").as_os_str()], true);
     assert_eq!(retired.status.code(), Some(1));
     let out = text(&retired.stdout);
-    assert!(out.contains("\"line\": 4") && out.contains("edition 2 does not accept `export` on the entry `main`"), "{out}");
+    assert!(out.contains("\"line\":4") && out.contains("edition 2 does not accept `export` on the entry `main`"), "{out}");
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn migrate_writes_nothing_when_a_test_fails() {
 fn migrate_refuses_an_unknown_edition_and_an_invalid_invocation() {
     let refused = fortisc(&["migrate".as_ref(), root().join("conformance/packages/edition.unknown").as_os_str(), "--format".as_ref(), "json".as_ref()], false);
     assert_eq!(refused.status.code(), Some(1));
-    assert!(text(&refused.stdout).contains("\"rule\": \"LANG-04-11\""), "{}", text(&refused.stdout));
+    assert!(text(&refused.stdout).contains("\"rule\":\"LANG-04-11\""), "{}", text(&refused.stdout));
     let reference_refused = reference(&["migrate".as_ref(), root().join("conformance/packages/edition.unknown").as_os_str(), "--format".as_ref(), "json".as_ref()], false);
     assert_eq!((reference_refused.status.code(), text(&reference_refused.stdout)), (Some(1), text(&refused.stdout)));
     for args in [&["migrate", "--backends", "jit"][..], &["migrate", "a", "b"], &["migrate", "--write"]] {
@@ -316,7 +316,7 @@ fn migrate_prints_records_as_json_lines_and_both_toolchains_agree() {
     let lines: Vec<fortis_diag::Json> = out.lines().map(|l| fortis_diag::Json::parse(l).unwrap()).collect();
     let kinds: Vec<&str> = lines.iter().map(|r| r.get("kind").and_then(fortis_diag::Json::as_str).unwrap()).collect();
     assert_eq!(kinds, ["migrate-plan", "migrate-edit", "migrate-result"], "{out}");
-    assert_eq!(out.lines().next().unwrap(), format!("{{\"edition\": null, \"kind\": \"migrate-plan\", \"message\": \"no edition stated; migrating to edition 1\", \"package\": {:?}, \"target\": 1}}", shown));
+    assert_eq!(out.lines().next().unwrap(), format!("{{\"edition\":null,\"kind\":\"migrate-plan\",\"message\":\"no edition stated; migrating to edition 1\",\"package\":{:?},\"target\":1}}", shown));
     let migrated = fortisc(&["migrate".as_ref(), app.as_os_str(), "--format".as_ref(), "json".as_ref()], false);
     let out = text(&migrated.stdout);
     assert_eq!(migrated.status.code(), Some(0), "{out}{}", text(&migrated.stderr));
@@ -370,8 +370,8 @@ fn migrate_relocks_a_v0_package_whose_lockfile_names_another_toolchain_of_the_se
         let checked = if toolchain == "fortisc" { fortisc(&args, false) } else { reference(&args, false) };
         let out = text(&checked.stdout);
         assert_eq!(checked.status.code(), Some(0), "{toolchain}: {out}");
-        assert_eq!(out.matches("\"code\": \"E-NAM-021\"").count(), 2, "{toolchain}: {out}");
-        assert_eq!(out.matches("\"severity\": \"warning\"").count(), 2, "{toolchain}: {out}");
+        assert_eq!(out.matches("\"code\":\"E-NAM-021\"").count(), 2, "{toolchain}: {out}");
+        assert_eq!(out.matches("\"severity\":\"warning\"").count(), 2, "{toolchain}: {out}");
     }
     let locked = fortisc(&["lock".as_ref(), "--check".as_ref(), orders.as_os_str()], false);
     assert_eq!(locked.status.code(), Some(1), "lock --check still refuses: {}", text(&locked.stdout));

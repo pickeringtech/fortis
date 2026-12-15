@@ -193,13 +193,30 @@ class Skips(unittest.TestCase):
     def test_the_permitted_skips_are_the_gates(self):
         import gate
         self.assertEqual(rec.permitted_skips("linux-x86_64", "full"), {})
-        self.assertEqual(set(rec.permitted_skips("linux-arm64", "quick")), set(gate.QUICK_SKIPS))
+        self.assertEqual(set(rec.permitted_skips("linux-arm64", "quick")), set(gate.QUICK_SKIPS) | {"postgres"})
         mac = rec.permitted_skips("macos-arm64", "quick")
-        self.assertEqual(set(mac), set(gate.QUICK_SKIPS) | set(gate.NON_LINUX_SKIPS))
+        self.assertEqual(set(mac), set(gate.QUICK_SKIPS) | set(gate.NON_LINUX_SKIPS) | {"postgres"})
         self.assertEqual(mac["lock"], "quick tier: " + gate.QUICK_SKIPS["lock"])
         self.assertEqual(mac["build"], "platform darwin: " + gate.NON_LINUX_SKIPS["build"])
-        self.assertEqual(set(rec.permitted_skips("windows-x86_64", "quick")), set(gate.QUICK_SKIPS) | set(gate.NON_LINUX_SKIPS) | set(gate.WINDOWS_SKIPS))
+        self.assertEqual(set(rec.permitted_skips("windows-x86_64", "quick")), set(gate.QUICK_SKIPS) | set(gate.NON_LINUX_SKIPS) | set(gate.WINDOWS_SKIPS) | {"postgres"})
         self.assertEqual(rec.permitted_skips("nowhere", "full"), {})
+
+    def test_the_postgres_step_may_be_skipped_off_linux_x86_64_only(self):
+        # X-1407, P-D17: a host without a PostgreSQL server skips the step loudly; the Linux x86-64 release gate may not
+        import gate
+        import postgres_server
+        why = postgres_server.SKIP
+        self.assertEqual(rec.permitted_skips("macos-arm64", "quick")["postgres"], why)
+        inv = ["unit", "postgres", "cargo-test", "acceptance-a2"]
+        steps = (("unit", "pass"), ("postgres", "skipped", why), ("cargo-test", "pass"), ("acceptance-a2", "pass"))
+        self.assertTrue(rec.judge_host("macos-arm64", "quick", [report(steps=steps, host=MAC)], HEAD, inv)[0])
+        ok, detail = rec.judge_host("linux-x86_64", "full", [report(tier="full", thorough=True, steps=steps)], HEAD, inv)
+        self.assertFalse(ok)
+        self.assertIn("the postgres step was skipped", detail)
+        # and the gate gives the step that reason when it has no server
+        res = gate.run_step(rec.ROOT, "postgres", "false", 1) if gate.server_skip("postgres", {}) else None
+        if res is not None:
+            self.assertEqual((res["status"], res["tail"][0]), ("skipped", why))
 
     def test_the_reason_is_the_one_the_gate_writes(self):
         import gate

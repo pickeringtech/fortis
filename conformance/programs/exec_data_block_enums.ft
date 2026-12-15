@@ -1,0 +1,57 @@
+// execute: 2|Tea|Coffee|1|true|2.5|cold
+// requires: runtime
+import fortis.data { Query }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export enum Drink {
+  Tea
+  Coffee
+  Cocoa
+}
+
+export type CupId = Int<1..>
+
+export model Cup {
+  table: "cups"
+  key id: CupId
+  drink: Drink
+  hot: Bool
+  price: Float
+  previous: Drink?
+}
+
+pure func label(d: Drink) String => match d {
+  Tea => "Tea"
+  Coffee => "Coffee"
+  Cocoa => "Cocoa"
+}
+
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "block_enums.db") or fail
+  let mut db = database.connect() or fail
+  Cup.createTable(editable db) or fail
+  let pour = ```sqlite
+  INSERT INTO cups (drink, hot, price, previous) VALUES (${Drink.Tea}, ${true}, ${2.5}, NULL), (${Drink.Coffee}, ${false}, 3.0, ${Drink.Tea})
+  ```
+  let poured = pour.run(editable db) or fail
+  console.print("${poured}")
+  let drinks: Query[Drink] = ```sqlite SELECT drink FROM cups ORDER BY id```
+  for d in drinks.all(db) or fail {
+    console.print(label(d))
+  }
+  let earlier: Drink? = Drink.Tea
+  let followed: Query[Int<0..>] = ```sqlite SELECT COUNT(*) FROM cups WHERE previous IS ${earlier}```
+  let n = followed.first(db) or fail
+  console.print("${n ?? 0}")
+  let hot: Query[Bool] = ```sqlite SELECT hot FROM cups WHERE drink = ${Drink.Tea}```
+  let isHot = hot.first(db) or fail
+  console.print("${isHot ?? false}")
+  let price: Query[Float] = ```sqlite SELECT price FROM cups WHERE hot = TRUE```
+  let paid = price.first(db) or fail
+  console.print("${paid ?? 0.0}")
+  let cold: Query[Cup] = ```sqlite SELECT * FROM cups WHERE NOT hot AND previous = 'Tea'```
+  for c in cold.all(db) or fail {
+    console.print(if c.hot { give "hot" } else { give "cold" })
+  }
+}

@@ -1,0 +1,1 @@
+func greeting() String => "a published source file is not an ignored one"

@@ -6,6 +6,7 @@
 // Native code cannot follow the closure through the field, so it refuses the build with E-INT-001 naming the call and
 // the closure (D-1611's rule): it never runs a checkpoint that cannot observe cancellation. Workaround: capture the
 // closure itself in the launched work.
+// native-refusal: D-1851
 import fortis.host { Console }
 error Broken {
   code: "stream.stop"

@@ -2,7 +2,7 @@
 //! tables interpreter/metrics.py and interpreter/records.py also pass: tests/cases/telemetry/metrics.json and
 //! records.json.
 use fortis_runtime::metrics::{run, Event};
-use fortis_runtime::records::{access_from, request_log};
+use fortis_runtime::records::{access_from, job, job_log, request_log};
 use fortis_testkit::Json;
 
 fn s(j: &Json, k: &str) -> String {
@@ -48,10 +48,48 @@ fn check_metrics(input: &Json, expect: &Json) {
                     status: s(f, "status"),
                     duration_ns: f.get("duration_ns").and_then(Json::as_i64).unwrap() as i128,
                 }
+            } else if let Some(f) = e.get("connection") {
+                use fortis_runtime::pool::Event as Change;
+                Event::Connection {
+                    host: s(f, "host"),
+                    event: match s(f, "event").as_str() {
+                        "opened" => Change::Opened,
+                        "reused" => Change::Reused,
+                        "idled" => Change::Idled,
+                        "closed" => Change::Closed,
+                        "closed_idle" => Change::ClosedIdle,
+                        other => panic!("no connection event {other}"),
+                    },
+                }
+            } else if let Some(f) = e.get("mail") {
+                Event::Mail {
+                    host: s(f, "host"),
+                    outcome: s(f, "outcome"),
+                    duration_ns: f.get("duration_ns").and_then(Json::as_i64).unwrap() as i128,
+                }
             } else if let Some(enabled) = e.get("tracing").and_then(Json::as_bool) {
                 Event::Tracing(enabled)
             } else if let Some(count) = e.get("dropped").and_then(Json::as_i64) {
                 Event::Dropped(count as u64)
+            } else if let Some(names) = e.get("jobs").and_then(Json::as_arr) {
+                Event::Jobs(names.iter().map(|n| n.as_str().unwrap().to_string()).collect())
+            } else if let Some(j) = e.get("job") {
+                Event::Job {
+                    name: s(j, "name"),
+                    outcome: s(j, "outcome"),
+                    duration_ns: j.get("duration_ns").and_then(Json::as_i64).map(|d| d as i128),
+                }
+            } else if let Some(g) = e.get("job_gauges") {
+                Event::JobGauges {
+                    name: s(g, "name"),
+                    waiting: g.get("waiting").and_then(Json::as_i64).unwrap(),
+                    running: g.get("running").and_then(Json::as_i64).unwrap(),
+                }
+            } else if let Some(f) = e.get("serving") {
+                Event::Serving {
+                    ready: f.get("ready").and_then(Json::as_bool).unwrap(),
+                    started_ns: f.get("started_ns").and_then(Json::as_i64).unwrap() as i128,
+                }
             } else {
                 let f = e.get("finish").unwrap();
                 Event::Finish {
@@ -69,7 +107,22 @@ fn check_metrics(input: &Json, expect: &Json) {
 }
 
 fn check_records(input: &Json, expect: &Json) {
-    let (json, text) = if s(input, "record") == "access" {
+    let fields_of = |input: &Json| -> Vec<(String, String)> {
+        match input.get("fields") {
+            Some(Json::Obj(m)) => m.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect(),
+            _ => vec![],
+        }
+    };
+    let (json, text) = if s(input, "record") == "job" {
+        // a run's record (Platform 5.5; X-1410)
+        let opt = |k: &str| input.get(k).and_then(Json::as_i64);
+        job(&s(input, "name"), &s(input, "trigger"), &s(input, "outcome"), input.get("run").and_then(Json::as_str), opt("attempt"),
+            opt("duration_ns").map(|d| d as i128), input.get("failure").and_then(Json::as_str), opt("retry_ns").map(|d| d as i128))
+    } else if s(input, "record") == "job_log" {
+        let fields = fields_of(input);
+        let fs: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        job_log(&s(input, "level"), &s(input, "message"), &s(input, "function"), &fs, &s(input, "name"), input.get("run").and_then(Json::as_str))
+    } else if s(input, "record") == "access" {
         access_from(
             &s(input, "request"),
             &s(input, "method"),
@@ -129,7 +182,12 @@ mod metrics_table {
         failures_by_code,
         requests_sorted,
         everything_in_order,
-        an_unknown_method_counts_as_other
+        an_unknown_method_counts_as_other,
+        jobs_absent_without_a_head_listing_them,
+        jobs_families_after_the_http_failures,
+        jobs_unlisted_name_is_not_counted,
+        served_ends_with_its_two_gauges,
+        served_not_ready_after_the_dropped_spans
     );
 }
 
@@ -146,14 +204,23 @@ mod records_table {
         request_log_escaped,
         access_escaped_control,
         access_served,
-        access_served_timed_out
+        access_served_timed_out,
+        job_succeeded,
+        job_retrying,
+        job_failed,
+        job_skipped,
+        job_escaped_name,
+        job_log_plain,
+        job_log_dropped,
+        job_log_still_running
     );
 }
 
 mod histograms_table {
     use super::*;
     fortis_testkit::case_tests!("telemetry/histograms.json", check_metrics;
-        database_boundaries, client_errors_and_escaping, family_order, tracing_zero_and_drops
+        database_boundaries, client_errors_and_escaping, family_order, tracing_zero_and_drops, mail_after_the_clients, mail_after_the_connections,
+        connections_by_state_after_the_client_histogram, connections_closed_and_never_negative, connections_before_the_dropped_spans
     );
 
     #[test]

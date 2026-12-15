@@ -89,7 +89,7 @@
       "result": "Int",
       "element": "Int"
     },
-    "expect": "xs.len() as i64"
+    "expect": "(xs.len() as i64)"
   },
   {
     "name": "lr6_7_listview_get_int",

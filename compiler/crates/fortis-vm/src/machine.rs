@@ -79,6 +79,9 @@ pub struct Frame {
     /// expression with operands in flight destroys them and the operands newest first, from this one record
     /// (5.7, 7.9; D-918). Each statement trims it back to where it began when it ends.
     pub live: Vec<LocalId>,
+    /// the `let mut` locals that a closure captured by reference, and a closure's own captures: whether each holds a loan,
+    /// shared with everything that can store into it (`value::Captured`; D-2378)
+    pub held: HashMap<LocalId, Rc<crate::sync::Cell<bool>>>,
 }
 
 /// The live activations a task may have, `main`'s (or a test's body) included, before a call is the stack_exhaustion
@@ -115,6 +118,10 @@ pub struct Vm<'p> {
     pub reports: Vec<Record>,
     /// interpreter-shaped runtime-failure JSON, one line per report (`fortisc vm` writes these to stderr)
     pub failure_lines: Vec<String>,
+    /// each failure line is also written to standard error when it is reported, not when the run ends: a hosted
+    /// service's handlers under `fortisc vm`, as native code writes them (D-1860). `streamed` tells the run's end which
+    /// lines are out already.
+    pub stream_failures: bool,
     pub test_failure_site: Option<(u32, u32)>,
     /// the line held at the observation bound: the 1000th failure, or the overflow line that replaced it
     pub held_failure: Option<String>,
@@ -130,6 +137,9 @@ pub struct Vm<'p> {
     pub consts: HashMap<String, Value>,
     pub file: String,
     pub intrinsic_at: String,
+    /// the function that makes the running call of the Runtime host kit's `serve` or `start`, which says which of the
+    /// program's applications it serves (D-2401)
+    pub serving_from: Option<usize>,
     depth: usize,
     /// the run's scheduler, created when the first task is launched or awaited
     pub sched: Option<std::sync::Arc<crate::executor::Sched>>,
@@ -191,6 +201,7 @@ impl<'p> Vm<'p> {
             trace: vec![],
             reports: vec![],
             failure_lines: vec![],
+            stream_failures: false,
             test_failure_site: None,
             held_failure: None,
             decl_files: HashMap::new(),
@@ -201,6 +212,7 @@ impl<'p> Vm<'p> {
             consts: HashMap::new(),
             file: file.to_string(),
             intrinsic_at: format!("{file}:0"),
+            serving_from: None,
             depth: 0,
             sched: None,
             task: 0,
@@ -344,7 +356,7 @@ impl<'p> Vm<'p> {
                 (false, v) => v,
             };
         }
-        Ok((ni, Frame { locals, func: ni, consumed: frame.consumed, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true, live: Vec::new() }))
+        Ok((ni, Frame { locals, func: ni, consumed: frame.consumed, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true, live: Vec::new(), held: Default::default() }))
     }
 
     /// The interpreter's name for a function in records: `main`, `parse`, `Type.method`.
@@ -365,11 +377,11 @@ impl<'p> Vm<'p> {
         self.call_with(fi, args, captures, &[])
     }
 
-    /// A closure's call: `owned` says, per capture, whether the closure owns it (a `copy` or an owned `move` capture)
+    /// A closure's call: `bindings` say, per capture, whether the closure owns it (a `copy` or an owned `move` capture)
     /// or holds a loan (an `alias` or `editable` capture, a loan moved in), which its body then holds (7.9; D-374).
-    pub fn call_with(&mut self, fi: usize, args: Vec<(String, Value)>, captures: &[Value], owned: &[bool]) -> R<Value> {
+    pub fn call_with(&mut self, fi: usize, args: Vec<(String, Value)>, captures: &[Value], bindings: &[Captured]) -> R<Value> {
         self.step_call(fi)?;
-        let frame = self.bind_call(fi, args, captures, owned)?;
+        let frame = self.bind_call(fi, args, captures, bindings)?;
         let f = &self.prog.functions[fi];
         if f.has("async") && f.body.is_some() {
             let code = self.code_of(fi);
@@ -381,7 +393,7 @@ impl<'p> Vm<'p> {
     }
 
     /// A function's frame with its captures and parameters bound (defaults evaluated at the call).
-    pub fn bind_call(&mut self, fi: usize, args: Vec<(String, Value)>, captures: &[Value], owned: &[bool]) -> R<Frame> {
+    pub fn bind_call(&mut self, fi: usize, args: Vec<(String, Value)>, captures: &[Value], bindings: &[Captured]) -> R<Frame> {
         let f = &self.prog.functions[fi];
         if f.body.is_none() {
             return dynamic(format!("call to the trusted function `{}`, which has no body", f.name));
@@ -390,14 +402,17 @@ impl<'p> Vm<'p> {
         if self.depth >= MAX_DEPTH && f.is_activation() && !f.has("async") {
             return defect("stack_exhaustion");
         }
-        let mut frame = Frame { locals: vec![Value::Void; f.locals.len()], func: fi, consumed: None, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true, live: Vec::new() };
+        let mut frame = Frame { locals: vec![Value::Void; f.locals.len()], func: fi, consumed: None, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true, live: Vec::new(), held: Default::default() };
         if let Some(c) = &f.closure {
             for (i, (cd, v)) in c.captures.iter().zip(captures.iter()).enumerate() {
                 frame.locals[cd.local as usize] = v.clone();
                 // a capture the closure does not own is a loan its body holds: moving it on (into a tuple, a
                 // binding) moves the loan, and nothing destroys what it lends (7.9; D-374)
-                if owned.get(i).map_or(false, |o| !o) {
-                    frame.lent.insert(cd.local);
+                if let Some(b) = bindings.get(i) {
+                    if !b.owned() {
+                        frame.lent.insert(cd.local);
+                    }
+                    frame.held.insert(cd.local, b.held.clone());
                 }
             }
         }
@@ -452,7 +467,7 @@ impl<'p> Vm<'p> {
                 _ => None,
             }).unwrap_or(1);
             fortis_runtime::tracing::start(&format!("{}.{}", f.lexical_module(), f.label.strip_prefix("function ").or_else(|| f.label.strip_prefix("method ")).unwrap_or(&f.label).split('#').next().unwrap_or("")), 1,
-                vec![("fortis.schema".into(), fortis_runtime::tracing::Attribute::String(format!("{schema}.v{version}")))], None)
+                vec![("fortis.schema".into(), fortis_runtime::tracing::Attribute::String(format!("{}.v{version}", fortis_mir::metrics::declared(schema))))], None)
         });
         let activation_clock = schema.map(|_| fortis_runtime::timing::Clock::start());
         if owns_observation {
@@ -564,6 +579,8 @@ impl<'p> Vm<'p> {
                 _ => None,
             })
             .unwrap_or(1);
+        // the records, the telemetry and the counter name the schema as declared (LR 13; D-2370)
+        let schema = fortis_mir::metrics::declared(schema);
         let fs: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         let cut: Vec<&str> = truncated.iter().map(|s| s.as_str()).collect();
         let permitted = telemetry::observe(&telemetry::Observation { schema, version, function, outcome, start: timing.map(|t| t.0), duration: timing.map(|t| t.1), fields: &fs, truncated: &cut });
@@ -599,8 +616,8 @@ impl<'p> Vm<'p> {
                 let func = &self.prog.functions[fi];
                 let named: Vec<(String, Value)> = func.params.iter().map(|p| p.name.clone()).zip(args).collect();
                 let caps = c.captures.clone();
-                let owned = c.owned.clone();
-                self.call_with(fi, named, &caps, &owned)
+                let bindings = c.bindings.clone();
+                self.call_with(fi, named, &caps, &bindings)
             }
             Value::Func(i) => {
                 let named: Vec<(String, Value)> = self.prog.functions[*i].params.iter().map(|p| p.name.clone()).zip(args).collect();
@@ -634,9 +651,9 @@ impl<'p> Vm<'p> {
         let fi = self.resolve(c.func, c.code.as_deref())?;
         let named: Vec<(String, Value)> = self.prog.functions[fi].params.iter().map(|p| p.name.clone()).zip(args).collect();
         let caps = c.captures.clone();
-        let owned = c.owned.clone();
+        let bindings = c.bindings.clone();
         self.step_call(fi)?;
-        let mut frame = self.bind_call(fi, named, &caps, &owned)?;
+        let mut frame = self.bind_call(fi, named, &caps, &bindings)?;
         frame.consumed = Some(Value::Closure(c));
         let f = &self.prog.functions[fi];
         if f.has("async") && f.body.is_some() {
@@ -983,6 +1000,36 @@ impl<'p> Vm<'p> {
         self.destroy_typed(v, ty)
     }
 
+    /// Abandons a linear Abandonable value as an unwind does (12.4): `abandon` on a program's handle or a transaction,
+    /// a task cancelled and joined. False, with nothing done, for any other value (6.7; X-1160: a failed `add`).
+    pub fn abandon_value(&mut self, v: &Value) -> R<bool> {
+        let v = v.deref();
+        if let Value::Task(t) = &v {
+            self.cancel(t.id);
+            self.join_task(t.id)?;
+            return Ok(true);
+        }
+        #[cfg(feature = "data")]
+        if matches!(v, Value::Tx(_)) {
+            self.trace.push("abandon Tx".into());
+            crate::data::call(self, "Tx.abandon", &[v])?;
+            return Ok(true);
+        }
+        if !self.abandonable(&v) {
+            return Ok(false);
+        }
+        let ty = match &v {
+            Value::Obj(o) => o.borrow().ty.to_string(),
+            _ => return Ok(false),
+        };
+        self.trace.push(format!("abandon {ty}"));
+        let target = self.dispatch(&v, "abandon")?;
+        if let Value::Func(fi) = target {
+            self.call(fi, vec![("self".into(), v)], &[])?;
+        }
+        Ok(true)
+    }
+
     /// A live local whose class implements `Abandonable`: abandoned when its block unwinds (12.4).
     fn abandonable(&self, v: &Value) -> bool {
         #[cfg(feature = "data")]
@@ -998,7 +1045,42 @@ impl<'p> Vm<'p> {
     /// (`xs.get(0)`, `m.get(k)`, a cursor's `next()`, a call whose result is declared `from` a parameter, a `??`
     /// with a loan on one side).
     fn lends(init: &Expr) -> bool {
-        matches!(init.kind, ExprKind::Place(_, Use::Alias | Use::Editable)) || Self::loan_ty(&init.ty)
+        matches!(init.kind, ExprKind::Place(_, Use::Alias | Use::Editable)) || Self::loan_ty(&init.ty) || Self::lent_function(init)
+    }
+
+    /// A function read from a collection by its index without a marker (`let f = gs[0]`), or a branch that may give one: the
+    /// collection still owns it, so the binding holds it as `alias gs[0]` does and destroys nothing (7.9; D-2300). An element
+    /// of a collection that the statement made is the statement's own.
+    fn lent_function(e: &Expr) -> bool {
+        use fortis_types::types::{strip, Type};
+        fn stored(e: &Expr) -> bool {
+            match &e.kind {
+                ExprKind::Place(..) => true,
+                ExprKind::Field(a, _) | ExprKind::TupleField(a, _) | ExprKind::Index(a, _) => stored(a),
+                _ => false,
+            }
+        }
+        let mut ty = strip(&e.ty);
+        while let Type::Optional(inner) = ty {
+            ty = strip(inner);
+        }
+        matches!(ty, Type::Fn { .. }) && match &e.kind {
+            ExprKind::Index(list, _) => stored(list),
+            ExprKind::If { .. } | ExprKind::Block(_) | ExprKind::Match { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// What a `for` reads without owning it: a place read without `move`, or an element or a field of one, however
+    /// deep (`for x in grid[0]`, `for x in rows[i].items`, `for x in pairs[0].0`). The collection still holds it, so
+    /// the loop lends its items and destroys none, as over the place itself (LR 7.5, 7.9; D-2547). A move or a fresh
+    /// value (a call's result, a statement temporary) is the loop's own.
+    fn stored_read(e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Place(_, u) => !matches!(u, Use::Move),
+            ExprKind::Index(a, _) | ExprKind::Field(a, _) | ExprKind::TupleField(a, _) => Self::stored_read(a),
+            _ => false,
+        }
     }
 
     /// A type whose value is a loan: a loan, or an optional loan (`(alias T from xs)?`).
@@ -1315,7 +1397,7 @@ impl<'p> Vm<'p> {
         let Some(Proj::Field(f)) = p.proj.last() else { return None };
         let mut v = fr.locals[p.local as usize].deref();
         for pr in &p.proj[..p.proj.len() - 1] {
-            v = self.project(v, pr).ok()?;
+            v = self.project(v, &self.proj_at(fr, pr).ok()?).ok()?;
         }
         match v.deref() {
             Value::Record(r) => {
@@ -1382,12 +1464,39 @@ impl<'p> Vm<'p> {
         } else {
             fr.lent.remove(&local);
         }
+        if let Some(h) = fr.held.get(&local) {
+            h.set(lent);
+        }
+    }
+
+    /// Whether a closure captured local `l` of the running frame by reference: the cell is the owner's.
+    fn captured_by_reference(&self, fr: &Frame, l: LocalId) -> bool {
+        self.prog.functions[fr.func].closure.as_ref().map_or(false, |c| {
+            c.captures.iter().any(|x| x.local == l && matches!(x.mode, CaptureMode::Implicit | CaptureMode::Alias | CaptureMode::Editable))
+        })
+    }
+
+    /// The record, shared with a closure being made, of whether the binding `l` that it captures by reference holds a loan. A
+    /// binding that no code assigns keeps the answer it has now, so only a `let mut`'s or a capture's record is kept.
+    fn held_binding(&self, fr: &mut Frame, l: LocalId) -> Rc<crate::sync::Cell<bool>> {
+        if let Some(h) = fr.held.get(&l) {
+            return h.clone();
+        }
+        let h = Rc::new(crate::sync::Cell::new(self.holds_loan(fr, l)));
+        if self.prog.functions[fr.func].locals[l as usize].mutable {
+            fr.held.insert(l, h.clone());
+        }
+        h
     }
 
     /// A local that holds a loan at its block's exit: a `let` bound or last assigned a value that lends, or a pattern
     /// binding of a loan (a borrowed element of a destructured tuple or record). Its end destroys nothing (7.9). A
     /// pattern binding that took a value an owned aggregate held in a loan's place owns it (D-366).
     fn holds_loan(&self, fr: &Frame, l: LocalId) -> bool {
+        // a closure may have stored into it since (D-2378); in the closure's own body, the capture is a loan of the binding
+        if let Some(h) = fr.held.get(&l).filter(|_| !self.captured_by_reference(fr, l)) {
+            return h.get();
+        }
         if fr.lent.contains(&l) {
             return true;
         }
@@ -1419,10 +1528,6 @@ impl<'p> Vm<'p> {
     }
 
     /// A part of an owned value: a loan part destroys nothing.
-    fn destroy_part(&mut self, v: Value, ty: &fortis_types::types::Type) -> R<()> {
-        self.destroy_part_consuming(v, ty, None)
-    }
-
     fn destroy_part_consuming(&mut self, v: Value, ty: &fortis_types::types::Type, consumer: Option<(&str, Option<&str>)>) -> R<()> {
         use fortis_types::types::Type;
         if !Self::holds_loan_ty(ty) {
@@ -1471,10 +1576,6 @@ impl<'p> Vm<'p> {
     /// An element or a field of an owned aggregate, as the aggregate recorded it when it was built: a loan destroys
     /// nothing, and a value of its own is destroyed even where its type is a loan (a `??` whose fallback is owned).
     /// Where nothing was recorded, its type decides (7.9; D-349, D-366).
-    fn destroy_element(&mut self, x: Value, ty: &fortis_types::types::Type, lent: Option<bool>) -> R<()> {
-        self.destroy_element_consuming(x, ty, lent, None)
-    }
-
     fn destroy_element_consuming(&mut self, x: Value, ty: &fortis_types::types::Type, lent: Option<bool>, consumer: Option<(&str, Option<&str>)>) -> R<()> {
         match lent {
             Some(true) => Ok(()),
@@ -1670,6 +1771,10 @@ impl<'p> Vm<'p> {
                 if &*o.borrow().ty == "RunningServer" {
                     crate::http::stop_running(self, &o.borrow());
                 }
+                // a test's issuer stops when it is destroyed (X-1417)
+                if &*o.borrow().ty == "TestIssuer" {
+                    crate::issuers::stop_test_issuer(&o.borrow());
+                }
                 // a class value: its own cleanup if declared, then its fields in declaration order (7.9), whether
                 // or not the class declares a cleanup. Only an owner destroys: a loan, an alias or a view (a `get`,
                 // an `alias` binding, a `from` result, a borrowed element of a tuple) never reaches here, whoever
@@ -1795,8 +1900,8 @@ impl<'p> Vm<'p> {
                     _ => vec![],
                 };
                 let mut first = Ok(());
-                for (i, (v, owned)) in c.captures.iter().zip(c.owned.iter()).enumerate() {
-                    if let (true, Value::Cell(cell)) = (*owned, v) {
+                for (i, (v, binding)) in c.captures.iter().zip(c.bindings.iter()).enumerate() {
+                    if let (true, Value::Cell(cell)) = (binding.owned(), v) {
                         let inner = std::mem::replace(&mut *cell.borrow_mut(), Value::Moved);
                         if !matches!(inner, Value::Moved) {
                             let r = match tys.get(i).copied().flatten() {
@@ -1969,7 +2074,7 @@ impl<'p> Vm<'p> {
         }
     }
 
-    /// `destroy_element` that spares what a pattern bound (D-305, D-366).
+    /// `destroy_element_consuming` that spares what a pattern bound (D-305, D-366).
     fn destroy_except_element(&mut self, x: Value, ty: &fortis_types::types::Type, lent: Option<bool>, bound: &HashSet<usize>) -> R<()> {
         match lent {
             Some(true) => Ok(()),
@@ -2282,6 +2387,7 @@ impl<'p> Vm<'p> {
             StmtKind::Let { local, init } => {
                 // a local bound to a loan holds it, and its end destroys nothing (7.3, 7.9; D-338)
                 let (v, lent) = self.eval_held(fr, init)?;
+                fr.held.remove(local);                     // a new binding: a closure of an earlier pass keeps its own
                 Self::hold(fr, *local, lent);
                 let decl = &self.prog.functions[fr.func].locals[*local as usize];
                 fr.locals[*local as usize] = if decl.boxed { Value::Cell(shared(v)) } else { v };
@@ -2309,7 +2415,8 @@ impl<'p> Vm<'p> {
                 let field = if whole.is_none() { self.record_field(fr, place) } else { None };
                 let field_lent = field.as_ref().map_or(false, |(r, i)| lent_part(&r.borrow().lent, *i).unwrap_or_else(|| Self::loan_ty(&value.ty)));
                 let (v, lent) = if whole.is_some() || field.is_some() { self.eval_held(fr, value)? } else { (self.eval(fr, value)?, false) };
-                let held = whole.map_or(field_lent, |l| fr.lent.contains(&l));
+                // a captured binding owns what it holds or not whichever body assigns it (D-2378)
+                let held = whole.map_or(field_lent, |l| fr.held.get(&l).map_or_else(|| fr.lent.contains(&l), |h| h.get()));
                 let old = self.store(fr, place, v)?;
                 if let Some(l) = whole {
                     Self::hold(fr, l, lent);
@@ -2523,7 +2630,7 @@ impl<'p> Vm<'p> {
                 // a counted schema's event is counted under its labels, in declaration order (R12, X-908)
                 if let Some(labels) = fortis_mir::metrics::counted_labels(&self.prog, schema) {
                     let fs: Vec<(&str, &str)> = labels.iter().map(|l| (l.as_str(), shown.iter().find(|(k, _)| k == l).map_or("", |(_, v)| v.as_str()))).collect();
-                    fortis_runtime::metrics::registry().count(schema, &fs);
+                    fortis_runtime::metrics::registry().count(fortis_mir::metrics::declared(schema), &fs);
                 }
                 Ok(())
             }
@@ -2566,6 +2673,8 @@ impl<'p> Vm<'p> {
                 Ok(())
             }
             StmtKind::Expect { cond, evidence, column, failure, failure_identity, snapshot } => {
+                // the evidence names the source's line, not the elaborated text's (D-1735)
+                let line = self.prog.source_line(self.prog.functions[fr.func].lexical_module(), cond.line);
                 if let Some(name) = snapshot {
                     // the value's text against the runner's snapshot file (14, X-861)
                     let v = self.eval(fr, cond)?;
@@ -2576,7 +2685,7 @@ impl<'p> Vm<'p> {
                     let store = self.snapshots.clone().unwrap_or_else(|| fortis_runtime::snapshot::Store::for_file(std::path::Path::new(&self.file), false));
                     return match store.check(name, &text) {
                         Ok(()) => Ok(()),
-                        Err(evidence) => dynamic(fortis_runtime::snapshot::message(cond.line, *column, &evidence)),
+                        Err(evidence) => dynamic(fortis_runtime::snapshot::message(line, *column, &evidence)),
                     };
                 }
                 if let Some(code) = failure {
@@ -2590,7 +2699,7 @@ impl<'p> Vm<'p> {
                         _ => { self.destroy(value)?; "success".into() }
                     };
                     let expected = if code.is_empty() { "failure".to_string() } else { format!("failure {code}") };
-                    return dynamic(format!("expect:{}.{column}:actual={actual} expected={expected}", cond.line));
+                    return dynamic(format!("expect:{line}.{column}:actual={actual} expected={expected}"));
                 }
                 // a comparison's operands are evaluated once; the evidence shows those values (14; X-121)
                 if let (Some((_, sym, _)), ExprKind::Binary(op, a, b)) = (evidence, &cond.kind) {
@@ -2602,13 +2711,13 @@ impl<'p> Vm<'p> {
                     }
                     let (a, b) = (self.show(&av)?, self.show(&bv)?);
                     // the failing expect's line rides with the evidence: `expect:LINE:actual=… expected=…` (14)
-                    return dynamic(format!("expect:{}.{column}:actual={a} expected={sym} {b}", cond.line));
+                    return dynamic(format!("expect:{line}.{column}:actual={a} expected={sym} {b}"));
                 }
                 let c = self.eval(fr, cond)?;
                 if self.truth(&c)? {
                     return Ok(());
                 }
-                dynamic(format!("expect:{}.{column}:actual=false expected=true", cond.line))
+                dynamic(format!("expect:{line}.{column}:actual=false expected=true"))
             }
         }
     }
@@ -2677,7 +2786,7 @@ impl<'p> Vm<'p> {
                 // a cursor is what `iterate()` of a class that implements `Iterable` gave the loop (5.3, D-545): it lends
                 // its items, so the loop destroys none of them, as over a list it reads
                 let lends = matches!(c.deref(), Value::Cursor(_));
-                let moving = !lends && (matches!(e.kind, ExprKind::Place(_, Use::Move)) || !matches!(e.kind, ExprKind::Place(..)));
+                let moving = !lends && !Self::stored_read(e);
                 if !moving {
                     let items = match c.deref() {
                         Value::Cursor(cur) => {
@@ -2810,7 +2919,7 @@ impl<'p> Vm<'p> {
     /// writes the record held at the bound, or the overflow record with its final count, once.
     pub fn flush_failures(&mut self) {
         if let Some(line) = self.held_failure.take() {
-            self.failure_lines.push(line);
+            self.push_failure_line(line);
         }
         if let crate::Host::Live(live) = &self.host {
             if self.reports.len() >= OBSERVATION_BOUND && !self.live_flushed {
@@ -2818,6 +2927,14 @@ impl<'p> Vm<'p> {
                 live.record(&self.reports[OBSERVATION_BOUND - 1]);
             }
         }
+    }
+
+    /// A failure line the run keeps, written at once when the run streams them (`stream_failures`).
+    fn push_failure_line(&mut self, line: String) {
+        if self.stream_failures {
+            crate::streamed::write(&line);
+        }
+        self.failure_lines.push(line);
     }
 
     pub fn emit_report(&mut self, f: &Value, where_: &str) {
@@ -2881,10 +2998,10 @@ impl<'p> Vm<'p> {
             // records 1..=999 go out; the 1000th is held; past the bound `emit` already stored the overflow line, and
             // `main`'s report, never dropped, goes out after the lines before it (D-1871)
             if kept {
-                self.failure_lines.push(line);
+                self.push_failure_line(line);
             } else if self.reports.len() > before {
                 if self.reports.len() < OBSERVATION_BOUND {
-                    self.failure_lines.push(line);
+                    self.push_failure_line(line);
                 } else {
                     self.held_failure = Some(line);
                 }
@@ -2901,9 +3018,23 @@ impl<'p> Vm<'p> {
 
     // ---- places -----------------------------------------------------------------------------------------------
 
+    /// A projection with its index read: `[i]` of a marked place is the element at the value `i` holds where the place
+    /// is read (7.2; D-2545); every other projection is itself.
+    pub fn proj_at(&self, fr: &Frame, p: &Proj) -> R<Proj> {
+        match p {
+            Proj::IndexLocal(l) => match fr.locals[*l as usize].deref().as_int() {
+                Some(i) if (0..=u32::MAX as i128).contains(&i) => Ok(Proj::Index(i as u32)),
+                Some(i) => dynamic(format!("index {i} out of range (proof-required)")),
+                None => dynamic("index is not an integer"),
+            },
+            other => Ok(other.clone()),
+        }
+    }
+
     pub fn project(&self, v: Value, p: &Proj) -> R<Value> {
         let v = v.deref();
         match p {
+            Proj::IndexLocal(_) => dynamic("an index read without its frame"),
             Proj::Field(f) => self.field(&v, f),
             Proj::Tuple(i) | Proj::Index(i) => match &v {
                 Value::Tuple(items) => items.get(*i as usize).cloned().ok_or(Exit::Halt(Halt::Dynamic("tuple index".into()))),
@@ -2977,7 +3108,7 @@ impl<'p> Vm<'p> {
             ty = match pr {
                 Proj::Field(f) => field(self.prog, &ty, f),
                 Proj::Tuple(i) => field(self.prog, &ty, &i.to_string()),
-                Proj::Index(_) => args_of(&ty).first().cloned().unwrap_or_else(|| unknown("element")),
+                Proj::Index(_) | Proj::IndexLocal(_) => args_of(&ty).first().cloned().unwrap_or_else(|| unknown("element")),
             };
         }
         ty
@@ -2989,7 +3120,7 @@ impl<'p> Vm<'p> {
             return dynamic(format!("`{}` was moved (use after move)", self.prog.functions[fr.func].locals[p.local as usize].name));
         }
         for pr in &p.proj {
-            v = self.project(v, pr)?;
+            v = self.project(v, &self.proj_at(fr, pr)?)?;
         }
         Ok(v)
     }
@@ -3011,9 +3142,10 @@ impl<'p> Vm<'p> {
         }
         let mut target = fr.locals[p.local as usize].deref();
         for pr in &p.proj[..p.proj.len() - 1] {
-            target = self.project(target, pr)?;
+            target = self.project(target, &self.proj_at(fr, pr)?)?;
         }
-        match (p.proj.last().unwrap(), target) {
+        let last = self.proj_at(fr, p.proj.last().unwrap())?;
+        match (&last, target) {
             (Proj::Field(f), Value::Obj(o)) => Ok(o.borrow_mut().set(f, v)),
             (Proj::Field(f), Value::Record(fs)) => {
                 let mut fs = fs.borrow_mut();
@@ -3164,9 +3296,11 @@ impl<'p> Vm<'p> {
             return;
         }
         let mut f = f.borrow_mut();
-        f.origin = Rc::from(self.stack.last().map(String::as_str).unwrap_or("main"));
+        // the function's label names the source's line too (D-3015)
+        f.origin = Rc::from(self.prog.source_label(func.lexical_module(), self.stack.last().map(String::as_str).unwrap_or("main")));
         f.module = Rc::from(func.lexical_module());
-        f.line = line;
+        // the source's line, not the elaborated text's (D-1735)
+        f.line = self.prog.source_line(func.lexical_module(), line);
     }
 
     fn eval_kind(&mut self, fr: &mut Frame, e: &Expr) -> R<Value> {
@@ -3193,7 +3327,7 @@ impl<'p> Vm<'p> {
                     let fi = self.func_index(name)?;
                     // in a session a function value may outlive its generation: it carries its identity
                     match self.code_of(fi) {
-                        Some(code) => Ok(Value::Closure(Rc::new(ClosureVal { func: fi, captures: vec![], owned: vec![], code: Some(code) }))),
+                        Some(code) => Ok(Value::Closure(Rc::new(ClosureVal { func: fi, captures: vec![], bindings: vec![], code: Some(code) }))),
                         None => Ok(Value::Func(fi)),
                     }
                 }
@@ -3346,22 +3480,31 @@ impl<'p> Vm<'p> {
             ExprKind::Closure { func, captures } => {
                 let fi = self.func_index(func)?;
                 let mut cs = Vec::new();
-                let mut lent = Vec::with_capacity(captures.len());
+                let mut held = Vec::with_capacity(captures.len());
                 for c in captures {
-                    // a loan moved into the closure stays a loan: the closure holds it and destroys nothing (D-338)
-                    lent.push(matches!(&c.kind, ExprKind::Place(p, Use::Move) if p.proj.is_empty() && self.holds_loan(fr, p.local)));
+                    held.push(match &c.kind {
+                        // a loan moved into the closure stays a loan: the closure holds it and destroys nothing (D-338)
+                        ExprKind::Place(p, Use::Move) if p.proj.is_empty() => Rc::new(crate::sync::Cell::new(self.holds_loan(fr, p.local))),
+                        ExprKind::Place(p, Use::Alias | Use::Editable | Use::Read) if p.proj.is_empty() => self.held_binding(fr, p.local),
+                        _ => Rc::new(crate::sync::Cell::new(false)),
+                    });
                     cs.push(self.eval(fr, c)?);
                 }
                 // a by-reference capture shares its binding's cell; a by-value one gets a cell of its own, owned by
                 // the closure (7.9, X-250; D-30)
                 let modes: Vec<CaptureMode> = self.prog.functions[fi].closure.as_ref().map(|c| c.captures.iter().map(|x| x.mode).collect()).unwrap_or_default();
-                let mut owned = Vec::with_capacity(cs.len());
+                let mut bindings = Vec::with_capacity(cs.len());
                 let cs = cs
                     .into_iter()
-                    .zip(lent)
+                    .zip(held)
                     .zip(modes.iter().chain(std::iter::repeat(&CaptureMode::Implicit)))
-                    .map(|((v, lent), m)| {
-                        owned.push(matches!(m, CaptureMode::Value | CaptureMode::Move) && !lent || matches!(m, CaptureMode::Copy));
+                    .map(|((v, held), m)| {
+                        bindings.push(match m {
+                            CaptureMode::Implicit | CaptureMode::Alias | CaptureMode::Editable => Captured { by_value: false, held },
+                            CaptureMode::Move => Captured { by_value: true, held },
+                            // a copy is the closure's own, whatever the binding it was copied from holds
+                            CaptureMode::Copy | CaptureMode::Value => Captured { by_value: true, held: Rc::new(crate::sync::Cell::new(false)) },
+                        });
                         match m {
                             CaptureMode::Implicit | CaptureMode::Alias | CaptureMode::Editable => match v {
                                 Value::Cell(_) => v,
@@ -3373,7 +3516,7 @@ impl<'p> Vm<'p> {
                     })
                     .collect();
                 let code = self.code_of(fi);
-                Ok(Value::Closure(Rc::new(ClosureVal { func: fi, captures: cs, owned, code })))
+                Ok(Value::Closure(Rc::new(ClosureVal { func: fi, captures: cs, bindings, code })))
             }
             ExprKind::Interpolate(parts) => {
                 let mut s = String::new();
@@ -3640,7 +3783,7 @@ impl<'p> Vm<'p> {
             Some(c) => c,
             None => return dynamic(format!("no constant `{g}`")),
         };
-        let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true, live: Vec::new() };
+        let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true, live: Vec::new(), held: Default::default() };
         let v = self.eval(&mut fr, &c.value)?;
         self.consts.insert(key.into_owned(), deep_copy(&v));
         Ok(v)
@@ -3707,6 +3850,9 @@ impl<'p> Vm<'p> {
                 let launched = matches!(name.as_str(), "Scope.launch" | "Scope.launchParallel" | "Scope.launchBlocking")
                     && matches!(vals.get(1).map(|(_, v)| v.deref()), Some(Value::Future(_)));
                 let pos = crate::intrinsics::gather(vals);
+                if matches!(name.as_str(), "serve" | "start") {
+                    self.serving_from = Some(fr.func);
+                }
                 let r = crate::intrinsics::call(self, name, pos);
                 // an intrinsic that lends (`get`, a cursor's `next`) lends (D-373); one that makes a value the caller
                 // owns does not: a running server, a client and what it answers (R13, X-932)

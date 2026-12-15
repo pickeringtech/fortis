@@ -1,0 +1,28 @@
+// reject: E-TYP-050 (at the marked line)
+// covers: PLAT-02-07, PLAT-05-06
+// A head that lists jobs elaborates `run` and `start` with the clock and no default: the clock decides when every run
+// falls due, so `main` says which one (Platform 2.3, 5.5; X-1410).
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get }
+import fortis.jobs { schedule }
+
+export class Book {
+  count: Int
+
+  @get("/count")
+  export PublicApi func total(self) Int => self.count
+
+  @schedule(every: 1h)
+  export func tidy(self) {
+  }
+}
+
+application Orders {
+  state: Book
+  routes: [Book.total]
+  jobs: [Book.tidy]
+}
+
+try func main(network: Network) {
+  Orders.run(network, state: Book(count: 0)) or fail   // reject: E-TYP-050 — run takes the clock
+}

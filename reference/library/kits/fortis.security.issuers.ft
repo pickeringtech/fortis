@@ -1,0 +1,28 @@
+// Kit module `fortis.security.issuers` (Platform 8.2; X-1417, for review): an OpenID Connect issuer's metadata and its
+// signing keys, kept fresh through the issuer's key rotation, and verifiers of the access tokens it signs. Kept apart
+// from `fortis.security` so that importing that module for API keys still adds no HTTP client.
+import fortis.http.client { Client }
+import fortis.security { Algorithm, Authenticator, Claims }
+
+/// An OpenID Connect issuer (OpenID Connect Discovery 1.0): its metadata, found once, and its signing keys (RFC 7517),
+/// fetched from its `jwks_uri` and kept fresh. `main` makes one and hands it to the verifiers built from it, which share
+/// its key set. It keeps the authority of its client's `Network`, as a client keeps it (Platform 4.6).
+export class Issuer {
+  handle: String
+
+  /// The issuer at `url`: its metadata from `url` + `/.well-known/openid-configuration` and its key set, each fetched
+  /// once through `client`, following no redirect, within 10 seconds (or the client's shorter timeout) and reading at
+  /// most 1 MiB. `url` is an `https` URL with a host and no query or fragment, or an `http` URL on a loopback host, of at
+  /// most 255 characters. Fails `auth.discovery` when the URL or the metadata cannot be used, `auth.keys` when the key
+  /// set holds no usable key, and as the client does (`network.not_allowed` with the host, `network.unreachable`,
+  /// `http.timeout`, `http.untrusted_certificate`, ...). Blocks; io through the client's `Network`.
+  export trusted try func create(client: owned Client, url: StringView) Issuer
+  /// The issuer's identifier, exactly as its metadata states it.
+  export trusted pure func url(self) String<scalars: 1..255>
+  /// A verifier of the access tokens this issuer signs for `audience` (RFC 9068's JWT access tokens), whose claims
+  /// `identify` turns into the caller, for `run(authenticate:)` alone or through `Authenticators.of`. A token is checked
+  /// against the issuer's current key set, by one of `algorithms`; the set is fetched again when it expires and when a
+  /// token names a key it does not hold. Fails `auth.algorithm` when `algorithms` is empty or names an HMAC algorithm, and
+  /// `auth.audience` when `audience` is blank.
+  export trusted try func verifier[C](self, audience: StringView, identify: owned try fn(Claims) C, algorithms: List[Algorithm] = List.of(Algorithm.RS256)) Authenticator[C]
+}

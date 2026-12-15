@@ -1,0 +1,40 @@
+// Routes whose `auth:` rules take arguments: an enum variant's and a class's.
+import fortis.host { Clock, Network }
+import fortis.http.server { PublicApi, get }
+import fortis.security { Authorisation, Identity }
+
+export class Caller implements Identity {
+  export role: String
+}
+
+export enum Rule implements Authorisation[Caller] {
+  Role(name: String)
+
+  export pure func grantedTo(self, who: Caller) Bool => match self {
+    Role(name) => who.role == name
+  }
+}
+
+export class NeedRole implements Authorisation[Caller] {
+  export want: String
+
+  export pure func grantedTo(self, who: Caller) Bool => who.role == self.want
+}
+
+export class Svc {
+  @get("/a", auth: Rule.Role("admin"))
+  export PublicApi func a(self, who: Caller) Int => 1
+
+  @get("/b", auth: NeedRole(want: "ops"))
+  export PublicApi func b(self, who: Caller) Int => 2
+}
+
+application App {
+  state: Svc
+  caller: Caller
+  routes: [Svc.a, Svc.b]
+}
+
+try func main(network: Network, clock: Clock) {
+  App.run(network, clock, state: Svc()) or fail
+}

@@ -1,10 +1,14 @@
-// reject: E-OWN-001, E-OWN-020 (at the marked lines)
-let user = User(name: copy name, age: 30)
-let mut independent = copy user
-let seen = alias user
-rename(editable independent, "Richard")
-enqueue(move independent)
-// reject: E-OWN-001 — assignment of an existing ownership-bearing place without a marker
-let other = user
-// reject: E-OWN-020 — independent was moved
-let again = alias independent
+// reject: E-OWN-001 (at the marked line)
+class Tag {
+  export n: Int
+}
+
+func first(ts: List[Tag]) Int {
+  if 0 < ts.count() {
+    let t = alias ts[0]       // accept: a loan of the element
+    let c = copy ts[0]        // accept: a value of its own
+    let u = ts[0]             // reject: E-OWN-001 — the list keeps its element
+    return Int.wrappingAdd(t.n, c.n)
+  }
+  return 0
+}

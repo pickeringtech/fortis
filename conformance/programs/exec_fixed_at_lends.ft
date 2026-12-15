@@ -1,0 +1,42 @@
+// execute: atomic=42|after=99
+// requires: runtime
+// covers: LANG-06-07
+// D-3060: `FixedList.at` lends its element (`alias T from self`), so a change made through it reaches the list on
+// every backend, and an element that cannot be copied (an atomic, a mutex) is lent, never copied. D-2980 made
+// `List.at` hand back a copy on the interpreter, and `FixedList.at` shared its handler: it crashed on an `AtomicInt`
+// and changed a copy of a `Mutex[Int]`.
+import fortis.host { Console }
+
+try func atomic() Int {
+  let mut xs: FixedList[AtomicInt, 2] = FixedList.default()
+  xs.push(AtomicInt.create(1)) or fail
+  let a = xs.at(0) or fail
+  a.store(42, Release)
+  return match xs.get(0) {
+    present(a2) => a2.load(Acquire)
+    null => -2
+  }
+}
+
+try func guarded() Int {
+  let mut xs: FixedList[Mutex[Int], 2] = FixedList.default()
+  xs.push(Mutex.create(1)) or fail
+  let m = xs.at(0) or fail
+  let g = m.lockBlocking() or fail
+  g.set(99)
+  discard move g
+  return match xs.get(0) {
+    present(m2) => {
+      let g2 = m2.lockBlocking() or fail
+      give g2.get()
+    }
+    null => -2
+  }
+}
+
+recovers func main(console: Console) {
+  let a = atomic() or recover -1
+  let g = guarded() or recover -1
+  console.print("atomic=${a}")
+  console.print("after=${g}")
+}

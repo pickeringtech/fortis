@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: dep_ad
+version: 1.0.0
+exports: [impls]
+dependencies:
+  fortis: "1.0"
+  dep_port: "1.0.0"

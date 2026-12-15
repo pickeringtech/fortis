@@ -1,0 +1,226 @@
+[
+ {
+  "name": "unique_violation",
+  "input": "23505",
+  "expect": [
+   "Conflict",
+   "UNIQUE constraint failed"
+  ]
+ },
+ {
+  "name": "exclusion_violation",
+  "input": "23P01",
+  "expect": [
+   "Conflict",
+   "UNIQUE constraint failed"
+  ]
+ },
+ {
+  "name": "foreign_key_violation",
+  "input": "23503",
+  "expect": [
+   "Conflict",
+   "FOREIGN KEY constraint failed"
+  ]
+ },
+ {
+  "name": "not_null_violation",
+  "input": "23502",
+  "expect": [
+   "BadRow",
+   "NOT NULL constraint failed"
+  ]
+ },
+ {
+  "name": "check_violation",
+  "input": "23514",
+  "expect": [
+   "BadRow",
+   "CHECK constraint failed"
+  ]
+ },
+ {
+  "name": "restrict_violation",
+  "input": "23001",
+  "expect": [
+   "Unavailable",
+   "database unavailable"
+  ]
+ },
+ {
+  "name": "numeric_out_of_range",
+  "input": "22003",
+  "expect": [
+   "BadRow",
+   "value does not fit its column"
+  ]
+ },
+ {
+  "name": "string_too_long",
+  "input": "22001",
+  "expect": [
+   "BadRow",
+   "value does not fit its column"
+  ]
+ },
+ {
+  "name": "invalid_text",
+  "input": "22P02",
+  "expect": [
+   "BadRow",
+   "value does not fit its column"
+  ]
+ },
+ {
+  "name": "character_not_in_repertoire",
+  "input": "22021",
+  "expect": [
+   "BadRow",
+   "value does not fit its column"
+  ]
+ },
+ {
+  "name": "division_by_zero",
+  "input": "22012",
+  "expect": [
+   "BadRow",
+   "value does not fit its column"
+  ]
+ },
+ {
+  "name": "serialization_failure",
+  "input": "40001",
+  "expect": [
+   "Busy",
+   "database is busy"
+  ]
+ },
+ {
+  "name": "deadlock",
+  "input": "40P01",
+  "expect": [
+   "Busy",
+   "database is busy"
+  ]
+ },
+ {
+  "name": "lock_not_available",
+  "input": "55P03",
+  "expect": [
+   "Busy",
+   "database is busy"
+  ]
+ },
+ {
+  "name": "query_cancelled",
+  "input": "57014",
+  "expect": [
+   "Busy",
+   "database is busy"
+  ]
+ },
+ {
+  "name": "too_many_connections",
+  "input": "53300",
+  "expect": [
+   "Busy",
+   "database is busy"
+  ]
+ },
+ {
+  "name": "connection_failure",
+  "input": "08006",
+  "expect": [
+   "Unavailable",
+   "database unavailable"
+  ]
+ },
+ {
+  "name": "invalid_password",
+  "input": "28P01",
+  "expect": [
+   "Unavailable",
+   "database unavailable"
+  ]
+ },
+ {
+  "name": "invalid_authorization",
+  "input": "28000",
+  "expect": [
+   "Unavailable",
+   "database unavailable"
+  ]
+ },
+ {
+  "name": "no_such_database",
+  "input": "3D000",
+  "expect": [
+   "Unavailable",
+   "database unavailable"
+  ]
+ },
+ {
+  "name": "admin_shutdown",
+  "input": "57P01",
+  "expect": [
+   "Unavailable",
+   "database unavailable"
+  ]
+ },
+ {
+  "name": "crash_shutdown",
+  "input": "57P02",
+  "expect": [
+   "Unavailable",
+   "database unavailable"
+  ]
+ },
+ {
+  "name": "cannot_connect_now",
+  "input": "57P03",
+  "expect": [
+   "Unavailable",
+   "database unavailable"
+  ]
+ },
+ {
+  "name": "internal_error",
+  "input": "XX000",
+  "expect": [
+   "Unavailable",
+   "database unavailable"
+  ]
+ },
+ {
+  "name": "syntax_error",
+  "input": "42601",
+  "expect": [
+   "Unavailable",
+   "database unavailable"
+  ]
+ },
+ {
+  "name": "undefined_table",
+  "input": "42P01",
+  "expect": [
+   "Unavailable",
+   "database unavailable"
+  ]
+ },
+ {
+  "name": "in_failed_transaction",
+  "input": "25P02",
+  "expect": [
+   "Unavailable",
+   "database unavailable"
+  ]
+ },
+ {
+  "name": "not_five_characters",
+  "input": "2200",
+  "expect": [
+   "Unavailable",
+   "database unavailable"
+  ]
+ }
+]

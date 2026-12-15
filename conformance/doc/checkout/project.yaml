@@ -1,0 +1,10 @@
+schema: fortis.project/v1
+name: showcase.checkout
+version: 0.9.0
+entry: main
+exports: [orders]
+dependencies:
+  fortis: "1.0"
+specs: [specs]
+features:
+  checkout: { spec: specs/checkout.md, modules: [orders] }

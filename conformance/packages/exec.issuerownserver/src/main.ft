@@ -1,0 +1,59 @@
+// D-3079: a token signed with a key its issuer published after the start is checked once the key set is fetched again,
+// on every backend, when the issuer is an application the same program serves: native code fetches while the
+// program's thread answers its own servers, as `Issuer.create` does (Antigravity's review, finding 4).
+import fortis.host { Clock, Network }
+import fortis.http.client { Client, Header }
+import fortis.http.server { PublicApi, get }
+import fortis.security { Claims, Identity }
+import fortis.security.issuers { Issuer }
+import fortis.security.testing { TestClaims, TestIssuer }
+import exec.issuerownserver.idp { IdpState, MockIdp }
+
+export error BadSub {
+  code: "t.bad"
+}
+
+export class Caller implements Identity {
+  export sub: String
+  export try func fromClaims(claims: Claims) Caller => Caller(sub: claims.subject() or fail BadSub())
+}
+
+export class Api {
+  @get("/ping", scopes: ["orders:read"])
+  export PublicApi func ping(self, who: Caller) String => copy who.sub
+}
+
+application Orders {
+  state: Api
+  caller: Caller
+  routes: [Api.ping]
+}
+
+// the service runs only in its test
+func main() {
+}
+
+test "refreshIssued against Fortis server does not deadlock" (network: Network, clock: Clock) {
+  let local = TestIssuer.start(network, clock)
+  let urlCell = Shared.create(Mutex.create(String.from("")))
+  let rotCell = Shared.create(Mutex.create(false))
+  let idp = MockIdp.start(network, clock, state: IdpState(url: urlCell.retain(), rotated: rotCell.retain()))
+  let idpUrl = "http://127.0.0.1:${idp.port()}"
+  if true {
+    let g1 = urlCell.lockBlocking()
+    g1.set(copy idpUrl)
+  }
+  let client = Client.create(network).withTimeout(2s)
+  let issuer = Issuer.create(move client, url: idpUrl)
+  let orders = Orders.start(network, clock, authenticate: issuer.verifier(audience: "orders", identify: Caller.fromClaims), state: Api())
+  let t1 = local.token(TestClaims.of(subject: "alice", audience: "orders").text("iss", idpUrl).scopes(["orders:read"]))
+  expect orders.client().send("GET", "/ping", [Header.of("Authorization", "Bearer ${t1}")], "").status == 200
+  local.rotate()
+  if true {
+    let g2 = rotCell.lockBlocking()
+    g2.set(true)
+  }
+  let t2 = local.token(TestClaims.of(subject: "alice", audience: "orders").text("iss", idpUrl).scopes(["orders:read"]))
+  let r2 = orders.client().send("GET", "/ping", [Header.of("Authorization", "Bearer ${t2}")], "")
+  expect r2.status == 200
+}

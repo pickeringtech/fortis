@@ -1,22 +1,23 @@
 # Lookahead report (generated parser, DEL-02)
 
-Grammar sha256 `0d14b1c29aaa0474bbe4dcd6643e82d209e3d171079a0da09c26e7087b789778`; generator `conformance/tools/gen_parser.py`; emitted parser `conformance/generated/fortis_parser.py`.
+Grammar sha256 `dc161d8a7ad82a3e0c872ef16fb03a43de5853680e33bf76a3d7d4233e684c39`; generator `conformance/tools/gen_parser.py`; emitted parser `conformance/generated/fortis_parser.py`.
 
-**Lookahead bound: k = 3**, confirmed by the generator: at k = 3 every one of the 358 decision points is separated by token classes alone or covered by a documented policy (0 undocumented conflicts). No decision consults a name: lookahead tables hold literal token texts and lexer kinds only.
+**Lookahead bound: k = 3**, confirmed by the generator: at k = 3 every one of the 364 decision points is separated by token classes alone or covered by a documented policy (0 undocumented conflicts). No decision consults a name: lookahead tables hold literal token texts and lexer kinds only.
 
 | k | decisions | conflicts | without a documented policy |
 |---|---|---|---|
-| 1 | 358 | 106 | 11 |
-| 2 | 358 | 52 | 2 |
-| 3 | 358 | 45 | 0 |
+| 1 | 364 | 109 | 11 |
+| 2 | 364 | 53 | 2 |
+| 3 | 364 | 46 | 0 |
 
-Conflicts at k = 3 by resolution policy (Language Reference 3.2, X-94): P2: 26, P3: 19
+Conflicts at k = 3 by resolution policy (Language Reference 3.2, X-94): P2: 25, P3: 21
 
 | Rule | Decision | Branches | Example shared prefix | Policy |
 |---|---|---|---|---|
 | funcSignature | alternative | [0, 1] | `{ KIND:LOWER :` | P3 |
 | failureClause | repetition | [0, 1] | `, KIND:LOWER .` | P2 |
 | paramType | option | [0, 1] | `editable ( (` | P2 |
+| headEntry | alternative | [0, 1] | `[ ( (` | P3 |
 | statement | alternative | [1, 19] | `KIND:LOWER . KIND:KW` | P3 |
 | statement | alternative | [2, 19] | `if ! !` | P3 |
 | statement | alternative | [6, 19] | `{ KIND:LOWER :` | P3 |
@@ -26,7 +27,7 @@ Conflicts at k = 3 by resolution policy (Language Reference 3.2, X-94): P2: 26, 
 | forStmt | alternative | [0, 2] | `move KIND:LOWER .` | P3 |
 | forStmt | alternative | [1, 2] | `! ! !` | P3 |
 | outcomeExpr | option | [0, 1] | `catch KIND:LOWER {` | P2 |
-| outcomeExpr | option | [0, 1] | `( ! !` | P2 |
+| outcomeExpr | option | [0, 1] | `( ! !` | P3 |
 | coalesceExpr | option | [0, 1] | `?? ! !` | P2 |
 | orExpr | repetition | [0, 1] | `|| ! !` | P2 |
 | andExpr | repetition | [0, 1] | `&& ! !` | P2 |
@@ -62,12 +63,12 @@ Conflicts at k = 3 by resolution policy (Language Reference 3.2, X-94): P2: 26, 
 
 ## Agreement with the recogniser
 
-1518 fixtures: 0 disagreements.
+3306 fixtures: 0 disagreements.
 
 ## Ambiguity corpus
 
-34 programs, 34 with exactly one parse (no undocumented fallback); documented ordered choices used: 92.
+37 programs, 37 with exactly one parse (no undocumented fallback); documented ordered choices used: 114.
 
 ## Timing (pinned conditions)
 
-Warm process, median of 20 parses per fixture, Linux-7.2.5-3-omarchy-x86_64-with-glibc2.44, Python 3.12.12; 1484 fixtures listed by sha256 in check.json; slowest median 60.75 ms (PRG-exec_f2_numeric_text, 5811 tokens); 1 at or over 50 ms.
+Warm process, median of 20 parses per fixture, Linux-7.2.15-4-omarchy-x86_64-with-glibc2.44, Python 3.14.8; 3265 fixtures listed by sha256 in check.json; slowest median 95.68 ms (PRG-exec_f2_numeric_text, 5811 tokens); 1 at or over 50 ms.

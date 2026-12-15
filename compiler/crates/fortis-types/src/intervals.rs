@@ -9,6 +9,21 @@ pub type Interval = (Int, Int);
 pub const RANGED_LENGTH_FACT: bool = true;
 pub const CHECKED_RESULT_INTERVAL: bool = true;
 
+/// A fault switch of SP-18's apparatus check (X-1402; spikes/SP-18/faults.json): each weakens one rule of the first
+/// cut, to show a fixture fails when it does. Only a build with the `interval-faults` feature has them; it reads
+/// FORTIS_INTERVAL_FAULT, the switches on, comma-separated, as checker/intervals.py's `fault` does.
+pub fn fault(name: &str) -> bool {
+    #[cfg(feature = "interval-faults")]
+    {
+        std::env::var("FORTIS_INTERVAL_FAULT").map(|v| v.split(',').any(|f| f == name)).unwrap_or(false)
+    }
+    #[cfg(not(feature = "interval-faults"))]
+    {
+        let _ = name;
+        false
+    }
+}
+
 pub fn hull(a: Option<Interval>, b: Option<Interval>) -> Option<Interval> {
     match (a, b) {
         (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.max(b.1))),
@@ -159,6 +174,10 @@ pub struct Facts {
     /// index place -> every collection place whose length bounds it: a later test against another collection adds to
     /// the set and never replaces a test still in force (D-2014)
     pub below: BTreeMap<String, BTreeSet<String>>,
+    /// the first cut of proof inference (X-1402): a place's interval as R3's lengths, R5-i's and R12's narrowing make it,
+    /// where it is narrower than `ints`. `ints` stays v1.0's and gives a place's type; these only prove the operations,
+    /// indexes, conversions and refinements a read meets (`fine_at`), so no type ever holds them (D-2610)
+    pub fine: BTreeMap<String, Interval>,
 }
 
 /// The place `a` is `b`, a prefix of it, or a field of it: a write to one may change the other.
@@ -190,7 +209,35 @@ impl Facts {
             let both: BTreeSet<String> = v.intersection(other.below.get(k)?).cloned().collect();
             (!both.is_empty()).then(|| (k.clone(), both))
         }).collect();
-        Facts { ints, present, below }
+        let mut fine = BTreeMap::new();
+        for k in self.fine.keys().chain(other.fine.keys()) {
+            if let Some(h) = hull(self.fine_at(k), other.fine_at(k)) {
+                if ints.get(k) != Some(&h) {
+                    fine.insert(k.clone(), h);
+                }
+            }
+        }
+        Facts { ints, present, below, fine }
+    }
+
+    /// The first cut's interval of a place, within v1.0's (`ints`) where both are known; None when neither is.
+    pub fn fine_at(&self, place: &str) -> Option<Interval> {
+        match (self.fine.get(place).copied(), self.ints.get(place).copied()) {
+            (None, i) => i,
+            (Some(f), None) => Some(f),
+            (Some(f), Some(i)) => Some(meet(f, i).unwrap_or(i)),
+        }
+    }
+
+    /// Record the first cut's interval of a place, where it is narrower than v1.0's.
+    pub fn refine(&mut self, place: &str, interval: Option<Interval>) {
+        let Some(n) = interval else { return };
+        match self.fine_at(place) {
+            Some(held) if !(n.0 >= held.0 && n.1 <= held.1 && n != held) => {}
+            _ => {
+                self.fine.insert(place.to_string(), n);
+            }
+        }
     }
 
     /// `index < coll.count()` holds, beside every such fact already in force (D-2014).
@@ -211,6 +258,7 @@ impl Facts {
         let holds = |v: &str| v == place || v.starts_with(&format!("{place}."));
         self.ints.retain(|k, _| !hit(k));
         self.present.retain(|k, _| !hit(k));
+        self.fine.retain(|k, _| !hit(k));
         self.below.retain(|k, v| {
             v.retain(|c| !holds(c));
             !hit(k) && !v.is_empty()
@@ -232,6 +280,11 @@ impl Facts {
                 saved.present.insert(k, v);
             }
         }
+        for k in self.fine.keys().filter(|k| hit(k)).cloned().collect::<Vec<_>>() {
+            if let Some(v) = self.fine.remove(&k) {
+                saved.fine.insert(k, v);
+            }
+        }
         for k in self.below.iter().filter(|(k, v)| hit(k) || v.iter().any(|c| hit(c))).map(|(k, _)| k.clone()).collect::<Vec<_>>() {
             if let Some(v) = self.below.remove(&k) {
                 saved.below.insert(k, v);
@@ -246,6 +299,7 @@ impl Facts {
         self.ints.extend(saved.ints.clone());
         self.present.extend(saved.present.clone());
         self.below.extend(saved.below.clone());
+        self.fine.extend(saved.fine.clone());
     }
 
     /// A copy that carries `outer` for `names` instead of this state's facts about them.

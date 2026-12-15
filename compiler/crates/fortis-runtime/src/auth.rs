@@ -41,7 +41,7 @@ fn hmac_len(algorithm: &str) -> Option<usize> {
 const STD: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Standard base64 with padding, canonical (it re-encodes to itself), else None.
-fn base64_std(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn base64_std(text: &str) -> Option<Vec<u8>> {
     if text.len() % 4 != 0 {
         return None;
     }
@@ -261,7 +261,7 @@ pub fn verify(token: &str, algorithm: &str, key: &str, issuer: Option<&str>, aud
 // ---- JSON objects, read strictly --------------------------------------------------------------------------------------
 
 /// The members of a JSON object, each value as written; None for anything else or a key named twice.
-fn object(raw: &[u8]) -> Option<Vec<(String, String)>> {
+pub(crate) fn object(raw: &[u8]) -> Option<Vec<(String, String)>> {
     let text = std::str::from_utf8(raw).ok()?;
     let members = json::split_object(text).ok()?;
     // every value must be JSON: a number, a string, true, false, null, an array or an object
@@ -288,7 +288,7 @@ fn value_ok(v: &str) -> bool {
 }
 
 /// The elements of a JSON array, each as written.
-fn array(t: &str) -> Option<Vec<String>> {
+pub(crate) fn array(t: &str) -> Option<Vec<String>> {
     let wrapped = format!("{{\"a\":{t}}}");
     let members = json::split_object(&wrapped).ok()?;
     let inner = members.into_iter().next()?.1;
@@ -330,12 +330,12 @@ fn array(t: &str) -> Option<Vec<String>> {
     Some(out)
 }
 
-fn get<'a>(members: &'a [(String, String)], name: &str) -> Option<&'a str> {
+pub(crate) fn get<'a>(members: &'a [(String, String)], name: &str) -> Option<&'a str> {
     members.iter().find(|(k, _)| k == name).map(|(_, v)| v.trim())
 }
 
 /// An integer NumericDate (RFC 7519 2): a fraction or an exponent is refused.
-fn numeric_date(v: &str) -> Option<i128> {
+pub(crate) fn numeric_date(v: &str) -> Option<i128> {
     let digits = v.strip_prefix('-').unwrap_or(v);
     if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) || (digits.len() > 1 && digits.starts_with('0')) || digits.len() > 30 {
         return None;
@@ -399,6 +399,87 @@ pub fn verify_with(signatures: Signatures, token: &str, algorithm: &str, key: &s
     String::from_utf8(raw[1].clone()).map_err(|_| "auth.malformed")
 }
 
+// ---- tokens from an issuer (design-auth 0.3; X-1417) --------------------------------------------------------------
+
+/// The largest token any issuer check reads: an ID token (design-auth 0.3).
+pub const MAX_ISSUED_TOKEN: usize = 16384;
+/// `typ` of an access token, in any case (RFC 9068 2.1).
+pub const TYPES: [&str; 3] = ["jwt", "at+jwt", "application/at+jwt"];
+/// Header members by which a token would name where its key comes from: a token from an issuer names none.
+pub const KEY_LOCATORS: [&str; 5] = ["crit", "jku", "jwk", "x5u", "x5c"];
+
+/// The key a token's header names in the issuer's set: its `kid` (None without one) and its `alg`.
+pub type Lookup<'a> = &'a dyn Fn(Option<&str>, &str) -> Option<Key>;
+
+/// The payload's JSON text of a token from an issuer, or the failure code (design-auth 0.3; X-1417;
+/// `interpreter/auth.py` `verify_issued`), checked in this order: the shape (at most `max_size` bytes); the header:
+/// `alg` among `algorithms` (never `none` or an HMAC algorithm), no `crit`, `jku`, `jwk`, `x5u` or `x5c`, a `typ`, when
+/// present, among `types` in any case, a `kid`, when present, that is text; the key `lookup(kid, alg)` gives (None:
+/// `auth.key_unknown`); the signature; `exp` (required) and `nbf` against `now` with LEEWAY seconds; `iss` equal to
+/// `issuer` or one of `issuers_also`; `aud` naming `audience`.
+#[allow(clippy::too_many_arguments)]
+pub fn verify_issued(signatures: Signatures, token: &str, lookup: Lookup, issuer: &str, audience: &str, algorithms: &[String], now: i128, max_size: usize, types: &[&str], issuers_also: &[&str]) -> Result<String, &'static str> {
+    if token.len() > max_size {
+        return Err("auth.malformed");
+    }
+    let parts: Vec<&str> = token.split('.').collect();
+    if parts.len() != 3 {
+        return Err("auth.malformed");
+    }
+    let raw: Vec<Vec<u8>> = parts.iter().map(|p| json::base64url_decode(p)).collect::<Option<_>>().ok_or("auth.malformed")?;
+    if parts[0].is_empty() || parts[1].is_empty() {
+        return Err("auth.malformed");
+    }
+    let header = object(&raw[0]).ok_or("auth.malformed")?;
+    let alg = match get(&header, "alg").and_then(json::string_value) {
+        Some(a) if algorithms.iter().any(|x| *x == a) && hmac_len(&a).is_none() && ALGORITHMS.contains(&a.as_str()) => a,
+        _ => return Err("auth.algorithm"),
+    };
+    if KEY_LOCATORS.iter().any(|k| get(&header, k).is_some()) {
+        return Err("auth.malformed");
+    }
+    if let Some(v) = get(&header, "typ") {
+        match json::string_value(v) {
+            Some(t) if v.starts_with('"') && types.contains(&t.to_lowercase().as_str()) => {}
+            _ => return Err("auth.malformed"),
+        }
+    }
+    let kid = match get(&header, "kid") {
+        None => None,
+        Some(v) if v.starts_with('"') => Some(json::string_value(v).ok_or("auth.malformed")?),
+        Some(_) => return Err("auth.malformed"),
+    };
+    let key = lookup(kid.as_deref(), &alg).ok_or("auth.key_unknown")?;
+    let input = format!("{}.{}", parts[0], parts[1]);
+    if !signatures(&key, input.as_bytes(), &raw[2]) {
+        return Err("auth.signature");
+    }
+    let claims = object(&raw[1]).ok_or("auth.malformed")?;
+    let exp = numeric_date(get(&claims, "exp").ok_or("auth.claims")?).ok_or("auth.claims")?;
+    if now >= exp + LEEWAY {
+        return Err("auth.expired");
+    }
+    if let Some(v) = get(&claims, "nbf") {
+        let nbf = numeric_date(v).ok_or("auth.claims")?;
+        if now < nbf - LEEWAY {
+            return Err("auth.not_yet_valid");
+        }
+    }
+    let iss = get(&claims, "iss").filter(|v| v.starts_with('"')).and_then(json::string_value);
+    if !iss.as_deref().is_some_and(|i| i == issuer || issuers_also.contains(&i)) {
+        return Err("auth.issuer");
+    }
+    let named = match get(&claims, "aud") {
+        Some(v) if v.starts_with('"') => json::string_value(v).as_deref() == Some(audience),
+        Some(v) if v.starts_with('[') => array(v).unwrap_or_default().iter().any(|e| e.starts_with('"') && json::string_value(e).as_deref() == Some(audience)),
+        _ => false,
+    };
+    if !named {
+        return Err("auth.audience");
+    }
+    String::from_utf8(raw[1].clone()).map_err(|_| "auth.malformed")
+}
+
 /// One claim of a verified payload, by kind.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Claim {
@@ -421,6 +502,43 @@ pub fn claim(payload: &str, name: &str, kind: &str) -> Option<Claim> {
         },
         _ => None,
     }
+}
+
+/// The strings of a JSON array of strings as written, each decoded; None for anything else.
+fn texts_of(v: &str) -> Option<Vec<String>> {
+    if !v.starts_with('[') {
+        return None;
+    }
+    array(v)?.iter().map(|e| if e.starts_with('"') { json::string_value(e) } else { None }).collect()
+}
+
+/// The strings of the claim `name` of a verified payload when it is an array of strings, each as it is; else empty,
+/// so a rule that looks for a role fails closed (X-1417; `interpreter/auth.py` `claim_texts`).
+pub fn claim_texts(payload: &str, name: &str) -> Vec<String> {
+    object(payload.as_bytes()).and_then(|members| get(&members, name).and_then(texts_of)).unwrap_or_default()
+}
+
+/// A verified payload's scopes (RFC 8693 4.2; X-1417; `interpreter/auth.py` `claim_scopes`): its `scope` claim, then
+/// its `scp` claim, each a string split on spaces, empty pieces dropped, or an array of strings taken as it is; a
+/// claim of any other form gives none.
+pub fn claim_scopes(payload: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(members) = object(payload.as_bytes()) else {
+        return out;
+    };
+    for name in ["scope", "scp"] {
+        let Some(v) = get(&members, name) else {
+            continue;
+        };
+        if v.starts_with('"') {
+            if let Some(text) = json::string_value(v) {
+                out.extend(text.split(' ').filter(|s| !s.is_empty()).map(str::to_string));
+            }
+        } else if let Some(items) = texts_of(v) {
+            out.extend(items);
+        }
+    }
+    out
 }
 
 /// The token of an `Authorization: Bearer <token>` header (RFC 6750 2.1; the scheme in any case).

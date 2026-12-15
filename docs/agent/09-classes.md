@@ -12,8 +12,10 @@
 | LANG-09-03 | An implementation may not strengthen a precondition (narrower parameter refinement) or weaken a guarantee (drop `pure`, add `try`/`async`, widen a return refinement); coherence: implement only in the package defining the interface or the type, at most one implementation per (interface, type). | LR 9.5 |
 | LANG-09-04 | Mixins require methods only and add no state; a requirement is met by a method of a compatible signature, and a mixin body is checked at its application against the class's exported members; conflicts are rejected. | LR 9.6 |
 | LANG-09-05 | `match` over a closed type (enum, optional) is exhaustive without `otherwise`; each missing variant is named; or-pattern alternatives each count, bind nothing and take no guard; over a refined integer scrutinee the unguarded range-pattern arms' intervals count for coverage. | LR 9.8 |
-| LANG-09-06 | Pattern ownership: `match p` takes a read loan and binds read loans; `match move p` consumes and binds owned values; a match of a fresh value owns it; a linear payload needs the owning form and must be consumed. | LR 9.8 |
+| LANG-09-06 | Pattern ownership: `match p` takes a read loan and binds read loans; `match move p` consumes and binds owned values; a match of a fresh value owns it, and so does `match copy p` (D-2811); a linear payload needs the owning form and must be consumed. `if let present(x) = e` and `while let` are this match over an optional (LR 5.2, 5.3). | LR 9.8 |
 | LANG-09-07 | `dynamic I` names a dynamic-eligible interface (`E-TYP-172`), and a value converts to `dynamic I` only from a type that implements `I`, a type parameter whose bound grants `I`, or a `dynamic J` where `J` requires `I` (`E-TYP-040`). | LR 9.5 |
+| LANG-09-08 | An `extend` block's target is a type 9.9 admits (`E-TYP-190`) and its members are methods (`E-TYP-191`); a member is never named as a member of its target or as an overlapping extension method of its module (`E-TYP-070`); an import never brings an overlapping extension name into scope (`E-NAM-001`). | LR 9.9 |
+| LANG-09-09 | A call reaches an extension method only when its type has no member of that name and the method is declared in the module or imported by name; a refined target is proved of the receiver (`E-REF-001`); receiver modes and markers are a method's; an extension implements no interface, meets no mixin requirement and is never reached through a type parameter or `dynamic`; every backend calls it directly. | LR 9.9 |
 
 ## Facts
 
@@ -108,12 +110,30 @@
   `_` alternative is a catch-all (`E-MAT-002` over a closed enum). Use them for tables of equal results
   (LR 9.8, X-345).
 
+- Extensions (X-1403, for review): `extend Target { methods }` at a module's top level adds methods to a type the
+  module did not declare: a built-in type, a refinement of one (`Int<1..9999>`, `List[Quote]<length: 1..>`), a class,
+  an enum, a newtype, or a generic type with concrete arguments (`ListView[Line]`). Members are methods with `self`,
+  `editable self` or `owned self`, each exported or private as a class member is; the block has no `export`. A
+  module's own extensions are in scope in it; another module's only through a braced import that names them
+  (`import shop.calendar { isLeapYear }`), never a plain import. A call takes the type's own member first; an
+  extension applies when the receiver's type with its refinement removed is the target's (a `String`, `Bytes` or
+  `List[T]` read receiver also reaches a `StringView`, `BytesView` or `ListView[T]` target), and a refined target is
+  proved of the receiver as an argument is. A newtype reaches only its own extensions. Extensions implement no
+  interface, are never values, and are called directly. Generic targets (`extend List[T]`) are not in Language 1.1
+  (LR 9.9).
+
 ## Diagnostics
 
 | Code | Trigger | Correction | LR |
 |---|---|---|---|
+| E-TYP-190 | an `extend` target 9.9 does not admit: an interface, `dynamic I`, a type parameter, `T?`, `Outcome`, `Future`, `Task`, a tuple, a record, a function type, a loan type, `Void`, `Never`, an error | extend a class, enum, newtype or core type; for an interface, declare the method in its implementing classes or take a bounded type parameter | LR 9.9 |
+| E-TYP-191 | an `extend` member that is not a method: an associated function (no `self`), a field, a constant, a conversion, `cleanup`, `inject`, an aspect | an associated function is a top-level function; a constant is a module constant | LR 9.9 |
+| E-TYP-070 | an extension method named as a member of its target (any visibility, a core type's methods included), or overlapping another of the module | rename the extension method | LR 9.9 |
+| E-NAM-001 | an import bringing an extension name that overlaps one already in scope; a call no member and no extension in scope reaches (a plain import brings none) | import one of them; name it in a braced import | LR 4.3, LR 9.9 |
+| E-REF-001 | a receiver not proved within an extension's refined target | test it first (`if count >= 0`), or convert it with `as` | LR 6.3, LR 9.9 |
 | E-TYP-070 | a name declared twice in one class (fields, methods, associated functions and constants share one namespace) | rename one | LR 9.1 |
 | E-NAM-004 | generated constructor called where a field is not visible | call an exported associated function (`create`) | LR 4.4, LR 9.2 |
+| E-NAM-004 | a factory-only class constructed outside its module (a field not exported): a program's own (`Person(…)`) or a library handle or core value (`Sqlite()`, `Client()`, `Shared[Int]()`, `File()`, `Int()`, `List[Int]()`): the one finding of the construction | call the factory the record names, `Person.create(…)`, `Sqlite.open(files, path) or fail`, `Client.create(network)`, `Shared.create(move value)`, `files.open(path)`, `List.of(…)`, or the literal, `0`, `""` (the record's correction writes the class's own factory, or a literal type's zero literal) | LR 4.4, LR 9.2 |
 | E-TYP-050 | constructor call missing a field with no default and no spread source | pass the field | LR 9.2 |
 | E-OBL-007 | `...move p` would drop a linear field the target lacks | consume the field first (destructure), or give the target a field for it | LR 9.2 |
 | E-TYP-040 | `cleanup` called directly | let destruction run it; expose an explicit method for fallible finalisation | LR 9.4 |
@@ -134,6 +154,91 @@
 | E-MAT-005 | a range pattern that is not well formed: an empty or inverted interval, a bound that does not fold at compile time, or one outside the scrutinee integer type's own range (X-517) | write a non-empty interval with literal or `const` bounds inside the type's range | LR 9.8 |
 
 ## Correction patterns
+
+### E-TYP-190: an interface is not an extension's target (LR 9.9)
+
+```fortis
+// reject: E-TYP-190
+interface Priced {
+  pure func pence(self) Int
+}
+
+extend Priced {                                   // reject: E-TYP-190
+  pure func cost(self) Int => self.pence()
+}
+```
+
+```fortis
+// accept
+interface Priced {
+  pure func pence(self) Int
+}
+
+pure func cost[T](item: T) Int where T implements Priced => item.pence()
+
+class Bag implements Priced {
+  export pure func pence(self) Int => 120
+}
+
+test "a bounded function reaches the interface's method" {
+  expect cost(Bag()) == 120
+}
+```
+
+### E-TYP-191: an extension adds methods only (LR 9.9)
+
+```fortis
+// reject: E-TYP-191
+type Pence = Int<0..>
+
+extend Pence {
+  pure func zero() Pence => Pence(0)              // reject: E-TYP-191
+}
+```
+
+```fortis
+// accept
+type Pence = Int<0..>
+
+pure func zero() Pence => Pence(0)
+
+extend Pence {
+  pure func isZero(self) Bool => self == zero()
+}
+
+test "zero is zero" {
+  expect zero().isZero()
+}
+```
+
+### E-REF-001: a refined target is proved of the receiver (LR 9.9)
+
+```fortis
+// reject: E-REF-001
+extend Int<0..> {
+  pure func half(self) Int => self / 2
+}
+
+pure func halved(count: Int) Int => count.half()        // reject: E-REF-001
+```
+
+```fortis
+// accept
+extend Int<0..> {
+  pure func half(self) Int => self / 2
+}
+
+pure func halved(count: Int) Int {
+  if count >= 0 {
+    return count.half()
+  }
+  return 0
+}
+
+test "a tested count is halved" {
+  expect halved(9) == 4
+}
+```
 
 ### E-TYP-070: field and method share a name (LR 9.1)
 

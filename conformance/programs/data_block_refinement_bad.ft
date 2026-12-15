@@ -1,0 +1,17 @@
+// reject: E-REF-001
+// A hole written into a refined column must be proved within it (LR 16.3; X-1406).
+import fortis.data { Query, Change }
+import fortis.data.sqlite { Sqlite }
+
+export type AccountId = Int<1..>
+export type OrderId = Int<1..>
+
+export model Order {
+  table: "orders"
+  key id: OrderId
+  owner: AccountId
+  quantity: Int<1..20>
+  note: String?
+}
+
+pure func setQuantity(n: Int, id: OrderId) Change => ```sqlite UPDATE orders SET quantity = ${n} WHERE id = ${id}``` // reject: E-REF-001

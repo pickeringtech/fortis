@@ -19,6 +19,8 @@ pub mod generation;
 pub mod http;
 pub mod intrinsics;
 pub mod machine;
+/// The mail kit's values (Platform 4.7; X-1419).
+mod mail;
 pub mod pyrandom;
 pub mod render;
 pub mod session;
@@ -32,6 +34,51 @@ use fortis_mir::model::Program;
 
 use machine::{Exit, Flow, Halt, Vm};
 use value::{display, Value};
+
+/// The failure lines a run wrote to standard error when they were reported (`Vm::stream_failures`; D-1860), so that
+/// the harness, which writes a kept run's lines when it ends, writes none of them twice: one count per line, since two
+/// failures may write the same line.
+pub mod streamed {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// Turn streaming on for this process: the `fortisc vm` harness alone, which writes a kept run's records when it
+    /// ends and checks each line against `take`. A test run forwards its records itself, so it never streams them, and
+    /// nothing is written twice (D-3087).
+    pub fn enable() {
+        ON.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether a kept run's hosted handlers stream their failure lines.
+    pub fn enabled() -> bool {
+        ON.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn written() -> &'static Mutex<HashMap<String, usize>> {
+        static W: OnceLock<Mutex<HashMap<String, usize>>> = OnceLock::new();
+        W.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    /// Write `line` to standard error now, through the ordered output channel, and count it.
+    pub fn write(line: &str) {
+        *written().lock().unwrap_or_else(|e| e.into_inner()).entry(line.to_string()).or_insert(0) += 1;
+        fortis_runtime::output::line(fortis_runtime::output::Stream::Stderr, line);
+    }
+
+    /// Whether `line` was written already: true once for each time `write` wrote it.
+    pub fn take(line: &str) -> bool {
+        let mut w = written().lock().unwrap_or_else(|e| e.into_inner());
+        match w.get_mut(line) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                true
+            }
+            _ => false,
+        }
+    }
+}
 
 /// What a run observed: console lines, then `fail:<code>`, `defect:<class>` or `dynamic:<message>`, joined with `|`
 /// (conformance/tools/execute_check.py), with the trace and the emitted records.
@@ -391,6 +438,10 @@ fn fortis_names_field(ty: &str) -> &'static str {
 pub mod coverage;
 pub mod mutants;
 mod test_capabilities;
+/// `fortis.security.issuers` and `fortis.security.testing` on the VM (X-1417).
+mod issuers;
+/// `fortis.security.openid` on the VM: sign-in through an OpenID Connect issuer (X-1418).
+mod openid;
 
 #[cfg(feature = "data")]
 pub mod data;

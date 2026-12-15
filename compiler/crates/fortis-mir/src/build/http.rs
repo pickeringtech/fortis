@@ -41,7 +41,7 @@ fn map_literal(e: N) -> Vec<(String, String)> {
 /// One of the kit's `health`, `ready` and `metrics`, which the host answers itself.
 fn kit_route(name: &str) -> HttpRoute {
     HttpRoute {
-        body_bytes: None, timeout_ns: None, rate: None, page: false,
+        body_bytes: None, file_bytes: None, timeout_ns: None, rate: None, page: false,
         method: "GET".into(),
         template: format!("/{name}"),
         kind: name.to_string(),
@@ -54,6 +54,7 @@ fn kit_route(name: &str) -> HttpRoute {
         fallback: None,
         failures: vec![],
         auth: None,
+        scopes: vec![],
     }
 }
 
@@ -74,6 +75,7 @@ impl<'t, 'a> Builder<'t, 'a> {
     /// The route table of the head (see the module's comment).
     pub fn http_app(&mut self, h: &Head) -> BResult<HttpApp> {
         let mut app = HttpApp { name: h.name.clone(), ..HttpApp::default() };
+        app.files = h.files.as_ref().zip(h.entry("files")).map(|(folder, (line, column))| HttpFiles { folder: folder.clone(), line: line as u32, column: column as u32, ..HttpFiles::default() });
         let mut seen: HashSet<String> = HashSet::new();
         let here = self.module.clone();
         for r in &h.routes {
@@ -100,7 +102,150 @@ impl<'t, 'a> Builder<'t, 'a> {
             let f = f.ok_or_else(|| BuildError { line, message: format!("the readiness check `{}` is not built", r.text()) })?;
             app.readiness.push((f, on_state));
         }
+        for r in &h.jobs {
+            let job = self.http_job_entry(&r.parts, &here, r.line as u32)?;
+            app.jobs.push(job);
+        }
+        assign_queues(&mut app);
         Ok(app)
+    }
+
+    /// A `jobs:` entry's job (Platform 5.5; X-1410): built here from its aspect when this module declares it, else a
+    /// placeholder of kind `elsewhere` that assembling the program replaces with the job its module built (as routes,
+    /// D-1056).
+    fn http_job_entry(&mut self, parts: &[String], scope: &str, line: u32) -> BResult<HttpJob> {
+        let parts = &self.http_resolved(parts, scope)[..];
+        let key = parts.join(".");
+        if parts.len() == 2 {
+            if let Some(cd) = self.http_decl(scope, &parts[0]) {
+                if let Some(sig) = cd.methods.get(&parts[1]).cloned() {
+                    if cd.module != self.module {
+                        let function = self.member_function(&cd, &parts[1], &sig).ok_or_else(|| BuildError { line, message: format!("the job `{key}` is not built") })?;
+                        return Ok(HttpJob { kind: "elsewhere".into(), function, on_state: true, ..HttpJob::default() });
+                    }
+                    let name = format!("{}.{}.{}", self.module, cd.name, parts[1]);
+                    return self.http_job(&format!("method {}.{}", cd.name, parts[1]), &sig, &sig.aspects, true, name, line);
+                }
+            }
+        }
+        if parts.len() == 1 {
+            if let Some(d) = self.http_decl(scope, &parts[0]).filter(|d| d.kind == "func") {
+                if d.module != self.module {
+                    let function = self.free_function(&d).ok_or_else(|| BuildError { line, message: format!("the job `{key}` is not built") })?;
+                    return Ok(HttpJob { kind: "elsewhere".into(), function, ..HttpJob::default() });
+                }
+                let sig = d.sig.clone().ok_or_else(|| BuildError { line, message: format!("the job `{key}` has no signature") })?;
+                let name = format!("{}.{}", self.module, d.name);
+                return self.http_job(&format!("function {}", d.name), &sig, &d.aspects, false, name, line);
+            }
+        }
+        bad(line, format!("the job `{key}` names no job the route table can find"))
+    }
+
+    /// The module's own jobs, each built where it is declared, for a head in another module of the package to list
+    /// (Platform 5.5; X-1410), as `http_endpoints` builds its routes (D-1056).
+    pub fn http_jobs(&mut self) -> Vec<HttpJob> {
+        let mut out = Vec::new();
+        let own: Vec<_> = self.ty.dc.table.decls.values().filter(|d| d.module == self.module).cloned().collect();
+        for d in own {
+            match d.kind.as_str() {
+                "func" if !d.aspects.is_empty() => {
+                    if let Some(sig) = d.sig.clone() {
+                        let name = format!("{}.{}", self.module, d.name);
+                        if let Ok(j) = self.http_job(&format!("function {}", d.name), &sig, &d.aspects, false, name, 0) {
+                            out.push(j);
+                        }
+                    }
+                }
+                "class" | "enum" => {
+                    let methods: Vec<(String, fortis_types::decls::Sig<'a>)> = d.methods.iter().filter(|(_, s)| !s.aspects.is_empty()).map(|(m, s)| (m.clone(), s.clone())).collect();
+                    for (m, sig) in methods {
+                        let name = format!("{}.{}.{m}", self.module, d.name);
+                        if let Ok(j) = self.http_job(&format!("method {}.{m}", d.name), &sig, &sig.aspects, true, name, 0) {
+                            out.push(j);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// One job from its function and its application of `job` or `schedule` (Platform 5.5; X-1410): the aspect's values,
+    /// each a constant the checkers have judged (E-JOB-001), with the kit's defaults for what is not written, and the
+    /// place of each parameter.
+    fn http_job(&mut self, label: &str, sig: &fortis_types::decls::Sig<'a>, aspects: &[N<'a>], on_state: bool, name: String, line: u32) -> BResult<HttpJob> {
+        let (u, kit) = aspects
+            .iter()
+            .find_map(|u| self.ty.job_kit_aspect(*u).map(|k| (*u, k)))
+            .ok_or_else(|| BuildError { line, message: format!("`{label}` carries no aspect of the job kit") })?;
+        let function = self.http_function(label).ok_or_else(|| BuildError { line, message: format!("the job `{label}` is not built") })?;
+        let kind = kit.name.clone();
+        // the application's arguments by name, through a specialisation's own (`aspect nightly = schedule(cron: ...)`)
+        let mut args: Vec<(String, N<'a>)> = Vec::new();
+        let named = |al: Option<N<'a>>, args: &mut Vec<(String, N<'a>)>| {
+            for a in al.map(|al| al.child_nodes("arg")).unwrap_or_default() {
+                let ts = a.direct_tokens();
+                if ts.len() > 1 && ts[1].text == ":" && !args.iter().any(|(k, _)| *k == ts[0].text) {
+                    if let Some(e) = a.find("expr") {
+                        args.push((ts[0].text.clone(), e));
+                    }
+                }
+            }
+        };
+        named(u.find("argList"), &mut args);
+        let mut d = self.ty.dc.table.get(&u.direct_tokens()[1].text).cloned();
+        while let Some(cur) = d.clone() {
+            if cur.module == fortis_types::typer::jobs::KIT {
+                break;
+            }
+            let Some((bname, bal, _)) = cur.aspect.as_ref().and_then(|a| a.base.clone()) else { break };
+            named(bal, &mut args);
+            d = cur.aspect.as_ref().and_then(|a| a.base_decl.borrow().clone()).or_else(|| self.ty.dc.table.get(&bname).cloned());
+        }
+        let arg = |k: &str| args.iter().find(|(n, _)| n == k).map(|(_, e)| *e);
+        let duration = |me: &Self, e: Option<N<'a>>| e.and_then(|e| me.http_duration(e));
+        let mut job = HttpJob { kind: kind.clone(), function, on_state, name, attempts: 1, backoff_ns: 1_000_000_000, max_backoff_ns: 600_000_000_000, concurrency: 1, queue: 1000, ..HttpJob::default() };
+        if let Some(e) = arg("retry") {
+            for (k, v) in self.ty.job_retry_fields(e).unwrap_or_default() {
+                match k.as_str() {
+                    "attempts" => job.attempts = self.ty.http_constant_int(v).map_or(1, |n| n as u32),
+                    "backoff" => job.backoff_ns = self.http_duration(v).unwrap_or(job.backoff_ns),
+                    "maxBackoff" => job.max_backoff_ns = self.http_duration(v).unwrap_or(job.max_backoff_ns),
+                    _ => {}
+                }
+            }
+        }
+        job.timeout_ns = duration(self, arg("timeout"));
+        if kind == "job" {
+            job.concurrency = arg("concurrency").and_then(|e| self.ty.http_constant_int(e)).map_or(1, |n| n as u32);
+            job.queue = arg("queue").and_then(|e| self.ty.http_constant_int(e)).map_or(1000, |n| n as u32);
+        } else {
+            job.queue = 0;
+            job.every_ns = duration(self, arg("every"));
+            job.cron = arg("cron").and_then(|e| {
+                let v = self.ty.http_limit_value(e);
+                let ts = v.tokens();
+                (ts.len() == 1).then(|| fortis_types::typer::http::decoded_literal(ts[0])).flatten()
+            });
+        }
+        for (pname, pty, _) in &sig.params {
+            let t = strip(pty).clone();
+            let place = if self.ty.job_kit_class(&t, "TaskContext") {
+                "task"
+            } else if self.ty.job_kit_class(&t, "Queue") {
+                "queue"
+            } else {
+                "payload"
+            };
+            if place == "payload" {
+                job.payload = Some(t.clone());
+            }
+            let scalar = if place == "payload" { "json" } else { "" };
+            job.params.push(HttpParam { name: pname.clone(), place: place.into(), job: None, scalar: scalar.into(), optional: false, whole: place == "payload", lenient: false, ty: t, coercion: None });
+        }
+        Ok(job)
     }
 
     /// The routes of the module's own endpoints, each with its aspects, `failures:` errors and `auth:` rule read
@@ -151,7 +296,7 @@ impl<'t, 'a> Builder<'t, 'a> {
     /// assembling the program puts it here (D-1056).
     fn http_elsewhere(function: String, on_state: bool) -> HttpRoute {
         HttpRoute {
-            body_bytes: None, timeout_ns: None, rate: None, page: false,
+            body_bytes: None, file_bytes: None, timeout_ns: None, rate: None, page: false,
             method: String::new(),
             template: String::new(),
             kind: "elsewhere".into(),
@@ -164,6 +309,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         fallback: None,
             failures: vec![],
             auth: None,
+            scopes: vec![],
         }
     }
 
@@ -247,6 +393,17 @@ impl<'t, 'a> Builder<'t, 'a> {
         bad(line, format!("the route `{key}` names no endpoint the route table can find"))
     }
 
+    /// Whether `t` implements the kit's `ServerContext`, in its own declaration or in an `implement` block (LR 9.5).
+    fn is_server_context(&self, t: &Type) -> bool {
+        self.ty.kit_iface(t, &["ServerContext"]).is_some() || self.ty.decl_of(t).is_some_and(|d| {
+            self.ty.dc.table.implement_blocks.iter().any(|(iface, target, _, _)| {
+                iface.interface_key() == "ServerContext"
+                    && self.ty.dc.named_decl(&iface.as_type()).is_some_and(|i| i.module == KIT)
+                    && self.ty.dc.named_decl(&target.as_type()).is_some_and(|c| c.name == d.name && c.type_identity() == d.type_identity())
+            })
+        })
+    }
+
     fn http_endpoint(&mut self, label: &str, sig: &fortis_types::decls::Sig<'a>, aspects: &[N<'a>], on_state: bool, line: u32) -> BResult<HttpRoute> {
         let (method, path_e, args) = aspects
             .iter()
@@ -277,6 +434,8 @@ impl<'t, 'a> Builder<'t, 'a> {
             }
             _ => None,
         };
+        // `scopes:`, the checked literal's texts in order (X-1417)
+        let scopes = fortis_types::typer::http::scopes_of(named("scopes"));
         let template_params: Vec<&String> = segs.iter().filter_map(|s| if let Segment::Param(n) = s { Some(n) } else { None }).collect();
         let mut params = Vec::new();
         for (pname, pty, _) in &sig.params {
@@ -285,9 +444,14 @@ impl<'t, 'a> Builder<'t, 'a> {
                 Type::Optional(i) => (true, strip(i).clone()),
                 _ => (false, t.clone()),
             };
+            // the server makes the kit's own contexts; a program's class that implements `ServerContext` it cannot make, and
+            // no request supplies one either (Platform 4.1; D-2355)
+            let server_context = self.is_server_context(&inner);
             let place = if self.ty.kit_iface(&inner, &["Identity"]).is_some() {
                 "who"
-            } else if self.ty.kit_iface(&inner, &["ServerContext"]).is_some() {
+            } else if self.ty.job_kit_class(&inner, "Queue") {
+                "queue" // minted by the host for the request, the queue of the job whose payload it names (X-1410)
+            } else if server_context && self.ty.decl_of(&inner).is_some_and(|d| d.module == KIT) {
                 "context"
             } else if template_params.iter().any(|n| *n == pname) {
                 "path"
@@ -297,9 +461,14 @@ impl<'t, 'a> Builder<'t, 'a> {
                 "body"
             };
             // an authority, at any depth, is made from no request (LR 11.6; D-2346)
-            let never = !matches!(place, "who" | "context") && self.ty.dc.contains_authority(&t);
+            let never = !matches!(place, "who" | "context" | "queue") && (server_context || self.ty.dc.contains_authority(&t));
             let scalar = if never { "never".to_string() } else if place == "body" { "json".to_string() } else { self.http_scalar(&inner) };
-            params.push(HttpParam { name: pname.clone(), place: place.into(), scalar, optional, whole: false, lenient: lenient.contains(pname), ty: t });
+            // a coerced parameter is decoded as its accepted type, `sig.params`' type, then coerced (LR 8.5; Platform 4.1)
+            let coercion = match sig.coercion(pname).filter(|c| c.target.is_some()) {
+                Some(c) => Some(self.http_coercion(sig, label, c, line)?),
+                None => None,
+            };
+            params.push(HttpParam { name: pname.clone(), place: place.into(), job: None, scalar, optional, whole: false, lenient: lenient.contains(pname), ty: t, coercion });
         }
         let body: Vec<usize> = (0..params.len()).filter(|i| params[*i].place == "body").collect();
         if body.len() == 1 {
@@ -329,6 +498,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         let fields = limit.map(fortis_types::typer::http::limit_fields).unwrap_or_default();
         let field = |key: &str| fields.iter().find(|(k,_)| k == key).map(|(_,v)| *v);
         let body_bytes = if limit.is_some() { Some(field("bodyBytes").and_then(|e| self.ty.http_constant_int(e)).unwrap_or(8388608) as usize) } else { None };
+        let file_bytes = field("fileBytes").and_then(|e| self.ty.http_constant_int(e)).map(|n| n as usize);
         let timeout_ns = field("timeout").and_then(|e| self.http_duration(e));
         let rate = field("rate").and_then(|e| {
             let fields = fortis_types::typer::http::limit_fields(self.ty.http_limit_value(e));
@@ -337,7 +507,7 @@ impl<'t, 'a> Builder<'t, 'a> {
             Some((requests as u32, per))
         });
         let page = self.ty.web_page_result(&sig.ret);
-        Ok(HttpRoute { body_bytes, timeout_ns, rate, page, method, template, kind: "handler".into(), function, on_state, segments, params, status, responses, fallback, failures, auth })
+        Ok(HttpRoute { body_bytes, file_bytes, timeout_ns, rate, page, method, template, kind: "handler".into(), function, on_state, segments, params, status, responses, fallback, failures, auth, scopes })
     }
 
     /// The JSON form a path segment's or query value's text takes before it is decoded (interpreter `_scalar`).

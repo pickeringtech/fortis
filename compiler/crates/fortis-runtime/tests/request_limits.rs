@@ -120,18 +120,21 @@ fn deadlines_restore_and_limits_choose_the_smaller() {
         body_bytes: Some(80),
         timeout_ns: Some(200),
         rate: Some(a),
+        file_bytes: None,
     }
     .effective(&Limits {
         body_bytes: Some(100),
         timeout_ns: Some(50),
         rate: Some(b),
+        file_bytes: Some(30),
     });
     assert_eq!(
         limits,
         Limits {
             body_bytes: Some(80),
             timeout_ns: Some(50),
-            rate: None
+            rate: None,
+            file_bytes: Some(30),
         }
     );
     assert_eq!(rates, vec![a, b]);

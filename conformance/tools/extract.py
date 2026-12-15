@@ -38,7 +38,7 @@ _MARKER = re.compile(r"^//\s*(accept|reject|execute|illustrative)\b\s*[:—-]?\s
 _CODE = re.compile(r"[EW]-[A-Z]{3,4}-\d{3}")   # a kit's four-letter class too (E-HTTP, v0.3 X-900)
 
 
-CORE_MODULES = {"prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security"}
+CORE_MODULES = {"prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security", "regex"}
 _IMPORT = re.compile(r"^\s*import\s+fortis\.([a-z]+)", re.M)
 
 

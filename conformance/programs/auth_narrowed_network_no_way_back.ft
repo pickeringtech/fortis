@@ -1,4 +1,4 @@
-// reject: E-NAM-001, E-NAM-002, E-TYP-040, E-TYP-090, E-TYP-130, E-OWN-002, E-EFF-010, E-MAT-002, E-DATA-007 (at the marked lines)
+// reject: E-NAM-001, E-NAM-002, E-NAM-004, E-TYP-040, E-TYP-090, E-TYP-130, E-OWN-002, E-EFF-010, E-MAT-002, E-DATA-007 (at the marked lines)
 // covers: LANG-11-07
 // D-1061 (Platform 2.2; X-1359): a `Network` that `allowHosts` narrowed has no way back. No field, method, pattern, copy,
 // encoding, aspect or failure gives the `Network` it came from, or gives or changes its list, and the same holds for the
@@ -72,4 +72,4 @@ func opened(client: editable Client) {
 
 func renamed(client: Client) Client => client.withHosts(null)                // reject: E-NAM-001 — no method `withHosts`
 
-func written2(client: Client) Client => Client(hosts: null)                  // reject: E-TYP-130 — no field `hosts`
+func written2(client: Client) Client => Client(hosts: null)                  // reject: E-NAM-004 — its handle is private (D-2330)

@@ -1,4 +1,7 @@
-"""SQLite intrinsics of fortis.data (X-969, X-976), independent of backend value representations.
+"""The intrinsics of fortis.data (X-969, X-976), independent of backend value representations, on SQLite and on
+PostgreSQL (X-1407; the wire client is postgres.py). The engine is a run-time property of a `Database`, fixed by the
+call that made it (`open` or `open_postgres`); a `Db` and a `Tx` run each statement on their database's engine, and
+a statement pair (`choose`) runs the text for theirs.
 
 Callers pass an authorised host path and canonical text parameters. The model codec validates returned rows.
 The SQL metadata contract is in docs/delivery/v0.3.1-R-runtime.md. There is no user-facing raw SQL API.
@@ -47,12 +50,15 @@ def trace_labels(text):
     return operation,table
 
 
+SQLITE, POSTGRES = 'sqlite', 'postgresql'      # OpenTelemetry's `db.system.name` of each engine (Platform 6.6)
+
+
 class Operation:
-    def __init__(self, operation, collection=''):
+    def __init__(self, operation, collection='', engine=SQLITE):
         from interpreter import tracing
-        self.operation,self.collection=operation,collection
+        self.operation,self.collection,self.engine=operation,collection,engine
         self.begun=time.monotonic_ns()
-        attrs = {'db.system.name':'sqlite', 'db.operation.name':operation}
+        attrs = {'db.system.name':engine, 'db.operation.name':operation}
         if collection: attrs['db.collection.name'] = collection
         self.span=tracing.start(f'{operation} {collection}' if collection else operation,3,attrs)
 
@@ -60,7 +66,7 @@ class Operation:
 
     def __exit__(self, *_):
         from interpreter import tracing, metrics
-        metrics.REGISTRY.record_db(self.operation,self.collection,time.monotonic_ns()-self.begun)
+        metrics.REGISTRY.record_db_system(self.engine,self.operation,self.collection,time.monotonic_ns()-self.begun)
         tracing.finish(self.span)
 
 
@@ -71,7 +77,7 @@ def instrument(operation):
         @wraps(function)
         def run(*args, **kwargs):
             labels = trace_labels(args[1]) if operation == 'SQL' else (operation,'')
-            with Operation(*labels): return function(*args,**kwargs)
+            with Operation(*labels, engine=getattr(args[0], 'engine', SQLITE)): return function(*args,**kwargs)
         return run
     return wrap
 
@@ -163,22 +169,56 @@ def unavailable(detail):
     raise DataError('Unavailable', detail)
 
 
-def statement(text):
+HINTS = ('Int','Float','Bool','String','Int?','Float?','Bool?','String?')
+# A block's header adds `dialect`, `fields` (each result label's field), `hints` (a raw block's field hints),
+# `scalar` (rows of one column) and `raw` (LR 16.3; X-1406); a model's statement has `params` and `columns` only.
+HEADER_KEYS = {'params', 'columns', 'dialect', 'fields', 'hints', 'scalar', 'raw'}
+
+
+def statement(text, meta_out=None):
     params, columns = [], []
     if text.startswith('/*fortis.data '):
         end = text.find('*/')
         if end < 0: unavailable('unterminated data metadata')
         try:
             meta = json.loads(text[14:end])
-            if not isinstance(meta, dict) or set(meta) - {'params', 'columns'}: unavailable('invalid data metadata')
+            if not isinstance(meta, dict) or set(meta) - HEADER_KEYS: unavailable('invalid data metadata')
             params, columns = meta.get('params', []), meta.get('columns', [])
             for types in (params, columns):
-                if not isinstance(types, list) or any(t not in ('Int','Float','Bool','String','Int?','Float?','Bool?','String?') for t in types):
+                if not isinstance(types, list) or any(t not in HINTS for t in types):
                     unavailable('invalid data type hint')
+            if not isinstance(meta.get('dialect', ''), str) or any(not isinstance(meta.get(k, False), bool) for k in ('scalar', 'raw')):
+                unavailable('invalid data metadata')
+            for k in ('fields', 'hints'):
+                m = meta.get(k, {})
+                if not isinstance(m, dict) or any(not isinstance(v, str) for v in m.values()):
+                    unavailable('invalid data metadata')
+            if any(h not in HINTS for h in meta.get('hints', {}).values()):
+                unavailable('invalid data type hint')
         except (ValueError, TypeError) as e:
             unavailable('invalid data metadata')
+        if meta_out is not None: meta_out.update(meta)
         text = text[end+2:].strip(UNICODE_WHITESPACE)
     return text, params, columns
+
+
+def block_row(names, row, columns, meta):
+    """One row of a block's statement as canonical JSON: its one value for a scalar row, else an object keyed by
+    the field each label names (`fields`, without regard to ASCII case for a raw block's labels)."""
+    if meta.get('scalar'):
+        if len(names) != 1: unavailable('a scalar row has one column')
+        return cell(row[0], columns[0] if columns else '', names[0])
+    fields, hints = meta.get('fields', {}), meta.get('hints')
+    folded = {k.lower(): v for k, v in fields.items()}
+    parts, seen = [], set()
+    for i, (n, v) in enumerate(zip(names, row)):
+        field = fields.get(n, folded.get(n.lower()))
+        if field is None: bad(n, 'the column matches no field')
+        if field in seen: unavailable('duplicate result column')
+        seen.add(field)
+        hint = hints.get(field, '') if hints is not None else (columns[i] if columns else '')
+        parts.append(json_string(field) + ':' + cell(v, hint, n))
+    return '{' + ','.join(parts) + '}'
 
 
 def bind(text, hint, name):
@@ -417,17 +457,46 @@ def connect_sqlite(path, create=False):
         raise
 
 
+NAME_LONG = "name longer than PostgreSQL's 63 bytes"
+
+
+def choose(engine, sqlite_text, postgres_text):
+    """The text of a statement pair for an engine. An empty PostgreSQL text is a model whose storage name PostgreSQL
+    would truncate (P-D5); an empty SQLite text beside a PostgreSQL one is a statement for PostgreSQL alone. Both fail
+    before anything is sent (X-1407)."""
+    if engine == POSTGRES:
+        if not postgres_text: unavailable(NAME_LONG)
+        return postgres_text
+    if not sqlite_text and postgres_text: unavailable('statement for PostgreSQL on a SQLite database')
+    return sqlite_text
+
+
+def deadline_passed():
+    from interpreter import request_limits as rl
+    return rl.remaining_ns() == 0
+
+
 class Database:
     def display(self): return "Database()"
 
-    def __init__(self, path):
-        self.path = path
+    def __init__(self, path=None, pool=None):
+        self.path, self.pool = path, pool
+        self.engine = SQLITE if pool is None else POSTGRES
         self._lock = threading.Lock()
+
+    def __del__(self):
+        # destroying the Database closes its idle connections (1.4.6)
+        pool = getattr(self, 'pool', None)
+        if pool is not None: pool.close_idle()
 
     def connect(self): return self._connect(False)
 
     @instrument("CONNECT")
     def _connect(self, create):
+        if self.engine == POSTGRES:
+            from . import postgres
+            if deadline_passed(): raise DataError('Busy', 'request deadline passed')
+            return Db(None, POSTGRES, postgres.Session(self.pool))
         try:
             with self._lock: return Db(connect_sqlite(self.path, create))
         except (sqlite3.Error, MemoryError, OSError, ValueError) as e: raise failure(e) from e
@@ -438,6 +507,18 @@ class Database:
 
     @instrument("REACHABLE")
     def reachable(self):
+        if self.engine == POSTGRES:
+            # every wait of the check ends within five seconds (Platform 2.3)
+            from interpreter import request_limits as rl
+            five = time.monotonic_ns() + int(BUSY_SECONDS * 1e9)
+            current = getattr(rl.LOCAL, 'deadline', None)
+            with rl.activate(five if current is None else min(current, five)):
+                try:
+                    db = self.connect()
+                    try: db.query('SELECT 1 AS ready', [])
+                    finally: db.close()
+                    return True
+                except DataError: return False
         try:
             db = self.connect()
             db.query('SELECT 1 AS ready', [])
@@ -455,45 +536,92 @@ def open(path):
     return database
 
 
+def open_postgres(url, pool_size, certificates, hosts, loopback):
+    """`Postgres.open(network, url:, poolSize:, certificates:)` (X-1407): `url` is the secret URL, `hosts` the list the
+    `Network` was narrowed to and `loopback` whether it is a test's. The host is checked before anything is looked up;
+    then one connection proves the server and the credentials (P-D2), and stays in the pool."""
+    from . import postgres
+    with Operation('CONNECT', engine=POSTGRES):
+        if deadline_passed(): raise DataError('Busy', 'request deadline passed')
+        config = postgres.Config(url, pool_size, certificates, hosts, loopback)
+        return Database(pool=postgres.Pool.start(config))
+
+
+# Transaction control is an intrinsic: these first words are never run as a statement (on PostgreSQL also START,
+# ABORT and PREPARE, as fortis-runtime's postgres_data.rs refuses them).
+CONTROL = ('BEGIN', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'ATTACH', 'DETACH')
+WHITESPACE_SPLIT = re.compile('[' + re.escape(UNICODE_WHITESPACE) + ']+')
+
+
+def words(sql, n):
+    """The first `n` words, split at Unicode White_Space as Rust's split_whitespace splits."""
+    return [w for w in WHITESPACE_SPLIT.split(sql) if w][:n]
+
+
 class Db:
     def display(self): return "Db()"
 
-    def __init__(self, conn):
-        self._conn, self._live, self._broken = conn, False, False
+    def __init__(self, conn, engine=SQLITE, session=None):
+        self._conn, self.engine, self._session = conn, engine, session
+        self._live, self._broken = False, False
         self._close_requested = False
+
+    def choose(self, sqlite_text, postgres_text): return choose(self.engine, sqlite_text, postgres_text)
 
     def close(self):
         self._close_requested = True
-        if not self._live: self._conn.close()
+        if not self._live:
+            if self._session is not None: self._session.close()
+            else: self._conn.close()
+
+    def in_transaction(self):
+        return self._session.in_transaction() if self._session is not None else self._conn.in_transaction
 
     def _check(self, tx=False):
-        request_deadline(self._conn)
+        if self._session is not None:
+            if deadline_passed(): raise DataError('Busy', 'request deadline passed')
+        else:
+            request_deadline(self._conn)
         if self._broken: unavailable('connection unusable after failed rollback')
         if self._live and not tx: raise DataError('Busy', 'Db has a live Tx')
 
     def _run(self, sql, params, query, tx=False):
         self._check(tx)
-        sql, types, columns = statement(sql)
+        if self._session is not None:
+            return (pg_query if query else pg_execute)(self._session, sql, params, tx)
+        meta = {}
+        sql, types, columns = statement(sql, meta)
+        if meta.get('dialect', 'sqlite') != 'sqlite': unavailable('statement for PostgreSQL on a SQLite database')
         if types and len(types) != len(params): unavailable('parameter type hint count differs')
         values = [bind(p, types[i] if types else '', '') for i,p in enumerate(params)]
+        block = 'fields' in meta or meta.get('scalar', False)
+        raw = meta.get('raw', False)
         try:
-            if re.match(r'^\s*CREATE\s+TABLE\b',sql,re.I):
+            if not raw and re.match(r'^\s*CREATE\s+TABLE\b',sql,re.I):
                 if query: unavailable('createTable is an execute operation')
                 return create_table(self._conn,sql,values)
             if re.match(r'^\s*(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE|ATTACH|DETACH)\b',sql,re.I):
                 unavailable('transaction control is an intrinsic, not a statement')
-            cursor = self._conn.execute(sql,values)
-            if not query:
-                if cursor.description: unavailable('execute statement returns rows')
-                return max(0,cursor.rowcount)
-            names = [d[0] for d in cursor.description or []]
-            if not names: unavailable('query statement returns no columns')
-            if len(names) != len(set(names)): unavailable('duplicate result column')
-            if columns and len(columns) != len(names): unavailable('column type hint count differs')
-            out = []
-            for row in cursor:
-                out.append('{' + ','.join(json_string(n)+':'+cell(v,columns[i] if columns else '',n) for i,(n,v) in enumerate(zip(names,row))) + '}')
-            return out
+            # a raw block runs under the migration authorizer: no transaction control, ATTACH, pragma or kit table (16.3)
+            if raw: self._conn.set_authorizer(migration_authorizer)
+            try:
+                cursor = self._conn.execute(sql,values)
+                if not query:
+                    if cursor.description: unavailable('execute statement returns rows')
+                    return max(0,cursor.rowcount)
+                names = [d[0] for d in cursor.description or []]
+                if not names: unavailable('query statement returns no columns')
+                if not block and len(names) != len(set(names)): unavailable('duplicate result column')
+                if columns and len(columns) != len(names): unavailable('column type hint count differs')
+                out = []
+                for row in cursor:
+                    if block:
+                        out.append(block_row(names, row, columns, meta))
+                    else:
+                        out.append('{' + ','.join(json_string(n)+':'+cell(v,columns[i] if columns else '',n) for i,(n,v) in enumerate(zip(names,row))) + '}')
+                return out
+            finally:
+                if raw: self._conn.set_authorizer(None)
         except (sqlite3.Error, MemoryError, UnicodeError, ValueError, OverflowError) as e: raise failure(e) from e
 
     @instrument("SQL")
@@ -501,11 +629,19 @@ class Db:
     @instrument("SQL")
     def execute(self, statement, params): return self._run(statement,params,False)
 
+    def create_sessions(self):
+        """`Sessions.createTable(db)`: the session table for this connection's engine."""
+        from . import sessions
+        self.execute(self.choose(sessions.TABLE, sessions.POSTGRES_TABLE), [])
+
     @instrument("BEGIN")
     def begin(self):
         self._check()
-        try: self._conn.execute('BEGIN IMMEDIATE')
-        except (sqlite3.Error, MemoryError) as e: raise failure(e) from e
+        if self._session is not None:
+            pg_begin(self._session)
+        else:
+            try: self._conn.execute('BEGIN IMMEDIATE')
+            except (sqlite3.Error, MemoryError) as e: raise failure(e) from e
         self._live = True
         return Tx(self)
 
@@ -515,13 +651,22 @@ class Tx:
 
     def __init__(self, db):
         self._db, self._done, self._aborted = db, False, False
+        self.engine = db.engine
         self.cleanup_errors = []
 
+    def choose(self, sqlite_text, postgres_text): return choose(self.engine, sqlite_text, postgres_text)
+
+    def _aborted_message(self):
+        return 'transaction aborted by PostgreSQL' if self.engine == POSTGRES else 'transaction aborted by SQLite'
+
     def _check(self):
-        request_deadline(self._db._conn)
+        if self.engine == POSTGRES:
+            if deadline_passed(): raise DataError('Busy', 'request deadline passed')
+        else:
+            request_deadline(self._db._conn)
         if self._done: unavailable('Tx has been consumed')
-        if not self._db._conn.in_transaction: self._aborted = True
-        if self._aborted: unavailable('transaction aborted by SQLite')
+        if not self._db.in_transaction(): self._aborted = True
+        if self._aborted: unavailable(self._aborted_message())
 
     def _run(self, statement, params, query):
         self._check()
@@ -529,7 +674,7 @@ class Tx:
             return self._db._run(statement,params,query,True)
         except BaseException:
             # Retain the primary failure, including one raised while stepping RETURNING rows.
-            if not self._db._conn.in_transaction: self._aborted = True
+            if not self._db.in_transaction(): self._aborted = True
             raise
 
     @instrument("SQL")
@@ -546,7 +691,8 @@ class Tx:
         if self._done: unavailable('Tx has been consumed')
         try:
             self._check()
-            self._db._conn.execute('COMMIT')
+            if self.engine == POSTGRES: pg_commit(self._db._session)
+            else: self._db._conn.execute('COMMIT')
         except (sqlite3.Error, MemoryError, DataError) as e:
             primary = e if isinstance(e, DataError) else failure(e)
             self.abandon()
@@ -556,6 +702,17 @@ class Tx:
     @instrument("ROLLBACK")
     def rollback(self):
         if self._done: unavailable('Tx has been consumed')
+        if self.engine == POSTGRES:
+            session = self._db._session
+            try:
+                if not session.open_transaction(): self._aborted = True
+                if session.open_transaction(): pg_rollback(session)
+            except DataError:
+                self._db._broken = True
+                raise
+            finally:
+                self._finish()
+            return
         if not self._db._conn.in_transaction: self._aborted = True
         try:
             cleanup_deadline(self._db._conn)
@@ -574,32 +731,278 @@ class Tx:
     def __del__(self): self.abandon()
 
 
+# ---- PostgreSQL's statements (fortis-runtime's data/postgres_data.rs) ------------------------------------------------
+
+def pg_values(params, hints):
+    from . import postgres
+    if hints and len(params) != len(hints): unavailable('parameter type hint count differs')
+    texts = [postgres.param_text(p, hints[i] if i < len(hints) else '') for i, p in enumerate(params)]
+    return [postgres.hint_oid(h) for h in hints], texts
+
+
+def pg_statement(text):
+    """The statement and its hints, refused as fortis-runtime refuses one: transaction control is an intrinsic, and a
+    block's statement runs on its own engine alone (LR 16.3): a `sqlite` block's is refused on PostgreSQL, as a
+    PostgreSQL one is on SQLite; a model's names no dialect."""
+    meta = {}
+    sql, types, columns = statement(text, meta)
+    if meta.get('dialect', 'postgres') != 'postgres': unavailable('statement for SQLite on a PostgreSQL database')
+    first = (words(sql, 1) or [''])[0].upper()
+    if first in CONTROL or first in ('START', 'ABORT', 'PREPARE'):
+        unavailable('transaction control is an intrinsic, not a statement')
+    return sql, types, columns
+
+
+def is_create(sql):
+    return [w.upper() for w in words(sql, 2)] == ['CREATE', 'TABLE']
+
+
+def pg_execute(session, text, params, tx):
+    sql, types, _ = pg_statement(text)
+    oids, values = pg_values(params, types)
+    if is_create(sql):
+        if values: unavailable('createTable takes no parameters')
+        return pg_create_table(session, sql, tx)
+    answer = session.run(sql, oids, values, tx)
+    if answer.columns: unavailable('execute statement returns rows')
+    return answer.affected
+
+
+def pg_query(session, text, params, tx):
+    from . import postgres
+    sql, types, hints = pg_statement(text)
+    oids, values = pg_values(params, types)
+    answer = session.run(sql, oids, values, tx)
+    columns = answer.columns
+    if not columns: unavailable('query statement returns no columns')
+    if len({n for n, _ in columns}) != len(columns): unavailable('duplicate result column')
+    if hints and len(hints) != len(columns): unavailable('column type hint count differs')
+    out = []
+    for row in answer.rows:
+        out.append('{' + ','.join(json_string(name) + ':' + postgres.cell_text(row[i], oid, hints[i] if i < len(hints) else '', name)
+                                  for i, (name, oid) in enumerate(columns)) + '}')
+    return out
+
+
+def pg_begin(session):
+    """Every PostgreSQL transaction is serialisable, so read-check-write inside a `Tx` cannot lose an update, as it
+    cannot under SQLite's one writer; a conflicting transaction fails `Busy` (the owner's decision of 9 December,
+    P-Q2)."""
+    from . import postgres
+    session.simple('BEGIN ISOLATION LEVEL SERIALIZABLE')
+    if not session.in_transaction(): unavailable(postgres.UNAVAILABLE)
+
+
+def pg_commit(session):
+    """PostgreSQL answers COMMIT of a transaction it had already failed with the tag ROLLBACK."""
+    from . import postgres
+    if session.simple('COMMIT').tag != 'COMMIT': unavailable(postgres.ABORTED)
+
+
+def pg_rollback(session):
+    """Cleanup's rollback has five seconds, as SQLite's busy timeout gives it; after that the connection closes, and
+    the server rolls the transaction back itself."""
+    session.simple_within('ROLLBACK', BUSY_SECONDS)
+
+
+def pg_table_name(sql):
+    """The table a `CREATE TABLE` statement names, as PostgreSQL would read it: a quoted name unquoted, a bare one in
+    lower case; and where the name ends."""
+    upper = sql.upper()
+    at = upper.find('TABLE')
+    if at < 0: unavailable('invalid CREATE')
+    at += 5
+    rest = upper[at:].lstrip()
+    at = len(sql) - len(rest)
+    if rest.startswith('IF NOT EXISTS'):
+        at += len('IF NOT EXISTS')
+        at += len(sql[at:]) - len(sql[at:].lstrip())
+    s = sql[at:]
+    if s.startswith('"'):
+        name, i = '', 1
+        while i < len(s):
+            if s[i] == '"':
+                if s[i + 1:i + 2] == '"':
+                    name += '"'; i += 2; continue
+                return name, at + i + 1
+            name += s[i]; i += 1
+        unavailable('invalid CREATE')
+    end = next((i for i, c in enumerate(s) if not (c.isascii() and (c.isalnum() or c == '_'))), len(s))
+    if end == 0: unavailable('invalid CREATE')
+    return s[:end].lower(), at + end
+
+
+PG_DESCRIBE_COLUMNS = ("SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS notnull, "
+    "pg_get_expr(d.adbin, d.adrelid) AS default, a.attidentity::text AS identity, a.attgenerated::text AS generated, "
+    "co.collname::text AS collation FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
+    "LEFT JOIN pg_collation co ON co.oid = a.attcollation AND a.attcollation <> 0 "
+    "WHERE a.attrelid = $1::oid AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum")
+PG_DESCRIBE_CONSTRAINTS = ("SELECT c.contype::text AS kind, pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c "
+    "WHERE c.conrelid = $1::oid AND c.contype <> 'n' ORDER BY 1, 2")
+
+
+def pg_describe(session, oid):
+    columns = session.run(PG_DESCRIBE_COLUMNS, [25], [oid], True).rows
+    constraints = session.run(PG_DESCRIBE_CONSTRAINTS, [25], [oid], True).rows
+    return columns, constraints
+
+
+def pg_relation(session, name):
+    rows = session.run('SELECT to_regclass($1)::oid::text AS oid', [25], [name], True).rows
+    cell = rows[0][0] if rows and rows[0] else None
+    return None if cell is None else cell.decode('utf-8', 'replace')
+
+
+# How PostgreSQL reports that another connection made the same table while this CREATE TABLE IF NOT EXISTS ran, where
+# SQLite would have serialised the two: the relation exists (42P07), a catalogue key of the table's is taken (23505,
+# on the name of its row type, itself or its sequence, once the other has committed), or its row type exists (42710,
+# when the other commits between this statement's look for the relation and its making of the type; D-3171). Each
+# means the other's table is committed, so the statement, run once more, finds it and goes on to the comparison. A
+# refusal with another cause (a type of the name that is no table's, say) fails again, and that failure is the
+# answer. fortis-runtime's CONCURRENT_CREATE is the same.
+PG_CONCURRENT_CREATE = ('42P07', '23505', '42710')
+
+
+def pg_create_table(session, sql, tx):
+    """`Model.createTable` (Platform 5.2, 5.4; X-966): `CREATE TABLE IF NOT EXISTS`, then the existing table compared
+    with the model's by asking PostgreSQL to describe both: inside a transaction (or a savepoint of the caller's) that
+    rolls back, the expected table is made as a temporary table from the same statement, and the two are compared
+    column by column and by their constraints (P-D12). A difference is `BadRow` naming the column, as on SQLite. It
+    never alters a table."""
+    from . import postgres
+    table, after = pg_table_name(sql)
+    if 'IF NOT EXISTS' in sql[:after].upper():
+        create = sql
+    else:
+        at = sql.upper().find('TABLE') + 5
+        create = 'CREATE TABLE IF NOT EXISTS' + sql[at:]
+    try:
+        session.run(create, [], [], tx)
+    except DataError as e:
+        if getattr(e, 'sqlstate', None) not in PG_CONCURRENT_CREATE: raise
+        session.run(create, [], [], tx)
+    quoted = '"' + table.replace('"', '""') + '"'
+    temporary = 'CREATE TEMPORARY TABLE ' + quoted + sql[after:]
+    if tx:
+        session.simple('SAVEPOINT fortis_compare'); opened = False
+    else:
+        session.simple('BEGIN'); opened = True
+    problem = None
+    try:
+        real = pg_relation(session, quoted)
+        if real is None: unavailable(table + ': expected a table')
+        session.run(temporary, [], [], True)
+        expected = pg_relation(session, 'pg_temp.' + quoted)
+        if expected is None: unavailable(postgres.UNAVAILABLE)
+        want, want_constraints = pg_describe(session, expected)
+        got, got_constraints = pg_describe(session, real)
+        name = lambda row: None if row is None or row[0] is None else row[0].decode('utf-8', 'replace')
+        for i in range(max(len(want), len(got))):
+            w = want[i] if i < len(want) else None
+            g = got[i] if i < len(got) else None
+            if w != g:
+                bad(name(w) or name(g) or table, 'schema mismatch')
+        if want_constraints != got_constraints: bad('', 'constraint mismatch')
+    except DataError as e:
+        problem = e
+    undone = None
+    try:
+        session.simple('ROLLBACK' if opened else 'ROLLBACK TO SAVEPOINT fortis_compare; RELEASE SAVEPOINT fortis_compare')
+    except DataError as e:
+        undone = e
+    if problem is not None: raise problem
+    if undone is not None: raise undone
+    if tx and not session.in_transaction(): raise DataError('Busy', postgres.BUSY)
+    return 0
+
+
 MIGRATIONS = "CREATE TABLE IF NOT EXISTS fortis_migrations(number INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT"
-MIGRATION_NAME = re.compile(r"([0-9]{4})_([A-Za-z0-9_]+)\.sql")
+_KIT_TABLES = None
+
+
+def kit_tables():
+    """The tables the kit keeps in an application's database, each read from where it is declared (the ledger here,
+    sessions.py's and openid.py's tables), so that every protection names them all: no migration on either engine and
+    no raw block changes one (Platform 5.3; deep review P1-5). fortis-runtime's `data::kit_tables` reads the same
+    declarations."""
+    global _KIT_TABLES
+    if _KIT_TABLES is None:
+        from . import openid, sessions
+        _KIT_TABLES = tuple(re.match(r'CREATE TABLE IF NOT EXISTS (\w+)\(', sql)[1]
+                            for sql in (MIGRATIONS, sessions.TABLE, openid.TABLE))
+    return _KIT_TABLES
 
 
 def mismatch():
     raise DataError('MigrationMismatch', '')
 
 
-def migration_files(directory):
-    """The numbered migrations, listed and read through no link (D-1785): the directory is reached by FileSystem's walk
-    and held, listed through its handle, and each `.sql` file opened relative to it, a regular file only, so a link
-    another process swaps into the path after the FileSystem check cannot make migrate read files outside the root."""
+def migration_file_name(name):
+    """A migration file's name: its number, its name without an engine, and the engine it is for (None: both).
+    `NNNN_name.sql`, `NNNN_name.postgres.sql` or `NNNN_name.sqlite.sql`, the name of ASCII letters, digits and `_`
+    (Platform 5.3; P-Q3, the owner's decision of 9 December). None for any other name."""
+    if not name.endswith('.sql'): return None
+    stem, engine = name[:-4], None
+    if stem.endswith('.postgres'): stem, engine = stem[:-9], POSTGRES
+    elif stem.endswith('.sqlite'): stem, engine = stem[:-7], SQLITE
+    if (len(stem) < 6 or not stem.isascii() or not stem[:4].isdigit() or stem[4] != '_'
+            or not all(c.isalnum() or c == '_' for c in stem[5:])):
+        return None
+    return int(stem[:4]), stem + '.sql', engine
+
+
+def select_migrations(names, engine):
+    """Which file of a folder's names runs on `engine` for each number, in order: for each number the folder holds
+    either one plain file, or one or two engine files that share one name; the number's file is its own engine's if
+    there is one, else the plain one, and a number with only the other engine's file is a gap. Anything else, and a
+    gap, is a mismatch on every engine. For each number from 1: the file's name in the folder and the name the ledger
+    records (without the engine). fortis-runtime's `migrations::select` is the same rule
+    (tests/cases/data/migration_files.json)."""
+    numbers = {}
+    for name in names:
+        if not name.endswith('.sql'): continue
+        parsed = migration_file_name(name)
+        if parsed is None: mismatch()
+        number, ledger, for_engine = parsed
+        plain, engines = numbers.setdefault(number, ([], []))
+        if for_engine is None: plain.append(name)
+        else: engines.append((for_engine, ledger, name))
+    out = []
+    for i, number in enumerate(sorted(numbers), 1):
+        if number != i: mismatch()
+        plain, engines = numbers[number]
+        if len(plain) == 1 and not engines:
+            out.append((plain[0], plain[0]))
+        elif not plain and len(engines) == 1:
+            if engines[0][0] != engine: mismatch()
+            out.append((engines[0][2], engines[0][1]))
+        elif not plain and len(engines) == 2 and engines[0][0] != engines[1][0] and engines[0][1] == engines[1][1]:
+            mine = engines[0] if engines[0][0] == engine else engines[1]
+            out.append((mine[2], mine[1]))
+        else:
+            mismatch()
+    return out
+
+
+def migration_files(directory, engine=SQLITE):
+    """The numbered migrations for `engine`, listed and read through no link (D-1785): the directory is reached by
+    FileSystem's walk and held, listed through its handle, and each `.sql` file opened relative to it, a regular file
+    only, so a link another process swaps into the path after the FileSystem check cannot make migrate read files
+    outside the root. Each entry is (number, the name the ledger records, its checksum, its text)."""
     from interpreter import intrinsics
 
     def select(name):
         if not name.endswith('.sql'): return False
-        if not MIGRATION_NAME.fullmatch(name): mismatch()
+        if migration_file_name(name) is None: mismatch()
         return True
-    result = []
     try:
-        for name, raw in intrinsics._fs_read_directory(os.path.abspath(os.fspath(directory)), select):
-            match = MIGRATION_NAME.fullmatch(name)
-            result.append((int(match[1]), name, hashlib.sha256(raw).hexdigest(), raw.decode('utf-8')))
-    except (OSError, UnicodeError, ValueError, intrinsics._Refused): unavailable('migration file unavailable')
-    result.sort()
-    if any(row[0] != i for i, row in enumerate(result, 1)): mismatch()
+        raw = dict(intrinsics._fs_read_directory(os.path.abspath(os.fspath(directory)), select))
+    except (OSError, ValueError, intrinsics._Refused): unavailable('migration file unavailable')
+    result = []
+    for number, (file, ledger) in enumerate(select_migrations(sorted(raw), engine), 1):
+        try: text = raw[file].decode('utf-8')
+        except UnicodeError: unavailable('migration file unavailable')
+        result.append((number, ledger, hashlib.sha256(raw[file]).hexdigest(), text))
     return result
 
 
@@ -625,7 +1028,19 @@ def migration_authorizer(action, first, second, database, trigger):
         table = None
     else:
         return sqlite3.SQLITE_DENY
-    return sqlite3.SQLITE_DENY if (table or '').lower() == 'fortis_migrations' else sqlite3.SQLITE_OK
+    return sqlite3.SQLITE_DENY if (table or '').lower() in kit_tables() else sqlite3.SQLITE_OK
+
+
+def kit_schema(conn):
+    """What a migration may not add to the schema, as the schema shows it: the kit tables there are, and the triggers
+    and views whose SQL names one, compared case-insensitively whether quoted or not. SQLite authorises a trigger's
+    body only when a statement that fires it is prepared, and gives an `ALTER TABLE ... RENAME TO` its old name, so the
+    authorizer sees neither (X-1021; deep review P1-5). fortis-runtime's `migrations::kit_schema` is the same."""
+    kit = kit_tables()
+    rows = conn.execute("SELECT type, lower(name), lower(coalesce(sql, '')) FROM (SELECT type,name,sql FROM sqlite_master "
+                        "UNION ALL SELECT type,name,sql FROM sqlite_temp_master) WHERE type IN ('table','trigger','view')")
+    return {(kind, name, sql) for kind, name, sql in rows
+            if (name in kit if kind == 'table' else any(k in sql for k in kit))}
 
 
 def migration_script(conn, sql):
@@ -645,8 +1060,57 @@ def migration_script(conn, sql):
         conn.set_authorizer(None)
 
 
+POSTGRES_MIGRATIONS = ("CREATE TABLE IF NOT EXISTS fortis_migrations(number bigint PRIMARY KEY, name text NOT NULL, "
+                       "checksum text NOT NULL, applied_at bigint NOT NULL)")
+# The advisory lock every migrator of a PostgreSQL database takes, so two cannot apply a file twice ("fortismg").
+POSTGRES_LOCK = 0x666f72746973_6d67
+
+
+def migrate_postgres(database, files):
+    """Each file in its own transaction (read committed: DDL needs no more) that first takes the advisory lock and
+    compares the applied prefix again; the file is split and checked before anything of it runs, its statements run
+    in turn, each leaving the file's transaction open, and a failing statement rolls the file back alone (Platform
+    5.3; P-D11)."""
+    from . import postgres
+    db = database.connect()
+    session = db._session
+    text = lambda cell: '' if cell is None else cell.decode('utf-8', 'replace')
+    applied = 0
+    try:
+        while True:
+            try:
+                session.simple('BEGIN')
+                session.simple(f'SELECT pg_advisory_xact_lock({POSTGRES_LOCK})')
+                pg_execute(session, POSTGRES_MIGRATIONS, [], True)
+                rows = session.run('SELECT number::text, name, checksum FROM fortis_migrations ORDER BY number', [], [], False).rows
+                if len(rows) > len(files) or any((text(r[0]), text(r[1]), text(r[2])) != (str(f[0]), f[1], f[2]) for r, f in zip(rows, files)):
+                    mismatch()
+                more = len(rows) < len(files)
+                if more:
+                    number, name, checksum, sql = files[len(rows)]
+                    try: statements = postgres.split(number, sql)
+                    except postgres.Refused as refused: unavailable(str(refused))
+                    for statement_text in statements:
+                        session.run(statement_text, [], [], False)
+                        if not session.in_transaction(): unavailable(f'migration {number:04}: ended the transaction')
+                    session.run('INSERT INTO fortis_migrations VALUES($1, $2, $3, $4)', [20, 25, 25, 20],
+                                [str(number), name, checksum, str(int(time.time()))], False)
+                pg_commit(session)
+            except DataError as problem:
+                if session.open_transaction():
+                    try: pg_rollback(session)
+                    except DataError: pass
+                if problem.kind not in ('Busy', 'MigrationMismatch'): problem.kind = 'Unavailable'
+                raise
+            if not more: return applied
+            applied += 1
+    finally:
+        db.close()
+
+
 def migrate(database, directory):
-    files = migration_files(directory)
+    files = migration_files(directory, database.engine)
+    if database.engine == POSTGRES: return migrate_postgres(database, files)
     db = database.connect()
     conn = db._conn
     applied = 0
@@ -661,9 +1125,9 @@ def migrate(database, directory):
                     conn.execute('COMMIT')
                     return applied
                 number, name, checksum, sql = files[len(rows)]
+                before = kit_schema(conn)
                 migration_script(conn, sql)
-                # SQLite defers authorising trigger bodies until a firing statement is prepared.
-                if conn.execute("SELECT 1 FROM (SELECT type,sql FROM sqlite_master UNION ALL SELECT type,sql FROM sqlite_temp_master) WHERE type IN ('trigger','view') AND (instr(lower(sql),'fortis_migrations') > 0 OR instr(lower(sql),'fortis_sessions') > 0) LIMIT 1").fetchone():
+                if not kit_schema(conn) <= before:
                     unavailable('migration schema names a kit table')
                 conn.execute('INSERT INTO fortis_migrations VALUES(?,?,?,?)', (number, name, checksum, int(time.time())))
                 conn.execute('COMMIT')

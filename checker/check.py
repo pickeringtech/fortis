@@ -40,6 +40,9 @@ CODES = {
     "E-EFF-050",                                                                                  # contradictory contract (11.5)
     "E-TYP-180", "E-TYP-181",                                                                     # v0.1 R18: conversions, `as` (6.13, X-475)
     "E-TYP-182", "E-TYP-183", "E-TYP-184",                                                        # v0.1 R18: declared `convert` members (6.13, X-551)
+    "E-TYP-185", "E-TYP-186",                                                                     # 1.1: parameter coercions (8.5, X-1413)
+    "E-TYP-190", "E-TYP-191",                                                                     # extensions (9.9, X-1403)
+    "E-TYP-187",                                                                                   # 1.1: a program's variadic parameter (6.2; D-3027)
     "E-REF-001", "E-REF-002", "E-REF-003",                                    # DEL-13: the interval domain
     "E-OWN-001", "E-OWN-002", "E-OWN-010", "E-OWN-011", "E-OWN-012", "E-OWN-020", "E-OWN-040",   # DEL-14: loans and moves
     "E-OWN-050", "E-OWN-051", "E-OWN-052", "E-OWN-053",                       # DEL-15: stored loans and origins
@@ -58,8 +61,10 @@ CODES = {
     "E-HTTP-001", "E-HTTP-002", "E-HTTP-003", "E-HTTP-004", "E-HTTP-005",                   # the HTTP kit's validator (Platform 4.1, 4.5; v0.3 X-900)
     "E-MAT-004",                                                              # a `let` pattern that can fail to match (LR 5.1; D-243)
     "E-MAT-005",                                                              # a range pattern that is not well formed (LR 9.8; X-517)
+    "E-MAT-006",                                                              # an `if let` or `while let` pattern other than `present(name)` (LR 5.2; X-1414)
     "E-DATA-001", "E-DATA-002", "E-DATA-003", "E-DATA-004", "E-DATA-005", "E-DATA-006", "E-DATA-007", # model validation (Platform 5.1)
     "E-APP-001", "E-APP-002", "E-APP-003", "E-APP-004",                       # the `application` head (Platform 2.3; v0.3 R2, X-895, X-930)
+    "E-APP-005", "E-JOB-001", "E-JOB-002",                                    # the head's jobs and the job kit (Platform 2.3, 5.5; X-1410)
 }
 # Codes the checker judges only for the forms a layer has reached: a fixture expecting one is PASS when
 # the checker produces it at the marked lines, INFO ("not judged at this layer") when it produces
@@ -216,6 +221,9 @@ def _check_tree(lib, mtree, file, module, package, session, entry, architecture_
         ty.node_types = {}
     ty.run(mtree)
     heads.route_conflicts(ty, mtree)            # the routes the `application` head lists (Platform 4.1; X-901)
+    for n, path, _tok, info in r.extension_imports:
+        if (path, n) in ty.used_extensions:
+            info["used"] = True                     # a call that resolves to an imported extension uses its import (9.9)
     records += r.finish_bare_variants(ty.bare_variant_uses, ty.compared_variants)
     records += r.finish_class_patterns(ty.class_pattern_uses)
     INFERRED_HEADS[os.path.abspath(file)] = dict(ty.inferred_heads)
@@ -237,6 +245,10 @@ def _check_tree(lib, mtree, file, module, package, session, entry, architecture_
     IMPLIED[file] = set(ty.implied_fails)
     SNAPSHOT_KINDS[file] = dict(ty.snapshot_kinds)
     CONVERSIONS[os.path.abspath(file)] = dict(ty.conversions)
+    for path, types in ty.region_types.items():
+        REGION_TYPES.setdefault(path, {}).update(types)
+    for path, steps in ty.refine_ops.items():
+        REGION_REFINES.setdefault(path, {}).update(steps)
     for key in [key for key in MIXIN_CONVERSIONS if key[1] == os.path.abspath(file)]:
         del MIXIN_CONVERSIONS[key]
     MIXIN_CONVERSIONS.update(ty.mixin_conversions)
@@ -255,6 +267,8 @@ def portable_corrections(records: List[dict]) -> List[dict]:
 
 MIXIN_CONVERSIONS: Dict[tuple, dict] = {}  # lexical file, applying file and class -> per-application conversion facts
 CONVERSIONS: Dict[str, dict] = {}    # absolute file -> resolved `as` rows (newtypes erase their runtime identity)
+REGION_TYPES: Dict[str, dict] = {}   # absolute file -> (line, column) of a checked region's operator -> its integer type (6.4, X-1377)
+REGION_REFINES: Dict[str, dict] = {} # absolute file -> (line, column) of an arithmetic newtype's operator whose construction a region checks -> (low, high, newtype) (6.9, X-1404)
 IMPLIED: Dict[str, set] = {}        # file -> the positions of its test bodies' calls with an implied `or fail` (14; D-319)
 SNAPSHOT_KINDS: Dict[str, dict] = {}  # file -> (line, column) of each snapshot `expect` -> text, lines or display (14, X-859)
 LAST_ELABORATIONS: List[str] = []   # aspect elaboration records of the last checked module (golden tests, LANG-11-09)
@@ -339,6 +353,7 @@ def check_package_set(ps: resolve.PackageSet, lint_options=None) -> List[dict]:
     """Every module of every package in the set, each seeing exactly the packages visible to it."""
     from checker import architecture
     policies, out = architecture.policies(ps)
+    out = ps.namespace_records() + out           # a package named in the standard library's namespace (4.1; D-3021)
     architecture_calls = []
     entry = entry_key(ps)
     libs, session = package_libs(ps)

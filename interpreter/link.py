@@ -48,7 +48,10 @@ class LinkedModule:
         self.test_capabilities: dict = {}
         self.optional_actions: dict = {}
         self.local_paths: set = set()
+        self.variant_uses: dict = {}
         self.page_endpoints: set = set()
+        self.origins: Optional[List[int]] = None   # the source line of each line of its text, when a kit elaborated it (D-1735)
+        self.source_lines = 0                      # the lines past which its text is generated (D-3016)
 
 
 class Link:
@@ -82,18 +85,26 @@ def imported_kit_names(modules, kinds) -> set:
     return {d["name"] for path in seen for d in tree.declarations(kits[path]) if d["kind"] in kinds and d["name"]}
 
 
+def colliding(modules, declared) -> set:
+    """The names that need a program key, of `declared` (name -> the kind of each declaration of it): a name that two modules
+    declare, and one the library has, for one rule whether the program is a package or a file on its own (D-2294)."""
+    core, kit = core_names(), imported_kit_names(modules, TYPES)
+    values = core_names(VALUES) | imported_kit_names(modules, VALUES)
+    return {n for n, kinds in declared.items()
+            if len(kinds) > 1 or n in core or (n in values if kinds[0] in VALUES else kinds[0] != "observation" and n in kit)}
+
+
 def single(module, file, rec):
     out = Link()
     out.package = False
     lm = LinkedModule("main", file, module, None)
-    kinds = {d["name"]: d["kind"] for d in tree.declarations(module) if d["kind"] in TYPES + ("func", "const") and d["name"]}
-    core, kit = core_names(), imported_kit_names([lm], TYPES)
-    out.colliding = {n for n, kind in kinds.items() if n in core or kind in TYPES and kind != "observation" and n in kit}
+    kinds = {d["name"]: [d["kind"]] for d in tree.declarations(module) if d["kind"] in NAMED and d["name"]}
+    out.colliding = colliding([lm], kinds)
     if not out.colliding:
         return None, None
     lm.scope = {n: out.key(lm.key, n) for n in kinds}
     out.modules[lm.key] = lm
-    rename_types(lm, rec, out.colliding)
+    rename_types(lm, rec)
     return out, lm
 
 
@@ -109,7 +120,7 @@ def link(ps, rec, entry_module: str) -> Tuple[Link, LinkedModule]:
     from interpreter.type_facts import array_sizes, property_domains, optional_actions, test_capabilities
     libs, session = check.package_libs(ps)
     entry: Optional[LinkedModule] = None
-    declared: Dict[str, List[Tuple[str, str]]] = {}       # name -> (module key, kind) of each declaration
+    declared: Dict[str, List[str]] = {}                   # name -> the kind of each declaration
     for p in ps.packages.values():
         for mpath, m in p.modules.items():
             key = f"{p.name}.{mpath}" + (f"@{p.version}" if counts[p.name] > 1 else "")
@@ -117,7 +128,7 @@ def link(ps, rec, entry_module: str) -> Tuple[Link, LinkedModule]:
             # Replay the same package graph used to fix model statements at check time.
             with project.with_model_packages(ps.packages.values()):
                 # relative to the checkout with `/`, absolute on another drive (Windows has no relative path there)
-                src = elaboration.read(root_relative(m.file), src)[0]
+                src, _, origins, source_lines = elaboration.read(root_relative(m.file), src)
             from checker import check
             t = rec.parse(lexer.lex(src), "module")
             if not p.include_tests:
@@ -125,8 +136,10 @@ def link(ps, rec, entry_module: str) -> Tuple[Link, LinkedModule]:
                 program_tree(t)
             t = check.elaborate_captures(t, m.file)
             lm = LinkedModule(key, m.file, t, p)
+            lm.origins = origins            # the source line of each line of `src` (D-1735)
+            lm.source_lines = source_lines  # the lines past which `src` is generated (D-3016)
             lm.array_sizes = array_sizes(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps))
-            lm.optional_actions = optional_actions(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps), local_paths=lm.local_paths, page_endpoints=lm.page_endpoints)
+            lm.optional_actions = optional_actions(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps), local_paths=lm.local_paths, page_endpoints=lm.page_endpoints, variant_uses=lm.variant_uses)
             lm.property_domains = property_domains(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps))
             lm.test_capabilities = test_capabilities(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps))
             from checker.html import apply_expansions
@@ -137,11 +150,8 @@ def link(ps, rec, entry_module: str) -> Tuple[Link, LinkedModule]:
                 entry = lm
             for d in tree.declarations(t):
                 if d["kind"] in NAMED and d["name"]:
-                    declared.setdefault(d["name"], []).append((key, d["kind"]))
-    core, kit = core_names(), imported_kit_names(out.modules.values(), TYPES)
-    values = core_names(VALUES) | imported_kit_names(out.modules.values(), VALUES)
-    out.colliding = {n for n, ds in declared.items()
-                     if len(ds) > 1 or n in core or (n in values if ds[0][1] in VALUES else ds[0][1] != "observation" and n in kit)}
+                    declared.setdefault(d["name"], []).append(d["kind"])
+    out.colliding = colliding(list(out.modules.values()), declared)
     names_of = {k: [d["name"] for d in tree.declarations(lm.tree) if d["kind"] in NAMED and d["name"]] for k, lm in out.modules.items()}
     for lm in out.modules.values():
         for n in names_of[lm.key]:
@@ -164,7 +174,7 @@ def link(ps, rec, entry_module: str) -> Tuple[Link, LinkedModule]:
                 lm.aliases[alias] = target.key
                 for n in names_of[target.key]:
                     lm.scope[f"{alias}.{n}"] = out.key(target.key, n)
-        rename_types(lm, rec, out.colliding)
+        rename_types(lm, rec)
     assert entry is not None, f"no module {entry_module} in {ps.root.name}"
     return out, entry
 
@@ -181,7 +191,17 @@ def renamed(lm: LinkedModule, ts, i) -> Optional[str]:
     return k if k is not None and k != t.text else None
 
 
-def rename_types(lm: LinkedModule, rec, colliding):
+def note_name(lm: LinkedModule, t) -> None:
+    """What this module means by a lower-case name, on its token: the program key of the declaration it sees, and the module
+    that an alias of its imports names. A name it does not see has neither: it is a local or the library's, also where
+    another module declares one (D-2365)."""
+    if t.text in lm.scope:
+        t.key = lm.scope[t.text]
+    if t.text in lm.aliases:
+        t.module_ref = lm.aliases[t.text]
+
+
+def rename_types(lm: LinkedModule, rec):
     """Upper-case names that collide take their program key, in the tree and in each string's `${...}`: a segment is
     parsed here, renamed like the tree, and kept on its token for the kernel (a key is not lexically a name, so the
     segment's text cannot carry it)."""
@@ -189,9 +209,9 @@ def rename_types(lm: LinkedModule, rec, colliding):
     for i, t in enumerate(ts):
         if t.kind == "LOWER" and i and ts[i - 1].text == "@":
             t.text = lm.scope.get(t.text, t.text)                 # `@name`: an aspect, the one use of `@`
-        elif t.kind == "LOWER" and t.text in colliding:
-            t.key = lm.scope.get(t.text, t.text)
-        elif t.kind == "UPPER" and not getattr(t, "_html_origin", None):
+        elif t.kind == "LOWER":
+            note_name(lm, t)
+        elif t.kind == "UPPER" and not getattr(t, "_block_origin", None):
             k = renamed(lm, ts, i)
             if k is not None:
                 t.text = k
@@ -202,8 +222,8 @@ def rename_types(lm: LinkedModule, rec, colliding):
                 node = rec.parse(Typer.hole_tokens(t, hole, src), "expr")
                 sts = tokens(node)
                 for n in range(len(sts)):
-                    if sts[n].kind == "LOWER" and sts[n].text in colliding:
-                        sts[n].key = lm.scope.get(sts[n].text, sts[n].text)
+                    if sts[n].kind == "LOWER":
+                        note_name(lm, sts[n])
                     if sts[n].kind == "UPPER":
                         k = renamed(lm, sts, n)
                         if k is not None:

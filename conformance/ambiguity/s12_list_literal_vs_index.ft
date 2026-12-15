@@ -1,0 +1,12 @@
+// accept — S12: `[` begins a list literal where an expression begins, and after an operand is an index (`xs[0]`,
+// `f()[1]`, `[1, 2][0]`), type arguments (`List[Int]`) or, after `fn`, a capture list (X-1379)
+func pick(xs: List[Int], i: Int) Int {
+  let ys: List[List[Int]] = [[1, 2], [], xs.reversed()]
+  let a = xs[0]
+  let b = [3, 4][1]
+  let c = ys[0][1]
+  let d = List[Int].default()
+  let e = fn[a]() Int => [a, b][0]
+  let f = [move d, [i,], List.of(c),]
+  return [e(), f.count()].count()
+}

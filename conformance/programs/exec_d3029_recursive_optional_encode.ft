@@ -1,0 +1,19 @@
+// execute: {"label":"a","next":{"label":"b","next":null}}|true
+// requires: runtime
+// covers: LANG-06-01
+// D-3029: a class that holds itself through an optional field (`next: Node?`) is encoded on every backend: natively it
+// is a boxed newtype, and its derived codec builds and reads the fields inside the box (rustc E0560 before, E-INT-002;
+// fixed with D-2720's decoding).
+import fortis.host { Console }
+
+export class Node derive Codec {
+  export label: String
+  export next: Node?
+}
+
+try func main(console: Console) {
+  let text = Node(label: "a", next: Node(label: "b", next: null)).toText()
+  console.print(text)
+  let back = Node.fromText(text) or fail
+  console.print("${back.toText() == text}")
+}

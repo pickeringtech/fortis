@@ -17,12 +17,13 @@ import re
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
+import bindings
 import lexer as lexer_mod
 import tree as tree_mod
 from lexer import Token, lex
 from tree import ARITH_RULES, children, name, direct_tokens, find, find_all, lambda_body, pun_name, region_operators, tokens
 
-from checker.decls import Decl, DeclChecker, DeclMap, Sig, root_relative, standard
+from checker.decls import Decl, DeclChecker, DeclMap, Extension, Sig, extension_base, extension_same, extension_view_reach, library_decl, root_relative, standard
 from reading import CAPABILITY_TYPES, LOG_LEVELS, call_name_token, config_load_site, log_call, outcome_lets, postfix_call_token
 from checker import intervals as iv
 from checker.intervals import Facts, below_key, shown_place
@@ -32,15 +33,18 @@ from checker.types import diagnostic_types
 from checker import conversions as cv
 from checker.effects import Summary
 from checker import futures
+from checker import pool_placement
+from checker import known_keys
 from checker import http as http_kit
 from checker.futures import FutureAnalysis, Deferred
 from checker.effect_worklist import Worklist
-from checker.literals import CLOSURE_WHY, decimal_spelling, INTERP, STRLIT, VIEW_OF, snake_case, assignable, boxes_callable, callable_boxings, closure_conflict, concrete, contains_dynamic_fn, converted, dynamic_positions, nested_in_aggregate, declared_outside, declared_vs_lambda, dynamic_covers, is_strlit, literal_type, negate
-from checker.types import (MAX_CAPACITY, capacity_value, FailureSet, OPEN_FAILURES, failure_set, with_failures, carry_failures, BOOL, DECIMAL, DURATION, FLOAT, INT, INT_TYPES, NEVER, STRING, STRING_VIEW, VOID, DynamicT, FnT, LoanT, Named,
+from checker.literals import CLOSURE_WHY, decimal_spelling, INTERP, STRLIT, VIEW_OF, snake_case, assignable, boxes_callable, callable_boxings, closure_conflict, concrete, concrete_parts, int_parts, contains_dynamic_fn, converted, dynamic_positions, nested_in_aggregate, declared_outside, declared_vs_lambda, dynamic_covers, is_strlit, literal_type, negate, origin_clash
+from checker.types import (MAX_CAPACITY, capacity_value, type_size, past_budget, INSTANTIATION_BUDGET, FailureSet, OPEN_FAILURES, failure_set, with_failures, carry_failures, BOOL, DECIMAL, DURATION, FAMILY_TYPES, FLOAT, INT, INT_TYPES, NEVER, STRING, STRING_VIEW, VOID, DynamicT, FnT, LoanT, Named, FLOAT_TYPES,
                            OptionalT, RecordT, Refined, TupleT, Type, TypeParam, Unknown, base_name, core_name, int_bounds)
 
 STRUCTURAL = (TupleT, RecordT)
-CHECKED_OPS = ("+", "-", "*", "/", "%", "<<", ">>")     # the operators with a checked `Int` operation (6.4, X-345)
+CHECKED_OPS = ("+", "-", "*", "/", "%", "<<", ">>")     # the operators with a checked operation (6.4, X-345, X-1377)
+CHECKED_NAMES = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "rem", "<<": "shiftLeft", ">>": "shiftRight"}
 # The prelude operations whose signatures may drop a value of a type parameter (10.7): instantiating one at a linear
 # type for that parameter is E-OBL-003 (X-621, X-1177, X-1181; D-1660). fortis-types' typer/expr.rs keeps the same
 # table, and tests/cases/obligations/dropping_operations.json checks both.
@@ -48,11 +52,27 @@ DROPPING_TYPE_PARAMS = {
     "Outcome.map": ("T",), "Outcome.collect": ("T",),
     "List.set": ("T",), "Array.set": ("T",),
     "Set.add": ("T",), "Set.remove": ("T",),
-    "Map.set": ("K", "V"), "Map.remove": ("K",),
-    "OrderedMap.set": ("K", "V"), "OrderedMap.remove": ("K",),
+    "Map.set": ("K", "V"), "Map.remove": ("K",), "Map.replace": ("K",), "Map.add": ("K",),
+    "OrderedMap.set": ("K", "V"), "OrderedMap.remove": ("K",), "OrderedMap.replace": ("K",), "OrderedMap.add": ("K",),
     "FixedList.push": ("T",), "FixedList.set": ("T",),
     "FixedMap.set": ("K", "V"), "FixedMap.remove": ("K",),
 }
+# The operation that hands back what a dropping one drops, for the E-OBL-003 message at a linear value (10.7; X-1160,
+# D-1677): no correction, since how the old value is handled is the program's choice. fortis-types keeps the same table.
+HANDS_BACK = {
+    ("Map.set", "V"): "it drops the value it replaces; `replace` hands it back, as in `match m.replace(k, v) { present(old) => ..., null => {} }`",
+    ("OrderedMap.set", "V"): "it drops the value it replaces; `replace` hands it back, as in `match m.replace(k, v) { present(old) => ..., null => {} }`",
+    ("Set.remove", "T"): "it drops the member it removes; `take` hands it back, as in `match s.take(x) { present(old) => ..., null => {} }`",
+    ("Set.add", "T"): "it drops the item when an equal member is present; `replace` puts it in and hands the member back, as in `match s.replace(x) { present(old) => ..., null => {} }`",
+}
+
+
+def dropping_message(where: str, tp: str, shown: str) -> str:
+    """The E-OBL-003 message for a dropping prelude operation instantiated at a linear type (10.7)."""
+    how = HANDS_BACK.get((where, tp))
+    if how is not None:
+        return f"{where} cannot be instantiated with the linear type {shown} for `{tp}`: {how} (10.7)"
+    return f"{where} cannot be instantiated with the linear type {shown} for `{tp}`: its signature may drop that value; use a consuming loop and handle every item (10.7)"
 
 
 FLOAT32 = Named("Float32")
@@ -62,6 +82,11 @@ ITERABLE = {"List", "ListView", "Array", "Set", "FixedList", "OrderedMap", "Map"
 # the methods a `T?` receiver has without a null test: the prelude's `Optional` class holds them (6.8, X-479)
 OPTIONAL_HELPERS = {"map"}   # interpreter/eval.py RECEIVER_METHODS lists these and `Outcome`'s
 OPEN_SCRUTINEE = {"Int", "String", "StringView", "Failure", "Scalar", "Byte", "Decimal", "Duration", "Timestamp"} | set(INT_TYPES)
+# The instantiation-depth budget (6.10, X-134; 32, as the copyability judgement's, X-1381): the drop analyses follow a
+# type's growing instantiations no further along one path than this many of one declaration (D-2562, D-3051).
+DROP_BUDGET = INSTANTIATION_BUDGET    # one budget with the declaration walks (types.py `past_budget`)
+# what each derived operation does to a value, for the record of a type past the budget (D-3051)
+DERIVED_DOING = {"equals": "comparing", "compare": "ordering", "hash": "hashing", "display": "displaying"}
 
 
 @dataclass
@@ -95,6 +120,14 @@ class Env:
 
     def set(self, n: str, t: Type, mutable=False, kind="let"):
         self.vars[n] = Binding(t, mutable, kind)
+
+
+def hook_scope(e: Env) -> None:
+    """A hook's scope keeps only the target's `self` of its target's parameters: the hook reaches the others through
+    `needs`, which binds them after, and every other name it writes is its aspect module's, a constant that shares a
+    target parameter's name included, on a function and on a method alike (LR 11.8; D-2368)."""
+    for pn in [n for n in e.vars if n != "self"]:
+        del e.vars[pn]
 
 
 def base_type(t: Type) -> Type:
@@ -151,6 +184,55 @@ def spelled(ts: List[Token]) -> str:
             out += " " * max(t.col - ts[k - 1].col - len(ts[k - 1].text), 0)
         out += t.text
     return out
+
+
+def outer_parens(ts: Sequence[Token]) -> bool:
+    """Whether the first token's `(` is closed by the last token's `)`, so the two enclose the whole expression."""
+    depth = 0
+    for i, t in enumerate(ts):
+        if t.text == "(":
+            depth += 1
+        elif t.text == ")":
+            depth -= 1
+            if depth == 0 and i != len(ts) - 1:
+                return False
+    return depth == 0
+
+
+def int_literal(node) -> Optional[int]:
+    """The value of an operand that is an unsuffixed integer literal, negated or in parentheses or not: the operand an
+    arithmetic newtype's table reads as the newtype or as its base (6.9, X-1404). None for any other operand. fortisc's
+    `int_literal`."""
+    if node is None:
+        return None
+    ts = [t for t in tokens(node) if t.kind != "NL"]
+    while len(ts) >= 3 and ts[0].text == "(" and ts[-1].text == ")" and outer_parens(ts):
+        ts = ts[1:-1]
+    negated = len(ts) == 2 and ts[0].text == "-"
+    if negated:
+        ts = ts[1:]
+    if len(ts) != 1 or ts[0].kind != "INT":
+        return None
+    v = literal_type(ts[0]).lo
+    return -v if negated else v
+
+
+def number_literal(node, base: str) -> bool:
+    """Whether an operand is a literal of a number representation's own kind, negated or in parentheses or not: a
+    `Decimal` literal (`2d`) for `Decimal`, a float literal of its type (`2.0`, `2.0f32`) for `Float` and `Float32`
+    (6.9, X-1404). fortisc's `number_literal`."""
+    if node is None:
+        return False
+    ts = [t for t in tokens(node) if t.kind != "NL"]
+    while len(ts) >= 3 and ts[0].text == "(" and ts[-1].text == ")" and outer_parens(ts):
+        ts = ts[1:-1]
+    if len(ts) == 2 and ts[0].text == "-":
+        ts = ts[1:]
+    if len(ts) != 1:
+        return False
+    if ts[0].kind == "FLOAT":
+        return base in ("Float", "Float32") and ts[0].text.endswith("f32") == (base == "Float32")
+    return ts[0].kind == "DEC" and base == "Decimal"
 
 
 def postfix_shape(node) -> Optional[str]:
@@ -242,6 +324,116 @@ def const_place_message(place: str) -> str:
             f"takes a place rooted in a binding or `self` (7.2; X-1333)")
 
 
+
+def declared_fn_in(t: Type) -> bool:
+    """Whether a type is a declared `fn` type: a function type of no lambda and not `dynamic` (8.4). An optional one,
+    or one inside a tuple or a record, is not: native code holds different closures there in no form (D-2573).
+    fortis-types' `declared_fn_in`."""
+    t = strip(t)
+    return isinstance(t, FnT) and not t.identity and not t.dynamic
+
+
+def closure_ids_of(t: Type) -> Set[str]:
+    """The lambdas' identities a type holds (8.4)."""
+    t = strip(t)
+    if isinstance(t, FnT):
+        return {t.identity} if t.identity and not t.dynamic else set()
+    if isinstance(t, OptionalT):
+        return closure_ids_of(t.inner)
+    if isinstance(t, TupleT):
+        return set().union(*(closure_ids_of(i) for i in t.items)) if t.items else set()
+    if isinstance(t, RecordT):
+        return set().union(*(closure_ids_of(v) for _, v in t.fields)) if t.fields else set()
+    if isinstance(t, Named):
+        return set().union(*(closure_ids_of(a) for a in t.args)) if t.args else set()
+    return set()
+
+
+def marker_of(e) -> Optional[str]:
+    """The ownership marker an expression is, below its single-child wrappers and parentheses (`copy p`, `(alias p)`),
+    else None (7.5)."""
+    while e is not None and not isinstance(e, Token):
+        kids = children(e)
+        if name(e) == "markerExpr":
+            ts = tokens(kids[0]) if kids else []
+            return ts[0].text if ts else None
+        if name(e) == "primaryExpr" and len(kids) == 3 and isinstance(kids[0], Token) and kids[0].text == "(":
+            e = kids[1]
+            continue
+        if len(kids) != 1:
+            return None
+        e = kids[0]
+    return None
+
+
+def literals_only(e) -> bool:
+    """An expression built of literals alone: string, number and Boolean literals, tuple and record literals, and
+    `List.of(...)` or `[...]` of them, so that an expected type reaches every literal in it (D-2530)."""
+    ts = tokens(e)
+    for i, tk in enumerate(ts):
+        if tk.kind in ("STR", "RAW", "INT", "FLOAT", "DEC", "DUR", "PUNCT") or tk.kind == "KW" and tk.text in ("true", "false"):
+            continue
+        if tk.kind == "UPPER" and tk.text in ("List", "Map") and i + 2 < len(ts) and ts[i + 1].text == "." and ts[i + 2].text == "of":
+            continue
+        if tk.kind == "LOWER" and tk.text == "$prelude" and i + 2 < len(ts) and ts[i + 2].text in ("List", "Map"):
+            continue                                   # a list or map literal's call names the standard type (X-1379, X-1415)
+        if tk.kind == "LOWER" and (tk.text == "of" and i > 0 and ts[i - 1].text == "." or i + 1 < len(ts) and ts[i + 1].text == ":"):
+            continue
+        return False
+    return True
+
+
+def map_literal_hint(have: Type, want: Type, tok: Token) -> str:
+    """What a map literal's E-TYP-040 adds where an `OrderedMap` or a `VariantMap` is expected (6.2; X-1415 rule 5): the
+    literal always builds the standard `Map`, so the record names the form that builds the type wanted. fortis-types
+    `map_literal_hint` is the same."""
+    h, w = strip(have), strip(want)
+    while isinstance(w, OptionalT):
+        w = strip(w.inner)
+    if tok.text != "$prelude" or not (isinstance(h, Named) and h.name == "Map" and not h.package and isinstance(w, Named) and not w.package):
+        return ""
+    if w.name == "OrderedMap":
+        return "; a map literal builds a `Map`: write `OrderedMap.of(…)` for an ordered map (6.2)"
+    if w.name == "VariantMap":
+        return "; a map literal builds a `Map`: a variant map is written with braces, `{ Variant: value }` (6.9)"
+    return ""
+
+
+def owned_text(t: Type) -> Optional[Type]:
+    """`t` with `String` for each `StringView` and an integer literal's exact type widened to its base, for writing as a
+    binding's annotation; None where `t` names a type that is not a core type (D-2530)."""
+    if isinstance(t, TupleT):
+        items = [owned_text(i) for i in t.items]
+        return None if any(i is None for i in items) else TupleT(tuple(items))
+    if isinstance(t, RecordT):
+        fields = [(k, owned_text(v)) for k, v in t.fields]
+        return None if any(v is None for _, v in fields) else RecordT(tuple(fields))
+    if isinstance(t, OptionalT):
+        inner = owned_text(t.inner)
+        return None if inner is None else OptionalT(inner)
+    if isinstance(t, Refined) and t.kind == "exact" and t.base.name in INT_TYPES and not t.base.package:
+        return t.base
+    if isinstance(t, Named) and not t.package and t.origin in ("", "fortis.prelude"):
+        if t.name == "StringView" and not t.args:
+            return STRING
+        if t.name in ("List", "Map", "String", "Bool", "Float", "Decimal") or t.name in INT_TYPES:     # a map literal's too (X-1415)
+            args = [owned_text(a) for a in t.args]
+            return None if any(a is None for a in args) else Named(t.name, tuple(args), t.package, t.origin)
+    return None
+
+
+class ExtensionDecl(Decl):
+    """The callee of a call that resolved to an extension method (9.9; X-1403): the extension's function in its own
+    module, named by its target, so the call's summary is the one its module publishes under `Extension.label`."""
+    def __init__(self, ext: Extension):
+        super().__init__("extension", ext.target.show(), ext.sig.exported, ext.module, ext.package)
+        self.extension = ext
+
+    def as_named(self, args: Tuple[Type, ...] = ()) -> Named:
+        base = extension_base(self.extension.target)
+        return base if isinstance(base, Named) else Named(self.name)
+
+
 class Typer(FutureAnalysis):
     def __init__(self, dc: DeclChecker):
         self.dc = dc
@@ -266,6 +458,10 @@ class Typer(FutureAnalysis):
         self.diverged: bool = False
         self.coll_path: Optional[str] = None
         self.array_counts: Dict[Tuple[int, int], int] = {}     # `a.count()` of an `Array[T, N]`, by its name token: N (D-1891)
+        self.element_indexes: Set[Tuple[int, int]] = set()      # `[` of an index read of a List, Array or FixedList (7.2; D-2369)
+        self.declaring = False                                   # declared_type: a place's type only, its index judged where it is read (D-2545)
+        self.coll_element: Optional[str] = None                  # the receiver's path when it is a list's element (7.2; D-2369)
+        self.coll_element_text: Optional[str] = None             # ... as written, for an element at a variable index (D-2545)
         self.own: Owners = Owners()
         self.depth: int = 0
         self.arg_mode: Optional[str] = None       # parameter mode of the argument being typed ("" | "editable" | "owned" | "from")
@@ -292,12 +488,22 @@ class Typer(FutureAnalysis):
         self.temps_reported: Set[Tuple[int, int]] = set()       # linear temporaries already reported lost (one record each)
         self.linear_futures: Set[Tuple[int, int]] = set()       # async calls whose future owns a linear value (12.3; D-978)
         self.call_sites: Dict[Tuple[int, int], bool] = {}       # each call's callee token: whether the call is async (12.3; D-987)
+        # pool work native code keeps on the scheduler's thread, named at check time (12.5; X-1451): each call's callee
+        # and argument types, each body's awaits and scopes, and the pool launches (pool_placement.py)
+        self.pool_calls: Dict[Tuple[int, int], tuple] = {}
+        self.pool_receivers: Dict[Tuple[int, int], Type] = {}   # each method call's receiver type, at its name token
+        self.pool_lambda_depth = 0                              # inside a lambda's body, a function of its own
+        self.pool_facts: Dict[str, dict] = {}
+        self.pool_launches: List[tuple] = []
         # a pattern that owns what it matches (an owning `match`, a destructuring `let`), and the arm pattern whose own
         # catch-all E-MAT-002 already reports: a `_` or `otherwise` there drops a linear value (9.8; D-976)
         self.pattern_owner: Tuple[bool, object] = (False, None)
         self.stmt_tag = 0                                       # the statement whose temporaries are being registered
         self.stmt_serial = 0
         self.drop_code_cache: Dict[Type, bool] = {}
+        # (type, what was done to it) for each analysis that passed DROP_BUDGET, for a record (D-2562, D-3051)
+        self.drop_overflows: List[Tuple[Type, str]] = []
+        self.drop_overflow_of: Dict[Type, List[Tuple[Type, str]]] = {}   # what a cached drop_runs_code answer passed the budget at
         self.conversion_takes = False
         self.stmt_records: Dict[int, int] = {}                  # where each statement's records start
         self.drops: Optional[dict] = None                       # deferred cleanup charges of the function being typed (X-822)
@@ -344,6 +550,7 @@ class Typer(FutureAnalysis):
         self.implied_fails: List[Tuple[int, int]] = []           # positions of calls with an implied `or fail` (14)
         self.mixin_conversions = {}                           # (lexical file, applying file, class) -> conversion facts
         self.conversions: Dict[Tuple[int, int], dict] = {}       # `as` token position -> the conversion it resolved to (6.13, X-475)
+        self.used_extensions: Set[Tuple[str, str]] = set()      # (import path, name) of each imported extension a call resolved to (9.9)
         self.implied_regions: Set[Tuple[int, int]] = set()       # first operators of a test's checked regions (14, 6.4)
         self.tparams_in_scope: Set[str] = set()                  # the type parameters of the body being typed (6.10)
         # in a mixin's body, the applying class's type parameters: in scope for the types of values (`self`), but no
@@ -363,6 +570,8 @@ class Typer(FutureAnalysis):
         # the module being typed and how often each name is written in it, read by a correction that must not break
         # another use (D-2012, D-2015); a probe activation shares them (`share_module_names`; D-2050)
         self.module_tree = None
+        self.expected_value = None                               # the expression whose value `expect_value` judges (D-2960)
+        self.punned: Set[Tuple[int, int]] = set()                # where an argument is a pun, `sku` for `sku: sku` (D-2960)
         self.name_uses_tree = None
         self.name_uses: Dict[str, int] = {}
         self.upper_uses: Set[str] = set()
@@ -370,10 +579,35 @@ class Typer(FutureAnalysis):
         self.closure_info: Dict[int, dict] = {}                  # id(lambda node) -> {kind, captures}
         self.regions: List[dict] = []                            # checked-arithmetic regions being typed (6.4, X-345)
         self.hole_depth: int = 0                                 # typing an interpolation hole, where no `or fail` may stand (3.6)
+        self.const_string: bool = False                          # typing a constant expression's string: its holes show only constant displays (5.1; D-3111)
+        self.const_depth: int = 0                                # constant expressions being typed, where a route group may stand (D-3116)
         self.chain_span = None                                   # the first and last token positions of the postfix chain being typed
         self.optional_left = None                                # the span of the `??` left operand being typed, where an optional is wanted
         self.unresolved_args: int = 0                            # > 0 while typing an unresolved call's arguments (D-304)
+        # while unresolved_args > 0, the order in which each expression was last typed: an unresolved call's argument
+        # list types each expression in it once, never again one typed since the list began (D-2387)
+        self.typed_order: Dict[int, int] = {}
+        self.typed_count = 0
         self.checked_ops: Set[Tuple[int, int]] = set()           # (line, column) of each checked operator (6.4, X-345)
+        # P0 (6.4, 6.13; X-1402): the `as` a handler handles directly, and those of them proved, for `proved_handler`;
+        # the place types the facts sharpened while a conversion's operand was typed, for `conversion`
+        self.handled_as: Set[Tuple[int, int]] = set()
+        self.p0_conversions: Dict[Tuple[int, int], tuple] = {}
+        self.sharpened: Optional[Dict[str, Type]] = None
+        self.or_depth = 0                                        # narrowing a `||` operand: null tests narrow nothing (R12; X-1402)
+        # the first cut's intervals (X-1402; D-2610): an expression's, by its node, where narrower than its type's, and each
+        # prelude length call's, by its name; `fine_of` reads them, and they decide proofs but never make a type
+        self.fine_iv: Dict[int, iv.Interval] = {}
+        self.length_calls: Dict[Tuple[int, int], iv.Interval] = {}
+        self.last_fine: Optional[iv.Interval] = None
+        # file -> (line, column) of each operator in a checked region -> its integer type, whose checked operation the
+        # operator is (6.4, X-1377): the interpreter reads it, as fortisc's lowering reads `region_types`
+        self.region_types: Dict[str, Dict[Tuple[int, int], str]] = {}
+        # file -> (line, column) of an arithmetic newtype's operator in a checked region whose construction is checked
+        # -> (low, high, newtype): the region's `x as N` step there (6.9, X-1404), which the interpreter runs
+        self.refine_ops: Dict[str, Dict[Tuple[int, int], Tuple[Optional[int], Optional[int], str]]] = {}
+        self.nt_ivs: Dict[Tuple[int, int, int, int], iv.Interval] = {}   # an arithmetic newtype expression's span -> its interval (6.9)
+        self.nt_result_iv: Optional[iv.Interval] = None          # the interval of the last newtype operation typed (6.9)
         self.guards: List[Tuple[str, int, Token]] = []           # MutexGuard bindings (name, depth, token) live in the body (12.3)
         self.scope_depths: List[Tuple[str, int]] = []            # (scope name, block depth) of enclosing scope blocks (12.5)
         self.launch_loans: Dict[Tuple[int, int], List] = {}      # a launch's token -> the loans its task carries (12.5; X-956)
@@ -398,6 +632,8 @@ class Typer(FutureAnalysis):
         self.owned_parts: Set[int] = set()     # id(expr node) of each value that owns a bearing part beside a loan (7.9; D-369)
         self.coalesced_places: Dict[int, str] = {}   # id(`p ?? v` node) -> `p`, a bare owned place whose value the result is (D-357)
         self.part_owners: Set[str] = set()     # bindings that own such a part: a loan drawn from one is a loan of it (D-369, D-388)
+        self.built_values: Set[str] = set()    # bindings a tuple or record literal initialised: the function's own value (7.6; D-2979)
+        self.assigned_views: Set[str] = set()  # view bindings whose loan an assignment gave them: they may be assigned again (D-3070)
         self.carried_temps: List[Tuple[Token, int]] = []         # temporaries an async call's future lends, with the call's depth (12.3; D-31)
         self.temporary_values: Set[int] = set()  # expressions that may own a statement temporary (7.9; D-562)
         # Every tree parsed during the check (an interpolation hole, a capture place) stays alive with the typer: the
@@ -422,6 +658,7 @@ class Typer(FutureAnalysis):
         self.map_place_refused = None                            # (index token, record index) of a refused map index place (D-1675)
         self.lambda_fn_tok: Optional[Token] = None               # the `fn` of the lambda whose claims are judged (D-1667)
         self.lambda_recovers_breaks = False                      # that lambda is expected as a function type that is not `recovers` (D-2012)
+        self.if_let_loans: Dict[str, Tuple[str, str, str]] = {}  # a binding an `if let` lends: (its form, the name, the place) (5.2; X-1414)
 
     # ---- records ----------------------------------------------------------------------
     def rec(self, code, msg, rule, tok, fields):
@@ -472,8 +709,8 @@ class Typer(FutureAnalysis):
         return False
 
     def check_member(self, d: Decl, member: str, tok: Token, what: str = "member"):
-        if getattr(tok, "_html_generated", False) and d.module == "fortis.web.ssr" and (d.name, member) in {("Html", "content"), ("SafeUrl", "value")} :
-            return
+        if bindings.privileged(tok, d.module, d.name, member):
+            return                                 # a private member a binding keeps for its generated code (3.8)
         # The public `where` overloads also have fortisData names. Only private
         # storage helpers require an authenticated generated call site (D-1235).
         sig = d.methods.get(member)
@@ -492,6 +729,8 @@ class Typer(FutureAnalysis):
 
     # ---- the interval domain (6.3) ------------------------------------------------------
     def path_of_place(self, pl) -> Optional[str]:
+        """A place's path: `ts.[0].name`; an element at a variable index is `[*]`, which overlaps every element of its
+        list (7.2, 7.3; D-2545)."""
         ts = direct_tokens(pl)
         parts = [ts[0].text]
         for k in children(pl)[1:]:
@@ -499,6 +738,8 @@ class Typer(FutureAnalysis):
                 parts.append(tokens(k)[0].text)
             elif isinstance(k, Token) and k.kind == "INT":
                 parts.append("[" + k.text + "]")
+            elif isinstance(k, Token) and k.kind == "LOWER":
+                parts.append("[*]")
         return ".".join(parts)
 
     def path_of_place_prefix(self, pl, upto: Token) -> str:
@@ -512,6 +753,8 @@ class Typer(FutureAnalysis):
                 parts.append(tokens(k)[0].text)
             elif isinstance(k, Token) and k.kind == "INT":
                 parts.append("[" + k.text + "]")
+            elif isinstance(k, Token) and k.kind == "LOWER":
+                parts.append("[*]")
         return ".".join(parts)
 
     def moved_place(self, e) -> bool:
@@ -558,6 +801,135 @@ class Typer(FutureAnalysis):
             return root
         return None
 
+    def element_place(self, e) -> Optional[str]:
+        """The place path of an element read, `ts[0]`, `grid[0][1]`, `ts[0].name`, `self.items[2]`, and at a variable
+        index `ts[i]`, whose index is `[*]` (the owner's decision of 9 December; X-1380, D-2545): a place of 7.2 (X-711)
+        that path_of_expr, which the loan and fact rules read, leaves out. The marker rule of 7.5 asks the same marker of
+        it as of a field path or a tuple's element (D-2369; fortis-types `element_place`). None for any other expression:
+        an element of a `ListView` or of a call's result is a value."""
+        if e is None:
+            return None
+        n = name(e)
+        kids = children(e)
+        if n in ("constExpr", "expr", "outcomeExpr", "coalesceExpr", "orExpr", "andExpr", "bitOrExpr", "bitXorExpr", "bitAndExpr", "equalityExpr", "relationalExpr",
+                 "shiftExpr", "additiveExpr", "multiplicativeExpr", "asExpr", "unaryExpr", "exprStmt") and len(kids) == 1:
+            return self.element_place(kids[0])
+        if n == "primaryExpr" and len(kids) == 3 and isinstance(kids[0], Token) and kids[0].text == "(":
+            return self.element_place(kids[1])
+        if n != "postfixExpr":
+            return None
+        root = self.path_of_expr(kids[0])
+        if root is None:
+            return None
+        indexed = False
+        for pf in kids[1:]:
+            k = children(pf)
+            if k and isinstance(k[0], Token) and k[0].text == "." and len(k) > 1 and name(k[1]) == "memberName":
+                root += "." + tokens(k[1])[0].text
+            elif k and isinstance(k[0], Token) and k[0].text == "." and len(k) > 1 and isinstance(k[1], Token) and k[1].kind == "INT":
+                root += ".[" + k[1].text + "]"
+            elif k and isinstance(k[0], Token) and k[0].text == "[" and (k[0].line, k[0].col) in self.element_indexes:
+                ix = tokens(find(pf, "expr"))
+                root += ".[" + (ix[0].text if len(ix) == 1 and ix[0].kind == "INT" else "*") + "]"
+                indexed = True
+            else:
+                return None
+        return root if indexed else None
+
+    def unmarked_element(self, e, t: Type) -> Optional[str]:
+        """The place path of `e` where it is an element at a literal index whose type asks a marker of an owned position
+        (7.2, 7.5; D-2369), else None. A function, or an optional one, is not asked: every backend holds such an element
+        bound without a marker as `alias` holds it, and its collection alone destroys it, so a loan of it and a copy are
+        one value (7.9; D-2300, X-1380, for review)."""
+        return self.element_place(e) if self.element_asks_marker(t) else None
+
+    def element_asks_marker(self, t: Type) -> bool:
+        """Whether a list's element of type `t` asks a marker of an owned position: an ownership-bearing type other than
+        a function or an optional one (D-2300; X-1380)."""
+        if not self.is_bearing(t) or isinstance(t, LoanT):
+            return False
+        s = strip(t)
+        while isinstance(s, OptionalT):
+            s = strip(s.inner)
+        return not isinstance(s, FnT)
+
+    def element_step(self, epath: str, pf) -> Optional[str]:
+        """`epath` extended by one postfix of a chain, while the chain is a list's element or a path through one (7.2;
+        D-2369): a member, a tuple's element, an index read (`[*]` at a variable index, D-2545); None for anything else."""
+        k = children(pf)
+        if k and isinstance(k[0], Token) and k[0].text == "." and len(k) > 1 and name(k[1]) == "memberName":
+            return epath + "." + tokens(k[1])[0].text
+        if k and isinstance(k[0], Token) and k[0].text == "." and len(k) > 1 and isinstance(k[1], Token) and k[1].kind == "INT":
+            return epath + ".[" + k[1].text + "]"
+        if k and isinstance(k[0], Token) and k[0].text == "[" and (k[0].line, k[0].col) in self.element_indexes:
+            ix = tokens(find(pf, "expr"))
+            return epath + ".[" + (ix[0].text if len(ix) == 1 and ix[0].kind == "INT" else "*") + "]"   # D-2545
+        return None
+
+    def element_marker(self, e, path: str, t: Type, what: str, loan: str = ""):
+        """E-OWN-001 for an ownership-bearing element supplied without a marker to `what`, a position
+        whose rule for a place asks one (7.5; D-2369). The list keeps its element, so `move` takes nothing out of it
+        (E-OWN-040): the correction is `copy ` where the type is Copyable and the function is not `noalloc`, else
+        `alias ` where the position keeps a loan (`loan` is "alias", a `let`), else none, and the message names the
+        loan the position may take instead (`loan`, a `from` result's) (fortis-types `element_marker`)."""
+        variable = "[*]" in path
+        shown = self.written_place(e) if variable else path.replace(".[", "[")
+        noalloc = self.head_sig is not None and "noalloc" in self.expanded_mods(self.head_sig)
+        copyable = self.dc.is_copyable(strip(t))
+        ways = ([f"`copy {shown}`"] if copyable else []) + ([f"`alias {shown}`"] if loan == "alias" else [])
+        if loan == "from":
+            ways.append(f"a `from` signature with `alias {shown}`")
+        told = "write " + " or ".join(ways) if ways else f"{strip(t).show()} is not Copyable, so only taking the element out of the list (`pop`) gives a value of its own"
+        if variable and not self.simple_indexes(e):
+            told = "bind its index first (`let j = …`), then mark the element read through `j`: " + told   # X-1380
+        lst = path[:path.index(".[")].replace(".[", "[")
+        self.own_err("E-OWN-001", f"{what}: `{shown}` is an existing ownership-bearing place, kept by the list `{lst}`: {told}",
+                     tokens(e)[0], shown if variable else path, "marker required", "LANG-07-01")
+        marker = "copy " if copyable and not noalloc else "alias " if loan == "alias" else None
+        if marker is None or (variable and not self.simple_indexes(e)):
+            return
+        ts = tokens(e)
+        if not variable:
+            self.insert_marker(ts[0], marker, e, path)
+        elif ts and ts[0].line == ts[-1].line:
+            # the element as the marked place spells it: a tuple's element `.0` is `[0]` there (7.2; D-1593, D-2545)
+            self.records[-1]["correction"] = {"kind": "add the marker", "edits": [{
+                "file": self.dc.file, "line": ts[0].line, "column": ts[0].col, "end_line": ts[0].line,
+                "end_column": ts[-1].col + len(ts[-1].text), "replacement": marker + shown}]}
+
+    def simple_indexes(self, e) -> bool:
+        """Whether every index of an element read is a literal or a binding's name, as a marked place needs (X-1380)."""
+        for pf in find_all(e, "postfix"):
+            k = children(pf)
+            if k and isinstance(k[0], Token) and k[0].text == "[":
+                ts = tokens(find(pf, "expr"))
+                if not (len(ts) == 1 and ts[0].kind in ("INT", "LOWER")):
+                    return False
+        return True
+
+    def written_place(self, e) -> str:
+        """An element read (`ts[i + 1].name`, `pairs[i].0`) as a marked place spells it: its source text, a tuple's
+        element `.0` written `[0]` (7.2; D-1593, D-2545)."""
+        return self.written_tokens(tokens(e))
+
+    @staticmethod
+    def written_tokens(ts: List[Token]) -> str:
+        """Tokens of an element read as a marked place spells them (`written_place`; fortis-types `written_tokens`)."""
+        out, end, k = "", None, 0
+        while k < len(ts):
+            t = ts[k]
+            if end is not None:
+                out += " " * max(t.col - end, 0)
+            if t.text == "." and k + 1 < len(ts) and ts[k + 1].kind == "INT":
+                out += "[" + ts[k + 1].text + "]"
+                end = ts[k + 1].col + len(ts[k + 1].text)
+                k += 2
+                continue
+            out += t.text
+            end = t.col + len(t.text)
+            k += 1
+        return out
+
     def assoc_const_path(self, e) -> Optional[str]:
         """`Type.name` naming an associated constant is an immutable place, as a module constant's name is (7.2, 9.3;
         X-1333): its path is the read as written (`Box.h`, `boxes.Box.h`), so a write through it, an `editable` receiver
@@ -600,6 +972,8 @@ class Typer(FutureAnalysis):
         if path in self.facts.ints and self.interval_of(s) is not None:
             lo, hi = self.facts.ints[path]
             base = s.base if isinstance(s, Refined) else s
+            if self.sharpened is not None:
+                self.sharpened.setdefault(path, t)   # the place's type before the facts (P0, X-1402)
             return Refined(base, lo, hi)
         return t
 
@@ -613,17 +987,51 @@ class Typer(FutureAnalysis):
     def show_iv(self, i: Optional[iv.Interval]) -> str:
         return "?" if i is None else f"[{i[0]}, {i[1]}]"
 
-    def set_fact(self, path: Optional[str], t: Type):
-        """After `let`/assignment: the place has the interval of the assigned expression (or presence)."""
+    def set_fact(self, path: Optional[str], t: Type, node=None):
+        """After `let`/assignment: the place has the interval of the assigned expression (or presence), and the first
+        cut's interval of `node`, the expression, where it is narrower (X-1402; D-2610)."""
         if path is None:
             return
         self.facts.invalidate(path)
         i = self.interval_of(t)
         if i is not None:
             self.facts.ints[path] = i
+            if node is not None:
+                self.facts.refine(path, self.fine_of(node, t))
         s = strip(t)
         if isinstance(s, Named) and s.name != "Never" and not isinstance(s, OptionalT):
             pass
+        if "[" not in path:
+            self.part_facts(path, s)
+
+    def with_part_facts(self, path: Optional[str], t: Type) -> Type:
+        """`t`, the type of the place `path`, with each integer part narrowed to the interval its place's fact gives
+        (`p.[0]`, `r.n`): what a binding that copies the value or takes it apart knows of its parts (6.3; D-2570).
+        fortis-types' `with_part_facts`."""
+        if path is None or "[" in path:
+            return t                                # a list's element: no part of it is a place with facts
+        def parts(path: str, t: Type) -> Type:
+            s = strip(t)
+            if isinstance(s, TupleT):
+                return TupleT(tuple(parts(f"{path}.[{k}]", x) for k, x in enumerate(s.items)))
+            if isinstance(s, RecordT):
+                return RecordT(tuple((k, parts(f"{path}.{k}", x)) for k, x in s.fields))
+            return self.fact_type(path, t) if path in self.facts.ints else t
+        return parts(path, t)
+
+    def part_facts(self, path: str, t: Type):
+        """The interval of each integer part of a tuple or record value assigned to a place is a fact of that part's
+        place (`p.[0]`, `r.n`), as an integer place's is (6.3): `let r = { n: 1 }` binds a `{ n: Int }` whose `r.n` is
+        1 until the place is written (D-2570). fortis-types' `part_facts`."""
+        parts = [(f"{path}.[{k}]", x) for k, x in enumerate(t.items)] if isinstance(t, TupleT) else \
+            [(f"{path}.{k}", x) for k, x in t.fields] if isinstance(t, RecordT) else []
+        for sub, x in parts:
+            x = strip(x)
+            if isinstance(x, Refined) and x.kind in ("exact", "range"):
+                i = self.interval_of(x)
+                if i is not None:
+                    self.facts.ints[sub] = i
+            self.part_facts(sub, x)
 
     def assigned_places(self, block) -> Set[str]:
         """Places assigned or exclusively accessed anywhere in a loop body (widened at the header, 6.3)."""
@@ -780,6 +1188,8 @@ class Typer(FutureAnalysis):
             return self.narrow(kids[0], env)
         if n == "primaryExpr" and len(kids) == 3 and isinstance(kids[0], Token) and kids[0].text == "(":
             return self.narrow(kids[1], env)
+        if n == "orExpr" and len(kids) > 1:
+            return self.or_states(cond, base, env)
         if n == "andExpr" and len(kids) > 1:
             # each conjunct is narrowed in the state where the earlier ones held, with its own effects; the expression is
             # false when some conjunct is false, so the false state joins each conjunct's false state (D-73)
@@ -790,7 +1200,7 @@ class Typer(FutureAnalysis):
                 t, f, _ = self.narrow(k, env)
                 falses.append(f)
             self.facts = base
-            return t, Facts.join_all(falses), False
+            return t, (base.copy() if iv.fault("and-restore") else Facts.join_all(falses)), False
         if n in ("equalityExpr", "relationalExpr") and len(kids) == 3:
             op = kids[1].text
             lp, rp = self.path_of_expr(kids[0]), self.path_of_expr(kids[2])
@@ -803,7 +1213,7 @@ class Typer(FutureAnalysis):
             del self.records[before:]
             # D-74, D-77: the left operand's value was read before the right operand ran; if the right operand discarded the
             # left place's facts (a write, an editable loan), the comparison says nothing about the place's current value
-            if lp is not None and any(iv.overlaps(q, lp) for q in iv.LOG[mark:]):
+            if lp is not None and any(iv.overlaps(q, lp) for q in iv.LOG[mark:]) and not iv.fault("version-ignored"):
                 lp = None
             cur = self.facts                       # the state after both operands' effects
             # null tests (6.8)
@@ -811,6 +1221,8 @@ class Typer(FutureAnalysis):
                 for p, t in ((lp, strip(lt)), (rp, strip(rt))):
                     other = rt if p == lp else lt
                     if p is not None and isinstance(t, OptionalT) and strip(other) == OptionalT(NEVER):
+                        if self.or_depth:
+                            return cur.copy(), cur.copy(), False    # a null test inside `||` narrows nothing (6.8; X-1402)
                         yes, no = cur.copy(), cur.copy()
                         (no if op == "==" else yes).present[p] = cur.present.get(p, 0) + 1
                         return yes, no, True
@@ -826,8 +1238,9 @@ class Typer(FutureAnalysis):
                     yes, no = cur.copy(), cur.copy()
                     if op == "<":
                         yes.add_below(key, cp)
-                    elif op == ">=":
+                    elif op == ">=" or (op == ">" and iv.fault("greater-else")):
                         no.add_below(key, cp)
+                    self.length_interval(op, lp, self.fine_of(kids[0], lt) if lp is not None else None, self.fine_of(kids[2], rt), yes, no)
                     # an `Array[T, N]` always has N elements, so the fact is also `i < N`, kept under the index's own
                     # `.#below` key: no loan or write of the array discards it, a write of the index does, and it proves
                     # an index without narrowing the index's interval (D-1891). A later test against a longer array keeps
@@ -840,20 +1253,30 @@ class Typer(FutureAnalysis):
                     return yes, no, True
             li, ri = self.interval_of(lt), self.interval_of(rt)
             if li is None or ri is None:
-                return cur.copy(), cur.copy(), False
+                nts = self.newtype_narrowing(kids[0], kids[2], lt, rt)     # an arithmetic newtype's places (6.9, X-1404)
+                if nts is None:
+                    return cur.copy(), cur.copy(), False
+                li, ri = nts
             yes, no = cur.copy(), cur.copy()
             nop = iv.NEGATE[op]
+            # the first cut's intervals of the two sides narrow its facts as v1.0's narrow v1.0's (X-1402); an arithmetic
+            # newtype's place has none of its own, so its v1.0 interval stands (fortis-types' `unwrap_or`)
+            fl, fr = self.fine_of(kids[0], lt) or li, self.fine_of(kids[2], rt) or ri
             if lp is not None:
                 a = iv.narrow(op, li, ri)
                 b = iv.narrow(nop, li, ri)
                 if a is not None: yes.ints[lp] = a
                 if b is not None: no.ints[lp] = b
+                yes.refine(lp, iv.narrow(op, fl, fr))
+                no.refine(lp, iv.narrow(nop, fl, fr))
             if rp is not None:
                 fop = iv.FLIP[op]
                 a = iv.narrow(fop, ri, li)
                 b = iv.narrow(iv.NEGATE[fop], ri, li)
                 if a is not None: yes.ints[rp] = a
                 if b is not None: no.ints[rp] = b
+                yes.refine(rp, iv.narrow(fop, fr, fl))
+                no.refine(rp, iv.narrow(iv.NEGATE[fop], fr, fl))
             return yes, no, (lp is not None or rp is not None)
         # no narrowing form: the condition still runs, so both branches see its effects (D-73: `c.v == 1 && reset(editable
         # c)` must not keep `c.v == 1`); its diagnostics were reported when the condition was typed
@@ -864,6 +1287,104 @@ class Typer(FutureAnalysis):
         cur = self.facts
         self.facts = entry
         return cur.copy(), cur.copy(), False
+
+    def length_interval(self, op: str, lp: Optional[str], li: Optional[iv.Interval], ri: Optional[iv.Interval], yes: Facts, no: Facts) -> None:
+        """R5-i (6.3; X-1402): a comparison with a length narrows the place on its other side by the length's interval,
+        as one with any integer expression does, beside the length fact: `i < xs.count()` gives `i <= LEN_MAX - 1`. A
+        place a later operand changed (D-74) is not narrowed: the caller passes None for it. `li` and `ri` are the
+        first cut's intervals of the two sides, and the narrowing is the first cut's (`Facts.fine`), never v1.0's."""
+        if lp is None or li is None or ri is None:
+            return
+        strict = "<" if iv.fault("le-strict") else "<="
+        yes.refine(lp, iv.narrow(strict if op == "<=" else op, li, ri))
+        no.refine(lp, iv.narrow(iv.NEGATE[op], li, ri))
+
+    def fine_of(self, node, t: Type) -> Optional[iv.Interval]:
+        """The first cut's interval of the expression `node` of type `t` (X-1402; D-2610): its own where recorded (an
+        arithmetic result, `fine_iv`), a place's first-cut fact, or a prelude length call's [0, LEN_MAX], always within
+        the type's interval; else the type's. Types keep v1.0's intervals, so what is stored or inferred from a value is
+        what v1.0 inferred, and these decide only the proofs the value meets. fortisc's `fine_of` gives the same."""
+        base = self.interval_of(t)
+        if base is None or node is None:
+            return base
+        f = self.fine_lookup(node)
+        if f is None:
+            return base
+        return iv.meet(f, base) or base
+
+    def fine_lookup(self, node) -> Optional[iv.Interval]:
+        """The first cut's interval recorded for `node`, through parentheses and the grammar's single-child rules: an
+        arithmetic result's, a place's fact, or a prelude length call's; None when there is none."""
+        n = node
+        while not isinstance(n, Token):
+            if id(n) in self.fine_iv:
+                return self.fine_iv[id(n)]
+            path = self.path_of_expr(n)
+            if path is not None:
+                return self.facts.fine_at(path)
+            kids = children(n)
+            if name(n) == "postfixExpr" and len(kids) > 1 and not isinstance(kids[-1], Token):
+                mc = find(kids[-1], "methodCall")
+                mn = find(mc, "memberName") if mc is not None else None
+                return self.length_calls.get((tokens(mn)[0].line, tokens(mn)[0].col)) if mn is not None else None
+            if name(n) == "primaryExpr" and len(kids) == 3 and isinstance(kids[0], Token) and kids[0].text == "(":
+                n = kids[1]
+            elif len(kids) == 1:
+                n = kids[0]
+            else:
+                return None
+        return None
+
+    def fine_type(self, node, t: Type) -> Type:
+        """`t` narrowed to the first cut's interval of `node`, for a proof against a declared type only (X-1402): the
+        refinement the value must meet (E-REF-001). It is never stored."""
+        s = strip(t)
+        i = self.interval_of(s)
+        f = self.fine_of(node, t)
+        if f is None or i is None or f == i or (isinstance(s, Refined) and s.kind not in ("range", "exact")):
+            return t
+        base = s.base if isinstance(s, Refined) else s
+        return Refined(base, f[0], f[1]) if isinstance(base, Named) else t
+
+    def overlay(self, plain: Facts, narrowed: Facts) -> Facts:
+        """R12 (X-1402): v1.0's state `plain`, where a `||` narrows nothing, with the first cut's facts of `narrowed`,
+        the same state narrowed by the disjuncts, and the length facts `narrowed` holds: no type is inferred from them
+        (D-2610)."""
+        out = plain.copy()
+        for k in set(narrowed.ints) | set(narrowed.fine):
+            out.refine(k, narrowed.fine_at(k))
+        out.below = dict(narrowed.below)
+        return out
+
+    def or_states(self, cond, base: Facts, env: Env) -> Tuple[Facts, Facts, bool]:
+        """R12 (6.3; X-1402): `a || b` checks `b` from the state where `a` is false; the expression is false when every
+        disjunct is, so the false state is the last disjunct's false state, with every disjunct's effects; it is true
+        when one disjunct is true after the earlier ones were false, so the true state joins those states, and neither
+        disjunct alone narrows it. A null test inside narrows nothing (`or_depth`). The narrowing is the first cut's
+        alone: both states keep v1.0's facts, where `||` narrowed nothing (`overlay`; D-2610)."""
+        kids = children(cond)
+        f = base.copy()
+        trues, falses = [], []
+        self.or_depth += 1
+        try:
+            for k in kids[::2]:
+                self.facts = (trues[-1] if trues and iv.fault("or-true") else f).copy()
+                t, f, _ = self.narrow(k, env)
+                trues.append(t)
+                falses.append(f)
+        finally:
+            self.or_depth -= 1
+        if iv.fault("or-true"):
+            yes, no = trues[-1], f
+        else:
+            yes, no = Facts.join_all(trues), (falses[0] if iv.fault("or-effects-lost") else f)
+        # v1.0's state after the condition: its effects, with no narrowing
+        self.facts = base.copy()
+        before = len(self.records)
+        self.infer(cond, env)
+        del self.records[before:]
+        plain, self.facts = self.facts, base
+        return self.overlay(plain, yes), self.overlay(plain, no), False
 
     def array_count(self, e) -> Optional[int]:
         """N, when `e` is `a.count()` of an `Array[T, N]` the typer has already typed (D-1891)."""
@@ -961,6 +1482,10 @@ class Typer(FutureAnalysis):
             return
         if s in seen:
             return
+        if isinstance(s, Named) and past_budget(s, seen):
+            self.drop_overflows.append((s, "destroying"))
+            self.report_drop_overflow(tok)
+            return
         seen = seen | {s}
         if isinstance(s, Named) and self.dc.is_core_type(s) and s.name in ("List", "Array", "Set", "Map", "OrderedMap", "VariantMap", "FixedList", "FixedMap", "Shared", "Mutex", "Outcome"):
             # an ordered map destroys its keys and values; a variant map only its values (6.7, 6.9; X-1173, X-1174)
@@ -992,6 +1517,17 @@ class Typer(FutureAnalysis):
                 parts.append(cd.alias)
             for ft in parts:
                 self.charge_drop(self.subst(ft, sub), tok, seen)
+
+    def report_drop_overflow(self, tok: Optional[Token]):
+        """A type that holds itself at an ever larger type argument (`Chain[T]` holding `Chain[List[T]]`) has no last
+        instantiation, so what destroying one runs cannot be known: E-LIM-001, naming the budget, where a function owns
+        one, rather than an analysis without end (6.10, X-134; D-2562). fortis-types' `report_drop_overflow`."""
+        hits, self.drop_overflows = self.drop_overflows, []
+        if tok is None:
+            return
+        for s, doing in hits:
+            self.rec("E-LIM-001", f"`{s.name}` holds itself at an ever larger type argument, so it has no last instantiation, and {doing} a value of it follows them past the budget of {DROP_BUDGET}: hold the growing part behind a type that does not grow",
+                     "PROG-SEC-01", tok, {"budget": str(DROP_BUDGET), "operation": f"{doing} a {s.name}"})
 
     def charge_fresh(self, t: Type, tok: Token):
         """A fresh value (not a place) that a destructuring `let`, a `match` or a `for` takes apart or walks is destroyed
@@ -1036,7 +1572,11 @@ class Typer(FutureAnalysis):
             return
         s = strip(t)
         linear = self.is_linear(t)
-        if not linear and (not known(s) or s in (VOID, NEVER) or not self.drop_runs_code(t)):
+        runs = linear or (known(s) and s not in (VOID, NEVER) and self.drop_runs_code(t))
+        if self.drop_overflows:
+            # the site is looked up only for a type past the budget: a site costs a flattening (D-2236, D-2562)
+            self.report_drop_overflow(tokens(core)[0] if tokens(core) else None)
+        if not runs:
             return
         if not self.fresh_value(core):
             return
@@ -1161,6 +1701,22 @@ class Typer(FutureAnalysis):
         one (a fresh value, `move p`, `copy p`, a bare owned place). The part of a `??`, a tuple, an `if` or a `match`
         that makes its binding own something beside the loans it holds (7.9; D-366, D-369)."""
         return self.is_bearing(t) and self.lent(t) is None and self.lent_operand(e, env) is None
+
+    def builds_aggregate(self, e) -> bool:
+        """Whether `e` is a tuple or record literal, looking through the wrappers of one expression and parentheses: a
+        value the function builds, which a binding then holds as its own (7.6; D-2979)."""
+        n = e
+        while n is not None and not isinstance(n, Token):
+            if name(n) in ("tupleLit", "recordLit"):
+                return True
+            kids = children(n)
+            if name(n) == "primaryExpr" and len(kids) == 3 and isinstance(kids[0], Token) and kids[0].text == "(":
+                n = kids[1]
+            elif len(kids) == 1 and not isinstance(kids[0], Token):
+                n = kids[0]
+            else:
+                return False
+        return False
 
     def has_owned_part(self, e) -> bool:
         """Whether the value of `e` owns a bearing part beside a loan it holds (`owned_parts`), looking through the
@@ -1455,6 +2011,10 @@ class Typer(FutureAnalysis):
             # the binding owns a part of what it holds (a `??` fallback, a tuple's own element, a branch's own value):
             # its value is the function's own on that path, lent or not (7.9; D-369, D-388, D-389)
             return self.source_text(n)
+        if path is not None and path in self.built_values:
+            # the whole of a binding a tuple or record literal initialised: the aggregate is the function's own, as the
+            # literal is, though each part lends (7.6; D-2979); one of its parts, `p.0`, is judged as itself
+            return self.source_text(n)
         if t is None or self.lent(t) is not None or self.lent_operand(n, env) is not None:
             return None
         return self.source_text(n)
@@ -1628,7 +2188,7 @@ class Typer(FutureAnalysis):
         rep = strip(d.alias)
         base = rep.base if isinstance(rep, Refined) else rep
         rd = self.decl_of(base)
-        if rd is not None and standard(rd.module) and rd.name in ("List", "Array", "ListView", "Map", "Set", "OrderedMap", "FixedList", "FixedMap", "Deque", "Queue", "SortedSet"):
+        if rd is not None and library_decl(rd) and rd.name in ("List", "Array", "ListView", "Map", "Set", "OrderedMap", "FixedList", "FixedMap", "Deque", "Queue", "SortedSet"):
             return d, rep
         return None
 
@@ -1659,7 +2219,49 @@ class Typer(FutureAnalysis):
                 idecl = self.dc.resolve_type(iface)
                 if sig is None and idecl is not None and m in idecl.methods:
                     sig = idecl.methods[m]
+        if sig is None and m not in d.fields:
+            ext = self.extension_for(recv, m)
+            sig = ext.sig if ext is not None else None
         return sig.receiver if sig is not None else None
+
+    # ---- extension methods (9.9; X-1403) ----------------------------------------------
+    def extension_for(self, recv: Type, m: str) -> Optional[Extension]:
+        """The extension method named `m` in scope that a receiver of type `recv` reaches (9.9), or None: its type with
+        its refinement removed is the target's, or a read receiver lends a `String`, `Bytes` or `List[T]` to a view
+        target. A newtype reaches its own extensions only. At most one applies: overlapping ones are refused."""
+        r = concrete(strip(recv))
+        if not isinstance(extension_base(r), Named) or self.mixin_view is not None and self.coll_path == "self":
+            return None                  # in a mixin's body `self` reaches no extension (9.9)
+        for e in self.table.extensions:
+            if e.sig.name == m and (extension_same(r, e.target) or e.sig.receiver == "self" and extension_view_reach(r, e.target)):
+                return e
+        return None
+
+    def extension_receiver(self, e: Extension, recv: Type, mtok: Token, env: Env):
+        """A call resolved to extension `e` (9.9): the refined target is proved of the receiver as of an argument (6.3,
+        E-REF-001), an `editable self` receiver's type is the target exactly (E-TYP-040), and the resolution is recorded
+        at the method name for every backend, which calls the extension's function directly."""
+        r = concrete(strip(recv))
+        t = e.target
+        if e.sig.receiver == "editable self":
+            # the place's declared type, not what a test or an assignment has narrowed it to (6.9, X-712)
+            b = env.lookup(self.coll_path) if self.coll_path is not None and self.coll_path.isidentifier() else None
+            r = concrete(strip(b.type)) if b is not None and known(b.type) else r
+            if not (r == t and not origin_clash(r, t)):
+                shown, wanted = diagnostic_types(r, t)
+                self.typ("E-TYP-040", f"`{e.sig.name}` takes `editable self` of {wanted}, and the receiver is {shown}: an editable loan is "
+                         f"invariant, so the place's declared type must be the target exactly (9.9)", mtok, wanted, shown, e.sig.name, "LANG-09-09")
+        elif isinstance(t, Refined):
+            base = extension_base(r)
+            want = Refined(base, t.lo, t.hi, t.kind) if isinstance(base, Named) and base != t.base else t
+            self.expect_type(r, want, mtok, f"the receiver of `{e.sig.name}`")
+        self.conversions[(mtok.line, mtok.col)] = {"kind": "extension", "module": e.module, "file": e.file, "block": e.block, "name": e.sig.name}
+        if e.via is not None:
+            self.used_extensions.add((e.via_path, e.sig.name))
+            if e.via_path in getattr(self.dc.lib, "test_modules", ()) and not self.in_test_code:
+                # a test-only module's extension method serves test bodies only, as its other names do (4.3, 9.9)
+                self.rec("E-TYP-120", f"test-only import `{e.sig.name}` from {e.via_path} used outside a test or property body", "LANG-14-04", mtok,
+                         {"expected_type": "a test or property body", "actual_type": "program code", "primary_span": e.sig.name, "import": e.via_path})
 
     def unmarked_editable(self, path: str, tok: Token, env: Env):
         """An unmarked receiver or callee the declaration shows to be editable: the steps of `editable p` (marker)."""
@@ -1742,13 +2344,13 @@ class Typer(FutureAnalysis):
         """The summary label of a call of function `d`: `function f` for the module's own function, which a unit of the
         module may have summarised; qualified by its module for another module's, whose summary its modifiers give
         (D-37: the labels of two modules never meet)."""
-        if d.module == self.module or standard(d.module) or d.kind == "unknown":
+        if d.module == self.module or library_decl(d) or d.kind == "unknown":
             return f"function {d.name}"
         return f"function {d.module}::{d.name}"
 
     def method_label(self, d: Decl, m: str) -> str:
         """As `function_label`, for method `m` of type `d`."""
-        if d.module == self.module or standard(d.module) or d.kind == "unknown":
+        if d.module == self.module or library_decl(d) or d.kind == "unknown":
             return f"method {d.name}.{m}"
         return f"method {d.module}::{d.name}.{m}"
 
@@ -1759,7 +2361,7 @@ class Typer(FutureAnalysis):
             return self.summaries["closure"]          # a callback contributes what its type permits (11.3)
         if d is not None and d.kind == "interface":
             return self.opaque_summary(sig)
-        if sig.body is None and sig.node is not None and d is not None and not standard(d.module) and "trusted" not in sig.modifiers:
+        if sig.body is None and sig.node is not None and d is not None and not library_decl(d) and "trusted" not in sig.modifiers:
             # X-812: signature-only boundaries promise only their written claims.
             return self.opaque_summary(sig)
         if sig.body is None or "trusted" in sig.modifiers:
@@ -1770,7 +2372,7 @@ class Typer(FutureAnalysis):
             if fd is None and owner is None and label.startswith("function "):
                 fd = self.table.get(label[len("function "):])
             home = owner if owner is not None else fd
-            auth = owner is not None and (self.dc.implements_core_authority(owner) or (owner.name in fx.AUTHORITIES and owner.module.startswith("fortis")))
+            auth = owner is not None and (self.dc.implements_core_authority(owner) or (owner.name in fx.AUTHORITIES and library_decl(owner)))
             s = fx.library_summary(home.module if home is not None else None, owner.name if owner is not None else None, sig.name, sig.modifiers, auth,
                                    sig.receiver, sorted(self.authority_params(sig)))
             if "async" in sig.modifiers:
@@ -1795,7 +2397,7 @@ class Typer(FutureAnalysis):
             # a foreign `trusted` function of the program (not the standard library, whose summaries are tabled):
             # what it does is behind a trust boundary except for the claims its signature writes (X-132)
             def user(x):
-                return not standard(x.module) and x.kind != "unknown"
+                return not library_decl(x) and x.kind != "unknown"
             if "trusted" not in sig.modifiers:
                 foreign = False
             elif d is not None:
@@ -2097,7 +2699,9 @@ class Typer(FutureAnalysis):
             source = self.decl_of(self.unshared(candidate))
             if source is None or not self.dc.std_module_name(source.module):
                 continue
+            # Sqlite.open mints a Database from FileSystem, Postgres.open from Network (X-972, X-1407)
             out.update({("fortis.host", "FileSystem"): ("Database", "Db", "Tx"),
+                        ("fortis.host", "Network"): ("Database", "Db", "Tx"),
                         ("fortis.data", "Database"): ("Db", "Tx"),
                         ("fortis.data", "Db"): ("Tx",)}.get((source.module, source.name), ()))
         return out
@@ -2147,7 +2751,7 @@ class Typer(FutureAnalysis):
         if not isinstance(t, Named) or t.name not in names_:
             return False
         d = self.dc.resolve_type(t)
-        return d is None or d.module.startswith("fortis.")
+        return d is None or library_decl(d)
 
     def config_class_problem(self, t: Type, path: str = "", seen: Tuple[str, ...] = ()) -> Optional[str]:
         """Why `t` is not a configuration class (Platform 10.1, X-905), or None: a class without type parameters whose
@@ -2156,7 +2760,7 @@ class Typer(FutureAnalysis):
         s = strip(t)
         d = self.dc.resolve_type(s) if isinstance(s, Named) else None
         if not path:
-            if d is None or d.kind != "class" or d.module.startswith("fortis."):
+            if d is None or d.kind != "class" or library_decl(d):
                 return f"{s.show()} is not a class"
             if d.type_params:
                 return f"{s.show()} has type parameters"
@@ -2179,7 +2783,7 @@ class Typer(FutureAnalysis):
                     or (kind is None and self.library_named(base, "Secret") and len(base.args) == 1 and self.library_named(strip(base.args[0]), "String")):
                 continue
             nd = self.dc.resolve_type(f) if isinstance(f, Named) else None
-            if nd is not None and nd.kind == "class" and not nd.type_params and not nd.module.startswith("fortis."):
+            if nd is not None and nd.kind == "class" and not nd.type_params and not library_decl(nd):
                 if nd.name in seen or nd.name == d.name:
                     return f"field `{where}` contains {nd.name} again"
                 why = self.config_class_problem(f, where, seen + (d.name,))
@@ -2344,6 +2948,14 @@ class Typer(FutureAnalysis):
                         from dataclasses import replace
                         summary = replace(summary, terms={key: claims for key, claims in summary.terms.items() if key[0] not in sig.type_params})
                     self.instantiate_terms(summary, self.recv_subst(t, d), tok, seen=seen)
+                elif isinstance(t, Named) and operation in DERIVED_DOING and past_budget(t, seen):
+                    # a derived operation on a type that holds itself at an ever larger argument follows its
+                    # instantiations no further than the drop analyses do: E-LIM-001, and what it runs is unknown
+                    # (6.10, X-134; D-3051)
+                    self.drop_overflows.append((t, DERIVED_DOING[operation]))
+                    self.report_drop_overflow(tok)
+                    for effect in ("alloc", "io", "mutate", "nondet"):
+                        self.eff.add_uncertain(effect, "proved", "possible", tok)
                 else:
                     parts = []
                     if operation in ('equals', 'compare', 'hash', 'display'):
@@ -2424,8 +3036,8 @@ class Typer(FutureAnalysis):
         mods = self.expanded_mods(sig)
         e = self.eff
         if sig.failures is not None and not e.failures.subset(sig.failures):
-            unwritable = f": `...` stands for failures with no writable name, such as a library conversion's (`text as Int<1..9>`), which no `fails` clause can list; {self.open_failure_repair(mods)} (10.1; D-915)" if e.failures.open and not sig.failures.open else ""
-            self.eff_err("E-EFF-060", f"{label} may escape failures {e.failures.show()}, outside its written bound {sig.failures.show()}{unwritable}", e.sites.get("fail", head_tok), "fails " + sig.failures.show(), "fail", label, "LANG-10-01")
+            unwritable = f": `...` stands for failures with no writable name, such as a decoder's (`Entry.fromJson(text)`), which no `fails` clause can list; {self.open_failure_repair(mods)} (10.1; D-915)" if e.failures.open and not sig.failures.open else ""
+            self.eff_err("E-EFF-060", f"{label} may escape failures {e.failures.show()}, outside its written bound {sig.failures.show()}{unwritable}", e.site_outside(sig.failures) or head_tok, "fails " + sig.failures.show(), "fail", label, "LANG-10-01")
         if self.self_type is not None and label != "lambda":
             owner = self.decl_of(self.self_type)
             if owner is not None:
@@ -2484,12 +3096,12 @@ class Typer(FutureAnalysis):
         if "suspend" in e.effects and "async" not in mods:
             self.eff_err("E-EFF-001", f"{label} suspends (`await`) but is not declared `async`", e.sites.get("suspend", head_tok), "async", "suspend", label, "LANG-11-05")
             if label != "lambda" and not breaks():
-                self.declare_effect(self.modifier_site(sig, ("try", "recovers", "func")), "async ")
+                self.declare_effect(self.modifier_site(sig, ("try", "recovers", "coercion", "func")), "async ")
         if "recovers" in e.effects and "recovers" not in mods:   # a lambda too: it writes `recovers` (8.4; D-51.7)
             self.eff_err("E-EFF-001", f"{label} discharges a failure without reporting it but is not declared `recovers`", e.sites.get("recovers", head_tok), "recovers", "recovers", label, "LANG-10-05")
             # a lambda whose expected function type is not `recovers` would be refused there (D-2012)
             if not (self.lambda_recovers_breaks if label == "lambda" else breaks()):
-                self.declare_effect(self.lambda_fn_tok if label == "lambda" else self.modifier_site(sig, ("func",)), "recovers ")
+                self.declare_effect(self.lambda_fn_tok if label == "lambda" else self.modifier_site(sig, ("coercion", "func")), "recovers ")
         if "block" in e.effects and "async" in mods:
             self.eff_err("E-EFF-020", f"{label} is `async` but its body may block the executor's thread", e.sites.get("block", head_tok), "async", "block", label, "LANG-11-01")
             self.set_last_status(e.status("block"))
@@ -2509,10 +3121,14 @@ class Typer(FutureAnalysis):
         if self.is_const_path((self.records[-1].get("fields") or {}).get("place")):
             return
         ts = tokens(e)
+        if "[*]" in path and not self.simple_indexes(e):
+            return                                  # its index is bound to a name first (X-1380)
         if ".[" in path and ts and ts[0].line == ts[-1].line:
+            # an element at a variable index keeps its index as written (D-2545)
+            place = self.written_place(e) if "[*]" in path else path.replace(".[", "[")
             self.records[-1]["correction"] = {"kind": kind, "edits": [{
                 "file": self.dc.file, "line": ts[0].line, "column": ts[0].col, "end_line": ts[0].line,
-                "end_column": ts[-1].col + len(ts[-1].text), "replacement": text + path.replace(".[", "[")}]}
+                "end_column": ts[-1].col + len(ts[-1].text), "replacement": text + place}]}
             return
         self.records[-1]["correction"] = {"kind": kind, "edits": [{
             "file": self.dc.file, "line": tok.line, "column": tok.col, "end_line": tok.line, "end_column": tok.col,
@@ -2606,7 +3222,7 @@ class Typer(FutureAnalysis):
         body, so its head is the target's (11.8). None in a lambda, whose head has no modifier position, or outside a
         function body, and none where making the function `try` would break another use of it (D-2012)."""
         if self.head_sig is not None and "lambda" not in self.ctx and not self.try_breaks_a_use(self.head_sig):
-            at = self.modifier_site(self.head_sig, ("recovers", "func"))
+            at = self.modifier_site(self.head_sig, ("recovers", "coercion", "func"))
             if at is not None and self.records:
                 self.records[-1]["correction"] = {"kind": "make the function `try`", "edits": [{
                     "file": self.dc.file, "line": at.line, "column": at.col, "end_line": at.line, "end_column": at.col,
@@ -2728,7 +3344,7 @@ class Typer(FutureAnalysis):
         optional_schema = isinstance(schema_type, OptionalT)
         if optional_schema:
             schema_type = strip(schema_type.inner)
-        if isinstance(schema_type, Named) and schema_type.name == "ObservationSchema":
+        if isinstance(schema_type, Named) and schema_type.name == "ObservationSchema" and not schema_type.package:
             if optional_schema and len(ts) == 1 and ts[0].text == "null":
                 return
             d = self.table.get(ts[0].text) if len(ts) == 1 and ts[0].kind == "UPPER" else None
@@ -2746,6 +3362,8 @@ class Typer(FutureAnalysis):
             return
         if kit_param is not None and len(ts) == 1 and ts[0].kind == "UPPER" and self.table.get(ts[0].text) is not None:
             return                                       # the HTTP kit's own forms name declarations; its validator judges them
+        if kit_param == "scopes":
+            return                                       # a list of scope literals, which the kit's validator judges (X-1417)
         # Any other aspect's argument is a value of its parameter's type, so a declaration name is typed as every value
         # is: a variant or a constructor where the type expects one, and a type name is E-TYP-040 (D-1678, X-1313)
         call = self.nonconstant_call(e)
@@ -2768,7 +3386,7 @@ class Typer(FutureAnalysis):
             return
         if isinstance(self._peel_expected(pt), FnT):
             return                             # a callback's type is the aspect rule's (`callback ... has type`, E-TYP-150)
-        if kit_param is None or (isinstance(s, Named) and not s.args and s.name not in ("VariantMap",) and not isinstance(pt, (OptionalT, FnT, DynamicT))):
+        if kit_param is None or (isinstance(s, Named) and not s.args and not (s.name == "VariantMap" and not s.package) and not isinstance(pt, (OptionalT, FnT, DynamicT))):
             start = len(self.records)
             self.expect(t, pt, ts[0], f"aspect argument `{pn}`")
             produced = self.records[start:]
@@ -2861,7 +3479,8 @@ class Typer(FutureAnalysis):
         self.own, self.facts, self.ret_type, self.in_try, self.ctx, self.depth, self.eff, self.guards = saved
         self.eff.imports(out)
         for k, v in out.sites.items():
-            self.eff.sites.setdefault(k, v)
+            if not k.startswith("fail "):       # a hook's failure enters the function at its `@name` (apply_aspects; D-2325)
+                self.eff.sites.setdefault(k, v)
         self.eff.footprint |= out.footprint
         return out
 
@@ -2938,6 +3557,9 @@ class Typer(FutureAnalysis):
                     self.asp_err(f"@{nm.text}: method hooks cannot consume target parameters, wrap an owned linear parameter, or run after/on failure with owned parameters yet", nm, "loan-only hooks; owned non-linear parameters with before hooks only", "unsupported ownership across method hooks", nm.text)
             if base.name == "http" and base.module == http_kit.KIT:
                 http_kit.check_endpoint(self, sig, label, use, nm, base, bound)
+            elif base.module == "fortis.jobs" and base.name in ("job", "schedule"):
+                from checker import jobs as job_kit
+                job_kit.check_job(self, sig, label, use, nm, base, bound)      # the job kit's rules (Platform 5.5; X-1410)
             chain.append((base, bound, nm))
         return chain
 
@@ -2953,6 +3575,7 @@ class Typer(FutureAnalysis):
                 e.lookup(pn).hook_place = pn
                 e.lookup(pn).hook_borrow_only = True
             targets = dict(e.vars)
+            hook_scope(e)
             for pn, pt, has_default in base.aspect["params"]:
                 pt = self.subst(pt, {"R": sig.ret})
                 absent = False
@@ -2996,6 +3619,7 @@ class Typer(FutureAnalysis):
                     if mode.lstrip(".") == "owned":
                         self.live_at_cancellation(pt, head_tok, pn, nm, "before hook", (out.cancels, out.cancel_params))
                 escaping = escaping.join(out.failures)
+                self.eff.fail_sites(out.failures, nm)
                 if "fail" in out.effects:
                     failure_frames.append({})
                 before_names.append(nm.text)
@@ -3010,6 +3634,7 @@ class Typer(FutureAnalysis):
                 out = self.aspect_hook(base, blk, e, VOID, target_try or handler_at_or_above[i], f"after hook of @{nm.text}", frame=success_frame)
                 self.live_at_cancellation(sig.ret, head_tok, rn, nm, "after hook", (out.cancels, out.cancel_params))
                 escaping = escaping.join(out.failures)
+                self.eff.fail_sites(out.failures, nm)
                 if "fail" in out.effects and self.body_exits["success"]:
                     failure_frames.append(success_frame)
                 if "fail" in out.effects and self.is_linear(sig.ret):
@@ -3023,6 +3648,7 @@ class Typer(FutureAnalysis):
                 e = hook_env(base, bound, nm)
                 e.set(fn, replace(FAILURE, failures=escaping), mutable=False, kind="owned")
                 out = self.aspect_hook(base, blk, e, sig.ret, True, f"failure handler of @{nm.text}", owned=fn, tok=ftok, frame=self.frame_meet(failure_frames))
+                self.eff.fail_sites(out.failures, nm)
                 escaping = out.failures if escaping.open or escaping.identities else FailureSet()
                 handler_names.append(nm.text)
         self.eff.failures = escaping
@@ -3147,7 +3773,7 @@ class Typer(FutureAnalysis):
             ft, _ = d.obs_fields[lbl]
             t = self.pure_snapshot(e, env, ft, "record", tokens(e)[0], lbl)
             if known(t) and known(ft):
-                self.expect(t, ft, tokens(e)[0], f"record field {lbl}")
+                self.expect(self.fine_type(e, t), ft, tokens(e)[0], f"record field {lbl}")
 
     def obs_exit(self, kind: str, tok: Token, where: str):
         """A success or failure exit of the activation: every applicable required field is definitely captured (13)."""
@@ -3279,6 +3905,7 @@ class Typer(FutureAnalysis):
             if lam is None:
                 self.asy_err("launchBlocking takes a synchronous `fn once` closure (12.5)", tokens(e)[0], m)
                 return
+            pool_placement.note_launch(self, m, tok, e, self.pool_captures(lam, env))
             words = [t.text for t in direct_tokens(lam)]
             if "mut" in words:
                 self.asy_err("a `fn mut` closure is not Shareable and cannot cross a pool launch (12.7)", tokens(lam)[0], m)
@@ -3296,6 +3923,7 @@ class Typer(FutureAnalysis):
                     self.asy_err(f"the closure captures `{root}` of type {strip(b.type).show()}, which is not Shareable (12.7)", tokens(ck[0])[0], m)
             return
         # launchParallel(future): the async call's arguments
+        pool_placement.note_launch(self, m, tok, e, [])
         inner_al = find(e, "argList")
         for a in ([c for c in children(inner_al) if name(c) == "arg"] if inner_al is not None else []):
             ae = find(a, "expr")
@@ -3320,6 +3948,31 @@ class Typer(FutureAnalysis):
                     self.asy_err(f"`{pl}` is passed by loan: a pool task may not borrow; write `copy {pl}` or `move {pl}` of a Shareable value (12.5)", tokens(ae)[0], m)
                 elif known(t) and not self.dc.is_shareable(t):
                     self.asy_err(f"`{pl}` has type {t.show()}, which is not Shareable (12.7)", tokens(ae)[0], m)
+
+    def pool_captures(self, lam, env: Env):
+        """The written captures of a lambda at a pool launch, as (name, marker, type): a bare name, a trivial value
+        copied, has neither (pool_placement.py)."""
+        cl = tree_mod.child(lam, "captureList")
+        out = []
+        for cap in ([c for c in children(cl) if name(c) == "capture"] if cl is not None else []):
+            ck = children(cap)
+            if isinstance(ck[0], Token):
+                continue
+            # a field path (`copy h.n`) captures the field's value, judged by its own type (review findings of 11 December)
+            path = [t.text for t in tokens(ck[1]) if t.text != "."]
+            b = env.lookup(path[0])
+            root = strip(b.type) if b is not None else None
+            t = root
+            for field in path[1:]:
+                d = self.decl_of(t) if isinstance(t, Named) else None
+                if d is None or d.kind != "class" or field not in d.fields:
+                    # through a record, a tuple or a `Shared` handle the build captures the whole root: judged so (M3)
+                    t = root
+                    break
+                subst = dict(zip(d.type_params, t.args))
+                t = strip(self.subst(d.fields[field][0], subst) if subst else d.fields[field][0])
+            out.append((".".join(path), tokens(ck[0])[0].text, t))
+        return out
 
     def check_blocking_work(self, arg_types, tok: Token):
         """12.5, 12.7 (D-1612): the pool judges the value that is the blocking work, not only a lambda found inside its
@@ -3415,7 +4068,7 @@ class Typer(FutureAnalysis):
                     and env.lookup(pts[0].text) is not None:
                 return f"it calls `{pts[0].text}`, a function value"
             b = env.lookup(pts[0].text) if len(pts) == 1 and isinstance(pts[0], Token) else None
-            if b is not None and isinstance(strip(b.type), Named) and strip(b.type).name == "Scope" and not isinstance(first, Token) \
+            if b is not None and isinstance(strip(b.type), Named) and strip(b.type).name == "Scope" and not strip(b.type).package and not isinstance(first, Token) \
                     and name(first) == "methodCall" and tokens(find(first, "memberName"))[0].text in ("launch", "launchParallel", "launchBlocking"):
                 return f"it takes a task launched on `{pts[0].text}`, which the scope bounds"
         moved = []
@@ -3567,6 +4220,51 @@ class Typer(FutureAnalysis):
     def obl_err(self, code: str, msg: str, tok: Token, origin: str, path: str, rule: str = "LANG-10-01"):
         self.rec(code, msg, rule, tok, {"obligation_origin": origin, "unconsumed_path": path})
 
+    def interface_argument(self, m: str, iface: str, s: Type, al, env: Env, mtok: Token, where: str):
+        """A written `equals`, `compare`, `hash`, `display` or `encode` that the receiver has by derivation or by a
+        built-in implementation is its interface's method, and its argument is judged by that method's declared
+        parameter, as any call's are (5.8, 6.10): one argument, under the parameter's label where one is written
+        (E-TYP-130, as any call), of the parameter's type with `Self` the receiver's own (`Box[Int].equals(123)` compared
+        a box with an integer on two backends and did not build natively; D-3063), with the marker its mode asks
+        (`editable b` for `display`'s builder). `p.display(1, 2, 3)` and `p.equals(bogusName: q)` failed at run time
+        (D-3101)."""
+        idecl = self.dc.interface_decl(iface)
+        isig = idecl.methods.get(m) if idecl is not None else None
+        args = self.arg_nodes(al)
+        if isig is None or len(isig.params) != 1:
+            self.infer(al, env) if al is not None else None
+            return
+        pname, ptype, pmode = isig.params[0]
+        want = self.subst(ptype, {"Self": s})
+        e = self.arg_expr(args[0]) if len(args) == 1 else None
+        if e is None:
+            shown = diagnostic_types(want)[0]
+            self.typ("E-TYP-040", f"`{m}` takes one argument, `{pname}: {'editable ' if pmode == 'editable' else ''}{shown}`; this call passes {len(args)}", mtok, shown, str(len(args)), m)
+            self.infer(al, env) if al is not None else None
+            return
+        ts = direct_tokens(args[0])
+        if ts and ts[0].kind == "LOWER" and len(ts) > 1 and ts[1].text == ":" and ts[0].text != pname:
+            self.typ("E-TYP-130", f"{where} has no parameter `{ts[0].text}`", ts[0], pname, ts[0].text, ts[0].text, "LANG-05-09")
+            self.infer(e, env)
+            return
+        self.arg_mode = pmode
+        t = self.infer(e, env, want)
+        self.arg_mode = None
+        self.lending = not self.moved_place(e)      # an argument lent for the call, as any read parameter's (X-883)
+        self.lending_place = self.lending and self.path_of_expr(e) is not None
+        self.expect(t, want, tokens(e)[0], f"argument `{pname}`")
+        self.lending = self.lending_place = False
+        self.check_arg_marker(e, pname, pmode, t, tokens(e)[0], env)
+
+    def check_list_at_copy(self, elem: Type, tok: Token):
+        """D-2980 (6.11): `List.at` hands back an owned copy of an element it only reads, as `Array.filled` copies its
+        value, so the element type is Copyable: never linear, never `dynamic I`, never a type parameter without
+        `T implements Copyable`. Reading by loan is `get(i)`, or an index proved in range (6.7)."""
+        if self.is_linear(elem) or not self.dc.is_copyable(strip(elem)):
+            shown = diagnostic_types(elem)[0]
+            self.typ("E-TYP-090", f"List.at hands back a copy of the element, so the element type must be Copyable; {shown} is not (6.11): "
+                     "read the element by loan with `get(i)`, or with an index `xs[i]` proved in range (6.7)", tok, "Copyable", shown, "List.at", "LANG-06-10")
+
     def is_linear(self, t: Type) -> bool:
         s = strip(t) if not isinstance(t, LoanT) else None
         if s is None:
@@ -3582,7 +4280,7 @@ class Typer(FutureAnalysis):
         for obligations, tok in self.optional_scopes:
             if path in obligations and self.own.obligations.get(path) == obligations[path]:
                 origin = obligations[path][0]
-                self.obl_err("E-OBL-001", "an argument of `?.` must not consume an existing obligation: test for null with `match` or `if let` and call in the present branch", tok, f"{origin.line}:{origin.col}", path)
+                self.obl_err("E-OBL-001", "an argument of `?.` must not consume an existing obligation: test the receiver for null (`if c != null` or `if let present(x) = c`) and call in the present branch", tok, f"{origin.line}:{origin.col}", path)
 
     def consume(self, path: Optional[str]):
         if path is not None:
@@ -3604,6 +4302,7 @@ class Typer(FutureAnalysis):
         self.drops["pending"][key] = (t, tok)
         if self.drop_runs_code(t):
             self.drops["runs"].add(key)
+        self.report_drop_overflow(tok)
         self.own.cleanups[name_] = (key, depth)
 
     def drop_risk(self, _node):
@@ -3640,10 +4339,13 @@ class Typer(FutureAnalysis):
             except TypeError:
                 hit = None
             if hit is not None:
+                self.drop_overflows.extend(self.drop_overflow_of.get(t, ()))   # each use reports it (D-2562)
                 return hit
+            before = len(self.drop_overflows)
             r = self.drop_runs_code(t, frozenset({None}))
             try:
                 self.drop_code_cache[t] = r
+                self.drop_overflow_of[t] = list(self.drop_overflows[before:])
             except TypeError:
                 pass
             return r
@@ -3658,6 +4360,9 @@ class Typer(FutureAnalysis):
             return any(self.drop_runs_code(x, seen) for _, x in s.fields)
         if not isinstance(s, Named) or s in seen:
             return False
+        if past_budget(s, seen):
+            self.drop_overflows.append((s, "destroying"))      # reported where a token is (D-2562); it may run code, unseen
+            return True
         seen = seen | {s}
         if any(self.drop_runs_code(x, seen) for x in s.args):
             return True
@@ -3955,7 +4660,10 @@ class Typer(FutureAnalysis):
                 return
             return
         if how == "write":
-            for l in self.foreign_loans(path):
+            # a view binding that an assignment gave its loan is given another view: what it lends is its owner's, so
+            # the write replaces the binding's value and writes nothing it lends (D-3070)
+            replaced = "." not in path and root_of(path) in self.assigned_views and root_of(path) in self.own.holders
+            for l in [] if replaced else self.foreign_loans(path):
                 self.own_err("E-OWN-011", f"`{path}` is assigned while `{l.holder}` holds a {l.mode} loan of `{l.owner}`", tok, path, f"{l.mode} loan held by {l.holder}", "LANG-07-05", f"until the end of {l.holder}'s block")
                 self.use_ok = False
                 return
@@ -3963,7 +4671,9 @@ class Typer(FutureAnalysis):
                 # a binding that holds a standard cursor owns the cursor value (7.7), so it may be reassigned: the
                 # old cursor's stored loan ends on this path (7.9) and the assignment attaches the new value's loan
                 # to the binding (D-401)
-                if not self.cursor_type(env.get(root_of(path))):
+                # so may a view binding whose loan an assignment gave it (D-3070): it held no loan before, and assigning
+                # it again was accepted then
+                if not self.cursor_type(env.get(root_of(path))) and root_of(path) not in self.assigned_views:
                     self.own_err("E-OWN-011", f"`{path}` holds a loan and cannot be reassigned", tok, path, "loan-holding binding", "LANG-07-05")
                     self.use_ok = False
             return
@@ -3995,7 +4705,12 @@ class Typer(FutureAnalysis):
                 self.use_ok = False
                 return
             if kind in ("pattern-loan", "for") and root_of(path) in self.own.holders:
-                self.own_err("E-OWN-001", f"`move {path}`: a binding of `match p` or `for x in p` is a read loan; use `match move p` / `for x in move p` to own it (9.8)", tok, path, "move of a loaned binding", "LANG-09-06")
+                written = self.if_let_loans.get(root_of(path)) if kind == "pattern-loan" else None
+                if written is not None:
+                    form, x, place = written
+                    self.own_err("E-OWN-001", f"`move {path}`: a binding of `{form} present({x}) = {place}` is a read loan; use `{form} present({x}) = move {place}` to own it (5.2)", tok, path, "move of a loaned binding", "LANG-09-06")
+                else:
+                    self.own_err("E-OWN-001", f"`move {path}`: a binding of `match p` or `for x in p` is a read loan; use `match move p` / `for x in move p` to own it (9.8)", tok, path, "move of a loaned binding", "LANG-09-06")
                 self.use_ok = False
                 return
             for l in self.foreign_loans(path):
@@ -4246,6 +4961,19 @@ class Typer(FutureAnalysis):
         if mode.lstrip(".") in ("owned", "payload") and not lent_marked:      # a written `alias` is E-OWN-001 at its marker
             self.loan_into_owned(t, None, tok, f"`{p_name}`")
         path = self.path_of_expr(e)
+        if path is None and find(e, "markerExpr") is None and (ep := self.element_place(e)) is not None:
+            # a list's element at a literal index is a place (7.2): an `owned` or `editable` parameter asks the marker of
+            # it that it asks of a field path (7.5; D-2369)
+            m = mode[3:] if mode.startswith("...") else mode
+            if m in ("owned", "payload") and self.unmarked_element(e, t) is not None:
+                self.element_marker(e, ep, t, f"argument `{p_name}` is an `owned` parameter")
+                return
+            if m == "editable":
+                shown = self.written_place(e) if "[*]" in ep else ep.replace(".[", "[")
+                self.own_err("E-OWN-001", f"argument `{p_name}` is an `editable` parameter: write `editable {shown}`", tok, ep, "editable marker required", "LANG-07-01")
+                if self.editable_root(ep, env):       # on an immutable root `editable` is E-OWN-001 again (D-2012)
+                    self.insert_marker(tok, "editable ", e, ep)
+                return
         if path is None:
             lit = tokens(core)
             static_literal = len(lit) == 1 and lit[0].kind == "STR" and "${" not in lit[0].text   # `StringView from static` (6.6)
@@ -4317,7 +5045,7 @@ class Typer(FutureAnalysis):
             # An unresolved parameter cannot fix itself. Distinct parameters still substitute when lowering
             # reads an already checked generic call without a source-body scope.
             if pattern.name not in m and ((known(actual) and actual != pattern) or (isinstance(actual, TypeParam) and actual.name in self.tparams_in_scope)):
-                a = actual if isinstance(actual, LoanT) and actual.origin == "static" else concrete(strip(actual))
+                a = actual if isinstance(actual, LoanT) and actual.origin == "static" else concrete_parts(strip(actual))
                 lent = self.lent(a)
                 if lent is not None and self.dc.is_trivial(lent) and not (isinstance(a, LoanT) and a.origin == "static"):
                     a = lent  # a loan of a trivial value is that value (7.6), including optional wrappers
@@ -4398,6 +5126,81 @@ class Typer(FutureAnalysis):
             for key, pt in pattern.fields:
                 if key in fields:
                     self.unify(pt, fields[key], m, pin_empty)
+
+    def known_key_rule(self, where: str, m: Dict[str, Type], arg_types, tok: Token):
+        """`Map.of` and `OrderedMap.of` judged at the call (6.7; X-1160, X-1400): a key the checker can see written twice
+        is E-TYP-070 at the second, naming the first; at a linear value every entry is a tuple written in the call
+        whose key the checker can see, else E-OBL-003 at that argument, since one entry could displace another. A
+        computed key at any other value may repeat, and the last value wins. fortis-types judges them the same way."""
+        entries = known_keys.BUILDERS[where]
+        tp = "V" if entries else "T"
+        value = m.get(tp)
+        linear = value is not None and self.is_linear(value)
+        if not entries and linear:
+            self.obl_err("E-OBL-003", f"{where} cannot be instantiated with the linear type {value.show()} for `{tp}`: a linear member's equality is the program's own `equals`, which the checker does not run, so one member could displace another: build the set with `replace`, which hands a displaced member back (6.7, 10.7)",
+                         tok, f"{tok.line}:{tok.col}", tp, "LANG-10-02")
+            return
+        noun = "key" if entries else "item"
+        first: Dict[str, Token] = {}
+        for p, _t, e in arg_types:
+            if e is None or not p[2].startswith("..."):
+                continue
+            node = known_keys.entry_key(e)[1] if entries else e
+            key = None
+            if node is not None:
+                key = known_keys.key_of_tokens(tokens(node), self.known_key_const, lambda parts: self.known_key_variant(parts, m.get("K" if entries else "T")))
+            at = tokens(node)[0] if node is not None else tokens(e)[0]
+            if key is None:
+                if linear:
+                    self.obl_err("E-OBL-003", f"{where} at the linear type {value.show()} for `{tp}` takes only entries written as a tuple whose key the checker can see (a literal, a `const` of one or an enum variant without a payload), so that no entry displaces another: put an entry under a computed key with `add` or `replace` (6.7, 10.7)",
+                                 tokens(e)[0], f"{tokens(e)[0].line}:{tokens(e)[0].col}", tp, "LANG-10-02")
+                continue
+            if key in first:
+                was = first[key]
+                written = "".join(t.text for t in tokens(node) if t.kind != "NL")
+                self.typ("E-TYP-070", f"the {noun} `{written}` is written twice in this {where}, first at {was.line}:{was.col}: each {noun} is given once (6.7)",
+                         at, "distinct keys", written, where, "LANG-06-06")
+            else:
+                first[key] = at
+
+    def add_value_rule(self, where: str, m: Dict[str, Type], tok: Token):
+        """A map's `add` (6.7; X-1160, X-1400) fails `collection.duplicate_key` for a key already present, and a failure
+        carries no value back (10.3), so the value is disposed of by its type's rule: destroyed when it is not linear,
+        abandoned when it is linear and Abandonable, and an outcome of a value that is not linear gives its failure as
+        the cause (10.6). Any other linear value type has no such rule: E-OBL-003, naming `replace`. fortis-types'
+        `add_value_rule` is the same rule."""
+        v = m.get("V")
+        if v is None or not self.is_linear(v) or self.disposed_on_failure(v):
+            return
+        self.obl_err("E-OBL-003", f"{where} cannot be instantiated with the linear type {v.show()} for `V`: a key already present fails `collection.duplicate_key`, which cannot hand the value back, and {v.show()} has no rule to dispose of it (it is neither Abandonable nor an outcome of a value that is not linear); `replace` hands a displaced value back, as in `match m.replace(k, v) {{ present(old) => ..., null => {{}} }}` (6.7, 10.7)",
+                     tok, f"{tok.line}:{tok.col}", "V", "LANG-10-02")
+
+    def disposed_on_failure(self, v: Type) -> bool:
+        """Whether a linear value of type `v` has a rule for a failed `add` (6.7): it is Abandonable, or it is an
+        `Outcome[T]` whose `T` is not linear, whose failure becomes the cause of `collection.duplicate_key`."""
+        s = strip(v)
+        if isinstance(s, Named) and not s.package and s.name == "Outcome" and len(s.args) == 1:
+            return known(strip(s.args[0])) and not self.is_linear(s.args[0])
+        return known(s) and not self.has_free(s) and self.dc.implements(s, "Abandonable")
+
+    def known_key_const(self, key: str) -> Optional[list]:
+        """The initialiser tokens of the `const` named `key` (this module's, or `alias.name` of an import), or None."""
+        d = self.dc.table.decls.get(key) or self.dc.pending_heads.get(key)
+        if d is None or d.kind != "const" or d.node is None:
+            return None
+        ce = next((c for c in children(d.node) if name(c) == "constExpr"), None)
+        return None if ce is None else tokens(ce)
+
+    def known_key_variant(self, parts: List[str], key_type: Optional[Type] = None) -> Optional[str]:
+        """The canonical name of the payload-free variant `Type.Variant` (or `alias.Type.Variant`), or of a bare
+        `Variant` of the key type when that is an enum (9.7; D-2584), or None."""
+        if len(parts) == 1:
+            d = self.decl_of(key_type) if key_type is not None and known(strip(key_type)) else None
+        else:
+            d = self.dc.table.decls.get(".".join(parts[:-1])) or self.dc.pending_heads.get(".".join(parts[:-1]))
+        if d is None or d.kind != "enum" or parts[-1] not in d.variants or d.variants[parts[-1]]:
+            return None
+        return f"{d.module}.{d.name}.{parts[-1]}"
 
     def dynamic_widening(self, bound: Type, actual: Type) -> Optional[Type]:
         """DQ2 (X-889, X-894; D-1004) for a type argument fixed by several values: a class that converts to a later value's
@@ -4720,8 +5523,12 @@ class Typer(FutureAnalysis):
             # the expected result fixes type arguments before the arguments are typed (6.10). A function binding is
             # dropped only when a lambda is pending, so the lambda can pin the closure (8.4); `seed_dynamic_fn`
             # then puts a `dynamic fn` back. `List.of` does this too, and doing it again here is the same map.
-            self.seed_expected_result(sig.ret, expected, m, has_lambda)
+            fn_seeds = self.seed_expected_result(sig.ret, expected, m, has_lambda)
             self.seed_dynamic_fn(sig.ret, expected, m)   # `List[dynamic fn]` fixes T before a lambda argument pins it (8.4)
+        else:
+            fn_seeds = {}
+        # a declared `fn` type that fixed a parameter before the call (the receiver's, or `List.of`'s expected type)
+        fn_seeds.update({k: v for k, v in m.items() if k not in fn_seeds and isinstance(v, Type) and declared_fn_in(v)})
         fixed = set(m)          # fixed before the arguments by the receiver or the expected type: the arguments are checked against them
         params = list(sig.params)
         bound: Dict[str, object] = {}
@@ -4736,6 +5543,7 @@ class Typer(FutureAnalysis):
             pun = pun_name(a) if seen_named else None       # `wanted` after a named argument is `wanted: wanted` (5.8, X-345)
             if pun is not None:
                 ts = [pun, Token("PUNCT", ":", pun.line, pun.col)]
+                self.punned.add((pun.line, pun.col))
             if ts and ts[0].kind == "LOWER" and len(ts) > 1 and ts[1].text == ":":
                 seen_named = True
                 p = next((p for p in params if p[0] == ts[0].text), None)
@@ -4905,6 +5713,7 @@ class Typer(FutureAnalysis):
         self.eff.cancel_guards.update(guards)  # generic construction retains static body requirements
         deferred = None
         self.call_sites[(tok.line, tok.col)] = "async" in sig.modifiers     # what made a future that is dropped (D-987)
+        pool_placement.note_call(self, call_decl, sig, arg_types, tok, m)
         if "async" in sig.modifiers:
             poll = self.resolve_future_summary(callee, future_mapping, tok, receiver_path, arg_places, env)
             saved_effects, self.eff = self.eff, Summary()
@@ -4916,7 +5725,10 @@ class Typer(FutureAnalysis):
                     self.charge_drop(self.subst(call_decl.as_named(), m), tok)
                 pool_safe = not self.carried[call_loans:] and all(self.pool_value(strip(t)) for _, t, _ in arg_types)
                 if call_decl is not None and sig.receiver is not None:
-                    pool_safe &= self.pool_value(self.subst(call_decl.as_named(), m))
+                    # the receiver's type with its class's type parameters given the call's arguments, as fortis-types
+                    # judges it (`named_of_decl`): `Box[Int]`, not a `Box` whose `T` is unknown (re-check of 11 December)
+                    held = call_decl.as_named(tuple(TypeParam(p) for p in call_decl.type_params))
+                    pool_safe &= self.pool_value(self.subst(held, m))
                 deferred = Deferred(poll, self.eff, pool_safe)
                 # the future owns what its call took `owned`: a linear one makes it a future that may not be dropped
                 # unpolled (12.3; D-978); a cold future handed on is itself droppable unpolled, so it does not count
@@ -4949,7 +5761,8 @@ class Typer(FutureAnalysis):
                     if sig.name == 'launchParallel' and self.env_proof(strip(t)) != frozenset():
                         self.asy_err("the future's environment is not proved Shareable without loans: loans never cross a pool launch (12.5)", tok, sig.name)
                     launched = Deferred(poll, self.future_operation(strip(t), 'destroy'), strip(t).deferred.pool_safe if strip(t).deferred is not None else False)
-        if self.call_label in ("method Shared.create", "method Mutex.create"):
+        # the library's `Shared` and `Mutex`, by identity: a program's own class of either name is checked as any other (D-3024)
+        if self.call_label in ("method Shared.create", "method Mutex.create") and library_decl(call_decl):
             self.check_shared_shape([(t, e) for p, t, e in arg_types], al, env, tok, self.call_label.split(".")[0].split()[-1])
         if self.call_label == "method Array.filled" and call_decl is not None and call_decl.module == "fortis.prelude" and known(m.get("T", Unknown())):
             # D-1007 (X-894): `filled` makes N copies of a value it only reads, so the element type is Copyable (6.11), which
@@ -4958,8 +5771,22 @@ class Typer(FutureAnalysis):
             if not self.is_linear(elem) and not self.dc.is_copyable(strip(elem)):    # a linear one is E-OBL-001 already
                 shown = diagnostic_types(elem)[0]
                 self.typ("E-TYP-090", f"Array.filled copies its value into every element, so the element type must be Copyable; {shown} is not (6.11)", tok, "Copyable", shown, "Array.filled", "LANG-06-10")
+        if self.call_label == "method List.at" and call_decl is not None and call_decl.module == "fortis.prelude" and known(m.get("T", Unknown())):
+            self.check_list_at_copy(m["T"], tok)
+        if self.call_label == "function reveal" and call_decl is not None and call_decl.module == "fortis.host" and known(m.get("T", Unknown())):
+            # D-2984: `reveal` hands back a copy of a secret it only reads, as `List.at` does (6.11)
+            elem = m["T"]
+            if self.is_linear(elem) or not self.dc.is_copyable(strip(elem)):
+                shown = diagnostic_types(elem)[0]
+                self.typ("E-TYP-090", f"reveal hands back a copy of the secret's value, so its type must be Copyable; {shown} is not (6.11): "
+                         "keep a Copyable value in the secret, or add `where T implements Copyable`", tok, "Copyable", shown, "reveal", "LANG-06-10")
         from checker import web_sessions
         web_sessions.check_call(self, call_decl, where, tok, m, arg_types)
+        if call_decl is not None and library_decl(call_decl) and call_decl.module == "fortis.prelude" and call_decl.name in ("List", "Map"):
+            # 8.4 lets a `List` or `Map` of a declared `fn` element type hold different lambdas, `List.of(f, g)` and
+            # `[f, g]` among them; another generic call's parameter still takes one closure (D-2572)
+            self.declared_fn_join(fn_seeds, arg_types, m)
+        self.check_test_kit_call(call_decl, sig, tok)
         for p, t, e in arg_types:
             want = self.subst(p[1], m)
             moved = self.moved_place(e)
@@ -4974,7 +5801,7 @@ class Typer(FutureAnalysis):
                     # is a temporary of the statement and every conversion check applies to it (7.6, DQ4; X-894)
                     self.lending = p[2] != "payload" and not p[2].lstrip(".").startswith("owned") and not moved
                     self.lending_place = self.lending and self.path_of_expr(e) is not None
-                    self.expect(t, want, tokens(e)[0], f"argument `{p[0]}`")
+                    self.expect_value(self.fine_type(e, t), want, e, f"argument `{p[0]}`")
                     self.lending = self.lending_place = False
             else:
                 self.charge_boxing(t, want, tokens(e)[0])       # D-1102
@@ -5006,7 +5833,11 @@ class Typer(FutureAnalysis):
         dropping = DROPPING_TYPE_PARAMS.get(where, ()) if call_decl is not None and call_decl.module == "fortis.prelude" else ()
         for tp in dropping:
             if tp in m and self.is_linear(m[tp]):
-                self.obl_err("E-OBL-003", f"{where} cannot be instantiated with the linear type {m[tp].show()} for `{tp}`: its signature may drop that value; use a consuming loop and handle every item (10.7)", tok, f"{tok.line}:{tok.col}", tp, "LANG-10-02")
+                self.obl_err("E-OBL-003", dropping_message(where, tp, m[tp].show()), tok, f"{tok.line}:{tok.col}", tp, "LANG-10-02")
+        if where in known_keys.BUILDERS and call_decl is not None and call_decl.module == "fortis.prelude":
+            self.known_key_rule(where, m, arg_types, tok)
+        if where in ("Map.add", "OrderedMap.add") and call_decl is not None and call_decl.module == "fortis.prelude":
+            self.add_value_rule(where, m, tok)
         for tp, iface in list(owner_where) + list(sig.where):
             a = strip(m[tp]) if tp in m else None
             if a is None:
@@ -5038,9 +5869,9 @@ class Typer(FutureAnalysis):
                     break
         for p, t, e in arg_types:
             want = self.subst(p[1], m)
-            if call_decl is not None and call_decl.kind in ("enum", "type") and not standard(call_decl.module) and not self.dc.view_newtype(call_decl.as_named()):
+            if call_decl is not None and call_decl.kind in ("enum", "type") and not library_decl(call_decl) and not self.dc.view_newtype(call_decl.as_named()):
                 self.check_stored_type(self.with_closure(want, t), tokens(e)[0], True)
-            if p[2].lstrip(".") == "owned" and not (call_decl is not None and standard(call_decl.module)):
+            if p[2].lstrip(".") == "owned" and not (call_decl is not None and library_decl(call_decl)):
                 for hs, ws in self.closure_values(t, want):
                     roots = set(self.captured_loans(hs))
                     path = self.path_of_expr(e)
@@ -5075,6 +5906,11 @@ class Typer(FutureAnalysis):
                 # a result whose type argument nothing fixed stays unknown and carries no set (D-2011)
                 arg = next((t for p, t, _ in arg_types if p[0] == sig.params[0][0]), FAILURE)
                 result = with_failures(result, FailureSet() if sig.name == "success" else failure_set(arg))
+            elif call_decl.kind == "class" and call_decl.name in FAMILY_TYPES and sig.name in ("abs", "min", "max", "clamp"):
+                result = self.integer_function(call_decl.name, sig, arg_types, result, tok)
+            elif call_decl.kind == "class" and fx.result_failures(f"{call_decl.name}.{sig.name}") is not None:
+                # the failure it returns has the kind the data names, `FailureAggregate` (10.6; X-1401)
+                result = with_failures(result, fx.result_failures(f"{call_decl.name}.{sig.name}"))
 
         returned = self.subst(callee.returned, m) if callee.returned is not None else None
         known_body = call_decl is not None and (call_decl.module == self.module or call_decl.module in self.dc.lib.modules)
@@ -5151,14 +5987,25 @@ class Typer(FutureAnalysis):
 
     def const_term(self, node, env: Env, expected) -> Type:
         """A term of a constant expression (grammar constTerm: a constant, a field or parameter default), typed like the
-        expression it spells; before, every one was left untyped (D-149)."""
+        expression it spells; before, every one was left untyped (D-149). `const_depth` counts the constant expressions
+        being typed, where a route group may be named and built (D-3116)."""
+        self.const_depth += 1
+        try:
+            return self.const_term_typed(node, env, expected)
+        finally:
+            self.const_depth -= 1
+
+    def const_term_typed(self, node, env: Env, expected) -> Type:
         kids = children(node)
         first = kids[0]
         if isinstance(first, Token):
             if first.text == "null":
                 return OptionalT(NEVER)
             if first.text == "(":
-                return self.infer(tree_mod.child(node, "constExpr"), env, expected)
+                es = [c for c in kids if name(c) == "constExpr"]
+                if len(es) > 1:
+                    return self.const_tuple(es, env, expected)
+                return self.infer(es[0], env, expected)
             if first.text == "-":
                 return self.negated(first, kids[1], env, expected)
             if first.text == "{":
@@ -5189,19 +6036,25 @@ class Typer(FutureAnalysis):
                             return used
                 # a field of a constant is not a constant expression (5.1; X-1317, D-2074): it was Unknown, the
                 # interpreter read the whole value and the VM refused it
-                if first.text in self.aliases:
-                    c, field = self.table.get(first.text + "." + ms[0].text), (ms[1] if len(ms) > 1 else None)
-                else:
-                    c, field = self.table.get(first.text), ms[0]
-                if c is not None and field is not None and c.kind == "const":
-                    path = ".".join([first.text] + [m.text for m in ms])
+                part = self.const_part_read(node)
+                if part is not None:
+                    field, path, c = part
                     self.typ("E-TYP-040", f"`{path}` reads a part of the constant `{c.name}`, which is not a constant expression (5.1): a constant expression names a constant, never a field of one", field,
                              "a constant expression", f"a field of {c.name}", path, "LANG-04-02")
                     return Unknown("not constant")
                 return Unknown("constant path")
             return Unknown("constant term")
         if name(first) == "literal":
-            return self.infer(first, env, expected)
+            bad = self.const_hole_problem(first)
+            if bad is not None:
+                at, src, what = bad
+                self.typ("E-TYP-040", f"`${{{src}}}` in a constant's string is not a constant expression (5.1): a hole is evaluated where its string is built, so it is a constant expression itself, which {what}",
+                         at, "a constant expression", what, "${" + src + "}", "LANG-04-02")
+            saved, self.const_string = self.const_string, True     # its holes' values are shown at each read (D-3111)
+            try:
+                return self.infer(first, env, expected)
+            finally:
+                self.const_string = saved
         if name(first) == "typeRef":
             bad = self.nonconstant_term(node)
             if bad is not None:
@@ -5212,6 +6065,14 @@ class Typer(FutureAnalysis):
                 return value
             return self.type_primary(node, env, expected)
         return Unknown("constant term")
+
+    def const_tuple(self, es: list, env: Env, expected) -> Type:
+        """A tuple of constant expressions, `(1, "a")` (5.1; X-1415): typed as the tuple literal it spells, each item
+        against the expected tuple's item. A map literal in a constant writes one per entry. fortis-types `const_tuple`
+        is the same."""
+        exp = self._peel_expected(expected)
+        return TupleT(tuple(self.infer(e, env, expected=exp.items[i] if isinstance(exp, TupleT) and i < len(exp.items) else None)
+                            for i, e in enumerate(es)))
 
     def const_arith(self, kids: list, env: Env) -> Type:
         """A constant expression's arithmetic (grammar constExpr: terms and operators in one flat list): `*`, `/` and `%`
@@ -5557,20 +6418,81 @@ class Typer(FutureAnalysis):
 
     def nonconstant_term(self, node) -> Optional[Tuple[Token, str]]:
         """A constant term `Type.member(args)` that is not a constant expression (4.2): only a constructor, an enum
-        variant, a `Type.of` constructor of the `fortis` package and a derived `Type.default()` are (D-149)."""
+        variant, a `Type.of` constructor of the `fortis` package and a derived `Type.default()` are (D-149). The owner
+        is read as `assoc_const_term` reads it, by its declaration: a `typeRef` is no `type` node, so reading it as one
+        found none and let every type's `of` and `default` run program code in a constant (D-3023); a library type is
+        known by its identity, never by its module's spelling (D-3020)."""
         m = tree_mod.child(node, "memberName")
         tr = tree_mod.child(node, "typeRef")
         if m is None or tr is None or not any(t.text == "(" for t in direct_tokens(node)):
             return None
         mt = tokens(m)[0]
-        d = self.decl_of(self.dc.type_of(tr))
+        rts = direct_tokens(tr)
+        d = self.table.get(rts[0].text + "." + rts[2].text) if rts[0].kind == "LOWER" and len(rts) > 2 else self.table.get(rts[0].text)
         if mt.text == "of":
-            ok = d is None or d.kind == "unknown" or d.module.startswith("fortis")
+            ok = d is None or d.kind == "unknown" or library_decl(d)
         elif mt.text == "default":
-            ok = d is None or d.kind == "unknown" or any(n == "Default" for n, _ in d.derives)
+            ok = d is None or d.kind == "unknown" or self.constant_default(d)
         else:
             ok = False
         return None if ok else (mt, "".join(t.text for t in tokens(tr)) + "." + mt.text)
+
+    def check_test_kit_call(self, call_decl, sig, tok) -> None:
+        """`fortis.security.testing` is test code (LR 14; X-1417): its members are called only in a `test` or
+        `property` body, a lambda written there, or a function of a package's test module (`E-TYP-120`)."""
+        if call_decl is None or call_decl.module != "fortis.security.testing" or self.in_test_code:
+            return
+        if self.module in getattr(self.dc.lib, "test_modules", ()):
+            return
+        self.typ("E-TYP-120", f"`{call_decl.name}.{sig.name}` outside a `test` or `property` body or a test module: `fortis.security.testing` is test code (14)",
+                 tok, "a test or property body, or a test module", self.current_label or "a function body", sig.name, "LANG-14-04")
+
+    def constant_default(self, d: Decl) -> bool:
+        """Whether `d.default()` is a constant expression (5.1; D-3023, D-3022): the library's, or a derived one that
+        runs no `default()` a program wrote by hand for a field written without an initialiser, at any depth."""
+        return library_decl(d) or (any(n == "Default" for n, _ in d.derives) and self.dc.hand_default(d.as_named()) is None)
+
+    def const_part_read(self, node):
+        """For a constant term `name.member…` that reads a field of a constant (`origin.x`, `alias.origin.x`), (the field's
+        token, the path written, the constant), else None (5.1; X-1317, D-2074). fortis-types' `const_part_read`."""
+        kids = children(node)
+        first = kids[0] if kids else None
+        ms = [tokens(k)[0] for k in kids if name(k) == "memberName"]
+        if not isinstance(first, Token) or first.kind != "LOWER" or not ms:
+            return None
+        if first.text in self.aliases:
+            c, field = self.table.get(first.text + "." + ms[0].text), (ms[1] if len(ms) > 1 else None)
+        else:
+            c, field = self.table.get(first.text), ms[0]
+        if c is None or field is None or c.kind != "const":
+            return None
+        return field, ".".join([first.text] + [m.text for m in ms]), c
+
+    def const_hole_problem(self, node) -> Optional[Tuple[Token, str, str]]:
+        """The first `${…}` hole of a constant expression's strings that is not a constant expression itself, at any depth,
+        as (its string's token, its source, why), or None (5.1; D-3022, D-3111). A hole is evaluated where its string is
+        built, so it is held to the rule of any constant expression, read on its syntax tree (grammar constExpr): a
+        call it makes is a constructor's, a variant's, the library's `Type.of` or a constant `Type.default()`, and no
+        function, method, lambda or call of a value runs. fortis-types' `const_hole_problem`."""
+        for tk in tokens(node):
+            if tk.kind != "STR" or "${" not in tk.text:
+                continue
+            for k, src in enumerate(hole_sources(tk)):
+                try:
+                    ce = self.dc.lib.rec.parse(self.hole_tokens(tk, k, src), "constExpr")
+                except Exception:  # noqa: BLE001
+                    return tk, src, "calls only a constructor, an enum variant, the library's `Type.of` or a derived `Type.default()`, and reads only constants and literals"
+                for term in find_all(ce, "constTerm"):
+                    bad = self.nonconstant_term(term)
+                    if bad is not None:
+                        return tk, src, f"calls `{bad[1]}(…)`, which is no constructor, the library's `Type.of` or a derived `Type.default()`"
+                    part = self.const_part_read(term)
+                    if part is not None:
+                        return tk, src, f"reads `{part[1]}`, a part of the constant `{part[2].name}`, where it names only a constant, never a field of one"
+                inner = self.const_hole_problem(ce)
+                if inner is not None:
+                    return tk, src, inner[2]
+        return None
 
     def nonconstant_call(self, node) -> Optional[Token]:
         """The first call in an expression outside its `fn` literals, or None: aspect arguments are compile-time
@@ -5695,7 +6617,7 @@ class Typer(FutureAnalysis):
         before = set(m)
         pat = self.subst(ret, m)
         if isinstance(strip(pat), TypeParam) and self._peel_expected(expected) != STRING:
-            return
+            return {}
         # a result that is not optional reaches an optional expected type by present injection (6.8), so the injected
         # type fixes it: `Outcome.failure(e)` where an `Outcome[Int]?` is expected is an `Outcome[Int]` (D-2011)
         self.unify(pat, strip(expected) if isinstance(strip(pat), OptionalT) else self._peel_expected(expected), m)
@@ -5705,12 +6627,38 @@ class Typer(FutureAnalysis):
             if any(p not in self.tparams_in_scope for p in self.tparams_of(m[k])):
                 del m[k]
                 continue
-            if drop_functions:
-                bound = m[k]
-                while isinstance(bound, (OptionalT, LoanT)):
-                    bound = bound.inner
-                if isinstance(bound, FnT):
-                    del m[k]
+        # each binding that holds a declared `fn` type, before a pending lambda drops it: where the arguments give
+        # different closures there, the expected type holds them all (`declared_fn_join`; D-2572)
+        seeds = {k: m[k] for k in m if k not in before and declared_fn_in(m[k])}
+        for k in list(m):
+            if k in before or not drop_functions:
+                continue
+            bound = m[k]
+            while isinstance(bound, (OptionalT, LoanT)):
+                bound = bound.inner
+            if isinstance(bound, FnT):
+                del m[k]
+        return seeds
+
+    def declared_fn_join(self, seeds: Dict[str, Type], arg_types, m: Dict[str, Type]):
+        """Where the expected result gives a type parameter a declared `fn` type and the arguments give it different
+        closures (`let fs: List[fn(Int) Int] = List.of(f, g)`), the parameter is the expected type, which holds each of
+        them, as a collection filled one `push` at a time does (8.4; the owner's decision of 9 December 2026, D-2572).
+        A single closure still fixes it, as before. fortis-types' `declared_fn_join`."""
+        for k, seed in seeds.items():
+            if k not in m:
+                continue
+            ids = set()
+            for p, t, _ in arg_types:
+                if k not in self.tparams_of(p[1]):
+                    continue
+                want = self.subst(p[1], m)
+                if closure_conflict(t, want) or declared_vs_lambda(t, want):
+                    m[k] = seed
+                    break
+                ids |= {x for x in closure_ids_of(t) if x}
+            if len(ids) > 1:
+                m[k] = seed
 
     def seed_dynamic_fn(self, pattern: Type, actual: Type, m: Dict[str, Type]):
         """Bind an unbound type parameter where the expected type already says `dynamic fn` (8.4).
@@ -5804,6 +6752,20 @@ class Typer(FutureAnalysis):
             return RecordT(tuple((k, self.with_closure(ft, hm[k]) if k in hm else ft) for k, ft in ws.fields))
         return want
 
+    def declared_elements(self, want: Type, t: Type) -> Type:
+        """A `List` or `Map` binding annotated with a declared `fn` element type holds different lambdas (8.4): the first
+        lambda its initialiser gives keeps its captures in the binding's type, but does not fix the element's closure,
+        so a later `push` or `set` may give another (`let mut fs: List[fn(Int) Int] = [f]`, then `fs.push(g)`; D-2572).
+        fortis-types' `declared_elements`."""
+        ws = strip(want)
+        if not (isinstance(ws, Named) and ws.name in ("List", "Map") and ws.args and self.dc.is_core_type(ws) and declared_fn_in(ws.args[-1])):
+            return t
+        if isinstance(t, Named) and t.name == ws.name and len(t.args) == len(ws.args):
+            e = t.args[-1]
+            if isinstance(e, FnT) and not e.dynamic and e.identity:
+                return replace(t, args=t.args[:-1] + (replace(e, identity=""),))
+        return t
+
     def _field_pin_key(self, decl: Decl, field: str, path: str):
         """The pin of one closure position: declaring package and module, the class, the field and the path."""
         return (decl.type_identity or "", decl.name, field, path)
@@ -5836,7 +6798,7 @@ class Typer(FutureAnalysis):
         exp = self._peel_expected(expected)
         if isinstance(exp, Named) and not exp.package and exp.name == "VariantMap" and len(exp.args) == 2:
             d = self.decl_of(exp)
-            if d is None or standard(d.module):
+            if d is None or library_decl(d):
                 return exp
         return None
 
@@ -5852,7 +6814,8 @@ class Typer(FutureAnalysis):
         if exp is not None and not known(exp):
             return                             # a type the checker cannot see, reported where it is written
         shown = exp.show() if exp is not None else "no type"
-        self.typ("E-TYP-040", f"a variant map literal is written where a VariantMap[E, V] is expected, which gives its keys their enum; here {shown} is expected: annotate it, as `let statuses: VariantMap[Lookup, Int] = {{ Found: 200, NotFound: 404 }}` (6.9)",
+        brackets = "; a `Map` with variant keys is written with brackets, `[Found: 200]` (6.2)" if isinstance(exp, Named) and exp.name == "Map" and not exp.package else ""
+        self.typ("E-TYP-040", f"a variant map literal is written where a VariantMap[E, V] is expected, which gives its keys their enum; here {shown} is expected: annotate it, as `let statuses: VariantMap[Lookup, Int] = {{ Found: 200, NotFound: 404 }}` (6.9){brackets}",
                  tokens(node)[0], "VariantMap[E, V]", shown, "variant map literal")
 
     def variant_names(self, t: Type) -> Optional[List[str]]:
@@ -6171,6 +7134,16 @@ class Typer(FutureAnalysis):
         self.check_static_source(have, want, tok, what)
         self.expect_type(have, want, tok, what)
 
+    def expect_value(self, have: Type, want: Type, e, what: str, returned: bool = False):
+        """`expect` (`expect_return` for a returned value) of the value of the expression `e`, which a refusal's
+        correction may rewrite: an argument, an initialiser, an assigned or returned value, a constructor's field
+        (D-2960; fortis-types `expect_value`)."""
+        saved, self.expected_value = self.expected_value, e
+        try:
+            (self.expect_return if returned else self.expect)(have, want, tokens(e)[0], what)
+        finally:
+            self.expected_value = saved
+
     def expect_return(self, have: Type, want: Type, tok: Token, what: str):
         # Returned value origins use the expression and region evidence in check_returned_loans. Callable
         # signatures still cannot strengthen their result's origin or weaken a static parameter's precondition.
@@ -6254,6 +7227,11 @@ class Typer(FutureAnalysis):
                 status = iv.classify(hi_, wi)
                 self.ref("E-REF-001", f"{what} has interval {self.show_iv(hi_)}, which is not within {ws.show()} ({status}); validate it or widen the declared type", tok, status, ws.show(), self.show_iv(hi_))
                 return
+        wi_ = strip(ws.inner) if isinstance(ws, OptionalT) else ws        # an optional's value converts as the value does
+        # (a literal's exact interval that does not fit is E-REF-001, below)
+        if ok is not True and isinstance(hs, Refined) and hs.kind != "exact" and isinstance(wi_, Named) and hs.base != wi_ and self.is_int(hs) and self.is_int(wi_):
+            self.narrowing_refused(have, want, tok, what, wi_)
+            return
         if ok is None and isinstance(ws, Refined) and ws.kind in ("length", "scalars"):
             if isinstance(hs, Refined) and hs.kind == ws.kind and (hs.base == ws.base or is_strlit(hs)) and (ws.lo is None or (hs.lo is not None and hs.lo >= ws.lo)) and (ws.hi is None or (hs.hi is not None and hs.hi <= ws.hi)):
                 return
@@ -6272,7 +7250,33 @@ class Typer(FutureAnalysis):
                 self.ref("E-REF-001", f"literal {have.lo} does not fit {want.show()}: {why}", tok, "violated", want.show(), f"[{have.lo}, {have.hi}]")
                 return
             rule = "LANG-08-04" if closure_conflict(have, want) else ("LANG-06-08" if isinstance(strip(have), OptionalT) or isinstance(strip(want), OptionalT) else "LANG-06-01")
-            self.typ("E-TYP-040", f"{what} has type {shown}, expected {wanted}: {why}", tok, wanted, shown, what, rule)
+            self.typ("E-TYP-040", f"{what} has type {shown}, expected {wanted}: {why}{map_literal_hint(have, want, tok)}", tok, wanted, shown, what, rule)
+
+    def narrowing_refused(self, have: Type, want: Type, tok: Token, what: str, target: Optional[Type] = None):
+        """A refined integer whose interval the expected integer type's range does not contain, `Int<0..1000>` where a
+        `UInt8` is expected (6.13; D-2960): that conversion is fallible, never implicit, so it is `E-TYP-040`, as an
+        unrefined value of a type the range does not contain is (D-2516). A value whose interval lies within the range
+        widens, and a place's interval is its facts' (`fact_type`); one of the expected type's own base, whose facts a
+        refused initialiser left past its range, is not refused again. In a `try` function, outside a lambda and an
+        interpolation hole, the record's correction converts the value `expect_value` judges, `a as UInt8 or fail`, a pun
+        with its name, `b: b as UInt8 or fail`. fortis-types' `narrowing_refused`."""
+        shown, wanted = diagnostic_types(have, want)
+        as_t = diagnostic_types(have, target)[1] if target is not None else wanted
+        before = len(self.records)
+        self.typ("E-TYP-040", f"{what} has type {shown}, expected {wanted}: its interval {self.show_iv(self.interval_of(have))} is not "
+                 f"within the range of {as_t}, so the conversion is fallible (6.13): convert it with `as {as_t}`", tok, wanted, shown, what)
+        e = self.expected_value
+        if e is None or len(self.records) <= before or not self.or_fail_offered():
+            return
+        ts = [t for t in tokens(e) if t.kind != "NL"]
+        if not ts or (ts[0].line, ts[0].col) != (tok.line, tok.col) or ts[0].line != ts[-1].line or find(e, "markerExpr") is not None:
+            return
+        text = spelled(ts)
+        # a pun, `b` for `b: b`, keeps its name as the argument's
+        label = f"{text}: " if len(ts) == 1 and (ts[0].line, ts[0].col) in self.punned else ""
+        self.records[before]["correction"] = {"kind": "convert the value", "edits": [{
+            "file": self.dc.file, "line": ts[0].line, "column": ts[0].col, "end_line": ts[-1].line, "end_column": ts[-1].col + len(ts[-1].text),
+            "replacement": f"{label}{text if postfix_shape(e) else f'({text})'} as {as_t} or fail"}]}
 
     def nested_unproved(self, have: Type, want: Type) -> Optional[Tuple[Type, Type]]:
         """A refined type argument of `want` that the matching argument of `have` is not proved to satisfy (6.3, X-514;
@@ -6318,6 +7322,45 @@ class Typer(FutureAnalysis):
         optional = any(known(t) and isinstance(strip(t), OptionalT) for t, _ in types) or (expected is not None and isinstance(strip(expected), OptionalT))
         return OptionalT(target) if optional else target
 
+    def parts_hull(self, a: Type, b: Type) -> Optional[Type]:
+        """Two tuple, record or optional values of one shape whose integer parts differ join part by part, each by the
+        hull of the two intervals (6.3, 6.10), so that a branch's exact literal never stands for the other's (D-2570);
+        an optional part joins its present value, and `null` any optional, and a text literal joins text (6.6, 6.8;
+        D-3052). None for any other pair. fortis-types' `parts_hull`."""
+        def part(x: Type, y: Type) -> Optional[Type]:
+            if x == y:
+                return x
+            if isinstance(x, OptionalT) or isinstance(y, OptionalT):
+                if x == OptionalT(NEVER):
+                    return y if isinstance(y, OptionalT) else OptionalT(y)
+                if y == OptionalT(NEVER):
+                    return x if isinstance(x, OptionalT) else OptionalT(x)
+                inner = part(x.inner if isinstance(x, OptionalT) else x, y.inner if isinstance(y, OptionalT) else y)
+                return None if inner is None else OptionalT(inner)
+            if isinstance(x, (TupleT, RecordT)):
+                return self.parts_hull(x, y)
+            if is_strlit(x) or is_strlit(y):
+                if is_strlit(x) and is_strlit(y):
+                    return STRLIT
+                other = y if is_strlit(x) else x
+                return other if other in (STRING, STRING_VIEW) else None
+            xb, yb = int_bounds(x), int_bounds(y)
+            if xb is None or yb is None or core_name(x) != core_name(y) or isinstance(x, LoanT) or isinstance(y, LoanT):
+                return None
+            base = x.base if isinstance(x, Refined) else x
+            lo, hi = min(xb[0], yb[0]), max(xb[1], yb[1])
+            return base if (lo, hi) == INT_TYPES[base.name] else Refined(base, lo, hi, "range")
+        if isinstance(a, TupleT) and isinstance(b, TupleT) and len(a.items) == len(b.items):
+            items = [part(x, y) for x, y in zip(a.items, b.items)]
+            return None if any(i is None for i in items) else TupleT(tuple(items))
+        if isinstance(a, RecordT) and isinstance(b, RecordT) and sorted(k for k, _ in a.fields) == sorted(k for k, _ in b.fields):
+            other = dict(b.fields)
+            fields = [(k, part(x, other[k])) for k, x in a.fields]
+            return None if any(x is None for _, x in fields) else RecordT(tuple(fields))
+        if (isinstance(a, OptionalT) or isinstance(b, OptionalT)) and OptionalT(NEVER) not in (a, b):
+            return part(a, b)
+        return None
+
     def unify_branches(self, types: List[Tuple[Type, Token]], what: str, expected: Optional[Type] = None) -> Type:
         types = [(futures.forget_local_cleanup(t), tok) for t, tok in types]
         joined = self.dynamic_join(types, expected)
@@ -6338,6 +7381,10 @@ class Typer(FutureAnalysis):
                 continue
             if t == result:
                 result = carry_failures(result, t, join=True)
+                continue
+            hull = self.parts_hull(result, t)
+            if hull is not None:
+                result = hull               # a tuple's or record's integer parts join by the hull too (D-2570)
                 continue
             # LR 6.3/6.10: branch values join by the hull, not by the first branch's interval.
             rb, tb = int_bounds(result), int_bounds(t)
@@ -6361,12 +7408,15 @@ class Typer(FutureAnalysis):
             if isinstance(strip(t), OptionalT) and not isinstance(strip(result), OptionalT) and assignable(self.dc, result, strip(t).inner)[0]:
                 result = t
                 continue
+            # past this point the branches differ by more than a hull: an exact literal inside one never stands for the
+            # other's value, so the joined type keeps its base (6.3, 6.10; D-3052)
             ok, _ = assignable(self.dc, t, result)
             if ok:
+                result = int_parts(result, True)
                 continue
             ok2, _ = assignable(self.dc, result, t)
             if ok2:
-                result = t
+                result = int_parts(t, True)
                 continue
             if ok is False:
                 if closure_conflict(t, result) and dynamic_covers(expected, t) and dynamic_covers(expected, result):
@@ -6374,6 +7424,8 @@ class Typer(FutureAnalysis):
                 rule = "LANG-08-04" if closure_conflict(t, result) else "LANG-06-01"
                 shown, wanted = diagnostic_types(t, result)
                 self.typ("E-TYP-040", f"{what} yields {shown} where the other branches yield {wanted}", tok, wanted, shown, what, rule)
+            else:
+                result = int_parts(result, True)
         if result is not None:
             for t, _ in types:
                 result = self.with_closure(result, t)
@@ -6384,6 +7436,9 @@ class Typer(FutureAnalysis):
 
     # ---- expressions ------------------------------------------------------------------
     def infer(self, node, env: Env, expected=None):
+        if self.unresolved_args:
+            self.typed_count += 1
+            self.typed_order[id(node)] = self.typed_count
         incoming = list(self.carried)
         saved_borrows, self.temporary_borrows = self.temporary_borrows, []
         saved_storage_expected, self.storage_expected = self.storage_expected, expected
@@ -6414,7 +7469,9 @@ class Typer(FutureAnalysis):
             # proved inference failure, repaired by annotating the receiving binding
             # (each enclosing expression node sees the same result; the record is kept once per line and message)
             tok = site_tokens[0]
-            self.typ("E-TYP-160", "the type arguments of this call are not fixed by its arguments; annotate the receiving binding (6.10)", tok, "an annotated binding", "uninferred type arguments", tok.text, "LANG-06-11")
+            # a literal's call names its type after the standard alias: `[]` is List's, `[:]` Map's (6.2; D-2821)
+            span = tree_mod.first_tokens(node, 3)[-1].text if tok.text == "$prelude" else tok.text
+            self.typ("E-TYP-160", "the type arguments of this call are not fixed by its arguments; annotate the receiving binding (6.10)", tok, "an annotated binding", "uninferred type arguments", span, "LANG-06-11")
         if site_tokens:
             self.dc.check_linear_instantiation(t, site_tokens[0])
             self.dc.check_keys(t, site_tokens[0], unfixed=True)
@@ -6471,11 +7528,14 @@ class Typer(FutureAnalysis):
                 self.typ("E-TYP-040", f"`??` needs an optional left operand, got {ls.show()}", tokens(kids[0])[0], "T?", ls.show(), "??", "LANG-06-08")
                 return Unknown()
             if isinstance(ls, OptionalT):
-                self.expect(right, ls.inner, tokens(kids[2])[0], "`??` fallback")
+                self.expect(self.fine_type(kids[2], right), ls.inner, tokens(kids[2])[0], "`??` fallback")
                 res = self.coalesce_result(ls.inner, right, kids[0], kids[2], env)
                 lp = self.path_of_expr(kids[0])
                 bare_owned = lp is not None and find(kids[0], "markerExpr") is None and self.is_bearing(ls.inner) \
                     and not isinstance(ls.inner, LoanT) and self.lent_operand(kids[0], env) is None
+                ep = self.unmarked_element(kids[0], ls.inner) if lp is None else None
+                if ep is not None and not isinstance(res, LoanT) and self.lent_operand(kids[0], env) is None:
+                    self.coalesced_places[id(node)] = ep   # `ts[0] ?? d`: a list's element is a place (7.2; D-2369)
                 if bare_owned and not isinstance(res, LoanT):
                     # the left operand owns its value and the result is owned: in a position that takes ownership (`let x =
                     # p ?? move d`) the result and `p` would own one value each, so the marker rule of `let x = p` applies
@@ -6513,6 +7573,17 @@ class Typer(FutureAnalysis):
                     self.facts = pre                        # narrowing re-reads the operand from its own start (D-73)
                     cur, _, _ = self.narrow(k, env)         # `a != null && e`: a is present inside e (6.8)
                     del self.records[before:]               # narrowing re-reads the operand; its diagnostics were reported above
+                elif n == "orExpr":
+                    # R12 (6.3; X-1402): the next operand runs where this one was false; a null test narrows nothing
+                    before = len(self.records)
+                    self.facts = pre
+                    self.or_depth += 1
+                    try:
+                        yes, no, _ = self.narrow(k, env)
+                    finally:
+                        self.or_depth -= 1
+                    cur = self.overlay(cur, yes if iv.fault("or-rhs-true") else no)   # v1.0's state, the first cut's facts
+                    del self.records[before:]
                 if skip_own is not None:
                     self.join_conditional(skip_own)         # a consume on the skipped operand is one path only (7.4, 10.1)
                 first = False
@@ -6524,16 +7595,38 @@ class Typer(FutureAnalysis):
             if len(kids) == 1:
                 return self.infer(kids[0], env, expected)
             t = self.infer(kids[0], env)
+            acc_iv = None                       # the interval of an arithmetic newtype accumulated so far (6.9, X-1404)
+            lf = self.fine_of(kids[0], t)
             for i in range(1, len(kids), 2):
                 r = self.infer(kids[i + 1], env)
+                nt = self.newtype_arith(kids[i], t, r, kids[0] if i == 1 else None, kids[i + 1], acc_iv)
+                if nt is not None:
+                    t, acc_iv = nt, (self.nt_result_iv if known(nt) else None)
+                    lf = None                      # a newtype's interval is acc_iv's, never the first cut's (X-1402)
+                    if i + 2 >= len(kids) and (span := self.expr_span(node)) is not None:
+                        if acc_iv is not None:
+                            self.nt_ivs[span] = acc_iv
+                        else:
+                            self.nt_ivs.pop(span, None)    # no interval this time: an earlier typing's does not stand
+                    continue
+                acc_iv = None
+                if i == 1:
+                    t = self.literal_beside(kids[0], t, r)
+                    lf = self.fine_of(kids[0], t)
+                r = self.literal_beside(kids[i + 1], r, t)
+                rf = self.fine_of(kids[i + 1], r)
                 before = len(self.records)
                 left = t
-                base_is_int = core_name(strip(t)) == "Int"
-                t = self.arith(kids[i], t, r)
+                family = core_name(strip(t))
+                self.last_fine = None
+                t = self.arith(kids[i], t, r, lf, rf)
+                lf = self.last_fine if self.last_fine is not None else self.interval_of(t)
                 if len(self.records) > before:
                     self.decimal_correction(node, i, left, r)
-                if len(kids) == 3 and base_is_int and len(self.records) > before and self.records[-1]["code"] == "E-REF-002":
-                    self.checked_alternative(node, kids[i])
+                if len(kids) == 3 and family in FAMILY_TYPES and len(self.records) > before and self.records[-1]["code"] == "E-REF-002":
+                    self.checked_alternative(node, kids[i], family)
+            if lf is not None and lf != self.interval_of(t):
+                self.fine_iv[id(node)] = lf
             return t
         if n in ("equalityExpr", "relationalExpr"):
             if len(kids) == 1:
@@ -6542,13 +7635,14 @@ class Typer(FutureAnalysis):
             l = self.infer(kids[0], env, expected=want)
             want = self.enum_operand(l)
             sl = strip(l)
-            if n == "equalityExpr" and isinstance(sl, Named) and not sl.package and sl.name == "List":
-                want = sl                 # an owned list comparison supplies its element context (X-818)
+            if n == "equalityExpr" and isinstance(sl, Named) and not sl.package and sl.name in ("List", "Map"):
+                want = sl                 # an owned list or map comparison supplies its element context (X-818, X-1415)
             r = self.infer(kids[2], env, expected=want)
             if n == "equalityExpr":
                 self.note_compared_variant(kids[0])
                 self.note_compared_variant(kids[2])
-            self.compare(kids[1], l, r)              # a fresh operand is read, then destroyed with the statement (D-937, R28)
+            if not self.newtype_compare(kids[1], l, r, kids[0], kids[2]):
+                self.compare(kids[1], l, r)          # a fresh operand is read, then destroyed with the statement (D-937, R28)
             return BOOL
         if n == "rangeExpr":
             for k in kids[::2]:
@@ -6573,7 +7667,11 @@ class Typer(FutureAnalysis):
                         self.typ("E-TYP-040", f"`!` operand has type {shown}, expected {wanted}", tokens(kids[1])[0], wanted, shown, "!")
                     return BOOL
                 if op == "-":
-                    return self.negated_type(kids[0], kids[1], t)
+                    self.last_fine = None
+                    nt = self.negated_type(kids[0], kids[1], t)
+                    if self.last_fine is not None and self.last_fine != self.interval_of(nt):
+                        self.fine_iv[id(node)] = self.last_fine
+                    return nt
                 if op == "await":
                     if self.defer_depth:
                         self.def_err("E-DEF-001", "`await` inside a deferred block: `defer await` is not in v1 (12.1)", kids[0], "await")
@@ -6583,6 +7681,7 @@ class Typer(FutureAnalysis):
                             what = f"the MutexGuard `{gname}`" if isinstance(gt, Named) and gt.name == "MutexGuard" else f"the MutexGuard that `{gname}` holds"
                             self.rec("E-ASY-002", f"{what} (line {gtok.line}) is live across this await: an exclusive guard may not be held across a suspension (12.3)", "LANG-12-06", kids[0], {"offending_statement": "await", "rule_reference": "12.3"})
                     self.obs_exit("cancellation", kids[0], f"the await at line {kids[0].line} (a cancellation point)")
+                    pool_placement.note_await(self, kids[0], kids[1], call_name_token)
                     self.hand_on(kids[1])                   # the awaited future is consumed (12.3; R28)
                     self.unwind_point(kids[0], "await", env, keep=self.path_of_expr(kids[1]))   # the awaited value is consumed here (X-123)
                     self.eff.add("suspend", "proved", kids[0])
@@ -6697,11 +7796,18 @@ class Typer(FutureAnalysis):
         if n == "argList":
             # the arguments of a call the checker could not resolve: every expression in them is typed with no context,
             # which proves nothing about what it expects (D-304)
+            # Typing an argument types the expressions inside it, a nested unresolved call's own arguments among them:
+            # one typed since this list began is not typed again, which doubled the work at each level (D-2387)
             self.unresolved_args += 1
+            began = self.typed_count
             for a in find_all(node, "expr"):
+                if self.typed_order.get(id(a), 0) > began:
+                    continue
                 self.infer(a, env)
                 self.hand_on(a)               # what an unresolved callee does with it is unknown (R28)
             self.unresolved_args -= 1
+            if not self.unresolved_args:
+                self.typed_order.clear()
             return VOID
         for c in kids:
             if not isinstance(c, Token):
@@ -6714,6 +7820,9 @@ class Typer(FutureAnalysis):
     def negated_type(self, op: Token, operand, t: Type) -> Type:
         """`-e` (5.6): a numeric operand, its exact value or interval negated."""
         s = strip(t)
+        nt = self.newtype_negated(op, operand, s) if known(s) else None
+        if nt is not None:
+            return nt
         if known(s) and int_bounds(s) is None and core_name(s) not in ("Float", "Float32", "Decimal", "Duration"):
             self.typ("E-TYP-040", f"unary `-` on {t.show()}", tokens(operand)[0], "a numeric type", t.show(), "-")
         if isinstance(s, Refined) and s.kind == "exact":
@@ -6721,10 +7830,31 @@ class Typer(FutureAnalysis):
         i = self.interval_of(s)
         if i is not None:
             base = s.base if isinstance(s, Refined) else s
-            return self.int_arith(Token("PUNCT", "-", op.line, op.col), base, (0, 0), i)
+            return self.int_arith(Token("PUNCT", "-", op.line, op.col), base, (0, 0), i, (0, 0), self.fine_of(operand, t))
         return t
 
-    def arith(self, op: Token, l: Type, r: Type) -> Type:
+    def literal_beside(self, node, t: Type, other: Type) -> Type:
+        """An operand of a binary integer operator that is an unsuffixed integer literal, or `-` before one, takes the
+        integer type of the other operand (6.4; X-591, D-2517): `b + 1` on an `Int8` is `Int8` arithmetic. A literal
+        outside that type's range is E-REF-001, as in a binding. Any other operand keeps its type. fortisc's
+        `literal_beside` gives the same."""
+        s, o = strip(t), strip(other)
+        if not (isinstance(s, Refined) and s.kind == "exact" and s.base == INT and s.lo is not None) or not known(o):
+            return t
+        base = o.base if isinstance(o, Refined) else o
+        if not isinstance(base, Named) or core_name(base) not in INT_TYPES or core_name(base) == "Int":
+            return t
+        ts = tokens(node)
+        if not (len(ts) == 1 and ts[0].kind == "INT" or len(ts) == 2 and ts[0].text == "-" and ts[1].kind == "INT"):
+            return t
+        lo, hi = INT_TYPES[core_name(base)]
+        if not lo <= s.lo <= hi:
+            self.ref("E-REF-001", f"literal {s.lo} does not fit {base.show()}: interval [{s.lo}, {s.lo}] is outside [{lo}, {hi}]",
+                     ts[0], "violated", base.show(), f"[{s.lo}, {s.lo}]")
+            return Unknown("literal")
+        return Refined(base, s.lo, s.lo, "exact")
+
+    def arith(self, op: Token, l: Type, r: Type, lf: Optional[iv.Interval] = None, rf: Optional[iv.Interval] = None) -> Type:
         ls, rs = strip(l), strip(r)
         if not known(ls) or not known(rs):
             return Unknown("arithmetic")
@@ -6733,7 +7863,7 @@ class Typer(FutureAnalysis):
             if lb != rb:
                 self.typ("E-TYP-040", f"`{op.text}` on {lb} and {rb}: distinct integer types do not mix", op, lb, rb, op.text)
                 return Unknown()
-            return self.int_arith(op, Named(lb), self.interval_of(ls), self.interval_of(rs))
+            return self.int_arith(op, Named(lb), self.interval_of(ls), self.interval_of(rs), lf, rf)
         if op.text in ("+", "-", "*", "/") and lb == rb and lb in ("Float", "Float32"):
             return Named(lb)
         if lb == rb == "Decimal" and op.text in ("+", "-", "*", "/", "%"):
@@ -6752,9 +7882,342 @@ class Typer(FutureAnalysis):
                  op, "integer or float operands", f"{left}, {right}", op.text)
         return Unknown()
 
-    def checked_alternative(self, node, op: Token):
-        """An unproved `a + b` (`-`, `*`) on `Int` in a `try` function: `Int.add(a, b) or fail` (6.4; fortisc's
-        `checked_alternative`, D-1895)."""
+    def region_failures(self, checked) -> FailureSet:
+        """The failure set of a checked region (6.4, 8.1; X-1401): the union of its checked operators' sets, each the
+        set its checked operation's signature lists (`+` on an `Int32` is `Int32.add`, which `fails NumericOverflow`;
+        `/` on a `Decimal` is `Decimal.div`), named through reference/library/failure-kinds.json. Open where the
+        operation has no written bound (fortis-types `region_failures`)."""
+        types = self.region_types.get(os.path.abspath(self.dc.file), {})
+        out = FailureSet()
+        for op in checked:
+            name = fx.checked_operation(op.text)
+            d = self.dc.prelude_decls.get(types.get((op.line, op.col), "Decimal"))
+            sig = d.methods.get(name) if d is not None and name is not None else None
+            if sig is None or sig.failures is None:
+                return OPEN_FAILURES
+            out = out.join(sig.failures)
+        return out
+
+    def or_fail_offered(self) -> bool:
+        """Whether a correction may write `or fail` here: in a `try` function, outside a lambda, an interpolation hole
+        (D-1893), a deferred block (12.1) and a handler whose caught failure is still live (10.4), where it would be
+        E-ERR-001, E-DEF-001 or E-OBL-005 (Antigravity's review of 10 December). fortis-types' `or_fail_offered`."""
+        return (self.in_try and "lambda" not in self.ctx and not self.hole_depth and not self.defer_depth
+                and not any(p in self.catch_bound for p in self.own.obligations))
+
+    def family_argument_correction(self, family: str, before: int, refused) -> None:
+        """The correction at a checked operation whose arguments its type does not contain, `Int.add(a, b)` on `UInt64`
+        values (6.4, 6.13; D-2516): each such argument converted, `a as Int or fail`, in a `try` function. The ordinary
+        call check refused each with `E-TYP-040`; the first of those records carries the edits for all of them, so that
+        applying it fixes the call. None is offered where another record of the call would stay, or where `or fail` may
+        not stand: outside a `try` function, in a lambda or in an interpolation hole (D-1893). fortisc's
+        `family_argument_correction`."""
+        if not refused or not self.or_fail_offered():
+            return
+        edits, at = [], set()
+        for arg, _ in refused:
+            e = self.arg_expr(arg)
+            ts = [t for t in tokens(e) if t.kind != "NL"] if e is not None else []
+            if not ts or ts[0].line != ts[-1].line or find(e, "markerExpr") is not None:
+                return
+            text = spelled(ts)
+            # a pun, `a` for `a: a` after a named argument, keeps its name (Antigravity's review of 10 December)
+            label = f"{text}: " if len(ts) == 1 and (ts[0].line, ts[0].col) in self.punned else ""
+            edits.append({"file": self.dc.file, "line": ts[0].line, "column": ts[0].col, "end_line": ts[-1].line,
+                          "end_column": ts[-1].col + len(ts[-1].text), "replacement": f"{label}{text if postfix_shape(e) else f'({text})'} as {family} or fail"})
+            at.add((ts[0].line, ts[0].col))
+        new = self.records[before:]
+        if len(new) != len(at) or any(r["code"] != "E-TYP-040" or (r["line"], r["column"]) not in at for r in new):
+            return
+        new[0]["correction"] = {"kind": "convert the argument" if len(edits) == 1 else "convert the arguments", "edits": edits}
+
+    # ---- arithmetic newtypes (6.9, X-1404) ----------------------------------------------------------------------
+    def arith_newtype(self, t: Type):
+        """(declaration, representation, base) of a newtype that derives `Arithmetic` (6.9, X-1404), else None. A core
+        type has no package and is never one. fortisc's `arith_newtype`."""
+        s = strip(t)
+        if not isinstance(s, Named) or not s.package:
+            return None
+        return self.dc.arithmetic_base(s)
+
+    def int_view(self, t: Type) -> Type:
+        """The integer type a range or literal pattern reads a scrutinee as: an arithmetic newtype's representation
+        (9.8, 6.9; X-1404), else the type itself."""
+        nd = self.arith_newtype(t)
+        return nd[1] if nd is not None and int_bounds(nd[1]) is not None else t
+
+    @staticmethod
+    def expr_span(node) -> Optional[Tuple[int, int, int, int]]:
+        """The first and last token positions of an expression, its parentheses taken off: every wrapper of one
+        expression has its span, so an arithmetic newtype's interval is found under it (6.9, X-1404)."""
+        ts = [t for t in tokens(node) if t.kind != "NL"] if node is not None else []
+        while len(ts) >= 3 and ts[0].text == "(" and ts[-1].text == ")" and outer_parens(ts):
+            ts = ts[1:-1]
+        return (ts[0].line, ts[0].col, ts[-1].line, ts[-1].col) if ts else None
+
+    def nt_operand(self, node, rep_iv: iv.Interval) -> iv.Interval:
+        """The interval of an arithmetic newtype's operand (6.9, 6.3; X-1404): its place's fact, the interval the
+        typer computed for it as an operation or a construction from a literal, or its representation's interval."""
+        if node is None:
+            return rep_iv
+        p = self.path_of_place(node) if name(node) == "place" else self.path_of_expr(node)
+        if p is not None:
+            return self.facts.ints.get(p, rep_iv)
+        span = self.expr_span(node)
+        if span in self.nt_ivs:
+            return self.nt_ivs[span]
+        ts = [t for t in tokens(node) if t.text not in ("(", ")")]
+        if ts and ts[0].kind == "LOWER" and len(ts) > 2 and ts[1].text == ".":
+            ts = ts[2:]
+        if len(ts) in (2, 3) and ts[0].kind == "UPPER" and ts[-1].kind == "INT" and (len(ts) == 2 or ts[1].text == "-"):
+            v = literal_type(ts[-1]).lo
+            v = -v if len(ts) == 3 else v
+            if rep_iv[0] <= v <= rep_iv[1]:
+                return (v, v)                          # `Pence(100)`: a construction from a literal in range (6.9)
+        return rep_iv
+
+    def nt_literal_reading(self, v: int, tok: Token, n_name: str, rep: Type, base: Named, as_newtype: bool):
+        """A literal operand read as the newtype or as its base (6.9, X-1404): judged as `N(literal)`, or as a literal of
+        the base's type, so out of range it is `E-REF-001`."""
+        full = int_bounds(rep) if as_newtype else INT_TYPES[base.name]
+        if full[0] <= v <= full[1]:
+            return True
+        what = f"{n_name} ({rep.show()})" if as_newtype else base.name
+        self.ref("E-REF-001", f"the literal {v} is read as {what} here (6.9), and it is not within {self.show_iv(full)}", tok, "violated",
+                 rep.show() if as_newtype else base.name, f"[{v}, {v}]")
+        return False
+
+    def nt_unnamed_family(self, before: int, base: Named, o: str):
+        """An unproved newtype operator's record names the checked form alone: `Int.add` and its family do not take
+        the newtype (6.9, X-1404)."""
+        if len(self.records) > before and o in CHECKED_NAMES:
+            r = self.records[-1]
+            r["message"] = r["message"].replace(f"use {base.name}.{CHECKED_NAMES[o]}, or write", "write")
+            if any(x["code"] == r["code"] and x["line"] == r["line"] and x["message"] == r["message"] for x in self.records[:-1]):
+                self.records.pop()                 # once per code, line and message, as every record (DeclChecker.rec)
+
+    def nt_construct(self, op: Token, n_name: str, rep: Type, r: Type, unary: bool = False):
+        """The construction that follows an arithmetic newtype's operation whose result is the newtype (6.9, X-1404):
+        proved within the representation's refinement, or in a checked region the checked `x as N`, which fails with
+        `refinement.out_of_range` at this operator; `E-REF-001` otherwise."""
+        rep_iv = int_bounds(rep)
+        r_iv = int_bounds(strip(r))
+        if r_iv is None or (rep_iv[0] <= r_iv[0] and r_iv[1] <= rep_iv[1]):
+            return
+        if self.regions and (op.line, op.col) in self.regions[-1]["ops"]:
+            self.regions[-1]["checked"].append(op)
+            lo = rep.lo if isinstance(rep, Refined) else None
+            hi = rep.hi if isinstance(rep, Refined) else None
+            self.refine_ops.setdefault(os.path.abspath(self.dc.file), {})[(op.line, op.col)] = (lo, hi, n_name)
+            return
+        status = iv.classify(r_iv, rep_iv)
+        form = "-x" if unary else f"a {op.text} b"
+        self.ref("E-REF-001", f"`{op.text}` on {n_name} gives {self.show_iv(r_iv)}, which is not within its representation {rep.show()} ({status}): "
+                 f"prove it from the operands' intervals, or write the operation in a checked region (`{form} or fail`) (6.9)", op, status, rep.show(), self.show_iv(r_iv))
+
+    def nt_refuse(self, op: Token, ls: Type, rs: Type, why: str) -> Type:
+        left, right = diagnostic_types(ls, rs)
+        self.typ("E-TYP-040", f"`{op.text}` is not defined on {left} and {right}" + (f": {why}" if why else "") + " (6.9)",
+                 op, "the operands of 6.9's table", f"{left}, {right}", op.text, "LANG-06-17")
+        return Unknown()
+
+    def newtype_arith(self, op: Token, l: Type, r: Type, lnode, rnode, l_iv: Optional[iv.Interval] = None) -> Optional[Type]:
+        """An arithmetic operator with an operand of a newtype that derives `Arithmetic` (6.9, X-1404): the unit table
+        (`N ± N`, `N × B`, `N ÷ B`, `N % B` and `N % N` give `N`, `N ÷ N` gives `B`), a literal read as the table
+        says, each operation the representation's own (int_arith: its proof or, in a region, its checked operation),
+        then the construction of `N` (nt_construct). `l_iv` is a chain's accumulated left interval. None when neither
+        operand is such a newtype: the ordinary rules apply. Sets `nt_result_iv`. fortisc's `newtype_arith`."""
+        ls, rs = strip(l), strip(r)
+        if not known(ls) or not known(rs):
+            return None
+        la, ra = self.arith_newtype(ls), self.arith_newtype(rs)
+        if la is None and ra is None:
+            return None
+        o = op.text
+        decl, rep, base = la or ra
+        n_t = ls if la is not None else rs
+        if la is not None and ra is not None and not self.dc.same_type(ls, rs):
+            return self.nt_refuse(op, ls, rs, "")
+        if o not in ("+", "-", "*", "/", "%"):
+            return self.nt_refuse(op, ls, rs, f"{decl.name} has no shift or bitwise operators")
+        rep_iv = int_bounds(rep)
+        if rep_iv is None:
+            return self.newtype_number_arith(op, ls, rs, la, ra, lnode, rnode, decl, base, n_t)
+        lit_l = int_literal(lnode) if la is None else None
+        lit_r = int_literal(rnode) if ra is None else None
+
+        def role(s, a, lit):
+            if a is not None:
+                return "N"
+            if lit is not None:
+                return "lit"
+            return "B" if isinstance(s, (Named, Refined)) and core_name(s) == base.name and int_bounds(s) is not None else None
+        lr, rr = role(ls, la, lit_l), role(rs, ra, lit_r)
+        if lr is None or rr is None:
+            return self.nt_refuse(op, ls, rs, "")
+        # a literal is read as N beside `+` and `-`, and as B beside `*`, `/` and `%` (6.9)
+        as_n = o in ("+", "-")
+        fits = True
+        if lr == "lit":
+            fits = self.nt_literal_reading(lit_l, tokens(lnode)[0], decl.name, rep, base, as_n) and fits
+            lr = "N" if as_n else "B"
+        if rr == "lit":
+            fits = self.nt_literal_reading(lit_r, tokens(rnode)[0], decl.name, rep, base, as_n) and fits
+            rr = "N" if as_n else "B"
+        pair = (lr, rr)
+        refused = self.nt_unit_refusal(op, ls, rs, decl.name, pair)
+        if refused is not None:
+            return refused
+
+        def interval(role_, s, node, lit, given):
+            if lit is not None:
+                return (lit, lit)
+            if role_ == "N":
+                return given if given is not None else self.nt_operand(node, rep_iv)
+            return self.interval_of(s)
+        if not fits:
+            self.nt_result_iv = rep_iv                     # the literal is refused already: no second record for it
+            return n_t
+        a = interval(lr, ls, lnode, lit_l, l_iv)
+        b = interval(rr, rs, rnode, lit_r, None)
+        before = len(self.records)
+        res = self.int_arith(op, base, a, b)
+        self.nt_unnamed_family(before, base, o)
+        self.nt_result_iv = int_bounds(strip(res))
+        if o == "/" and pair == ("N", "N"):
+            return res                                     # a plain number, refined to the computed interval (6.9)
+        if len(self.records) == before:
+            self.nt_construct(op, decl.name, rep, res)
+        r_iv = self.nt_result_iv
+        self.nt_result_iv = iv.meet(r_iv, rep_iv) if r_iv is not None else rep_iv
+        if self.nt_result_iv is None:
+            self.nt_result_iv = rep_iv
+        return n_t
+
+    def nt_unit_refusal(self, op: Token, ls: Type, rs: Type, n_name: str, pair: Tuple[str, str]) -> Optional[Type]:
+        """The unit table's refusals (6.9, X-1404): `N ± B`, `N × N`, `B ÷ N` and `B % N`, each `E-TYP-040`."""
+        o = op.text
+        if o in ("+", "-") and pair != ("N", "N"):
+            return self.nt_refuse(op, ls, rs, f"`{o}` takes two {n_name}: write {n_name}(value) to make one")
+        if o == "*" and pair == ("N", "N"):
+            return self.nt_refuse(op, ls, rs, f"a product of two {n_name} is not a {n_name}; scale by a plain number")
+        if o in ("/", "%") and pair == ("B", "N"):
+            return self.nt_refuse(op, ls, rs, f"a number divided by {n_name} has no unit Fortis names")
+        return None
+
+    def newtype_number_arith(self, op: Token, ls: Type, rs: Type, la, ra, lnode, rnode, decl: Decl, base: Named, n_t: Type) -> Type:
+        """The unit table on a `Decimal`, `Float` or `Float32` representation (6.9, X-1404): the roles of
+        `newtype_arith`, a literal of the representation's own kind (`2d`, `2.0`), and the representation's operator:
+        on `Decimal` a checked region's checked operation and `E-TYP-040` outside one (6.4), on a float the total IEEE
+        operation, with no `%` (6.5). Its construction is total, as neither has a refinement."""
+        o = op.text
+        if o == "%" and base.name in FLOAT_TYPES:
+            return self.nt_refuse(op, ls, rs, f"{base.name} has no `%`")
+
+        def role(s, a, node):
+            if a is not None:
+                return "N"
+            if number_literal(node, base.name):
+                return "N" if o in ("+", "-") else "B"      # a literal is read as the table says (6.9)
+            return "B" if isinstance(s, Named) and core_name(s) == base.name else None
+        lr, rr = role(ls, la, lnode), role(rs, ra, rnode)
+        if lr is None or rr is None:
+            others = {core_name(ls), core_name(rs)} - {None, base.name}
+            ints = any(n in INT_TYPES or n in FLOAT_TYPES or n == "Decimal" for n in others)
+            hint = {"Decimal": "write a Decimal literal with `d`", "Float": "write a Float literal with a point (`2.0`)",
+                    "Float32": "write a Float32 literal with `f32` (`2.0f32`)"}.get(base.name, "") if ints else ""
+            return self.nt_refuse(op, ls, rs, hint)
+        refused = self.nt_unit_refusal(op, ls, rs, decl.name, (lr, rr))
+        if refused is not None:
+            return refused
+        self.nt_result_iv = None
+        res = self.arith(op, base, base)
+        if not known(res) or (o == "/" and (lr, rr) == ("N", "N")):
+            return res                                     # refused, or a plain number (6.9)
+        return n_t
+
+    def nt_fact(self, path: Optional[str], t: Type, e, computed: Optional[iv.Interval]):
+        """After `let` or an assignment of an arithmetic newtype: the place has the interval of the value (6.3, 6.9;
+        X-1404), as an integer place has: a compound assignment's computed interval, or its value's."""
+        nd = self.arith_newtype(t) if path is not None else None
+        if nd is None or int_bounds(nd[1]) is None:
+            return
+        rep_iv = int_bounds(nd[1])
+        i = computed if computed is not None else (self.nt_operand(e, rep_iv) if e is not None else None)
+        if i is not None and i != rep_iv:
+            self.facts.ints[path] = i
+
+    def newtype_negated(self, op: Token, operand, t: Type) -> Optional[Type]:
+        """`-x` on an arithmetic newtype (6.9, X-1404): `0 - x` on the representation, then the construction."""
+        nd = self.arith_newtype(t)
+        if nd is None:
+            return None
+        decl, rep, base = nd
+        rep_iv = int_bounds(rep)
+        if rep_iv is None:
+            return strip(t)                                # `Decimal`'s negation is total (6.5)
+        a = self.nt_operand(operand, rep_iv)
+        minus = Token("PUNCT", "-", op.line, op.col)
+        before = len(self.records)
+        res = self.int_arith(minus, base, (0, 0), a)
+        self.nt_unnamed_family(before, base, "-")
+        if len(self.records) == before:
+            self.nt_construct(minus, decl.name, rep, res, unary=True)
+        r_iv = int_bounds(strip(res))
+        self.nt_result_iv = (iv.meet(r_iv, rep_iv) if r_iv is not None else None) or rep_iv
+        return strip(t)
+
+    def newtype_compare(self, op: Token, l: Type, r: Type, lnode, rnode) -> bool:
+        """`total < 500`: a literal compared with an arithmetic newtype is read as the newtype (6.9, X-1404), judged as
+        `N(literal)`. True when this was such a comparison."""
+        ls, rs = strip(l), strip(r)
+        la, ra = self.arith_newtype(ls), self.arith_newtype(rs)
+        if la is not None and ra is not None:
+            # two of one newtype over a float: IEEE comparisons, `NaN` equal to nothing, with the derivation (6.9, 6.5)
+            return la[2].name in FLOAT_TYPES and self.dc.same_type(ls, rs)
+        if la is None and ra is None:
+            return False
+        decl, rep, base = la or ra
+        n_t = ls if la is not None else rs
+        other = rnode if la is not None else lnode
+        if int_bounds(rep) is None:
+            if not number_literal(other, base.name):
+                return False
+            if base.name not in FLOAT_TYPES:
+                self.compare(op, n_t, n_t)                 # `price > 0d`: the literal is read as the newtype (6.9)
+            return True
+        lit = int_literal(other)
+        if lit is None:
+            return False
+        self.nt_literal_reading(lit, tokens(other)[0], decl.name, rep, base, True)
+        self.compare(op, n_t, n_t)
+        return True
+
+    def newtype_narrowing(self, lnode, rnode, lt: Type, rt: Type) -> Optional[Tuple[iv.Interval, iv.Interval]]:
+        """The intervals a comparison of an arithmetic newtype's places narrows by (6.3, 6.9; X-1404): two of the same
+        newtype, or one and a literal read as it; None otherwise."""
+        ls, rs = strip(lt), strip(rt)
+        la, ra = self.arith_newtype(ls), self.arith_newtype(rs)
+        if la is None and ra is None:
+            return None
+        rep_iv = int_bounds((la or ra)[1])
+        if rep_iv is None:
+            return None
+        if la is not None and ra is not None:
+            if not self.dc.same_type(ls, rs):
+                return None
+            return self.nt_operand(lnode, rep_iv), self.nt_operand(rnode, rep_iv)
+        lit = int_literal(rnode if la is not None else lnode)
+        if lit is None:
+            return None
+        if la is not None:
+            return self.nt_operand(lnode, rep_iv), (lit, lit)
+        return (lit, lit), self.nt_operand(rnode, rep_iv)
+
+    def checked_alternative(self, node, op: Token, family: str = "Int"):
+        """An unproved `a + b` (`-`, `*`) on `Int`, or another integer type with the checked family, in a `try`
+        function: `Int.add(a, b) or fail`, `Int32.add(a, b) or fail` (6.4; fortisc's `checked_alternative`, D-1895,
+        X-1377)."""
         f = {"+": "add", "-": "sub", "*": "mul"}.get(op.text)
         if f is None or not self.in_try or "lambda" in self.ctx:
             return
@@ -6766,7 +8229,7 @@ class Typer(FutureAnalysis):
         # inside a string literal operand, and so the program's meaning (D-2013)
         self.records[-1]["correction"] = {"kind": "use the checked operation", "edits": [{
             "file": self.dc.file, "line": ts[0].line, "column": ts[0].col, "end_line": ts[-1].line,
-            "end_column": ts[-1].col + len(ts[-1].text), "replacement": f"Int.{f}({spelled(tokens(kids[0]))}, {spelled(tokens(kids[2]))}) or fail"}]}
+            "end_column": ts[-1].col + len(ts[-1].text), "replacement": f"{family}.{f}({spelled(tokens(kids[0]))}, {spelled(tokens(kids[2]))}) or fail"}]}
 
     def decimal_correction(self, node, i, left, right):
         """Offer the explicit Decimal spelling at a refused arithmetic operator (6.4). The text is the operand's own
@@ -6804,48 +8267,127 @@ class Typer(FutureAnalysis):
             "file": self.dc.file, "line": ts[0].line, "column": ts[0].col,
             "end_line": ts[-1].line, "end_column": ts[-1].col + len(ts[-1].text), "replacement": replacement}]}
 
-    def int_arith(self, op: Token, base: Named, a: Optional[iv.Interval], b: Optional[iv.Interval]) -> Type:
-        """Proof-required integer operators (6.4): the result is the base refined to the computed interval, or E-REF-002."""
+    def int_arith(self, op: Token, base: Named, a: Optional[iv.Interval], b: Optional[iv.Interval],
+                  fa: Optional[iv.Interval] = None, fb: Optional[iv.Interval] = None) -> Type:
+        """Proof-required integer operators (6.4): the result is the base refined to the computed interval, or E-REF-002.
+        `a` and `b` are the operands' intervals by their types, v1.0's, and give the result's type, v1.0's; `fa` and `fb`
+        are the first cut's, within them, and decide whether the operation is proved, and give `last_fine`, the result's
+        interval for the proofs that read it (X-1402; D-2610)."""
+        self.last_fine = None
         if a is None or b is None:
             return base
+        fa = a if fa is None else (iv.meet(fa, a) or a)
+        fb = b if fb is None else (iv.meet(fb, b) or b)
         full = INT_TYPES[base.name]
         width = {"Int8": 8, "UInt8": 8, "Byte": 8, "Int16": 16, "UInt16": 16, "Int32": 32, "UInt32": 32}.get(base.name, 64)
         if op.text in ("&", "|", "^"):
             return base                    # bitwise operators are total (6.4 lists only + - * / % << >> as proof-required)
-        checked = {"+": "Int.add", "-": "Int.sub", "*": "Int.mul", "/": "Int.div", "%": "Int.rem", "<<": "Int.shiftLeft", ">>": "Int.shiftRight"}.get(op.text, "a checked operation")
+        family = base.name in FAMILY_TYPES
+        checked = f"{base.name}.{CHECKED_NAMES[op.text]}" if family and op.text in CHECKED_NAMES else "a checked operation"
         r = iv.arith(op.text, a, b, width)
-        if self.regions and (op.line, op.col) in self.regions[-1]["ops"] and base.name in ("Int", "Int64") and op.text in CHECKED_OPS and not self.proved(op, base, a, b, r):
-            # the checked operation (6.4, X-345): it fails as `Int.add` and its family fail, and its success value has the
-            # operation's interval clipped to the type's range, as theirs does (6.3)
+        rf = iv.arith(op.text, fa, fb, width)
+        in_region = bool(self.regions) and (op.line, op.col) in self.regions[-1]["ops"]
+        if in_region and family:
+            # the operator's type, whose checked operation it is when unproved (6.4, X-1377); a proved one gives the same
+            # value whichever bounds check it
+            self.region_types.setdefault(os.path.abspath(self.dc.file), {})[(op.line, op.col)] = base.name
+        proved = self.proved(op, base, fa, fb, rf)
+        if in_region and family and op.text in CHECKED_OPS and not proved:
+            # the checked operation (6.4, X-345, X-1377): it fails as `Int.add` and its family fail, `Int32.add` and
+            # its family on an `Int32`, and its success value has the operation's interval clipped to the type's range,
+            # as theirs does (6.3)
             self.regions[-1]["checked"].append(op)
             self.checked_ops.add((op.line, op.col))
             if op.text != "%" and fx.lowering_allocates("failure_payload"):
                 self.eff.add("alloc", "proved", op)
             clipped = iv.meet(r, full) if r is not None else None
+            self.last_fine = iv.meet(rf, full) if rf is not None else None
             return Refined(base, clipped[0], clipped[1]) if clipped is not None else base
-        if base.name in ("Int", "Int64") and op.text in CHECKED_OPS:
+        if proved:
+            self.last_fine = rf
+            if self.proved(op, base, a, b, r):
+                return Refined(base, r[0], r[1])
+            if in_region and family and op.text in CHECKED_OPS:
+                # v1.0 checked it: its type stays the checked operation's success value (D-2610)
+                clipped = iv.meet(r, full) if r is not None else None
+                return Refined(base, clipped[0], clipped[1]) if clipped is not None else base
+            return base                   # v1.0 refused it, with this type: nothing narrower is inferred (D-2610)
+        if family and op.text in CHECKED_OPS:
             form = "-x" if op.text == "-" and a == (0, 0) else f"a {op.text} b"
             checked = f"{checked}, or write the operator as the checked operation: `{form} or fail` (or `or recover`, `catch`)"
-        elif base.name not in ("Int", "Int64"):
-            # the sized integer types have no checked family (6.4): only a proof makes the operator safe
+        elif not family:
+            # `Byte` declares no checked family (6.4, X-1377): only a proof makes the operator safe
             checked = f"a refined type or a test that proves it ({base.name} has no checked operation)"
         else:
             checked = f"a refined type or a test that proves it (`{op.text}` has no checked operation)"
-        if self.regions and (op.line, op.col) in self.regions[-1]["ops"] and not self.proved(op, base, a, b, r):
+        if in_region:
             self.regions[-1]["refused"] = True     # rejected below: the region's handler adds no record of its own (6.4)
-        if r is None:
+        if rf is None:
             why = "the divisor may be zero" if op.text in ("/", "%") else f"the shift amount is not proved within [0, {width - 1}]"
-            status = "violated" if (op.text in ("/", "%") and b == (0, 0)) else "unproved"
-            self.ref("E-REF-002", f"`{op.text}` is not proved safe: {why} (operands {self.show_iv(a)}, {self.show_iv(b)}); use {checked}", op, status, f"divisor excluding 0" if op.text in ("/", "%") else f"[0, {width - 1}]", self.show_iv(b))
+            status = "violated" if (op.text in ("/", "%") and fb == (0, 0)) else "unproved"
+            self.ref("E-REF-002", f"`{op.text}` is not proved safe: {why} (operands {self.show_iv(fa)}, {self.show_iv(fb)}); use {checked}", op, status, f"divisor excluding 0" if op.text in ("/", "%") else f"[0, {width - 1}]", self.show_iv(fb))
             return base
-        if op.text == "/" and a[0] <= full[0] and b[0] <= -1 <= b[1]:
-            self.ref("E-REF-002", f"`/` is not proved safe: MIN / -1 cannot be excluded (operands {self.show_iv(a)}, {self.show_iv(b)}); use {checked}", op, "unproved", self.show_iv(full), self.show_iv(a))
+        if op.text == "/" and fa[0] <= full[0] and fb[0] <= -1 <= fb[1]:
+            self.ref("E-REF-002", f"`/` is not proved safe: MIN / -1 cannot be excluded (operands {self.show_iv(fa)}, {self.show_iv(fb)}); use {checked}", op, "unproved", self.show_iv(full), self.show_iv(fa))
             return base
-        if r[0] < full[0] or r[1] > full[1]:
-            status = "violated" if (r[1] < full[0] or r[0] > full[1]) else "unproved"
-            self.ref("E-REF-002", f"`{op.text}` may overflow {base.name}: operands {self.show_iv(a)} and {self.show_iv(b)} give {self.show_iv(r)}; use {checked}", op, status, self.show_iv(full), self.show_iv(r))
-            return base
-        return Refined(base, r[0], r[1])
+        status = "violated" if (rf[1] < full[0] or rf[0] > full[1]) else "unproved"
+        if not iv.fault("clip-drops-root"):
+            self.ref("E-REF-002", f"`{op.text}` may overflow {base.name}: operands {self.show_iv(fa)} and {self.show_iv(fb)} give {self.show_iv(rf)}; use {checked}", op, status, self.show_iv(full), self.show_iv(rf))
+        self.last_fine = self.unproved_interval(rf, full)
+        return base
+
+    @staticmethod
+    def unproved_interval(r: iv.Interval, full: iv.Interval) -> Optional[iv.Interval]:
+        """R11 (6.4; X-1402): an operation that is not proved has the interval of the operation clipped to its type's
+        range, so the code after it is judged as if it had succeeded, and one unproved operation gives one record."""
+        return iv.meet(r, full)
+
+    def integer_function(self, owner: str, sig, arg_types, result: Type, tok: Token) -> Type:
+        """`T.abs`, `T.min`, `T.max` and `T.clamp` (6.3, 6.4; X-1378): the value has the interval the function gives on
+        its arguments' intervals, as a checked operation's success value has (`abs` clipped to `T`'s range); and
+        `clamp` is total, so its call must prove its low bound at most its high bound, or it is `E-REF-002`, as
+        `Array.set`'s index is (D-1891). An argument of another type, refused already, leaves the declared result.
+        fortisc's `integer_function` gives the same."""
+        full = INT_TYPES[owner]
+        given = {p[0]: (t, e) for p, t, e in arg_types}
+        spans = {}
+        for p in sig.params:
+            t = given.get(p[0], (None, None))[0]
+            if t is None or not self.fits(t, full):
+                return result
+            i = self.interval_of(t)
+            if i is None:
+                return result
+            spans[p[0]] = (max(i[0], full[0]), min(i[1], full[1]))
+        if sig.name == "clamp":
+            v, low, high = spans["value"], spans["low"], spans["high"]
+            if low[1] > high[0]:
+                e = given["low"][1]
+                at = tokens(e)[0] if e is not None and tokens(e) else tok
+                status = "violated" if low[0] > high[1] else "unproved"
+                shown = f"low {self.show_iv(low)}, high {self.show_iv(high)}"
+                self.ref("E-REF-002", f"`{owner}.clamp` is not proved safe: its low bound may exceed its high bound ({shown}); give it bounds the checker can order, such as constants or refined types, or write `{owner}.max(low, {owner}.min(value, high))`",
+                         at, status, "low <= high", shown)
+                return result
+            r = (min(max(v[0], low[0]), high[0]), min(max(v[1], low[1]), high[1]))
+        elif sig.name in ("min", "max"):
+            a, b = spans["a"], spans["b"]
+            pick = min if sig.name == "min" else max
+            r = (pick(a[0], b[0]), pick(a[1], b[1]))
+        else:
+            a = spans["a"]
+            r = a if a[0] >= 0 else (-a[1], -a[0]) if a[1] <= 0 else (0, max(-a[0], a[1]))
+            clipped = iv.meet(r, full)
+            if clipped is None or not isinstance(result, Named) or result.name != "Outcome":
+                return result                    # `abs` of MIN alone always fails: the declared result
+            return dataclasses.replace(result, args=(Refined(Named(owner), clipped[0], clipped[1]),))
+        return Refined(Named(owner), r[0], r[1])
+
+    def fits(self, t: Type, full: iv.Interval) -> bool:
+        """Whether `t` is an integer type, or an integer literal's, whose interval lies within `full`: a value that widens
+        to the type of that range at a call (6.3, 6.13; X-1377). fortisc's `fits`."""
+        i = self.interval_of(t)
+        return core_name(strip(t)) in INT_TYPES and i is not None and full[0] <= i[0] and i[1] <= full[1]
 
     @staticmethod
     def proved(op: Token, base: Named, a: iv.Interval, b: iv.Interval, r: Optional[iv.Interval]) -> bool:
@@ -6912,6 +8454,8 @@ class Typer(FutureAnalysis):
         lp = self.path_of_expr(kids[0])
         if lp is not None and find(kids[0], "markerExpr") is None and self.is_bearing(inner) and not isinstance(inner, LoanT):
             self.coalesced_places[id(node)] = lp
+        elif lp is None and (ep := self.unmarked_element(kids[0], inner)) is not None:
+            self.coalesced_places[id(node)] = ep   # `ts[0] or fail …`: a list's element is a place (7.2; D-2369)
         # A failure branch terminates. Keep its effects and diagnostics, but only the present path continues.
         success_facts, success_own, success_carried = self.facts.copy(), self.own.copy(), list(self.carried)
         failure = self.infer(kids[-1], env, FAILURE)
@@ -6947,6 +8491,9 @@ class Typer(FutureAnalysis):
         ops = region_operators(kids[0]) if len(kids) > 1 else set()
         if ops:
             self.regions.append({"ops": ops, "checked": []})
+        handled_as = self.handled_conversion(kids[0]) if len(kids) > 1 else None
+        if handled_as is not None:
+            self.handled_as.add(handled_as)        # a conversion the handler handles directly (6.13, X-1402)
         if len(kids) > 1:
             self.mark_consumed(kids[0])             # `or` and `catch` consume the outcome themselves (14)
         left = self.infer(kids[0], env, expected if len(kids) == 1 else None)
@@ -6955,7 +8502,8 @@ class Typer(FutureAnalysis):
             return left
         self.hand_on(kids[0])                       # `or` and `catch` consume the outcome (10.2; R28)
         if region is not None and region["checked"]:
-            left = Named("Outcome", (left,))
+            left = Named("Outcome", (left,), failures=self.region_failures(region["checked"]))
+        left = self.proved_handler(node, left, region, handled_as)
         ls = strip(left)
         inner: Type = Unknown("outcome")
         if isinstance(ls, Named) and not ls.package and ls.name == "Outcome" and ls.args:
@@ -6998,7 +8546,7 @@ class Typer(FutureAnalysis):
             if known(target):
                 if r == OptionalT(NEVER) and not isinstance(strip(target), OptionalT):
                     return OptionalT(target)           # `e or recover null`: the expression is T? (6.8)
-                self.expect(r, target, tokens(kids[-1])[0], "`or recover` value")
+                self.expect(self.fine_type(kids[-1], r), target, tokens(kids[-1])[0], "`or recover` value")
                 self.loan_into_owned(r, target, tokens(kids[-1])[0], "the `or recover` value")
             return target
         # catch e { ... }
@@ -7022,7 +8570,7 @@ class Typer(FutureAnalysis):
         _, recovered = self.exit_frames.pop()
         self.give_captures.pop()      # the skip path joins the handler's end state below, which keeps a capture partial
         # D-76: the handler runs only on failure, and its value leaves at each `recover`
-        self.facts = Facts.join_all([after_left] + recovered + ([] if self.terminates(blk) else [self.facts]))
+        self.facts = Facts.join_all(([] if iv.fault("expr-last-path") and recovered else [after_left]) + recovered + ([] if self.terminates(blk) else [self.facts]))
         self.branch_expected.pop()
         self.catch_bound.pop()
         self.reported.discard(ident.text)
@@ -7048,6 +8596,103 @@ class Typer(FutureAnalysis):
         self.take_handed(node, handed)      # a recovered loan goes to the expression's consumer (7.3; D-355)
         self.note_owned_part(node, target, owned or self.has_owned_part(kids[0]))
         return target                       # plug-in: every path ends in recover/return/fail (E-OBL-002, DEL-17)
+
+    # ---- a proof the checker no longer needs (6.4, 6.13; X-1402, P0) --------------------------
+    def handled_conversion(self, left) -> Optional[Tuple[int, int]]:
+        """The position of the last `as` of a conversion that is the whole left operand of a handler, through
+        parentheses: `x as T or fail`, `(x as T) catch e { … }`."""
+        n = left
+        while not isinstance(n, Token):
+            kids = children(n)
+            if name(n) == "asExpr" and len(kids) > 1:
+                return (kids[-2].line, kids[-2].col)
+            if name(n) == "primaryExpr" and len(kids) == 3 and isinstance(kids[0], Token) and kids[0].text == "(":
+                n = kids[1]
+            elif len(kids) == 1:
+                n = kids[0]
+            else:
+                return None
+        return None
+
+    def proved_handler(self, node, left: Type, region, handled_as) -> Type:
+        """P0 (6.4, 6.13; X-1402): a handler on a checked region whose operators the interval rules all prove, or on a
+        conversion the checker proves within its target (`proved_conversion`), never runs. The checker accepts it
+        with the warning `E-REF-004`, whose correction removes the handler (and the `as T` of a conversion into a
+        refinement), and types it as it would if the proof were missing: an `Outcome` with the same failures, its
+        operators the checked operations, which cannot fail. So a release that proves more never turns an accepted
+        program into a rejected one, and never changes a function's `try`, `recovers` or failures. fortisc's
+        `proved_handler` gives the same."""
+        kids = children(node)
+        ls = strip(left)
+        is_outcome = isinstance(ls, Named) and not ls.package and ls.name == "Outcome"
+        conv = self.p0_conversions.pop(handled_as, None) if handled_as is not None else None
+        proved = (region is not None and not region["checked"] and not region.get("refused") and known(ls) and not is_outcome
+                  and core_name(ls) in FAMILY_TYPES)
+        if iv.fault("region-proved-early") and region is not None and region["checked"] and not region.get("refused"):
+            proved = True                         # the apparatus's fault: a region with some operators proved counts
+        if conv is None and not proved:
+            return left
+        handler = next(k for k in kids[1:] if isinstance(k, Token))
+        written = "catch" if handler.text == "catch" else " ".join(k.text for k in kids[1:3] if isinstance(k, Token))
+        ts = tokens(kids[0])
+        if conv is not None:
+            what, src_t, dst_t = conv
+            if what == "refine":
+                # the operand, without `as T` and the handling: everything before the conversion's last `as`
+                cut = next(i for i, t in enumerate(ts) if (t.line, t.col) == handled_as) - 1
+                msg = (f"`as {dst_t.show()}` never fails: the checker proves the value within it ({src_t.show()}), so "
+                       f"`{written}` handles nothing; drop the conversion and its handling (6.13)")
+            else:
+                cut = len(ts) - 1
+                msg = f"`as {dst_t.show()}` is proved total ({src_t.show()}), so `{written}` handles nothing; drop `{written}` (6.13)"
+            shown = src_t.show()
+        else:
+            cut = len(ts) - 1
+            if not is_outcome:
+                # the region is typed as though unproved: each operator is its checked operation, which cannot fail
+                for t in ts:
+                    if (t.line, t.col) in region["ops"] and t.text in CHECKED_OPS:
+                        region["checked"].append(t)
+                        self.checked_ops.add((t.line, t.col))
+                        if t.text != "%" and fx.lowering_allocates("failure_payload"):
+                            self.eff.add("alloc", "proved", t)
+            msg = f"`{written}` handles nothing: this arithmetic is proved safe ({ls.show()}) and cannot fail; drop `{written}` (6.4)"
+            shown = ls.show()
+        last, end = ts[cut], tokens(node)[-1]
+        r = self.dc.rec("E-REF-004", msg, "LANG-06-02", handler,
+                        {"required_range": "an outcome to handle", "proved_interval": shown, "widening_point": ""})
+        r["severity"] = "warning"
+        if not self.hole_depth:
+            r["correction"] = {"kind": "drop the proved handler", "edits": [{
+                "file": self.dc.file, "line": last.line, "column": last.col + len(last.text),
+                "end_line": end.line, "end_column": end.col + len(end.text), "replacement": ""}]}
+        if is_outcome:
+            return left
+        # the failures the region would have unproved (X-1401): a proof never changes a function's failures
+        return Named("Outcome", (left,), failures=self.region_failures(region["checked"])) if region is not None and region["checked"] \
+            else Named("Outcome", (left,))
+
+    def proved_conversion(self, as_tok: Token, s: Type, d: Type, what: str) -> None:
+        """A conversion the interval rules prove within its target (P0, 6.13; X-1402): into a refinement the operand's
+        declared type is not already within, or a newtype wrap a handler handles. It stays the fallible conversion
+        (its `as` lowered checked, which cannot fail), and is the warning `E-REF-004`: `proved_handler` reports it
+        with its correction where a handler handles it directly, and here, with none, where it does not."""
+        pos = (as_tok.line, as_tok.col)
+        self.checked_ops.add(pos)                 # the backends lower this `as` as the checked conversion
+        if pos in self.handled_as:
+            self.p0_conversions[pos] = (what, s, d)
+            return
+        r = self.dc.rec("E-REF-004", f"`as {d.show()}` never fails: the checker proves the value within it ({s.show()}); "
+                        f"use the value without the conversion (6.13)", "LANG-06-02", as_tok,
+                        {"required_range": d.show(), "proved_interval": s.show(), "widening_point": ""})
+        r["severity"] = "warning"
+
+    @staticmethod
+    def refinement_within(s: Type, d: Refined) -> bool:
+        """A refinement `s` whose range lies within the refinement `d` of the same kind (6.3): a subtype already."""
+        return (isinstance(s, Refined) and s.kind == d.kind
+                and (d.lo is None or (s.lo is not None and s.lo >= d.lo))
+                and (d.hi is None or (s.hi is not None and s.hi <= d.hi)))
 
     # ---- conversions (6.13, X-475) ----------------------------------------------------
     def conversion(self, node, env: Env) -> Type:
@@ -7081,9 +8726,15 @@ class Typer(FutureAnalysis):
                 sources = [c.other for c in self.dc.instantiated_conversions(decl, target)
                            if c.direction == "from" and (c.exported or decl.module == self.module)]
                 if len(sources) == 1: row_source = sources[0]
+        saved_sharpened, self.sharpened = self.sharpened, {}
         t = self.infer(operand, env, expected=row_source)
+        sharpened, self.sharpened = self.sharpened, saved_sharpened
         if not known(t) and row_source is not None:
             t = row_source
+        # the operand's type as declared, before the facts sharpened it: a place's binding, parameter or field type;
+        # any other operand's type comes from the interval rules, so nothing is declared (P0, 6.13; X-1402)
+        opath = self.path_of_expr(operand)
+        declared = sharpened.get(opath, t) if opath is not None else False
         if self.pending is not None:
             path, mk, mtok = self.pending
             self.pending = None
@@ -7103,7 +8754,8 @@ class Typer(FutureAnalysis):
         ctx = (self.path_of_expr(operand), tokens(mk_node)[0].text if mk_node is not None else None)
         for i in range(1, len(kids), 2):
             self.conversion_takes = False
-            t = self.convert_once(t, self.dc.type_of_ref(kids[i + 1]), kids[i], env, ctx if i == 1 else None)
+            t = self.convert_once(t, self.dc.type_of_ref(kids[i + 1]), kids[i], env, ctx if i == 1 else None,
+                                  declared=declared if i == 1 else None, fine=self.fine_type(operand, t) if i == 1 else None)
             if i == 1 and self.conversion_takes:
                 self.hand_on(operand)             # the conversion takes its fresh source; a read one leaves it a temporary (R28)
             if self.test_body and (i + 2 < len(kids) or id(node) not in self.consumed_ops):
@@ -7139,10 +8791,12 @@ class Typer(FutureAnalysis):
     def newtype_conversion(self, src: Type, dst: Type):
         return self.dc.newtype_conversion(src, dst)
 
-    def convert_once(self, src: Type, dst: Type, as_tok: Token, env: Optional[Env] = None, operand=None) -> Type:
+    def convert_once(self, src: Type, dst: Type, as_tok: Token, env: Optional[Env] = None, operand=None, declared=None, fine=None) -> Type:
         """One `as T` of a chain: the conversion for (type of the operand, `T`), recorded at the `as` token for the
         backends, and its result type. `operand` is the (path, marker) of the chain's operand, for the first `as`:
-        a declared member written `owned` consumes it, and the use site needs `move` (or `copy`)."""
+        a declared member written `owned` consumes it, and the use site needs `move` (or `copy`). `declared` is the
+        operand's type before the facts sharpened it, False when it has none (P0; X-1402), None when `src` is it; `fine`
+        is the operand's type narrowed to the first cut's interval (`fine_type`), for the warning E-REF-004 alone."""
         self.dc.check_keys(dst, as_tok)
         s = strip(src)
         if isinstance(s, LoanT):
@@ -7172,11 +8826,14 @@ class Typer(FutureAnalysis):
                 origin = src.origin if isinstance(src, LoanT) else (root_of(path) if path else "value")
                 result = LoanT(result, "alias", origin)
             fallible = wrapping and not proved
+            if wrapping and proved and (as_tok.line, as_tok.col) in self.handled_as and not self.is_linear(rep):
+                fallible = True                         # P0 (X-1402): a handled proved wrap stays the checked one
+                self.proved_conversion(as_tok, s, d, "newtype")
             if fallible and self.is_linear(rep):
                 self.obl_err("E-OBL-001", f"an unproved conversion to {d.show()} would discard its linear representation on failure: prove the refinement before wrapping", as_tok, f"{as_tok.line}:{as_tok.col}", "linear representation", "LANG-10-01")
             kind = "newtype_validate" if fallible else ("newtype_wrap" if wrapping else "newtype_unwrap")
             self.conversions[(as_tok.line, as_tok.col)] = {"kind": kind, "from": s.show(), "to": result.show(), "fallible": fallible}
-            return Named("Outcome", (result,)) if fallible else result
+            return Named("Outcome", (result,), failures=fx.conversion_failures(kind)) if fallible else result   # 6.13 (X-1401)
         if is_strlit(s):
             s = STRING_VIEW                               # a string literal is a `StringView from static` (6.6)
         if not known(s) or not known(d):
@@ -7185,18 +8842,23 @@ class Typer(FutureAnalysis):
         pair = f"{source_name} to {target_name}"
         fallible: Optional[bool] = None
         kind = ""
+        failure_kind = None             # the row whose failure set the result carries (6.13; X-1401); None is open
         selected_member = {}
         if isinstance(d, Refined):
             # a base type into a refinement of it is the spelled `validate` (6.3): fallible, `refinement.out_of_range`.
             # A refinement into a refinement whose range contains it is a subtype already, and converts nothing.
             s_base = s.base if isinstance(s, Refined) else s
             if isinstance(s_base, Named) and self.dc.same_type(s_base, d.base):
-                within = (isinstance(s, Refined) and s.kind == d.kind
-                          and (d.lo is None or (s.lo is not None and s.lo >= d.lo))
-                          and (d.hi is None or (s.hi is not None and s.hi <= d.hi)))
-                if within:
-                    self.typ("E-TYP-181", f"`as {d.show()}` converts nothing: the operand already has type {s.show()} (6.3, 6.13)", as_tok, "a different type", s.show(), "as", "LANG-06-14")
-                    return d
+                if self.refinement_within(s, d):
+                    # a declared refinement within the target converts nothing (E-TYP-181); one only the interval
+                    # rules prove within is the checked conversion, which cannot fail, and the warning E-REF-004 (P0)
+                    dec = s if declared is None else (strip(declared) if declared is not False else None)
+                    if dec is not None and self.refinement_within(dec, d):
+                        self.typ("E-TYP-181", f"`as {d.show()}` converts nothing: the operand already has type {s.show()} (6.3, 6.13)", as_tok, "a different type", s.show(), "as", "LANG-06-14")
+                        return d
+                    self.proved_conversion(as_tok, s, d, "refine")
+                elif fine is not None and self.refinement_within(strip(fine), d):
+                    self.proved_conversion(as_tok, strip(fine), d, "refine")   # the first cut proves it (X-1402)
                 kind, fallible = "refine", True
             elif (d.kind == "range" and d.base.name in INT_TYPES and cv.base_of(s) in cv.TEXT
                   and self.dc.is_core_type(s) and self.dc.is_core_type(d)):
@@ -7226,6 +8888,8 @@ class Typer(FutureAnalysis):
                 if m is not None:
                     decl, cvm = m
                     kind, fallible = f"member:{cvm.sig.name}", cvm.fallible
+                    if cvm.derived and decl.kind == "enum":
+                        failure_kind = "parse_enum"         # text to a derived enum fails `conversion.parse` (6.13)
                     if not cvm.legacy and not cvm.derived:
                         at = tokens(cvm.node)[0]
                         selected_member = {"member_line": at.line, "member_column": at.col, "member_direction": cvm.direction}
@@ -7261,7 +8925,9 @@ class Typer(FutureAnalysis):
             origin = src.origin if isinstance(src, LoanT) else (root_of(path) if path else "value")
             d = LoanT(d, "alias", origin)
         self.conversions[(as_tok.line, as_tok.col)] = {"kind": kind, "from": s.show(), "to": d.show(), "fallible": fallible, **selected_member}
-        return Named("Outcome", (d,)) if fallible else d
+        if not kind.startswith("member:"):
+            failure_kind = kind
+        return Named("Outcome", (d,), failures=fx.conversion_failures(failure_kind)) if fallible else d
 
     def marker(self, node, env: Env) -> Type:
         kids = children(node)
@@ -7282,7 +8948,8 @@ class Typer(FutureAnalysis):
                      and rt.text != "self" and env.lookup(rt.text) is None and dcl is not None and dcl.kind == "func")
         if func_call:
             self.own_err("E-OWN-001", f"`{mk} {rt.text}(…)`: a marker takes a place (5.6), and `{rt.text}` is a function, not a place: write `{rt.text}(…)` and put the markers on its arguments", mtok, rt.text, "marker on a call", "LANG-07-01")
-        path = self.path_of_place(pl) if not call_follows else ".".join([direct_tokens(pl)[0].text] + [tokens(k)[0].text for k in members[:-1]])
+        # the receiver of the call that follows is the place without the method's name, its elements included (D-2549)
+        path = self.path_of_place(pl) if not call_follows else self.path_of_place(pl).rsplit(".", 1)[0]
         if not func_call:
             self.use_place(path, mtok, "copy" if mk == "copy" else mk, env)
         if mk == "copy":
@@ -7327,12 +8994,10 @@ class Typer(FutureAnalysis):
             members = [k for k in children(pl) if name(k) == "memberName"]
             call_follows = len(kids) > 2 and isinstance(kids[2], Token) and kids[2].text == "(" and members
             saved, self.facts = self.facts, Facts()
-            decl_t = self.root_type(direct_tokens(pl)[0], env)
-            for k in (members[:-1] if call_follows else members):
-                decl_t = self.member_type(decl_t, tokens(k)[0])
+            decl_t = self.place_prefix_type(pl, env, drop_last=bool(call_follows))
             self.facts = saved
             decl_t = strip(decl_t)
-            loaned = self.path_of_place(pl) if not call_follows else ".".join([direct_tokens(pl)[0].text] + [tokens(k)[0].text for k in members[:-1]])
+            loaned = self.path_of_place(pl) if not call_follows else self.path_of_place(pl).rsplit(".", 1)[0]
             if isinstance(decl_t, Refined) and decl_t.kind == "length":
                 self.ref("E-REF-003", f"`{loaned}` has a length refinement and may not be loaned editable", tokens(kids[0])[0], "violated", decl_t.show(), "")
             if call_follows:
@@ -7355,9 +9020,7 @@ class Typer(FutureAnalysis):
                 if narrowed is not None:
                     prefix_t = narrowed       # captured before `editable` invalidated the receiver (6.8)
                 else:
-                    prefix_t = self.root_type(direct_tokens(pl)[0], env)
-                    for k in members[:-1]:
-                        prefix_t = self.member_type(prefix_t, tokens(k)[0])
+                    prefix_t = self.place_prefix_type(pl, env, drop_last=True)
                     prefix_t = self.fact_type(path, prefix_t)   # a receiver narrowed where the marker stands keeps its narrowing (6.8)
                 last = tokens(members[-1])[0]
                 self.records[:] = [r for r in self.records if not (r["code"] == "E-NAM-001" and r["line"] == last.line and f"`{last.text}`" in r["message"])]
@@ -7433,6 +9096,8 @@ class Typer(FutureAnalysis):
         if dq is not None and dq.kind == "const":
             # `copy boxes.h`: a module constant read through its module's alias is that constant (7.2, 9.3; X-1333)
             used = self.const_use_type(dq)
+            if used is not None:
+                self.route_group_value(used, ts[0], f"`{ts[0].text}.{tokens(first)[0].text}`")
             t = used if used is not None else Unknown("module member")
             rest = rest[2:]
         for k in rest:
@@ -7444,6 +9109,8 @@ class Typer(FutureAnalysis):
                 t = self.member_type(t, tokens(k)[0], as_value=as_value)
             elif isinstance(k, Token) and k.kind == "INT":
                 s = strip(t)
+                if not writing and not self.declaring:
+                    self.check_read_index_place(s, k)
                 if writing:
                     self.check_index_place(s, k)
                     if isinstance(s, Named) and not s.package and s.name in ("List", "Array", "FixedList") and s.args:
@@ -7454,17 +9121,54 @@ class Typer(FutureAnalysis):
                         finally:
                             self.coll_path = saved
                 t = s.args[0] if isinstance(s, Named) and not s.package and s.name in ("List", "Array", "FixedList") and s.args else Unknown("element")
+            elif isinstance(k, Token) and k.kind == "LOWER":
+                t = self.variable_index_place(pl, k, t, env)
         return self.fact_type(self.path_of_place(pl), t)
+
+    def variable_index_place(self, pl, tok: Token, t: Type, env: Env) -> Type:
+        """`ts[i]` in a place, which a marker takes (`alias ts[i]`, 7.2; D-2545, X-1380): the index, a binding's name, is
+        read and proved as the index of a read `ts[i]` is, a lower bound of at least 0 and `i < ts.count()` in force
+        (6.3), else E-REF-002; a `List`'s, an `Array`'s or a `FixedList`'s element is the place's type. Anything else
+        has no element place."""
+        s = strip(t)
+        base = s.base if isinstance(s, Refined) else s
+        element = isinstance(base, Named) and not base.package and base.name in ("List", "Array", "FixedList") and base.args
+        if self.declaring:
+            return base.args[0] if element else Unknown("element")
+        kids = children(pl)
+        at = next(n for n, k in enumerate(kids) if k is tok)
+        bracket = kids[at - 1]
+        if env.lookup(tok.text) is None:
+            self.rec("E-NAM-001", f"`{tok.text}` is not declared: the index of a marked element is a binding's name or a literal", "LANG-04-03", tok, {"name": tok.text, "candidates": []})
+            return base.args[0] if element else Unknown("element")
+        self.use_place(tok.text, tok, "read", env)
+        it = self.fact_type(tok.text, self.root_type(tok, env))
+        if known(strip(it)) and int_bounds(strip(it)) is None:
+            display_0, display_1 = diagnostic_types(it, Named("Int"))
+            self.typ("E-TYP-040", f"index has type {display_0}, expected an integer", tok, display_1, display_0, "index")
+        if element:
+            saved = self.coll_path
+            self.coll_path = self.path_of_place_prefix(pl, bracket)
+            try:
+                self.index_proof(s, base, it, None, bracket, index_path=tok.text)
+            finally:
+                self.coll_path = saved
+            return base.args[0]
+        if known(base):
+            self.typ("E-TYP-040", f"`{spelled(tokens(pl))}`: only a List's, an Array's or a FixedList's element is a place at a variable index (7.2)", tok,
+                     "a List, Array or FixedList", base.show(), "index")
+        return Unknown("element")
 
     def compound_arith(self, op: Token, pl, e, target_t: Type, rt: Type, env: Env) -> Type:
         """`x op= e` is `x = x op e` (1.1, 6.4). In a `test` or `property` body its arithmetic is a checked region with an
         implied `or fail`, as the expanded form's is (14; X-1184, D-1665); elsewhere an operator refused for want of a
         region gets a correction to the expanded form with `or fail` (D-1627, D-1665)."""
         synth = Token("PUNCT", op.text[0], op.line, op.col)
+        rt = self.literal_beside(e, rt, target_t)     # `x += 1` on an `Int8` is `x = x + 1` (6.4; D-2517)
         if self.test_body:
             self.regions.append({"ops": {(op.line, op.col)}, "checked": []})
             try:
-                rt = self.arith(synth, target_t, rt)
+                rt = self.newtype_arith(synth, target_t, rt, pl, e) or self.arith(synth, target_t, rt)
             finally:
                 region = self.regions.pop()
             if region["checked"]:
@@ -7475,10 +9179,10 @@ class Typer(FutureAnalysis):
                 self.implied_regions.add((op.line, op.col))
             return rt
         before, value_t = len(self.records), rt
-        rt = self.arith(synth, target_t, rt)
+        rt = self.newtype_arith(synth, target_t, rt, pl, e) or self.arith(synth, target_t, rt)
         # the expanded form's `or fail` stands only in a `try` function (10.1; D-1893)
         if len(self.records) > before and self.records[-1]["code"] in ("E-TYP-040", "E-REF-002") and "correction" not in self.records[-1] \
-                and self.in_try and core_name(strip(target_t)) in ("Decimal", "Int") and core_name(strip(value_t)) == core_name(strip(target_t)):
+                and self.in_try and core_name(strip(target_t)) in ("Decimal",) + FAMILY_TYPES and core_name(strip(value_t)) == core_name(strip(target_t)):
             pts, ets = tokens(pl), tokens(e)
             if pts and ets and pts[0].line == ets[-1].line:
                 place, value = spelled(pts), spelled(ets)
@@ -7507,6 +9211,19 @@ class Typer(FutureAnalysis):
             "file": self.dc.file, "line": pts[0].line, "column": pts[0].col,
             "end_line": ets[-1].line, "end_column": ets[-1].col + len(ets[-1].text), "replacement": replacement}]}
 
+    def check_read_index_place(self, coll: Type, tok: Token):
+        """A marked place's literal index reads a `List`'s, an `Array`'s or a `FixedList`'s element, or a tuple's (7.2):
+        `alias m[0]` on a map or any other value has no such place, E-TYP-040, a map's entry being read with `get(key)`
+        (6.7; D-2551). fortis-types `check_read_index_place`."""
+        base = coll.base if isinstance(coll, Refined) else coll
+        if not known(base) or isinstance(base, (TypeParam, TupleT)):
+            return
+        if isinstance(base, Named) and not base.package and base.name in ("List", "Array", "FixedList"):
+            return
+        keyed = isinstance(base, Named) and not base.package and base.name in ("Map", "OrderedMap", "FixedMap")
+        hint = "read its entry with `get(key)`" if keyed else "only a List's, an Array's or a FixedList's element is a place"
+        self.typ("E-TYP-040", f"{base.show()} has no index place: {hint} (6.7, 7.2)", tok, "a List, Array or FixedList", base.show(), "index place", "LANG-06-01")
+
     def check_index_place(self, coll: Type, tok: Token):
         """An index place is an element of a `List`, `Array` or `FixedList` (6.7, 7.2): a write through an index into
         anything else, a map's entry, a set's member or a view's element included, is E-TYP-040, since no backend has
@@ -7523,6 +9240,18 @@ class Typer(FutureAnalysis):
         if keyed:
             self.map_place_refused = (tok, len(self.records) - 1, base.name == "FixedMap", base)
 
+    def route_group_value(self, t: Type, tok: Token, what: str) -> None:
+        """E-TYP-040 for a route group read or built as a value outside a constant expression (Platform 4.1; D-3116): a
+        group is registered when the program is compiled, named in an application head's `routes:` or in another group's
+        `Routes.of`, and no backend holds one at run time, so a function that reads one stopped every backend. Once per
+        place. fortis-types' `route_group_value`."""
+        if self.const_depth or not http_kit.is_route_group(self, t):
+            return
+        if any(r["code"] == "E-TYP-040" and r["line"] == tok.line and r["column"] == tok.col and "route group" in r["message"] for r in self.records):
+            return
+        self.typ("E-TYP-040", f"{what} is a route group, which exists only where the program's routes are registered, when it is compiled: name it in an application head's `routes:` or in a constant's `Routes.of(…)`, never as a value (Platform 4.1)",
+                 tok, "a value", "a route group", what.strip("`"), "PLAT-04-09")
+
     def root_type(self, tok: Token, env: Env) -> Type:
         if tok.text == "self":
             return self.self_type or Unknown("self")
@@ -7533,6 +9262,7 @@ class Typer(FutureAnalysis):
         if d is not None and d.kind == "const":
             used = self.const_use_type(d)
             if used is not None:
+                self.route_group_value(used, tok, f"`{tok.text}`")
                 return used
         if d is not None and d.kind == "func" and d.sig is not None:
             self.entry_main_ref(d, tok)
@@ -7545,6 +9275,8 @@ class Typer(FutureAnalysis):
         from checker import web_sessions
         if web_sessions.callable_value(self, owner, sig, tok):
             return Unknown("stored session-sensitive function")
+        # a member of `fortis.security.testing` taken as a value is test code too, as its call is (LR 14; X-1417; D-3077)
+        self.check_test_kit_call(owner, sig, tok)
         subst = dict(subst)
         parameters = set(sig.type_params) | set(owner.type_params)
         wanted = strip(self.storage_expected) if self.storage_expected is not None else None
@@ -7557,7 +9289,8 @@ class Typer(FutureAnalysis):
         if any(r["code"] == "E-OWN-053" for r in self.records[before:]):
             return Unknown("stored function loan")
         # A function type stores its success result, as a lambda does. call_fn applies the modifiers once.
-        ft = FnT(tuple(self.subst(p[1], subst) for p in sig.params), self.subst(sig.ret, subst), "fn", sig.modifiers,
+        # `coercion` marks where a parameter may name the function; its value is an ordinary function (8.5, X-1413)
+        ft = FnT(tuple(self.subst(p[1], subst) for p in sig.params), self.subst(sig.ret, subst), "fn", tuple(m for m in sig.modifiers if m != "coercion"),
                  modes=tuple(p[2].lstrip(".") for p in sig.params), deferred=Deferred(Summary(), Summary()))
         missing = parameters - set(subst) or self.tparams_of(ft) - self.tparams_in_scope
         if missing or sig.where or getattr(owner, "where", ()):
@@ -7669,7 +9402,44 @@ class Typer(FutureAnalysis):
                 return Unknown()
             recv = s.inner
         t = self.method_call_named(recv, mtok, find(mc, "argList"), env, optional)
+        if not optional:
+            t = self.length_result(recv, mtok, find(mc, "argList"), t)
         return OptionalT(t) if optional and known(t) and not isinstance(t, OptionalT) else t
+
+    # R3 (6.3; X-1402): the prelude's length methods, by resolved declaration, and the types that declare them
+    LENGTH_METHODS = {"count": ("List", "ListView", "Map", "Set", "OrderedMap", "FixedList", "FixedMap", "BytesView", "Array"),
+                      "scalarCount": ("String", "StringView"), "byteCount": ("String", "StringView", "Bytes", "BytesView")}
+
+    def length_result(self, recv: Type, mtok: Token, al, t: Type) -> Type:
+        """R3 (6.3; X-1402): a length method `fortis.prelude` declares for a built-in collection, text or byte type,
+        matched by resolved declaration and never by name, has the interval [0, LEN_MAX], LEN_MAX being `Int.MAX`, and
+        `Array[T, N].count()` has [N, N], recorded for `fine_of`; the call's type stays its declared one (D-2610).
+        fortisc's `length_result` gives the same."""
+        if al is not None or not known(t) or not isinstance(strip(t), Named) or core_name(strip(t)) != "Int":
+            return t
+        s = concrete(strip(recv))
+        forwarded = self.collection_representation(s)
+        if forwarded is not None:
+            s = forwarded[1]
+        if isinstance(s, Refined):
+            s = s.base
+        m = mtok.text
+        d = self.decl_of(s) if isinstance(s, Named) else None
+        prelude = d is not None and d.module == "fortis.prelude" and d.name in self.LENGTH_METHODS.get(m, ())
+        by_name = (iv.fault("len-by-name") and m == "count") or (iv.fault("scalars-bytes") and m in ("scalarCount", "byteCount"))
+        if not prelude and not by_name:
+            return t
+        if prelude and d.name == "Array" and len(s.args) > 1:
+            n = capacity_value(s.args[1])
+            if n is not None:
+                self.length_calls[(mtok.line, mtok.col)] = (n, n)
+            return t
+        hi = INT_TYPES["Int"][1]
+        # the call keeps its declared type, as in v1.0: the interval proves what reads it (`fine_of`; D-2610)
+        self.length_calls[(mtok.line, mtok.col)] = (1 if iv.fault("len-nonempty") else 0, hi - 1 if iv.fault("len-cap-low") else hi)
+        if iv.fault("length-in-type"):
+            return Refined(INT, *self.length_calls[(mtok.line, mtok.col)])   # the apparatus's fault: D-2610 again
+        return t
 
     def optional_helper(self, s: OptionalT, mtok: Token, al, env: Env) -> Optional[Type]:
         """`maybe.map(f)` on a `T?` receiver (6.8, X-479): a call of the prelude's `Optional.map(value, f)` whose first
@@ -7772,7 +9542,7 @@ class Typer(FutureAnalysis):
                 return Unknown("to[T]")
             if sig is None and m == "toJson" and self.applies_json(d, "JsonSerialised"):
                 # the JSON format's method (6.10, Platform 4.5): a class that applies `JsonSerialised` has it; it allocates
-                if not self.dc.implements(s, "Encodable"):
+                if not self.dc.proves_interface(s, "Encodable"):
                     display_0, display_1 = diagnostic_types(s, Named("Encodable"))
                     self.typ("E-TYP-090", f"`toJson` needs {display_0} to be {display_1}", mtok, display_1, display_0, m, "LANG-06-10")
                 if al is not None:
@@ -7781,7 +9551,7 @@ class Typer(FutureAnalysis):
                 return STRING
             if sig is None and m in ("toText", "toBytes"):
                 # the canonical pair (6.10): every Encodable type has them; both allocate
-                if not self.dc.implements(s, "Encodable") and not __import__("checker.models",fromlist=["codec_allowed"]).codec_allowed(self.dc,mtok,s):
+                if not self.dc.proves_interface(s, "Encodable") and not __import__("checker.models",fromlist=["codec_allowed"]).codec_allowed(self.dc,mtok,s):
                     display_0, display_1 = diagnostic_types(s, Named("Encodable"))
                     self.typ("E-TYP-090", f"`{m}` needs {display_0} to be {display_1}", mtok, display_1, display_0, m, "LANG-06-10")
                 if al is not None:
@@ -7789,17 +9559,42 @@ class Typer(FutureAnalysis):
                 self.eff.add("alloc", "proved", mtok)
                 return STRING if m == "toText" else Named("Bytes")
             if sig is None and m in ("equals", "compare", "hash", "display", "encode") and (self.dc.implements(s, "Equatable") or self.dc.implements(s, "Encodable") or self.dc.implements(s, "Displayable")):
-                if m == "compare" and not self.dc.implements(s, "Comparable"):
-                    # `compare` is `Comparable`'s, as `<` is: an `Instant` has neither (6.10; D-1896)
-                    display_0, display_1 = diagnostic_types(s, Named("Comparable"))
-                    self.typ("E-TYP-040", f"`compare` needs {display_1}; {display_0} does not implement it", mtok, display_1, display_0, m)
-                self.infer(al, env) if al is not None else None
+                # a written `equals`, `hash`, `compare`, `display` or `encode` needs its interface, judged as `==`, `<`, a
+                # hole and a key judge it: at the receiver's instantiation, and in a generic body by its `where` bounds. A
+                # type that only displays or encodes has no `equals` (an `Instant` no `compare`), and a tuple or a record
+                # satisfies no interface, through a type argument too (6.9, 6.10; X-916, D-1896, D-2982, D-2983, D-3063)
+                iface = {"equals": "Equatable", "hash": "Hashable", "compare": "Comparable", "display": "Displayable", "encode": "Encodable"}[m]
+                if self.bound_holds(s, Named(iface)) is False:
+                    display_0, display_1 = diagnostic_types(s, Named(iface))
+                    self.typ("E-TYP-040", f"`{m}` needs {display_1}; {display_0} does not implement it", mtok, display_1, display_0, m)
+                    self.infer(al, env) if al is not None else None
+                elif m in ("display", "encode") and not self.dc.proves_interface(s, iface):
+                    # `display` and `encode` write the value's fields: a derived one is the interface's only where every
+                    # field proves it, so `ShowBox[PasswordHash]` shows no hash (6.10; D-3066)
+                    display_0, display_1 = diagnostic_types(s, Named(iface))
+                    self.typ("E-TYP-090", f"`{m}` needs {display_0} to be {display_1}", mtok, display_1, display_0, m, "LANG-06-10")
+                    self.infer(al, env) if al is not None else None
+                else:
+                    self.interface_argument(m, iface, s, al, env, mtok, f"{d.name}.{m}")
                 return {"equals": BOOL, "compare": Named("Ordering")}.get(m, VOID)
+        ext = None
+        if sig is None and not (m == "cleanup" and d.has_cleanup) and m not in d.fields and not isinstance(s, (TypeParam, DynamicT)):
+            # no member of the type has the name: an extension method in scope that the receiver reaches (9.9)
+            ext = self.extension_for(recv, m)
+            if ext is not None:
+                sig = ext.sig
+                d = ExtensionDecl(ext)
+                self.extension_receiver(ext, recv, mtok, env)
         if sig is None:
             if m == "cleanup" and d.has_cleanup:
                 self.typ("E-TYP-040", f"`cleanup` of {d.name} runs at destruction and cannot be called directly (9.4)", mtok, "destruction", "direct call", m)
             elif m in d.fields:
                 self.typ("E-TYP-040", f"`{m}` is a field of {d.name}, not a method", mtok, "a method", "field", m)
+            elif m in self.table.test_only_imports and not self.in_test_code:
+                # a test-only module's extension method, in a build that leaves the module out (4.3, 9.9)
+                path = self.table.test_only_imports[m]
+                self.rec("E-TYP-120", f"test-only import `{m}` from {path} used outside a test or property body", "LANG-14-04", mtok,
+                         {"expected_type": "a test or property body", "actual_type": "program code", "primary_span": m, "import": path})
             else:
                 self.rec("E-NAM-001", f"{d.name} has no method `{m}`", "LANG-04-08", mtok, {"name": m, "candidates": sorted(d.methods)})
             self.infer(al, env) if al is not None else None
@@ -7807,7 +9602,7 @@ class Typer(FutureAnalysis):
         if optional and (sig.receiver != "self" or "try" in sig.modifiers):
             self.typ("E-TYP-040", f"`?.{m}` requires a read, non-try method: test for null, then call with its receiver mode and handle its outcome", mtok, "a read, non-try method", sig.receiver or "associated function", m, "LANG-06-08")
             return Unknown()
-        if forwarded is not None and sig.receiver in ("editable self", "owned self"):
+        if forwarded is not None and ext is None and sig.receiver in ("editable self", "owned self"):
             nd, rep = forwarded
             if self.foreign(nd):
                 self.rec("E-NAM-004", f"`{m}` of {nd.name} is visible only in its declaring module {nd.module}", "LANG-04-09", mtok, {"name": m, "candidates": []})
@@ -7815,10 +9610,11 @@ class Typer(FutureAnalysis):
                 self.ref("E-REF-003", f"{nd.name} represents {rep.show()}, which may not be loaned editable", mtok, "violated", rep.show(), "")
         if sig.receiver is None:
             self.typ("E-TYP-040", f"`{m}` is an associated function of {d.name}: call it as {d.name}.{m}(…)", mtok, f"{d.name}.{m}", "method call", m)
-        self.check_member(d, m, mtok, "method")
+        if ext is None:
+            self.check_member(d, m, mtok, "method")
         if isinstance(strip(recv), DynamicT) and "async" in sig.modifiers:
             self.eff.add("alloc", "proved", mtok)        # an async call through `dynamic` boxes its future (C.3; X-122)
-        mm = self.recv_subst(s, d)
+        mm = self.recv_subst(s, d) if ext is None else {}  # an extension's target is concrete (9.9)
         if isinstance(s, TypeParam):
             mm["$effect_receiver"] = s
         rp = self.coll_path
@@ -7828,12 +9624,14 @@ class Typer(FutureAnalysis):
             # the value of an outcome is its success or its failure, so a run-time receiver does not say it is one
             self.conversions[(mtok.line, mtok.col)] = {"kind": "receiver_method", "type": "Outcome"}
         self.call_decl, self.call_label = d, self.method_label(d, m)
+        # a launched method's `self`, as the call passes it: a `Shared` handle before its auto-dereference (pool_placement.py)
+        self.pool_receivers[(mtok.line, mtok.col)] = strip(recv)
         # `clear()` on a list of linear elements would drop them (10.7); `consumeEach` and `pop` are the consuming ways
-        if d.name == "List" and m == "clear" and standard(d.module):
+        if d.name == "List" and m == "clear" and library_decl(d):
             rt = strip(s)
             if isinstance(rt, Named) and rt.args and self.is_linear(rt.args[0]):
                 self.obl_err("E-OBL-001", f"`clear()` on a List of {rt.args[0].show()} drops its linear elements (10.7): consume them (`consumeEach`, `pop`) instead", mtok, f"{mtok.line}:{mtok.col}", "elements")
-        if d.name == "Scope" and m in ("launchParallel", "launchBlocking"):
+        if d.name == "Scope" and library_decl(d) and m in ("launchParallel", "launchBlocking"):
             self.check_pool_launch(m, al, env, mtok)
         self.receiver = marked
         if self.receiver is None and rp is None and sig.receiver is not None and self.lends_from_self(sig) \
@@ -7852,6 +9650,25 @@ class Typer(FutureAnalysis):
                 self.own_err("E-OWN-001", f"`{m}` takes `owned self`: write `move {rp}.{m}(…)`", mtok, rp, "move receiver marker required", "LANG-07-01")
             else:
                 self.receiver = (rp, "alias")        # implicit read loan of the receiver for the call
+        elif self.receiver is None and rp is None and sig.receiver == "editable self" and self.coll_element is not None \
+                and not self.unmarked_editable_root(self.coll_element, env):
+            # a list's element is a place (7.2): unmarked, an `editable self` call on it is `editable p.m(…)`, which a root
+            # that cannot change refuses, whatever the element's type (X-345; D-303, D-2369)
+            ep = self.coll_element
+            shown = self.coll_element_text if "[*]" in ep and self.coll_element_text else ep.replace(".[", "[")
+            self.own_err("E-OWN-001", f"`{m}` takes `editable self`, and `{shown}` cannot change: declare `{root_of(ep)}` `let mut` or take it `editable`",
+                         mtok, shown if "[*]" in ep else ep, "editable receiver on an immutable root", "LANG-07-01")
+        elif self.receiver is None and rp is None and sig.receiver == "owned self" and self.coll_element is not None and self.element_asks_marker(recv):
+            # a list's element is a place the list keeps (7.2): `owned self` would consume it there, and `move` of it is a
+            # partial move (E-OWN-040), so only a copy, or the element taken out of the list, gives the call its value (D-2369)
+            ep = self.coll_element
+            shown, lst = ep.replace(".[", "["), ep[:ep.index(".[")].replace(".[", "[")
+            if "[*]" in ep and self.coll_element_text:
+                shown = self.coll_element_text
+            told = (f"copy it first (`let c = copy {shown}`, then `move c.{m}(…)`)" if self.dc.is_copyable(strip(recv))
+                    else f"{strip(recv).show()} is not Copyable, so only taking the element out of the list (`pop`) gives a value of its own")
+            self.own_err("E-OWN-001", f"`{m}` takes `owned self`: `{shown}` is an existing ownership-bearing place, kept by the list `{lst}`: {told}",
+                         mtok, shown if "[*]" in ep else ep, "move receiver marker required", "LANG-07-01")
         if "async" in sig.modifiers and sig.receiver == "self" and self.is_bearing(recv) and (
                 (self.receiver is None and rp is None) or (self.receiver is not None and self.receiver[1] == "copy")):
             self.carried_temps.append((mtok, self.call_depth + 1))   # a temporary receiver is lent to the future (12.3; D-31)
@@ -7896,7 +9713,7 @@ class Typer(FutureAnalysis):
         if "async" in sig.modifiers and sig.receiver is not None and isinstance(t, Named) and t.deferred is not None:
             # Method lookup strips a `from` result's loan, but the future still holds that receiver (D-1539).
             t = replace(t, deferred=replace(t.deferred, pool_safe=t.deferred.pool_safe and self.pool_value(recv)))
-        if d.name == "Scope" and standard(d.module):
+        if d.name == "Scope" and library_decl(d):
             if m in ("launch", "launchBlocking"):
                 self.launch_loans[(mtok.line, mtok.col)] = list(self.carried[n_carried:])   # what its task carries (X-956)
             elif m == "detach":
@@ -7905,13 +9722,36 @@ class Typer(FutureAnalysis):
             self.log_fields(self.arg_nodes(al)[1:], env)
         if d.module == "fortis.prelude" and d.name == "Outcome" and m == "map":
             t = replace(t, failures=failure_set(recv))
-        if d.name == "Scope" and m in ("launch", "launchParallel") and al is not None:
+        if d.name == "Scope" and library_decl(d) and m in ("launch", "launchParallel") and al is not None:
             # a future launched directly owns its call's own temporaries (its arguments and receiver): they live as
             # long as the task; a nested future's are not the launched call's (12.3, X-251)
             ats = tokens(al)
             lo, hi = (ats[0].line, ats[0].col), (ats[-1].line, ats[-1].col)
             launched = self.call_depth + 2
             self.carried_temps = [c for c in self.carried_temps if not (c[1] == launched and lo <= (c[0].line, c[0].col) <= hi)]
+        return t
+
+    def place_prefix_type(self, pl, env: Env, drop_last: bool) -> Type:
+        """The declared type of a marked place, without its last member when `drop_last` (the method a marked receiver
+        calls, `editable us[0].fill(6)`): its fields, a tuple's elements and a list's elements at a literal or a variable
+        index, which `place_type` proved where the marker stands (7.2, 7.5; D-2549)."""
+        kids = children(pl)[1:]
+        last = max((n for n, k in enumerate(kids) if name(k) == "memberName"), default=None) if drop_last else None
+        t = self.root_type(direct_tokens(pl)[0], env)
+        for n, k in enumerate(kids):
+            if n == last:
+                break
+            if name(k) == "memberName":
+                t = self.member_type(t, tokens(k)[0])
+            elif isinstance(k, Token) and k.kind in ("INT", "LOWER"):
+                st = strip(t)
+                st = st.base if isinstance(st, Refined) else st
+                if isinstance(st, TupleT) and k.kind == "INT":
+                    t = st.items[int(k.text)] if int(k.text) < len(st.items) else Unknown("tuple field")
+                elif isinstance(st, Named) and not st.package and st.name in ("List", "Array", "FixedList") and st.args:
+                    t = st.args[0]
+                else:
+                    t = Unknown("element")
         return t
 
     def marker_call_field(self, pl, mk: str, mtok: Token, rest, env: Env):
@@ -8089,6 +9929,8 @@ class Typer(FutureAnalysis):
                 self.typ("E-TYP-040", f"index has type {display_0}, expected an integer", tokens(e)[0], display_1, display_0, "index")
             if isinstance(s, Named) and not s.package and s.name in ("List", "ListView", "Array", "FixedList") and s.args:
                 self.index_proof(coll_t, s, it, e, first)
+                if s.name != "ListView":
+                    self.element_indexes.add((first.line, first.col))   # its element, at a literal index, is a place (7.2; D-2369)
                 return s.args[0]
             if known(s):
                 shown = "String" if is_strlit(s) else s.show()       # a literal's internal type is a String to the reader
@@ -8144,13 +9986,13 @@ class Typer(FutureAnalysis):
             self.typ("E-TYP-040", f"call of a value of type {s.show()}", first, "a function type", s.show(), "call")
         return Unknown("call")
 
-    def index_proof(self, coll_t: Type, s: Named, it: Type, e, tok: Token, writing: bool = False, setting: bool = False):
+    def index_proof(self, coll_t: Type, s: Named, it: Type, e, tok: Token, writing: bool = False, setting: bool = False, index_path: Optional[str] = None):
         """`list[i]` needs i >= 0 and i below the length (6.7): from the type, a `i < p.count()` fact, or Array[T, N].
         A write through an index place (`xs[0] = v`, whose index is a literal: 7.2) needs the same proof (D-1674);
         `e` is None for it. `Array.set`'s index needs it too (`setting`), since `set` replaces in place and cannot
-        fail (D-1891)."""
-        ii = self.interval_of(it)
-        ip = self.path_of_expr(e) if e is not None else None
+        fail (D-1891). The index's interval is the first cut's (`fine_of`; X-1402)."""
+        ii = self.fine_of(e, it) if e is not None else self.interval_of(it)
+        ip = self.path_of_expr(e) if e is not None else index_path       # a marked place's index is a binding (D-2545)
         if ii is None:
             return
         cp = self.coll_path
@@ -8288,6 +10130,7 @@ class Typer(FutureAnalysis):
             pt0 = call_name_token(("postfixExpr", [prim]))
             if pt0 is not None:
                 t = self.unwrap_call(pt0, t, env)          # `Type.m(a).n()` in a test body (14)
+        epath = path
         for i, pf in enumerate(pfs):
             if i > 0 and self.test_body:
                 ct = postfix_call_token(pfs, i - 1, prim)
@@ -8321,7 +10164,11 @@ class Typer(FutureAnalysis):
                 self.temp_field_siblings(t, pf)
             for_receiver = any(name(q) == "methodCall" or children(q) and name(children(q)[0]) == "methodCall" for q in pfs[i + 1:])
             self.receiver_span = tokens(prim) + [x for q in pfs[:i] for x in tokens(q)]
+            self.coll_element = epath if path is None and epath is not None and ".[" in epath else None
+            self.coll_element_text = self.written_tokens(tokens(prim) + [x for q in pfs[:i] for x in tokens(q)]) if self.coll_element else None
             t, fresh = self.temp_postfix(t, pf, env, fresh and path is None, temporary, for_receiver=for_receiver)
+            self.coll_element = None
+            epath = self.element_step(epath, pf) if epath is not None else None
             temporary = self.is_bearing(t) and not self.borrows_value(t)
             k = children(pf)
             if path is not None and k and isinstance(k[0], Token) and k[0].text == "." and len(k) > 1 and name(k[1]) == "memberName":
@@ -8332,6 +10179,8 @@ class Typer(FutureAnalysis):
             elif path is not None and k and isinstance(k[0], Token) and k[0].text == "." and len(k) > 1 and isinstance(k[1], Token) and k[1].kind == "INT":
                 member_toks.append(k[1])
                 path = path + ".[" + k[1].text + "]"  # a tuple's element is a place (7.2; D-1593)
+                if not is_mc:
+                    t = self.fact_type(path, t)       # its value, when a fact gives it (6.3; D-2570)
             else:
                 path = None
         self.coll_path = None
@@ -8341,13 +10190,29 @@ class Typer(FutureAnalysis):
             self.use_place(full, tokens(node)[0], "read", env)
         return t
 
+    def block(self, node, token: Token, env: Env, expected) -> Type:
+        """A fenced block (3.8): its installed binding checks and elaborates it, else `E-EMB-001`, whose correction
+        imports the module that installs a known tag (conformance/tools/bindings.py; fortis-types `block`)."""
+        import importlib
+        tag = lexer_mod.scan_block(token.text, line=token.line, col=token.col).tag
+        if tag not in getattr(self.dc, "block_bindings", frozenset()):
+            self.rec("E-EMB-001", bindings.unbound_message(tag), "LANG-16-01", token, {"binding": tag, "context": f"{tag} block"})
+            binding = bindings.BY_TAG.get(tag)
+            if binding is not None:
+                found = tree_mod.imports(self.module_tree) if self.module_tree is not None else []
+                line = found[0]["token"].line if found else 1
+                self.records[-1]["correction"] = {"kind": "import the binding's module", "edits": [{
+                    "file": self.dc.file, "line": line, "column": 1, "end_line": line, "end_column": 1,
+                    "replacement": f"import {binding.module} {{ {binding.anchor} }}\n"}]}
+            return Unknown("unbound block")
+        return importlib.import_module(bindings.BY_TAG[tag].checker).check_block(self, node, token, env, expected)
+
     def primary(self, node, env: Env, expected) -> Type:
         kids = children(node)
         first = kids[0]
         if isinstance(first, Token):
             if first.kind == "BLOCK":
-                from checker import html
-                return html.check_block(self, node, first, env, expected)
+                return self.block(node, first, env, expected)
             if first.text == "self":
                 return self.self_type or Unknown("self")
             if first.kind == "LOWER":
@@ -8357,7 +10222,10 @@ class Typer(FutureAnalysis):
                     self.rec("E-NAM-001", f"`{first.text}` names the module {self.aliases[first.text]}, which is not a value: name a member as `{first.text}.member`",
                              "LANG-04-03", first, {"name": first.text, "candidates": sorted(k.split('.', 1)[1] for k, v in self.table.decls.items() if k.startswith(first.text + '.') and v.exported)})
                     return Unknown("module")
-                return self.fact_type(first.text, self.root_type(first, env))
+                t = self.fact_type(first.text, self.root_type(first, env))
+                if expected is not None and known(expected) and not self.has_free(expected) and isinstance(t, (TupleT, RecordT)):
+                    t = self.with_part_facts(first.text, t)   # where a type is expected, its parts' values count (6.3; D-2570)
+                return t
             if first.text == "null":
                 return OptionalT(NEVER)
             if first.text == "present":
@@ -8624,7 +10492,10 @@ class Typer(FutureAnalysis):
         if member is not None and (member.text in ("fromText", "fromBytes") or json_decoder) and called:
             # the canonical decoders (6.10): associated on every Decodable type; fallible, allocating. `fromJson` is the
             # JSON format's decoder, which a class that applies `JsonDeserialised` has (6.10, Platform 4.5; X-903)
-            if not self.dc.implements(t, "Decodable") and not __import__("checker.models",fromlist=["codec_allowed"]).codec_allowed(self.dc,member,t):
+            # a decoder that leaves its type's arguments unwritten is E-TYP-160's (below): its fields are not proved here
+            unwritten = isinstance(t, Named) and len(t.args) < len(d.type_params or ())
+            decodable = self.dc.implements(t, "Decodable") if unwritten else self.dc.proves_interface(t, "Decodable")
+            if not decodable and not __import__("checker.models",fromlist=["codec_allowed"]).codec_allowed(self.dc,member,t):
                 display_0, display_1 = diagnostic_types(t, Named("Decodable"))
                 self.typ("E-TYP-090", f"`{member.text}` needs {display_0} to be {display_1}", member, display_1, display_0, member.text, "LANG-06-10")
             elif isinstance(t, Named) and len(t.args) < len(d.type_params or ()):
@@ -8650,7 +10521,7 @@ class Typer(FutureAnalysis):
                 self.eff.add("alloc", "proved", member)
                 self.conversions[(member.line, member.col)] = {"kind": "legacy_validate_copy"}
             result = LoanT(d.as_named(), "alias", "value") if self.dc.view_newtype(d.as_named()) else d.as_named()
-            sig = Sig("validate", [("value", repr_t, mode)], result, None, ("try",), (), True)
+            sig = Sig("validate", [("value", repr_t, mode)], result, None, ("try",), (), True, failures=fx.conversion_failures("newtype_validate"))
             self.call_decl, self.call_label = d, f"validate {d.name}"       # every call names its callee (D-37, D-133)
             self.pending_call_expected = expected
             linear_check = self.is_linear(repr_t) and isinstance(d.alias, Refined)
@@ -8675,7 +10546,7 @@ class Typer(FutureAnalysis):
             if d.kind == "class" and called:
                 if d.name == "Failure" and d.module == "fortis.prelude":
                     self.failure_constructed(node, al, tr_tok)
-                return self.construct(d, t, al, env, tr_tok, expected)
+                return self.construct(d, t, al, env, tr_tok, expected, node)
             if d.kind == "type" and called:
                 return self.construct_newtype(d, al, env, tr_tok, expected)
             if d.kind == "error" and called:
@@ -8710,7 +10581,7 @@ class Typer(FutureAnalysis):
         m = member.text
         if isinstance(t, Refined) and m == "validate":
             # every refinement type has `validate(value: Base) Outcome[Refined]` (6.3)
-            sig = Sig("validate", [("value", t.base, "owned" if not self.is_int(t.base) else "")], t, None, ("try",), (), True)
+            sig = Sig("validate", [("value", t.base, "owned" if not self.is_int(t.base) else "")], t, None, ("try",), (), True, failures=fx.conversion_failures("refine"))
             if called:
                 if fx.lowering_allocates("failure_payload"):
                     self.eff.add("alloc", "proved", member)
@@ -8769,18 +10640,39 @@ class Typer(FutureAnalysis):
                 if al is not None:
                     self.check_call(sig, al, env, mm, f"{t.show()}.validate", member)
                 return Named("Outcome", (t,))
+            family_refused = None
+            if d.module == "fortis.prelude" and d.name in INT_TYPES and m in ("abs", "pow") and al is not None and called:
+                # `Int.abs(u)` and `Int.pow(u, 2)` on a value of a type the operation's type does not contain are refused
+                # as `Int.add`'s are, with the same correction (D-2516; Antigravity's review of 10 December)
+                full = INT_TYPES[d.name]
+                typed = [(x, self.infer(self.arg_expr(x), env)) for x in self.arg_nodes(al)[:1]]
+                refused = [(x, t_) for x, t_ in typed if core_name(strip(t_)) in INT_TYPES and not self.fits(t_, full)]
+                if refused:
+                    family_refused = (len(self.records), refused)
             if iv.CHECKED_RESULT_INTERVAL and d.module == "fortis.prelude" and d.name in INT_TYPES and m in ("add", "sub", "mul", "div", "rem", "shiftLeft", "shiftRight") and al is not None and called:
                 args = self.arg_nodes(al)
+                # the interval of a call is the operation's on its operands in parameter order: a call that names an
+                # argument binds it by name, so only the ordinary call check, which binds them, may judge it (Grok's
+                # review of 10 December: `Int.div(b: 2, a: 8)` was proved as 2 / 8)
+                named = any(len(x) > 1 and x[0].kind == "LOWER" and x[1].text == ":" for x in (direct_tokens(a) for a in args))
                 if len(args) == 2:
                     a_t, b_t = self.infer(self.arg_expr(args[0]), env), self.infer(self.arg_expr(args[1]), env)
                     ai, bi = self.interval_of(a_t), self.interval_of(b_t)
                     full = INT_TYPES[d.name]
+                    # an operation of `Int` or a sized type takes the values that fit its range, which widen as at any
+                    # call (6.13): another type's go to the ordinary call check, which refuses them (X-1377), `Int`'s
+                    # since 1.1 as well (D-2516)
+                    if named:
+                        ai = bi = None
+                    if not (self.fits(a_t, full) and self.fits(b_t, full)):
+                        ai = bi = None
+                        family_refused = (len(self.records), [(x, t_) for x, t_ in zip(args, (a_t, b_t)) if core_name(strip(t_)) in INT_TYPES and not self.fits(t_, full)])
                     r = iv.arith({"add": "+", "sub": "-", "mul": "*", "div": "/", "rem": "%", "shiftLeft": "<<", "shiftRight": ">>"}[m], ai, bi) if ai is not None and bi is not None else None
                     if r is not None:
                         clipped = iv.meet(r, full)
                         if clipped is not None:
                             self.eff.imports(self.callee_summary(d, sig, self.method_label(d, m)), member, {"fail", "suspend"})
-                            return Named("Outcome", (Refined(d.as_named(), clipped[0], clipped[1]),))
+                            return Named("Outcome", (Refined(d.as_named(), clipped[0], clipped[1]),), failures=sig.failures)
             if d.type_params and isinstance(t, Named) and t.args:
                 for p, a in zip(d.type_params, t.args):
                     mm[p] = a
@@ -8789,7 +10681,9 @@ class Typer(FutureAnalysis):
             if d.name == "Config" and d.kind == "class" and d.module == "fortis.config" and m == "load":
                 mm["T"] = self.config_load_target(member, called)
             if called and http_kit.is_routes_of(d, m):
-                return http_kit.route_group(self, d, al, env, member)     # the kit's route group (Platform 4.1; v0.3 X-901)
+                group = http_kit.route_group(self, d, al, env, member)     # the kit's route group (Platform 4.1; v0.3 X-901)
+                self.route_group_value(group, member, "`Routes.of(…)`")
+                return group
             if not called:
                 mm["Self"] = t
                 return self.function_value(sig, mm, d, member)
@@ -8824,7 +10718,10 @@ class Typer(FutureAnalysis):
                         if isinstance(bound, FnT) or any(p not in self.tparams_in_scope for p in self.tparams_of(mm[k])):
                             del mm[k]
             self.pending_call_expected = expected
-            return self.check_call(sig, al, env, mm, f"{d.name}.{m}", member)
+            result = self.check_call(sig, al, env, mm, f"{d.name}.{m}", member)
+            if family_refused is not None:
+                self.family_argument_correction(d.name, *family_refused)
+            return result
         if m == "default" and any(n == "Default" for n, _ in d.derives):
             # `derive Default` generates the associated `default()` from each field's initialiser (6.10, 9.2; D-170)
             self_t = t if isinstance(t, Named) else d.as_named()
@@ -8934,7 +10831,132 @@ class Typer(FutureAnalysis):
             else:
                 del r["correction"]
 
-    def construct(self, d: Decl, t: Type, al, env: Env, tok: Token, expected=None) -> Type:
+    @staticmethod
+    def zero_literal(d: Decl, expected) -> Optional[str]:
+        """The literal that writes the zero of a core literal type where `expected` takes it (3.4-3.6; D-2961): `0` for an
+        integer type, `0.0` for a `Float` (a `Float32` has no literal of its own), `0d`, `false`, `""` for a `StringView`.
+        A literal alone has `Int`, `Float`, `Decimal`, `Bool`
+        or `StringView`, so another type's zero is offered only where that type is expected, and a refinement's only when
+        it holds 0 (`Int()` where `Int<1..10>` is expected has none; Grok's review of 10 December). fortis-types'
+        `zero_literal`."""
+        if not library_decl(d) or d.module != "fortis.prelude":       # the library's by identity, never by its spelling (D-3020)
+            return None
+        literal = "0" if d.name in INT_TYPES or d.name == "Byte" else {"Float": "0.0", "Decimal": "0d", "Bool": "false", "StringView": '""'}.get(d.name)
+        if literal is None:
+            return None
+        e = strip(expected) if expected is not None else None
+        e = strip(e.inner) if isinstance(e, OptionalT) else e
+        if e is None or isinstance(e, (Unknown, TypeParam)):
+            return literal if d.name in ("Int", "Float", "Decimal", "Bool", "StringView") else None
+        if isinstance(e, Named):
+            return literal if e.name == d.name and not e.package else None
+        if isinstance(e, Refined) and isinstance(e.base, Named) and e.base.name == d.name and literal == "0":
+            return literal if (e.lo is None or e.lo <= 0) and (e.hi is None or 0 <= e.hi) else None
+        return None
+
+    def factory_of(self, d: Decl, nargs: int):
+        """(the associated function that makes a value of class `d` where its constructor is not callable, its
+        signature, whether it takes `nargs` arguments) (9.2, 4.4; D-1182, D-2330, D-2961), or (None, None, False): the
+        first exported associated function that returns `d`'s type and takes that many arguments (`Client.create`,
+        `List.default` for none, `List.of` for some), else the first that returns it, else its one exported associated
+        function (`Sqlite.open`, which gives the `Database` it opens). Only one that takes the arguments given is written
+        by a correction; the record names any. A factory-only class of any module, the standard library's or a
+        program's, is helped alike. fortis-types' `factory_of`."""
+        exported = [(n, sg) for n, sg in d.methods.items() if sg.receiver is None and sg.exported]
+
+        def takes(sg) -> bool:
+            fixed = [p for p in sg.params if not p[2].startswith("...")]
+            required = sum(1 for p in fixed if not self.has_default(sg, p[0]))
+            return required <= nargs and (len(fixed) < len(sg.params) or nargs <= len(fixed))
+
+        returns = [(n, sg) for n, sg in exported if isinstance(strip(sg.ret), Named) and strip(sg.ret).name == d.name]
+        fit = [(n, sg) for n, sg in returns if takes(sg)]
+        if fit:
+            return fit[0][0], fit[0][1], True
+        if returns:
+            return returns[0][0], returns[0][1], False
+        if len(exported) == 1:
+            return exported[0][0], exported[0][1], takes(exported[0][1])
+        return None, None, False
+
+    def made_with(self, d: Decl, al, expected):
+        """(the factory the record names, its signature, whether a correction may write it, the literal) for a
+        construction of class `d` from `al` that is not callable: a core literal type's zero literal for a construction
+        with no arguments where the expected type takes it, and no factory (`Int()` is `0`, never `Int.abs(…)`);
+        otherwise its factory (`factory_of`). fortis-types' `made_with`."""
+        nargs = len(self.arg_nodes(al))
+        if d.module == "fortis.prelude" and (d.name in INT_TYPES or d.name in ("Byte", "Float", "Float32", "Decimal", "Bool", "StringView")):
+            return None, None, False, self.zero_literal(d, expected) if nargs == 0 else None
+        name, sig, fits = self.factory_of(d, nargs)
+        return name, sig, fits, None
+
+    def token_after(self, tok: Token) -> Optional[Token]:
+        """The module's token after `tok`, line breaks aside, or None (a correction's look past the expression it
+        rewrites). fortis-types' `token_after`."""
+        mtree = self.module_tree
+        if mtree is None:
+            return None
+        if getattr(self, "_after_tree", None) is not mtree:
+            self._after_tree = mtree
+            self._after_toks = [t for t in tokens(mtree) if t.kind not in ("NL", "EOF")]
+            self._after_at = {(t.line, t.col): i for i, t in enumerate(self._after_toks)}
+        i = self._after_at.get((tok.line, tok.col))
+        return self._after_toks[i + 1] if i is not None and i + 1 < len(self._after_toks) else None
+
+    def factory_correction(self, d: Decl, node, al, tok: Token, before: int, expected=None) -> None:
+        """The correction of an `E-NAM-004` at a constructor that is not callable because of a field that is not visible:
+        the class's factory (`made_with`) after its name and written type arguments, `Client.create(…)`,
+        `List[Int].default()`, with the arguments as written and ` or fail` after a `try` factory's call where that may
+        stand and the source has none (`Path.parse("a/b") or fail`), or a core literal type's zero literal in place of
+        the whole construction (`Int()` is `0`). None is offered where the factory does not take the arguments given, a
+        field is given by name, the construction takes a spread or it is continued (`Sqlite().open(…)`), or a `try`
+        factory's outcome could not be handled there. fortis-types' `factory_correction`."""
+        factory, sig, fits, literal = self.made_with(d, al, expected)
+        if (literal is None and (factory is None or not fits)) or node is None or len(self.records) <= before:
+            return
+        ts = [t for t in tokens(node) if t.kind != "NL"]
+        at = next((i for i, t in enumerate(ts) if t.line == tok.line and t.col == tok.col), None)
+        if at is None:
+            return
+        # the class's type arguments, if written, stay with its name: the factory's call takes them
+        # (`List[Int]()` is `List[Int].default()`)
+        last = at
+        if last + 1 < len(ts) and ts[last + 1].text == "[":
+            depth = 0
+            for i in range(last + 1, len(ts)):
+                depth += {"[": 1, "]": -1}.get(ts[i].text, 0)
+                if depth == 0:
+                    last = i
+                    break
+        if last + 1 >= len(ts) or ts[last + 1].text != "(" or any(t.text == "..." for t in ts):
+            return
+        if any(len(x) > 1 and x[0].kind == "LOWER" and x[1].text == ":" for x in (direct_tokens(a) for a in self.arg_nodes(al))):
+            return
+        if self.chain_span is not None and self.chain_span[0] == (ts[0].line, ts[0].col) and self.chain_span[1] != (ts[-1].line, ts[-1].col):
+            return
+        close = ts[-1]
+        if literal is not None:
+            if close.line != tok.line:
+                return
+            self.records[before]["correction"] = {"kind": "write it as a literal", "edits": [{
+                "file": self.dc.file, "line": tok.line, "column": tok.col, "end_line": tok.line, "end_column": close.col + len(close.text),
+                "replacement": literal}]}
+            return
+        end = ts[last]
+        if end.line != tok.line:
+            return
+        edits = [{"file": self.dc.file, "line": tok.line, "column": tok.col, "end_line": tok.line, "end_column": end.col + len(end.text),
+                  "replacement": f"{spelled(ts[at:last + 1])}.{factory}"}]
+        if sig is not None and "try" in sig.modifiers:
+            following = self.token_after(close)
+            if following is None or following.text != "or":
+                if not self.or_fail_offered() or close.text != ")":
+                    return
+                stop = close.col + len(close.text)
+                edits.append({"file": self.dc.file, "line": close.line, "column": stop, "end_line": close.line, "end_column": stop, "replacement": " or fail"})
+        self.records[before]["correction"] = {"kind": "make it with its factory", "edits": edits}
+
+    def construct(self, d: Decl, t: Type, al, env: Env, tok: Token, expected=None, node=None) -> Type:
         if self.dc.implements_core_authority(d):
             sources = self.dc.authority_sources(d)
             if self.dc.std_module_name(d.module) or d.module != self.module or not sources:
@@ -8953,11 +10975,19 @@ class Typer(FutureAnalysis):
             # not yet inferred: it fixes nothing, and the arguments decide (`Sorted2(inner: Queue2(items: [1, 2]))`; D-991)
             if isinstance(es, Named) and es.args and self.decl_of(es) is d and self.tparams_of(es) <= self.tparams_in_scope:
                 t = es
-        if self.foreign(d) and not (getattr(tok, "_html_generated", False) and d.module == "fortis.web.ssr" and d.name == "Html"):
+        # a constructor that is not callable here is one finding, E-NAM-004: its arguments' shape and the fields it lacks
+        # are not reported beside it (4.4, 9.2; D-2961)
+        refused = False
+        if self.foreign(d) and not bindings.privileged(tok, d.module, d.name):
             hidden = [f for f, (ft, exp, _) in d.fields.items() if not exp]
             if hidden:
-                self.rec("E-NAM-004", f"constructor of {d.name} is not callable here: field{'s' if len(hidden) > 1 else ''} {', '.join('`' + h + '`' for h in hidden)} not exported ({d.name} is declared in {d.module})",
+                refused = True
+                before = len(self.records)
+                factory, _, _, literal = self.made_with(d, al, expected)
+                made = f"; make one with `{d.name}.{factory}(…)`" if factory is not None else f"; write it as a literal, `{literal}`" if literal is not None else ""
+                self.rec("E-NAM-004", f"constructor of {d.name} is not callable here: field{'s' if len(hidden) > 1 else ''} {', '.join('`' + h + '`' for h in hidden)} not exported ({d.name} is declared in {d.core_home or d.module}){made}",
                          "LANG-09-02", tok, {"name": d.name, "candidates": hidden})
+                self.factory_correction(d, node, al, tok, before, expected)
         given: Dict[str, Token] = {}
         local_fields = {}
         local_proof = not d.has_cleanup
@@ -8983,7 +11013,9 @@ class Typer(FutureAnalysis):
                     src_fields = dict(st.fields)
                     src_decl = None
                 elif sd is not None:
-                    src_fields = {k: v[0] for k, v in sd.fields.items()}
+                    # only the fields visible here are spread (9.2, 4.4): another module's private field is none of
+                    # this module's to take (Antigravity's review of 10 December)
+                    src_fields = {k: v[0] for k, v in sd.fields.items() if v[1] or not self.foreign(sd)}
                     src_decl = sd
                 else:
                     src_fields = None
@@ -8994,7 +11026,8 @@ class Typer(FutureAnalysis):
                 for f, ft in src_fields.items():
                     if f in d.fields:
                         if f in given:
-                            self.typ("E-TYP-130", f"field `{f}` of {d.name} is given by the spread and explicitly", tokens(a)[0], "each field once", f, f, "LANG-09-02")
+                            if not refused:
+                                self.typ("E-TYP-130", f"field `{f}` of {d.name} is given by the spread and explicitly", tokens(a)[0], "each field once", f, f, "LANG-09-02")
                         given[f] = tokens(a)[0]
                         declared = self.subst(d.fields[f][0], mm)
                         # a class field's declared type has no identity; the session pin is the lambda it holds (8.4)
@@ -9016,18 +11049,22 @@ class Typer(FutureAnalysis):
             pun = pun_name(a)                                # `sku` is `sku: sku`: constructor arguments are named (9.2, X-345)
             if pun is not None:
                 ts = [pun, Token("PUNCT", ":", pun.line, pun.col)]
+                self.punned.add((pun.line, pun.col))
             if not (ts and ts[0].kind == "LOWER" and len(ts) > 1 and ts[1].text == ":"):
-                self.typ("E-TYP-130", f"constructor arguments of {d.name} are named (field: value)", tokens(a)[0], "field: value", "positional", d.name, "LANG-09-02")
+                if not refused:
+                    self.typ("E-TYP-130", f"constructor arguments of {d.name} are named (field: value)", tokens(a)[0], "field: value", "positional", d.name, "LANG-09-02")
                 self.infer(e, env)
                 continue
             f = ts[0].text
             if f not in d.fields:
                 why = f" (`{f}` stands for `{f}: {f}`)" if pun is not None else ""
-                self.typ("E-TYP-130", f"{d.name} has no field `{f}`{why}", ts[0], ", ".join(d.fields), f, f, "LANG-09-02")
+                if not refused:
+                    self.typ("E-TYP-130", f"{d.name} has no field `{f}`{why}", ts[0], ", ".join(d.fields), f, f, "LANG-09-02")
                 self.infer(e, env)
                 continue
             if f in given:
-                self.typ("E-TYP-130", f"field `{f}` of {d.name} is given twice", ts[0], "each field once", f, f, "LANG-09-02")
+                if not refused:
+                    self.typ("E-TYP-130", f"field `{f}` of {d.name} is given twice", ts[0], "each field once", f, f, "LANG-09-02")
             given[f] = ts[0]
             ft = self.subst(d.fields[f][0], mm)
             fmode = "loan" if isinstance(ft, LoanT) else "owned"       # a stored loan takes alias/editable (7.7); a field takes ownership (9.2)
@@ -9041,7 +11078,7 @@ class Typer(FutureAnalysis):
                     ft, judge = self.rejudged(d.fields[f][0], mm)
             self.check_arg_marker(e, f, fmode, et, tokens(e)[0], env)
             if judge:
-                self.expect(et, ft, tokens(e)[0], f"field `{f}`")
+                self.expect_value(self.fine_type(e, et), ft, e, f"field `{f}`")
             else:
                 self.charge_boxing(et, ft, tokens(e)[0])        # D-1102
                 self.free_dynamic_checks(et, ft, tokens(e)[0], f"field `{f}`")   # D-1135
@@ -9060,13 +11097,10 @@ class Typer(FutureAnalysis):
                 local_fields[f] = declared
         self.hand_over(n_hand)                          # the value takes its fields (D-881)
         missing = [f for f, (ft, _, has_default) in d.fields.items() if f not in given and not has_default]
-        if missing:
+        if missing and not refused:
             self.typ("E-TYP-050", f"constructor of {d.name} lacks field{'s' if len(missing) > 1 else ''} {', '.join('`' + f + '`' for f in missing)}", tok, ", ".join(missing), "absent", d.name, "LANG-09-02")
         self.activate(tok, d.lifetime is not None, env)   # the constructor takes ownership of every argument (9.2); a lifetime class keeps the loans it stores (7.7)
         result = t if isinstance(t, Named) and t.args else d.as_named(tuple(self.widened(mm.get(tp, TypeParam(tp))) for tp in d.type_params))
-        if self.dc.std_module_name(d.module) and not d.fields and self.dc.contains_authority(result):
-            self.eff_err("E-EFF-010", f"{d.name} cannot construct an authority-bearing handle without its value: use its declared factory (11.6)", tok,
-                         "authority minting provenance", "io", self.current_label or d.name, "LANG-11-07")
         if local_proof and has_callable and len(local_fields) == len(d.fields):
             saved, self.eff = self.eff, Summary()
             for ft in local_fields.values(): self.charge_drop(ft, tok)
@@ -9074,7 +11108,9 @@ class Typer(FutureAnalysis):
             result = dataclasses.replace(result, deferred=Deferred(Summary(), destruction))
         self.check_interface_terms(d, result, tok)
         self.dc.check_linear_instantiation(result, tok)   # a constructor expression is judged where it is made, a temporary too (6.12; D-2010)
-        return result
+        # a construction refused for visibility is that one finding: its value is unknown, so nothing follows from it
+        # (`Int()` where `Int<1..10>` is expected, `Sqlite() or fail`; Grok's review of 10 December)
+        return Unknown("a constructor that is not callable here") if refused else result
 
     def infer_lambda_captures(self, node, env: Env, expected):
         """Type a private probe activation to discover free places, then use the ordinary written-capture rules.
@@ -9150,7 +11186,10 @@ class Typer(FutureAnalysis):
         self.inferred_heads[(first.line, first.col)] = head
 
     def lambda_type(self, node, env: Env, expected) -> Type:
-        if tree_mod.child(node, "captureList") is None and self.capture_probe_node != id(node):
+        # A probe finds the captures of the lambda it probes, whose body types each lambda inside it: those find their
+        # own captures when the checking activation types them, so a probe never starts another, which doubled the
+        # work at each level of lambdas nested in one another (D-2387)
+        if tree_mod.child(node, "captureList") is None and self.capture_probe_node is None:
             self.infer_lambda_captures(node, env, expected)
         semantic = next((c[1] for c in node[1] if name(c) == "inferredLambdaHead"), None)
         if semantic is not None:
@@ -9197,6 +11236,12 @@ class Typer(FutureAnalysis):
                 root_name = direct_tokens(pl)[0].text if pl is not None else ctok.text
                 if root_name != "self" and env.lookup(root_name) is None:
                     continue        # not a local or parameter: the resolver rejects the entry (E-FUN-011), and the body names it directly
+                if pl is not None and any(isinstance(k, Token) and k.kind == "LOWER" for k in children(pl)[1:]):
+                    # a capture names a binding or a field path; an element at a variable index is bound first (8.3; D-2545)
+                    shown = spelled(tokens(pl))
+                    self.own_err("E-OWN-001", f"`{ctok.text} {shown}` in a capture list: a capture takes a binding or a field path, not an element at a variable index; bind it first (`let e = {ctok.text} {shown}`) and capture `e`",
+                                 ctok, shown, "element at a variable index in a capture list", "LANG-08-02")
+                    continue
                 if pl is not None:
                     mk = ctok.text
                     path = self.path_of_place(pl)
@@ -9291,6 +11336,7 @@ class Typer(FutureAnalysis):
                 elif pm != "owned" and self.is_bearing(pt):
                     self.own.holders[pn] = self.own.add_loan(pn, pm or "alias", pn, 0, tokens(node)[0].line)
             saved_parts, self.part_owners = self.part_owners, set()     # the body's bindings are its own (D-369)
+            saved_built, self.built_values = self.built_values, set()
             # the lambda's parameters shadow the enclosing body's closures of the same name (11.3, D-903)
             saved_closures, self.closures = self.closures, dict(self.closures)
             for p in (find_all(lp, "lambdaParam") if lp is not None else []):
@@ -9308,7 +11354,11 @@ class Typer(FutureAnalysis):
                 if pm == "owned":
                     self.charge_drop(pt, tokens(node)[0])
             outer_test, self.test_body = self.test_body, False      # a lambda's body is its own function, not the test's (14)
-            body_t = self.body(body, e, rt, tokens(node)[0], "lambda")
+            self.pool_lambda_depth += 1                             # and not the enclosing function's for pool placement
+            try:
+                body_t = self.body(body, e, rt, tokens(node)[0], "lambda")
+            finally:
+                self.pool_lambda_depth -= 1
             self.test_body = outer_test
             if inferred_rt and not known(strip(rt)) and body_t is not None:
                 rt = self.widened(body_t)
@@ -9336,6 +11386,7 @@ class Typer(FutureAnalysis):
                 self.lambda_recovers_breaks = saved_breaks
                 self.eff = outer_eff
             self.part_owners = saved_parts
+            self.built_values = saved_built
             self.closures = saved_closures
             self.ret_type, self.in_try, self.ctx, self.loop_labels, self.facts, self.own, self.depth, self.arg_mode, self.pending, self.carried, self.res_stack, self.carried_temps, self.guards = saved
             self.optional_arguments = saved_optional
@@ -9384,8 +11435,7 @@ class Typer(FutureAnalysis):
         line, col = (tk.interps[k][1], tk.interps[k][2]) if k < len(tk.interps) and tk.interps[k][0] == src else (tk.line, tk.col)
         toks = lexer_mod.lex(src)
         for t in toks:
-            if getattr(tk, "_html_generated", False):
-                t._html_generated = True
+            bindings.inherit(t, tk)
             if t.line == 1:
                 t.col += col - 1
                 t.interps = [(x, l + line - 1, c + (col - 1 if l == 1 else 0)) for x, l, c in t.interps]
@@ -9412,6 +11462,10 @@ class Typer(FutureAnalysis):
             if bad:
                 self.rec("E-TYP-040", f"interpolated `{src}` may {' and '.join(bad)}: an interpolated expression is evaluated once, in order, and is neither fallible nor suspending (3.6)", "LANG-03-06", tk,
                          {"expected_type": "an infallible, non-suspending expression", "actual_type": ", ".join(bad), "primary_span": "${" + src + "}"})
+            hand = self.dc.hand_display(t) if self.const_string and known(t) else None
+            if hand is not None:
+                self.typ("E-TYP-040", f"`${{{src}}}` in a constant's string shows a {t.show()}, which runs the `display` {hand} writes by hand, and a constant runs no code of the program (5.1): show its fields, or derive `Displayable`",
+                         tk, "a constant expression", f"the hand-written display of {hand}", "${" + src + "}", "LANG-04-02")
             display = self.operation_summary(t, "display", tk)
             self.eff.imports(display, tk)
             self.instantiate_terms(display, {}, tk)
@@ -9448,11 +11502,22 @@ class Typer(FutureAnalysis):
         kids = children(node)
         moving = any(isinstance(k, Token) and k.text == "move" for k in kids)
         scrut = next((c for c in kids if name(c) in ("expr", "place")), None)
-        self.mark_consumed(scrut)                   # a `match` consumes its outcome itself (14)
+        form = kids[0].rewritten if isinstance(kids[0], Token) else None
+        if form is None:
+            self.mark_consumed(scrut)               # a `match` consumes its outcome itself (14); an `if let` tests only an optional (D-2818)
         scrut_type = self.infer(scrut, env)
         st = strip(scrut_type)
         if is_strlit(st): st = STRING_VIEW
         sp = self.path_of_place(scrut) if name(scrut) == "place" else self.path_of_expr(scrut)
+        st = self.with_part_facts(sp, st)          # a place's parts' values (D-2570)
+        if sp is not None and ((not moving and marker_of(scrut) == "copy") or self.marked_place(scrut, "copy")):
+            sp = None                       # `match copy p` takes apart a duplicate of its own, as of a fresh value (7.5, 9.8; D-2571, D-2811)
+        if sp is not None and not moving and self.marked_place(scrut, "move"):
+            moving = True                               # `(move p)`: parentheses keep the marker, so the match consumes `p` (5.6, 9.8; D-2814)
+            self.pending = None
+        quiet = form is not None and self.if_let_quiet(node, form, scrut, st, sp)
+        if quiet:
+            st = Unknown()                              # the one record is given: the arms see an unknown scrutinee
         # A consuming match transfers nested loans to its payload bindings, just as a lending temporary does.
         # Keep their origins before releasing the consumed holder, including loans that an arm passes onward
         # (7.3; X-802; D-402, D-768). Other holders of the same owner remain live.
@@ -9478,7 +11543,8 @@ class Typer(FutureAnalysis):
         closed = self.closed_variants(st)
         # a refined integer scrutinee (9.8, X-518): the arms' range intervals together cover its interval, or the
         # uncovered values are named (E-MAT-001); an unrefined integer keeps the catch-all rule
-        scrut_iv = int_bounds(st) if isinstance(st, Refined) else None
+        pst = self.int_view(st)                     # an arithmetic newtype is matched as its representation (6.9, X-1404)
+        scrut_iv = int_bounds(pst) if isinstance(pst, Refined) else None
         covered_iv: List[iv.Interval] = []
         # D-76: each arm runs from the state left when the arms before it did not match (a failed `when` guard keeps its
         # effects); the state after the match joins the arms that complete
@@ -9491,7 +11557,7 @@ class Typer(FutureAnalysis):
         own_residual = self.snapshot_own(own_entry)
         own_ends: List[Owners] = []
         for arm in arms:
-            self.facts = residual.copy()
+            self.facts = entry.copy() if iv.fault("match-arms-independent") else residual.copy()
             # the live arm does not carry the residual's half: an inner join would report it early or drop it
             self.own = own_residual.copy()
             e = Env(env)
@@ -9509,6 +11575,10 @@ class Typer(FutureAnalysis):
             cov, is_catch = set(), False
             for p in pats:
                 arm_st = replace(st, failures=FailureSet(failure_set(st).identities - covered, failure_set(st).open)) if core_name(st) == "Failure" else st
+                if quiet:
+                    for b in self.names_in(p):
+                        e.set(b, Unknown(), kind="pattern")
+                    continue
                 saved_owner = self.pattern_owner
                 self.pattern_owner = (owning, p if closed is not None and guard is None else None)
                 c, k = self.pattern(p, arm_st, e, moving)
@@ -9529,12 +11599,17 @@ class Typer(FutureAnalysis):
                     if pt and pt[0].text == "is" and "as" not in [t.text for t in pt] and isinstance(st, Named) and not st.package and st.name == "Failure":
                         self.discharges.append({"line": pt[0].line, "kind": "is-arm without as"})   # discharged: recovers effect (DEL-19)
                         self.eff.add("recovers", "proved", pt[0])
+            saved_if_let_loans = dict(self.if_let_loans)
+            for b in bound:
+                self.if_let_loans.pop(b, None)
             if sp is not None and not moving:
                 for b in bound:
                     if b in e.vars:
                         e.vars[b].kind = "pattern-loan"
                         self.own.holders[b] = self.own.add_loan(sp, "alias", b, self.depth + 1, tokens(pat)[0].line)
                         arm_holders.append(b)
+                        if form is not None:
+                            self.if_let_loans[b] = (form, b, sp)   # its messages name the form written (5.2; X-1414)
             elif scrut_loans:
                 for b in bound:
                     if b in e.vars and (self.holds_loan(e.vars[b].type) or
@@ -9549,7 +11624,7 @@ class Typer(FutureAnalysis):
                 arm_iv = arm_ivs[0]
                 for wider in arm_ivs[1:]:
                     arm_iv = iv.hull(arm_iv, wider)
-                base_iv = self.facts.ints[sp] if sp in self.facts.ints else self.interval_of(st)
+                base_iv = self.facts.ints[sp] if sp in self.facts.ints else self.interval_of(pst)
                 met = iv.meet(base_iv, arm_iv)
                 if met is not None:
                     self.facts.ints[sp] = met
@@ -9579,7 +11654,7 @@ class Typer(FutureAnalysis):
                     catch_all = tokens(pat)[0]
                 if sp is not None and arm_ivs:
                     # a later arm knows the scrutinee did not match this arm's ranges (9.8, X-518)
-                    cur = residual.ints[sp] if sp in residual.ints else self.interval_of(st)
+                    cur = residual.ints[sp] if sp in residual.ints else self.interval_of(pst)
                     for cut in arm_ivs:
                         nxt = self.minus_interval(cur, cut)
                         if nxt is None:
@@ -9641,6 +11716,7 @@ class Typer(FutureAnalysis):
                     ends.append(self.facts.sealed(bound, outer))
                     completes = True
             self._scrub_arm_breaks(break_at, bound, outer)
+            self.if_let_loans = saved_if_let_loans
             self.guards = [g for g in self.guards if not any(g is a for a in arm_guards)]   # an arm's guard ends with it
             for b in arm_holders:                    # payload loans last for the arm (9.8)
                 self.own.loans = [l for l in self.own.loans if l.holder != b]
@@ -9703,6 +11779,95 @@ class Typer(FutureAnalysis):
         res = self.unify_branches(arm_results, "match arm", expected)
         self.note_owned_part(node, res, owned_arm)   # an arm's own value beside a lent one (7.9; D-389)
         return res
+
+    def marked_place(self, e, marker: str) -> bool:
+        """Whether an expression is `copy p` or `move p` of a place (`marker`), through parentheses, which keep a marker
+        (5.6): `copy p` is an independent duplicate (7.5), which a match over it owns as it owns a fresh value (9.8;
+        D-2811), and `move p` consumes the place (D-2814). fortis-types `marked_place` is the same test."""
+        while e is not None:
+            kids = children(e)
+            if name(e) in ("expr", "outcomeExpr", "coalesceExpr", "orExpr", "andExpr", "bitOrExpr", "bitXorExpr", "bitAndExpr",
+                           "equalityExpr", "relationalExpr", "shiftExpr", "additiveExpr", "multiplicativeExpr", "asExpr",
+                           "unaryExpr", "postfixExpr", "primaryExpr") and len(kids) == 1:
+                e = kids[0]
+            elif name(e) == "primaryExpr" and len(kids) == 3 and isinstance(kids[0], Token) and kids[0].text == "(":
+                e = kids[1]                             # `(copy p)` is `copy p` (5.6; D-2815)
+            else:
+                break
+        return e is not None and name(e) == "markerExpr" and len(children(e)) == 2 and tokens(children(e)[0])[0].text == marker
+
+    def if_let_quiet(self, node, form: str, scrut, st: Type, sp) -> bool:
+        """The judgements of a match the parse layer wrote for an `if let` or a `while let` (5.2, 5.3; X-1414): its
+        pattern is `present(name)`, else the match is one E-MAT-006 at the pattern, with the correction for Swift's
+        `if let x = e` and for `present(_)` (rule 1); and its scrutinee is optional, else it is one E-TYP-040 at the
+        pattern (rule 2). True when either record is given: the arms are then typed against an unknown scrutinee, so
+        that the generated `null` arm and the match's coverage add none. fortis-types `if_let_quiet` is the same."""
+        arm = next(a for a in children(node) if name(a) == "matchArm")
+        pat = self.arm_patterns(arm)[0]
+        ts = direct_tokens(pat)
+        inner = [c for c in children(pat) if name(c) == "pattern"]
+        bound = children(inner[0]) if len(inner) == 1 else []
+        named = len(bound) == 1 and isinstance(bound[0], Token) and bound[0].kind == "LOWER"
+        shown = "".join(t.text for t in tokens(pat))
+        fields = {"missing_variants": [], "arm_set": shown}
+        if ts and ts[0].text == "present" and named and bound[0].text != "_":
+            pass
+        elif len(ts) == 1 and len(children(pat)) == 1 and ts[0].kind == "LOWER" and ts[0].text != "_":
+            x = ts[0]
+            self.rec("E-MAT-006", f"{'an' if form == 'if let' else 'a'} `{form}` pattern is `present({x.text})`: `{form} present({x.text}) = …` (5.2)", "LANG-05-03", x, fields)
+            self.records[-1]["correction"] = {"kind": "test the optional", "edits": [{
+                "file": self.dc.file, "line": x.line, "column": x.col, "end_line": x.line, "end_column": x.col + len(x.text),
+                "replacement": f"present({x.text})"}]}
+            return True
+        elif ts and ts[0].text == "present" and named:
+            self.rec("E-MAT-006", f"`{form} present(_) = …` binds nothing: test `… != null` (5.2)", "LANG-05-03", ts[0], fields)
+            kids = children(node)
+            brace = next(k for k in kids[kids.index(scrut) + 1:] if isinstance(k, Token) and k.text == "{")   # at `let`
+            written = self.written_test(scrut)
+            first, last = tokens(written)[0], tokens(written)[-1]
+            simple = self.null_test_operand(written)
+            self.records[-1]["correction"] = {"kind": "test for null", "edits": [
+                {"file": self.dc.file, "line": brace.line, "column": brace.col, "end_line": first.line, "end_column": first.col,
+                 "replacement": "" if simple else "("},
+                {"file": self.dc.file, "line": last.line, "column": last.col + len(last.text), "end_line": last.line,
+                 "end_column": last.col + len(last.text), "replacement": " != null" if simple else ") != null"}]}
+            return True
+        else:
+            self.rec("E-MAT-006", f"`{form}` tests an optional; match an enum, an outcome or a failure with `match`, whose arms name every case (9.8)",
+                     "LANG-05-03", tokens(pat)[0], fields)
+            return True
+        if known(st) and not isinstance(st, OptionalT):
+            what = f"`{sp}`" if sp is not None else "the value"
+            joined = "; test the condition inside the block" if self.null_test_operand(scrut) is None else ""
+            self.typ("E-TYP-040", f"`{form} present(…)` tests an optional; {what} is {st.show()}{joined}", ts[0], "T?", st.show(), "present", "LANG-05-03")
+            return True
+        return False
+
+    @staticmethod
+    def written_test(scrut):
+        """An `if let` test's expression as written: the parentheses the reading puts around a test that moves more
+        than a place (parser.py `if_let_tokens`, marked "paren") are no tokens of the source, so a correction edits
+        inside them (D-2819). fortis-types `written_test` is the same."""
+        e = scrut
+        while e is not None and not isinstance(e, Token) and len(children(e)) == 1:
+            e = children(e)[0]
+        kids = children(e) if e is not None and not isinstance(e, Token) else []
+        if len(kids) == 3 and isinstance(kids[0], Token) and kids[0].rewritten == "paren":
+            return kids[1]
+        return scrut
+
+    def null_test_operand(self, e):
+        """Whether `e != null` reads as a test of `e`: True for an expression no looser than `!=` binds (a primary, a
+        call, a marker, a unary or an arithmetic expression), None for `&&` or `||` (whose test belongs inside the block),
+        False for another looser one (it needs parentheses)."""
+        while e is not None and len(children(e)) == 1 and name(e) in ("expr", "outcomeExpr", "coalesceExpr", "orExpr", "andExpr", "bitOrExpr",
+                                                                    "bitXorExpr", "bitAndExpr", "equalityExpr", "relationalExpr"):
+            e = children(e)[0]
+        if e is None:
+            return False
+        if name(e) in ("orExpr", "andExpr"):
+            return None
+        return name(e) not in ("expr", "outcomeExpr", "coalesceExpr", "bitOrExpr", "bitXorExpr", "bitAndExpr", "equalityExpr", "relationalExpr")
 
     def covers(self, v: str, covered: Set[str], st: Type) -> bool:
         """Whether the arms cover case `v` of the scrutinee type: an arm covers it whole, or the arms' nested patterns cover
@@ -9812,7 +11977,8 @@ class Typer(FutureAnalysis):
             lt = self.stamp_literal(literal_type(tokens(pat)[0]))
             if known(st):
                 a = STRING_VIEW if is_strlit(lt) else lt
-                ok, _ = assignable(self.dc, a, st)
+                # an integer literal over an arithmetic newtype is read as it, as its range patterns are (9.8, 6.9; X-1404)
+                ok, _ = assignable(self.dc, a, self.int_view(st) if tokens(pat)[0].kind == "INT" else st)
                 if ok is False and st not in (STRING,):
                     display_0, display_1 = diagnostic_types(a, st)
                     self.typ("E-TYP-040", f"literal pattern {display_0} against {display_1}", head, display_1, display_0, "pattern")
@@ -9832,7 +11998,7 @@ class Typer(FutureAnalysis):
             # D-79: `present(0)` covers one present value, not every one; an irrefutable inner pattern covers the case, and
             # refutable ones cover it only together (`present(true)` and `present(false)` over Bool?)
             icov, icatch = self.pattern(subs[0], inner, env, moving)
-            if icatch or self.irrefutable(subs[0]):
+            if icatch or self.irrefutable(subs[0]) or iv.fault("match-final-dropped"):
                 return {"present"}, False
             return {"present/" + c for c in icov}, False
         if head.text in ("success", "failure"):
@@ -9858,7 +12024,7 @@ class Typer(FutureAnalysis):
                 self.typ("E-TYP-040", f"`is` pattern against {display_0}, which is not a {display_1}", head, display_1, display_0, "is")
             ed = self.table.get(ename)
             if ed is None or ed.kind != "error":
-                self.rec("E-NAM-001", f"`{ename}` is not a declared error", "LANG-04-08", ts[1], {"name": ename, "candidates": sorted(k for k, v in self.table.decls.items() if v.kind == "error")})
+                self.rec("E-NAM-001", f"`{ename}` is not a declared error", "LANG-04-08", ts[1], {"name": ename, "candidates": self.error_candidates(ename)})
             self.pattern_fields(pat, ed.payload if ed is not None else {}, env, moving, ts[ei], ename)
             if "as" in words:
                 env.set(ts[words.index("as") + 1].text, replace(FAILURE, failures=FailureSet(frozenset({ed.as_named().interface_key()}))) if ed is not None else FAILURE, kind="pattern")
@@ -9932,6 +12098,15 @@ class Typer(FutureAnalysis):
                             env.set(b, Unknown("pattern binding"), kind="pattern")
             return set(), False
         return set(), False
+
+    def error_candidates(self, ename: str) -> List[str]:
+        """The candidates of `is X` where X is no declared error: every error the table holds, as before, but of the
+        standard library's failure kinds (fortis.prelude and fortis.host, 10.3; X-1401) only those within two edits
+        of X, so a misspelt kind is named and every other record keeps the list it always had (fortis-types
+        `error_candidates`)."""
+        from names import levenshtein
+        return sorted(k for k, v in self.table.decls.items() if v.kind == "error"
+                      and (v.module not in ("fortis.prelude", "fortis.host") or levenshtein(ename, v.name) <= 2))
 
     def dynamic_is_pattern(self, pat, ts, words, ei, ename, dyn, st: Type, env: Env, moving: bool) -> Tuple[Set[str], bool]:
         """DQ1 (X-889, X-894): `is Class` over a `dynamic I` is the checked way out of `dynamic`. It matches when the value
@@ -10018,6 +12193,7 @@ class Typer(FutureAnalysis):
         a catch-all: interval coverage is computed in match() (X-518)."""
         tok = tokens(rp)[0]
         shown = "".join(t.text for t in tokens(rp))
+        st = self.int_view(st)                        # an arithmetic newtype's bounds are read as it (9.8, 6.9; X-1404)
         if known(st) and int_bounds(st) is None:
             self.typ("E-TYP-040", f"range pattern against {st.show()}, which is not an integer type", tok, "an integer type", st.show(), shown)
             return set(), False
@@ -10043,6 +12219,7 @@ class Typer(FutureAnalysis):
         None for every other pattern and for a range the typer has already rejected (E-MAT-005)."""
         if not (children(pat) and name(children(pat)[0]) == "rangePattern"):
             return None
+        st = self.int_view(st)
         base = core_name(st)
         if base is None or base not in INT_TYPES:
             return None
@@ -10353,6 +12530,7 @@ class Typer(FutureAnalysis):
         elif n == "deferStmt":
             self.defer_stmt(inner, env)
         elif n == "scopeStmt":
+            pool_placement.note_scope(self)
             e = Env(env)
             sname = direct_tokens(inner)[1].text
             e.set(sname, Named("Scope"), mutable=True, kind="mut")   # a scope handle (12.5)
@@ -10450,6 +12628,9 @@ class Typer(FutureAnalysis):
             self.facts = pre
             yes, no, exact = self.narrow(cond, env)        # the condition's effects, applied once, are in both states
             self.facts = yes
+            null_test = self.linear_null_test(cond, env)
+            if null_test is not None and null_test[1] == "==":
+                self.discharge_absent(null_test[0], cond)
             self.walk_block(blk, env)
             diverges = self.terminates(blk)
             if not diverges:
@@ -10457,6 +12638,10 @@ class Typer(FutureAnalysis):
                 own_ends.append(self.own)
             fall = no                                      # D-73: the false path keeps the condition's effects
             own_fall = own_after_cond
+            if null_test is not None and null_test[1] == "!=":
+                kept, self.own = self.own, own_fall.copy()
+                self.discharge_absent(null_test[0], cond)
+                own_fall, self.own = self.own, kept
         if has_else:
             self.facts = fall
             self.own = own_fall.copy()
@@ -10480,6 +12665,31 @@ class Typer(FutureAnalysis):
             oj = oj.join(o)
         self.own = oj
         self.report_half()
+
+    def linear_null_test(self, cond, env: Env) -> Optional[Tuple[str, str]]:
+        """(binding, `==` or `!=`) when the condition is exactly a null test of a local binding of a linear optional that
+        is still owed, else None (Q58, the owner's answer A of 9 December 2026; X-1400): on the path where it is null
+        the optional holds nothing, so that path consumes it (10.1). fortis-types' `linear_null_test` is the same."""
+        e = known_keys.peel(cond)
+        if e is None or name(e) != "equalityExpr":
+            return None
+        kids = children(e)
+        if len(kids) != 3 or not isinstance(kids[1], Token) or kids[1].text not in ("==", "!="):
+            return None
+        is_null = lambda k: [t.text for t in tokens(k) if t.kind != "NL"] == ["null"]
+        side = kids[0] if is_null(kids[2]) else kids[2] if is_null(kids[0]) else None
+        p = self.path_of_expr(side) if side is not None else None
+        if p is None or "." in p or p not in self.own.obligations:
+            return None
+        t = env.get(p)
+        if t is None or not isinstance(strip(t), OptionalT) or not self.is_linear(t):
+            return None
+        return p, kids[1].text
+
+    def discharge_absent(self, path: str, cond):
+        """The path on which the owed optional `path` is null consumes it: nothing is left to consume (Q58). The binding
+        stays initialised, so a program that consumed it there anyway (`move o ?? fallback`), accepted before, still is."""
+        self.consume(path)
 
     def expr_statement(self, inner, env: Env):
         e = children(inner)[0]
@@ -10524,7 +12734,7 @@ class Typer(FutureAnalysis):
             self.hand_on(expr)                      # the failure expectation consumes the outcome (14; R28)
         finally:
             region = self.regions.pop() if ops else None
-        if region is not None and region["checked"]: t = Named("Outcome", (t,))
+        if region is not None and region["checked"]: t = Named("Outcome", (t,), failures=self.region_failures(region["checked"]))
         tok = tokens(expr)[0]
         if not (isinstance(t, Named) and not t.package and t.name == "Outcome" and t.args):
             self.typ("E-TYP-040", "`expect ... fails` requires a resolved Outcome", tok, "Outcome", t.show(), "failure expectation", "LANG-14-02")
@@ -10637,7 +12847,7 @@ class Typer(FutureAnalysis):
             seen.add(ftok.text)
             ft = concrete(strip(ft))
             never = ft == NEVER and self.dc.is_core_type(ft)
-            if known(ft) and not never and not self.dc.encodable(self.log_field_owned(ft)):
+            if known(ft) and not never and not (self.dc.encodable(self.log_field_owned(ft)) and self.dc.proves_interface(self.log_field_owned(ft), "Encodable")):
                 shown = ft.show()
                 self.rec("E-TYP-090", f"log field `{ftok.text}: {shown}` is not Encodable; a secret, an authority, a loan, a resource, a closure, a future or a task is never a log field (13)",
                          "LANG-13-04", ftok, {"expected_type": "Encodable", "actual_type": shown, "primary_span": ftok.text})
@@ -10709,7 +12919,7 @@ class Typer(FutureAnalysis):
                 self.hand_on(e)                          # the caller takes the value (R28)
                 self.note_future_return(t)
                 if self.ret_type is not None:
-                    self.expect_return(t, self.ret_type, tokens(e)[0], "returned value")
+                    self.expect_value(self.fine_type(e, t), self.ret_type, e, "returned value", returned=True)
                     self.loan_into_owned(t, self.ret_type, tokens(e)[0], "the returned value")
                     self.owned_into_lent(t, self.ret_type, e, env)
                 if recording:
@@ -10872,8 +13082,26 @@ class Typer(FutureAnalysis):
         elif rp is not None and self.is_bearing(t) and find(e, "markerExpr") is None and not isinstance(t, LoanT):
             what = f"`return {rp}`" if how == "return" else f"`=> {rp}`"
             self.own_err("E-OWN-001", f"{what}: an existing ownership-bearing place needs `move {rp}`, `copy {rp}` or a `from` signature with `alias {rp}`", tokens(e)[0], rp, "marker required", "LANG-07-01")
-        elif rp is not None and root_of(rp) in self.own.holders and self.loan_carrying(t):
-            loan_roots.append(root_of(self.own.holders[root_of(rp)].owner))
+        elif rp is None and not lends and (ep := self.unmarked_element(e, t)) is not None:
+            self.element_marker(e, ep, t, "`return`" if how == "return" else "`=>`", loan="from")   # a list's element (7.2, 7.5; D-2369)
+        elif rp is not None and self.loan_carrying(t) and (held := self.own.held(root_of(rp))):
+            # every loan the binding holds, whichever path gave it: a view assigned in two branches holds both
+            # branches' loans after the join, and a view drawn from another view holds what that one lends (7.3, 7.6;
+            # D-3100). The binding's path is its owner's, its own loans are the caller's as above
+            path_loan = self.own.holders.get(root_of(rp))
+            for l in held:
+                if l is path_loan:
+                    loan_roots.append(root_of(l.owner))
+                elif (lends or not l.nested) and root_of(l.owner) != root_of(rp) and root_of(l.owner) not in loan_roots \
+                        and not (lends and root_of(l.owner) in self.part_owners):     # reported by owned_into_lent, as below
+                    loan_roots.append(root_of(l.owner))
+        if rp is None and lends and self.loan_carrying(t):
+            # a returned expression keeps what the bindings it reads lend, as a `give` of it does (`handed_on`):
+            # `return outer.trim()` lends what `outer` holds, on every path that gave it a loan (7.3, 7.6; D-3100)
+            names = {tk.text for tk in tokens(e) if tk.kind == "LOWER"}
+            for l in self.loans_of_names(names, self.guard_reads(e), tokens(e)[0].line, parts=False):
+                if root_of(l.owner) not in loan_roots and root_of(l.owner) not in self.part_owners:
+                    loan_roots.append(root_of(l.owner))
         if rp is not None and self.guards:
             # a binding that holds a loan of a guard: the guard is a local, and dropping it at the return unlocks the
             # mutex, so the loan cannot leave with the result (12.7; D-1132)
@@ -10915,19 +13143,21 @@ class Typer(FutureAnalysis):
         if pat is not None:
             pl = next((c for c in children(inner) if name(c) == "place"), None)
             if pl is not None:
-                pt = strip(self.place_type(pl, env))
                 pp = self.path_of_place(pl)
+                pt = self.with_part_facts(pp, strip(self.place_type(pl, env)))   # its parts' values (D-2570)
                 self.use_place(pp, tokens(pl)[0], "move", env)
                 if self.use_ok:
                     self.own.move(pp)
             else:
                 expr = next((c for c in children(inner) if name(c) == "expr"), None)
                 value = self.infer(expr, env)
-                pt = strip(value)
-                self.loan_into_owned(value, pt, tokens(expr)[0], "destructure")
                 pp = self.path_of_expr(expr)
+                pt = self.with_part_facts(pp, strip(value))   # a place's parts' values (D-2570)
+                self.loan_into_owned(value, pt, tokens(expr)[0], "destructure")
                 if pp is not None and self.is_bearing(value) and find(expr, "markerExpr") is None:
                     self.own_err("E-OWN-001", "destructuring an existing place needs move or copy", tokens(expr)[0], pp, "marker required", "LANG-07-01")
+                elif pp is None and (ep := self.unmarked_element(expr, value)) is not None:
+                    self.element_marker(expr, ep, value, "destructuring")   # a list's element (7.2, 7.5; D-2369)
                 if pp is None:
                     self.hand_on(expr)                   # the pattern takes the value apart (R28)
                     self.charge_fresh(value, tokens(expr)[0])
@@ -10968,18 +13198,24 @@ class Typer(FutureAnalysis):
             if have == INTERP and strip(want) == STRING_VIEW:
                 self.typ("E-TYP-040", "an interpolated literal is a fresh String; a binding annotated StringView cannot hold it (3.5)", tokens(e)[0], "String", "an interpolated literal", nm.text, "LANG-03-05")
             else:
-                self.expect(have, want, tokens(e)[0], "initialiser")
+                before = len(self.records)
+                self.expect_value(self.fine_type(e, have), want, e, "initialiser")
+                self.narrowing_correction(ann, e, want, before)
                 self.loan_into_owned(have, want, tokens(e)[0], f"`{nm.text}`")
-            t = self.with_closure(want, have)
-            self.set_fact(nm.text, have)
+            t = self.declared_elements(want, self.with_closure(want, have))
+            self.set_fact(nm.text, self.with_part_facts(self.path_of_expr(e), have), e)   # a place's parts' values (D-2570)
+            self.nt_fact(nm.text, have, e, None)
         else:
+            before = len(self.records)
             have = concrete(self.infer(e, env))
-            t = have
+            t = int_parts(have, mutable)    # a part's integer literal is an `Int`; its value is a fact (D-2570, D-3052)
             if isinstance(t, Refined) and t.kind in ("exact", "range") and self.is_int(t):
                 t = t.base                  # the binding's type is the base; the interval is a fact
             if t == OptionalT(NEVER):
                 self.typ("E-TYP-040", f"`let {nm.text} = null` needs a type annotation", nm, "T?", "null", nm.text, "LANG-06-08")
-            self.set_fact(nm.text, have)
+            self.owned_text_annotation(nm, e, have, before)
+            self.set_fact(nm.text, self.with_part_facts(self.path_of_expr(e), have), e)   # a place's parts' values (D-2570)
+            self.nt_fact(nm.text, have, e, None)
         self.hand_on(e)                                  # the binding takes the value (R28)
         t = carry_failures(t, have, erase=mutable, inferred=ann is None)
         if self.borrows_value(have):
@@ -10993,6 +13229,10 @@ class Typer(FutureAnalysis):
         self.part_owners.discard(nm.text)
         if self.has_owned_part(e) and (isinstance(have, LoanT) or self.holds_loan(have)):
             self.part_owners.add(nm.text)
+        # a tuple or record the function built is its own value, however its parts lend (7.6; D-2979)
+        self.built_values.discard(nm.text)
+        if self.builds_aggregate(e):
+            self.built_values.add(nm.text)
         if self.lent(have) is None or nm.text in self.part_owners:
             self.defer_drop(nm.text, t if ann is not None else have, nm, self.depth)   # dropping what the binding owns runs its cleanup (11.3; D-393, D-400; X-822)
         if self.holds_guard(t):
@@ -11055,6 +13295,8 @@ class Typer(FutureAnalysis):
             marker = self.ownership_marker(path, t, tokens(e)[0], loan_root, prefer_copy=True)
             if marker is not None:
                 self.insert_marker(tokens(e)[0], marker, e, path)
+        elif path is None and (ep := self.unmarked_element(e, t)) is not None:
+            self.element_marker(e, ep, t, f"`let {binding} =`", loan="alias")   # a list's element (7.2, 7.5; D-2369)
 
     def branch_infer(self, e, env: Env) -> Type:
         """A `give` or `recover` value: typed as before; when the branch's target type is known (an expected type, or
@@ -11071,6 +13313,9 @@ class Typer(FutureAnalysis):
         """An aggregate does not take an existing owner implicitly (7.5, X-754)."""
         path = self.path_of_expr(e)
         function_name = path is not None and env.lookup(root_of(path)) is None and (decl := self.table.get(path)) is not None and decl.kind == "func"
+        if path is None and (ep := self.unmarked_element(e, have)) is not None:
+            self.element_marker(e, ep, have, "an aggregate's element")   # a list's element (7.2, 7.5; D-2369)
+            return
         if function_name or path is None or not self.is_bearing(have) or find(e, "markerExpr") is not None:
             self.owned_into_lent(have, want, e, env)
             return
@@ -11137,11 +13382,22 @@ class Typer(FutureAnalysis):
                 self.own.move(ppath)
         elif rp is not None and self.is_bearing(t) and find(e, "markerExpr") is None and not isinstance(t, LoanT):
             self.own_err("E-OWN-001", f"`{word} {rp}`: an existing ownership-bearing place needs `move {rp}` or `copy {rp}`", tokens(e)[0], rp, "marker required", "LANG-07-01")
+        elif rp is None and (ep := self.unmarked_element(e, t)) is not None:
+            self.element_marker(e, ep, t, f"`{word}`")   # a list's element (7.2, 7.5; D-2369)
 
     def assign(self, inner, env: Env):
         pl = find(inner, "place")
-        e = find(inner, "expr")
+        e = next((c for c in children(inner) if name(c) == "expr"), None)     # the value, not an index inside the place
         op = next(t for t in direct_tokens(inner) if t.text in ("=", "+=", "-=", "*=", "/=", "%="))
+        if any(isinstance(k, Token) and k.kind == "LOWER" for k in children(pl)[1:]):
+            # a place at a variable index is a place for a marker (7.2; D-2545); a write through an index takes a literal
+            # index, and `set` writes at any other, failing `collection.index` outside the list (6.7)
+            shown = spelled(tokens(pl))
+            self.typ("E-TYP-040", f"`{shown} {op.text} …`: an index write takes a literal index; write the element with `set` (`{tokens(pl)[0].text}.set(…, …)`), which fails `collection.index` outside the list",
+                     op, "a literal index", "a variable index", shown, "LANG-05-01")
+            self.infer(e, env)
+            self.hand_on(e)
+            return
         ts = direct_tokens(pl)
         root = ts[0]
         b = env.lookup(root.text) if root.text != "self" else None
@@ -11181,8 +13437,13 @@ class Typer(FutureAnalysis):
             self.check_temporary_borrows(e)
         if len(ts) == 1 and self.has_owned_part(e) and (isinstance(rt, LoanT) or self.holds_loan(rt)):
             self.part_owners.add(root.text)       # it now owns a part beside its loans, on this path at least (7.9; D-369)
+        if len(ts) == 1 and self.builds_aggregate(e):
+            self.built_values.add(root.text)      # it now holds a tuple or record the function built, on this path at least (D-2979)
+        compound_iv = None
         if op.text != "=":
+            self.nt_result_iv = None
             rt = self.compound_arith(op, pl, e, target_t, rt, env)
+            compound_iv = self.nt_result_iv
         if b is not None and b.kind.startswith("capture-") and b.kind != "capture-alias" and not (b.kind == "capture-copy" and len(ts) == 1) and self.lambda_kind and self.lambda_kind[-1] == "fn":
             self.rec("E-FUN-010", f"this `fn` lambda mutates its capture `{root.text}` ({b.kind[8:]}): declare it `fn mut`", "LANG-08-02", root, {"violation": "mutation in a fn", "capture_span": root.text, "use_span": root.text})
             if self.lambda_fn_toks:                   # fortisc's correction (D-1895)
@@ -11214,6 +13475,8 @@ class Typer(FutureAnalysis):
                     l.holder, l.depth = root.text, depth
                     self.own.holders[root.text] = l
                 self.carried = []
+            elif self.loan_carrying(rt) and b is not None and b.kind in ("let", "mut"):
+                self.assign_view(root, b, env)
         if self.path_of_expr(e) is None:
             self.coalesced_marker(e, rt, f"`{path} =`")     # `x = p ?? v` with `p` an owned place (D-357)
         if self.pending is not None:
@@ -11225,6 +13488,8 @@ class Typer(FutureAnalysis):
                 self.own_err("E-OWN-011", f"a loan (`{mk} {ppath}`) cannot be stored by assignment; bind it with `let`", mtok, ppath, "loan assigned", "LANG-07-05")
         elif self.path_of_expr(e) is not None and self.is_bearing(rt) and find(e, "markerExpr") is None:
             self.own_err("E-OWN-001", f"`{self.path_of_expr(e)}` is an existing ownership-bearing place: write `copy`, `alias` or `move`", tokens(e)[0], self.path_of_expr(e), "marker required", "LANG-07-01")
+        elif self.path_of_expr(e) is None and (ep := self.unmarked_element(e, rt)) is not None:
+            self.element_marker(e, ep, rt, f"`{path} =`")   # a list's element (7.2, 7.5; D-2369)
         self.own.reinit(path)
         if self.is_linear(rt) and "." not in path:
             self.obligate(path, root)         # a linear field is owed through its owner
@@ -11233,14 +13498,32 @@ class Typer(FutureAnalysis):
         if isinstance(decl_t, Refined) and decl_t.kind == "length" and len(ts) > 1:
             self.ref("E-REF-003", f"`{path}` has a length refinement {decl_t.show()} and may not be mutated; mutate an unrefined collection and validate the result", root, "violated", decl_t.show(), "")
         if known(decl_t):
-            self.expect(rt, decl_t, tokens(e)[0], "assigned value")
+            self.expect_value(self.fine_type(e, rt), decl_t, e, "assigned value")
             self.loan_into_owned(rt, self.declared_type(pl, env), tokens(e)[0], f"`{path}`")
         # the first lambda stored in a closure binding pins it, including after `= null` (8.4)
         if op.text == "=" and "." not in path and b is not None:
             b.type = self.with_closure(b.type, rt)
         if op.text == "=" and "." in path:
             self.note_field_assign(pl, rt, tokens(e)[0], env)
-        self.set_fact(path, rt)
+        self.set_fact(path, self.with_part_facts(self.path_of_expr(e), rt), e if op.text == "=" else None)   # a place's parts' values (D-2570)
+        self.nt_fact(path, rt, e if op.text == "=" else None, compound_iv)
+
+    def assign_view(self, root: Token, b: Binding, env: Env):
+        """`v = e` where `v` is a view binding and `e` lends (`v = local.trim()`; 7.7): `v` holds the new value's loan
+        until the end of the block that declares `v`, as a cursor binding does (D-401), so the loan's owner can be
+        neither moved nor changed while `v` holds it, and `return v` keeps it. An owner declared in a deeper block than
+        `v` is dropped while `v` still lends it: E-OWN-011, as for a loan kept inside an optional (D-348), with the
+        correction to declare `v` beside its owner or copy the text (D-3070)."""
+        for l in self.carried:
+            l.holder, l.depth = root.text, b.depth
+            self.own.holders[root.text] = l
+            self.assigned_views.add(root.text)
+            ob = env.lookup(root_of(l.owner))
+            if ob is not None and ob.kind in ("let", "mut") and ob.depth > b.depth:
+                self.own_err("E-OWN-011", f"`{root.text}` keeps a loan of `{l.owner}`, which is dropped at the end of its block while `{root.text}` lives on: declare `{root.text}` in that block, or copy the text into a `String` (`String.from(…)`)", root, l.owner,
+                             f"{l.mode} loan held by {root.text}", "LANG-07-05", f"until the end of {root.text}'s block")
+                break
+        self.carried = []
 
     def assign_nested(self, root: Token, b: Optional[Binding], rt: Type, e, old: List[Loan], env: Env):
         """`t = e` where the new value holds a loan inside an optional, a tuple or a record (`t = xs.get(1)`): `t`
@@ -11260,12 +13543,12 @@ class Typer(FutureAnalysis):
 
     def declared_type(self, pl, env: Env) -> Type:
         """A place's declared type, without the current facts."""
-        saved = self.facts
-        self.facts = Facts()
+        saved, saved_declaring = self.facts, self.declaring
+        self.facts, self.declaring = Facts(), True
         try:
             return self.place_type(pl, env)
         finally:
-            self.facts = saved
+            self.facts, self.declaring = saved, saved_declaring
 
     def loop_body(self, inner, block, env: Env, fresh: Sequence[str] = (), exits_at_header: bool = True, cond=None) -> List[Facts]:
         """Walk a loop body; return the states at the `break`s that leave this loop (D-72). `exits_at_header`: the loop
@@ -11285,6 +13568,8 @@ class Typer(FutureAnalysis):
         # a second pass sees the body with the ownership state a later iteration starts from (moves on any path);
         # its facts are the header's again (widening and the condition's narrowing already applied)
         self.own = entry.join(self.own)
+        for o in self.break_frames[-1][4]:            # a `continue` returns to the top too, with what it left moved (7.4; D-3073)
+            self.own.moved |= {m for m in o.moved if env.lookup(root_of(m)) is not None}     # of the places the loop outlives
         for b in fresh:
             self.own.reinit(b)                        # the `for` binding is a fresh binding on every iteration (5.3)
         self.facts = header.copy()
@@ -11303,6 +13588,10 @@ class Typer(FutureAnalysis):
             for path, mtok in self.move_markers(cond):
                 if any(o.is_moved(path) for o in back):
                     self.own_err("E-OWN-020", f"`move {path}` runs on every iteration of a `while` (5.3), and `{path}` is moved where the body returns to the condition: bind the value before the loop, or re-assign `{path}` in the body", mtok, path, "move in a re-entered condition", "LANG-07-04")
+        # 7.4: a place moved on a path that leaves the loop is moved after it: the header with the condition false (the
+        # body not run, or run to a `continue`) and every `break`, whatever the body's end leaves (D-3072)
+        for o in ([entry] + continue_owns if exits_at_header else []) + break_owns:
+            self.own.moved |= {m for m in o.moved if env.lookup(root_of(m)) is not None}     # a binding of the body's own is gone
         # 7.3: a loan is live at the loop's exit when it is live on any path that leaves it: the header with the condition
         # false (the body not run, or run to its end or to a `continue`) and every `break`; a body that ends a loan
         # (`t = null`) ends it on its own path only (D-362). The loans of bindings declared inside the loop are over.
@@ -11497,7 +13786,7 @@ class Typer(FutureAnalysis):
             temps, self.carried_temps = self.carried_temps, []
             self.temporaries_kept(temps)
             if known(ret):
-                self.expect_return(t, ret, tokens(e)[0], f"{label} result")
+                self.expect_value(self.fine_type(e, t), ret, e, f"{label} result", returned=True)
                 self.loan_into_owned(t, ret, tokens(e)[0], f"the {label} result")
                 self.owned_into_lent(t, ret, e, env)
             if recording:
@@ -11529,6 +13818,7 @@ class Typer(FutureAnalysis):
     def effect_units(self, mtree):
         return ([('decl', d.name) for d in self.table.decls.values() if d.module == self.module]
                 + [('implement', i) for i, b in enumerate(self.table.implement_blocks) if b[2] == self.module]
+                + [('extend', i) for i, e in enumerate(self.table.extensions) if e.module == self.module and e.via is None]
                 + [('test', i) for i, d in enumerate(self.effect_declarations(mtree)) if d['kind'] in ('test', 'property')])
 
     def run(self, mtree):
@@ -11591,7 +13881,9 @@ class Typer(FutureAnalysis):
             self.keep_converged(work, jobs, contexts, root, kept)
         del self.records[saved:]
         self.final_pass = True
+        self.pool_calls, self.pool_facts, self.pool_launches, self.pool_receivers = {}, {}, [], {}
         result = self.run_once(mtree)
+        pool_placement.report(self, call_name_token)
         self.one_error_declaration()
         return result
 
@@ -11838,6 +14130,23 @@ class Typer(FutureAnalysis):
                     self.param_default_tparams(sig, list(getattr(tdecl, "type_params", []) or []) + list(sig.type_params))
                     if sig.body is not None:
                         self.run_body(sig, target, sig.receiver or "self", tokens(head)[0], f"method {target.name}.{sig.name}")
+        for i, ext in enumerate(self.table.extensions):
+            if ext.module != self.module or ext.via is not None or unit is not None and unit != ("extend", i):
+                continue
+            # an extension method's body is a method of its target written in this module (9.9); its summary is published
+            # under its label, which every caller reads
+            sig = ext.sig
+            tok = tokens(sig.node)[0]
+            if sig.exported:
+                self.check_type_exported(ext.target, ext.label, tok)
+                self.check_exported_sig(sig, ext.label, tok)
+            self.check_result_origin(sig, ext.label, tok)
+            self.check_param_defaults(sig, ext.label)
+            self.check_ignorable(sig, ext.label)
+            self.param_default_tparams(sig, list(sig.type_params))
+            if sig.body is not None:
+                self.current_aspects = []
+                self.run_body(sig, ext.target, sig.receiver or "self", tok, ext.label)
         for i, d in enumerate(self.effect_declarations(mtree)):
             if (unit is None or unit == ("test", i)) and d["kind"] in ("test", "property"):
                 self.run_test_body(d["node"], d["kind"], d["token"])       # 14: test bodies are typed like try bodies
@@ -11917,6 +14226,7 @@ class Typer(FutureAnalysis):
         self.ret_type, self.in_try, self.ctx, self.loop_labels = VOID, True, ["function"], []
         blk = [c for c in children(node) if name(c) == "block"][-1]
         self.test_body = True                       # `or fail` is implied in the body (14, X-345)
+        self.test_block = blk                       # where `Authenticators.of`'s proof follows a test's locals (D-2871)
         self.in_test_code = True
         for init in outcome_lets(blk):
             self.mark_consumed(init)                # a binding the body consumes as an outcome keeps it (14)
@@ -11926,6 +14236,7 @@ class Typer(FutureAnalysis):
                 self.check_rows(rows)           # every row literal against how the body uses the row's fields (14, D-50.3)
         finally:
             self.test_body = False
+            self.test_block = None
             self.in_test_code = False
             self.row_name, self.row_uses = None, {}
         self.publish_summary(self.current_label, self.eff)         # a test's effects, as a body's (the IR and its validator read it)
@@ -12020,6 +14331,8 @@ class Typer(FutureAnalysis):
         dc.records = []
         self.dc, self.table, self.module, self.records = dc, dc.table, dc.module_name, dc.records
         self.mixin_view = mixin.name
+        # a mixin of another module: its positions are another file's, which the pool placement's facts do not mix in
+        saved_pool_foreign, self.pool_foreign_view = getattr(self, "pool_foreign_view", False), mixin.module != saved[2]
         label = f"method {owner.name}.{sig.name}"
         try:
             self.run_body(sig, self_t, sig.receiver or "self", tokens(sig.node)[0], label)
@@ -12032,6 +14345,7 @@ class Typer(FutureAnalysis):
             dc.records = saved_dc_records
             self.dc, self.table, self.module, self.aliases, self.records, self.summaries = saved
             self.mixin_view = None
+            self.pool_foreign_view = saved_pool_foreign
             self.copy_refused = saved_copy_refused
             self.conversions = saved_conversions
             if saved_positions is not None:
@@ -12077,6 +14391,11 @@ class Typer(FutureAnalysis):
             self.tparams_in_scope, self.where_in_scope, self.mixin_hidden = saved_scope
 
     def _run_body(self, sig: Sig, self_t: Optional[Named], mode: str, head_tok: Token, label: str):
+        # a function with coerced parameters is checked as its body sees them: each has its written type, the coercion's
+        # result, owned or lent as that result is; callers see the accepted types (8.5, X-1413)
+        coerced = [c for c in sig.coerced.values() if c.target is not None]
+        if coerced:
+            sig = replace(sig, params=sig.body_params())
         self.drops = {"pending": {}, "hit": set(), "runs": set(), "stack": []}
         self.in_flight, self.handing, self.temps_reported = [], [], set()   # each body's temporaries are its own (R28)
         self.linear_futures, self.call_sites = set(), {}
@@ -12112,6 +14431,8 @@ class Typer(FutureAnalysis):
         self.facts, self.own, self.depth = Facts(), Owners(), 0
         self.temporary_values, self.temporary_borrows = set(), []
         self.part_owners, self.owned_parts, self.coalesced_places = set(), set(), {}
+        self.built_values = set()
+        self.assigned_views = set()
         for pn, pt, pmode in sig.params:
             if pmode in ("", "editable") and self.is_bearing(pt):
                 self.own.holders[pn] = self.own.add_loan(pn, "editable" if pmode == "editable" or (isinstance(strip(pt), FnT) and strip(pt).kind == "fn mut") else "alias", pn, 0, head_tok.line)
@@ -12131,7 +14452,10 @@ class Typer(FutureAnalysis):
                         self.obligate("self." + fname, head_tok)
             elif self.is_linear(self_t):
                 self.obligate("self", head_tok)
-        self.body(sig.body, self.params_env(sig, Env()), sig.ret, head_tok, label)
+        entry = self.params_env(sig, Env())
+        if coerced:
+            self.coerce_at_entry(coerced, entry)
+        self.body(sig.body, entry, sig.ret, head_tok, label)
         self.settle_drops()
         self.apply_aspects(sig, head_tok, label, aspect_chain)
         self.eff.constrain(self.claim_constraints(sig))
@@ -12139,6 +14463,26 @@ class Typer(FutureAnalysis):
         if self.final_pass:
             self.check_claims(sig, head_tok, label)
         self.self_type, self.ret_type, self.ctx = None, None, []
+
+    def coerce_at_entry(self, coerced, env: Env):
+        """A function's coerced parameters, bound when it is entered (8.5, X-1413): `let name: T = c(argument)`, with
+        `or fail` when `c` is `try`. Each is a call of its coercion: the coercion's effects and failures join the
+        function's summary, a `try` coercion needs a `try` function (E-ERR-001), and the coercion's result must be
+        assignable to the written type (E-TYP-040, E-REF-001)."""
+        for c in coerced:
+            target, owner = c.target, c.owner
+            label = self.function_label(owner) if owner.kind == "func" else self.method_label(owner, target.name)
+            summary = self.callee_summary(owner, target, label)
+            self.import_call(summary, c.tok, None, [], env, False, [])
+            if "try" in target.modifiers:
+                self.eff.fails_with(summary.failures, c.tok)
+                if not self.in_try:
+                    self.rec("E-ERR-001", f"parameter `{c.param}` is coerced by `{c.name}`, which can fail, in a function that is not `try`", "LANG-10-01", c.tok,
+                             {"obligation_origin": f"{c.tok.line}:{c.tok.col}", "unconsumed_path": "coerced by"})
+                    self.make_try()
+            have = target.ret.inner if isinstance(target.ret, LoanT) else target.ret
+            if known(have) and known(c.body):
+                self.expect_type(have, c.body, c.tok, f"the result of coercion `{c.name}`")
 
     def stored_loan(self, t: Type, stored=False, seen=()) -> bool:
         """Storage boundaries, not local loan wrappers (7.7, X-605)."""
@@ -12157,7 +14501,7 @@ class Typer(FutureAnalysis):
         if not isinstance(t, Named):
             return False
         d = self.decl_of(t)
-        core = d is not None and standard(d.module)
+        core = d is not None and library_decl(d)
         view = core and (t.name in ("StringView", "BytesView", "ListView", "ListCursor") or d.lifetime is not None)
         if stored and view:
             return True
@@ -12169,6 +14513,42 @@ class Typer(FutureAnalysis):
         if d is not None and d.kind == "type" and d.alias is not None and (d.type_identity or d.module, d.name) not in seen:
             return self.stored_loan(self.subst(d.alias, self.recv_subst(t, d)), stored if self.dc.view_newtype(t) else True, seen + ((d.type_identity or d.module, d.name),))
         return False
+
+    def narrowing_correction(self, ann, e, want: Type, before: int):
+        """An integer initialiser the interval rules cannot prove within its binding's refinement (E-REF-001, unproved),
+        in a `try` function: the correction is the checked conversion, `let k: Int<1..1> = r.n as Int<1..1> or fail`,
+        which fails `refinement.out_of_range` where the value is outside (6.13; D-2570). None outside a `try` function,
+        where `or fail` would not stand (D-1893), and none for a value proved outside, which would always fail.
+        fortis-types' `narrowing_correction`."""
+        mine = [r for r in self.records[before:] if r["code"] == "E-REF-001"]
+        ts, ats = tokens(e), tokens(ann)
+        if len(mine) != 1 or "correction" in mine[0] or mine[0].get("status") != "unproved" or not self.in_try:
+            return
+        w = strip(want)
+        if not (isinstance(w, Refined) and w.kind == "range" and self.is_int(w)) or not ts or ts[0].line != ts[-1].line or ats[0].line != ats[-1].line:
+            return
+        text = spelled(ts)
+        operand = text if postfix_shape(e) else f"({text})"
+        mine[0]["correction"] = {"kind": "convert with a check", "edits": [{
+            "file": self.dc.file, "line": ts[0].line, "column": ts[0].col, "end_line": ts[-1].line,
+            "end_column": ts[-1].col + len(ts[-1].text), "replacement": f"{operand} as {spelled(ats)} or fail"}]}
+
+    def owned_text_annotation(self, nm: Token, e, t: Type, before: int):
+        """`let rs = List.of({ name: "x" })` stores a loan in the list, the `StringView` a string literal is where nothing
+        else is expected (6.6), which E-OWN-053 refuses (7.7, X-605). Where the initialiser is built of literals alone,
+        the correction annotates the binding with `String` in place of each view, which the literals then convert to
+        (`let rs: List[{ name: String }] = ...`; D-2530). fortis-types' `owned_text_annotation`."""
+        stored = [r for r in self.records[before:] if r["code"] == "E-OWN-053" and "correction" not in r and (r.get("fields") or {}).get("conflict") == "stored loan"]
+        if not stored or not literals_only(e):
+            return
+        owned = owned_text(strip(t))
+        if owned is None or owned == strip(t) or self.stored_loan(owned, False):
+            return
+        at = nm.col + len(nm.text)
+        for r in stored:
+            r["correction"] = {"kind": "annotate the binding", "edits": [{
+                "file": self.dc.file, "line": nm.line, "column": at, "end_line": nm.line, "end_column": at,
+                "replacement": f": {owned.show()}"}]}
 
     def check_stored_type(self, t: Type, tok: Token, stored=False):
         t = self.subst(t, self.storage_substitution)
@@ -12328,6 +14708,34 @@ class Typer(FutureAnalysis):
             return
         if self.loan_carrying(r):
             self.own_err("E-OWN-053", f"{label} returns the loan-carrying type {r.show()} without naming its origin: write `{r.show()} from <parameter>`", tok, label, "result without an origin", "LANG-07-06")
+            return
+        part = self.unnamed_loan_part(r)
+        if part is not None:
+            # a tuple, record, optional or outcome whose part carries a loan is a loan-carrying result too: without an
+            # origin, nothing ties the loan to what it borrows, so it could outlive it (7.7; D-2978)
+            self.own_err("E-OWN-053", f"{label} returns {r.show()}, whose part {part.show()} carries a loan without naming its origin: write `{r.show()} from <parameter>`, or return owned values (`String` for `StringView`)", tok, label, "result without an origin", "LANG-07-06")
+
+    def unnamed_loan_part(self, t: Type) -> Optional[Type]:
+        """The first part of a tuple, record, optional or outcome type `t` that carries a loan and names no origin (a
+        part written `T from p` names its own), or None (7.7; D-2978)."""
+        if isinstance(t, LoanT) or isinstance(t, FnT) and t.origin:
+            return None
+        s = strip(t)
+        if isinstance(s, TupleT):
+            parts = list(s.items)
+        elif isinstance(s, RecordT):
+            parts = [x for _, x in s.fields]
+        elif isinstance(s, OptionalT):
+            parts = [s.inner]
+        elif isinstance(s, Named) and not s.package and s.name == "Outcome" and s.args:
+            parts = [s.args[0]]
+        else:
+            return t if self.loan_carrying(t) else None
+        for x in parts:
+            hit = self.unnamed_loan_part(x)
+            if hit is not None:
+                return hit
+        return None
 
     def check_exported_sig(self, sig: Sig, label: str, tok: Token):
         core = self.dc.package == "fortis"                # the core may use structural types in its signatures (6.9: `join`)
@@ -12340,7 +14748,7 @@ class Typer(FutureAnalysis):
             self.rec("E-TYP-030", f"exported signature {label} uses a structural type {t.show()}", "LANG-04-09", tok, {"expected_type": "a nominal exported type", "actual_type": t.show(), "primary_span": label})
             return
         if isinstance(t, Named):
-            if t.name == "VariantMap" and not allow_structural:
+            if t.name == "VariantMap" and not t.package and not allow_structural:     # the library's, by identity (D-3024)
                 self.rec("E-TYP-030", f"exported signature {label} uses a structural type {t.show()}", "LANG-04-09", tok, {"expected_type": "a nominal exported type", "actual_type": t.show(), "primary_span": label})
                 return
             d = self.dc.resolve_type(t)

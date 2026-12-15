@@ -197,7 +197,8 @@ prelude's collections are joined by `Deque` and `SortedSet`, by import (LR 6.7):
 | `fortis.money` | `Money`: a `Decimal` amount with a run-time `Currency`; arithmetic fails on a currency mismatch |
 | `fortis.host` | the capabilities, `Path`, `Secret[T]` and `reveal`, and `Host.capabilities()`, which older code calls in `main` |
 
-`fortis.time` gives `Duration.days`, `hours`, `minutes`, `seconds` and `milliseconds`, the fallible
+`fortis.time` gives `Duration.days`, `hours`, `minutes`, `seconds` and `milliseconds`, which saturate at the
+largest `Duration` (about 292 years) for a count too large to hold, the fallible
 `Duration.add`, `sub` and `multiply`, comparison operators on `Duration`, and `Timestamp.epoch`, `add`, `after`
 and `before`. A `Duration` displays in the largest unit that divides it exactly (LR 15):
 

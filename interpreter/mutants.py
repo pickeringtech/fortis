@@ -20,6 +20,14 @@ import threading
 import time
 from pathlib import Path
 
+
+def record_line(r: dict) -> str:
+    """A `mutant` or `mutation-summary` record's line as `--format json` writes it: compact, keys sorted and each
+    character as itself, the bytes `fortisc test --mutants` writes (D-2471)."""
+    import diagnostics
+    return diagnostics.record_json(r)
+
+
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = json.loads((ROOT / 'reference' / 'mutants.json').read_text(encoding='utf-8'))
 EXCLUDED = frozenset(TABLE['excluded'])
@@ -402,13 +410,27 @@ def layout(target):
     return None, name, [(target, name, os.path.realpath(target))]
 
 
+def served_folders(sources):
+    """The entries beside project.yaml, or the file, that hold a folder an application serves (`files:`, X-1366): copied,
+    since a link is never served."""
+    from checker import heads
+    found = set()
+    for path in sources:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            found.add(heads.served_folder(f.read()))
+    return found - {None}
+
+
 def workspace(tmp, i, pkg, target):
-    """A private copy for one worker: the package's project.yaml, src/ and tests/ copied, every other entry of the
-    package linked, and the package's siblings (its dependencies) linked beside it."""
+    """A private copy for one worker: the package's project.yaml, src/, tests/ and the folder its application serves
+    copied, every other entry of the package linked, and the package's siblings (its dependencies) linked beside it."""
     w = os.path.join(tmp, f'w{i}')
     os.makedirs(w)
     if pkg is None:
         shutil.copyfile(target, os.path.join(w, os.path.basename(target)))
+        for e in served_folders([target]):
+            if os.path.isdir(os.path.join(os.path.dirname(target), e)):
+                shutil.copytree(os.path.join(os.path.dirname(target), e), os.path.join(w, e), symlinks=True)
         snapshots = os.path.join(os.path.dirname(target), 'snapshots')
         if os.path.isdir(snapshots):                # a single file's snapshot files, beside it (LR 14, X-860)
             shutil.copytree(snapshots, os.path.join(w, 'snapshots'))
@@ -422,10 +444,13 @@ def workspace(tmp, i, pkg, target):
                 pass
     copy = os.path.join(w, name)
     os.makedirs(copy)
+    served = served_folders(os.path.join(base, f) for base, _, names in os.walk(os.path.join(pkg, 'src')) for f in names if f.endswith('.ft'))
     for e in sorted(os.listdir(pkg)):
         source = os.path.join(pkg, e)
         if e in ('project.yaml', 'src', 'tests'):
             (shutil.copytree if os.path.isdir(source) else shutil.copyfile)(source, os.path.join(copy, e))
+        elif e in served and os.path.isdir(source):
+            shutil.copytree(source, os.path.join(copy, e), symlinks=True)
         else:
             os.symlink(source, os.path.join(copy, e))
     return w
@@ -618,7 +643,7 @@ def main(rest, as_json, runner=None, command='fortis test', jobs=None):
         total = summary(statuses)
         if as_json:
             for r in records + [total]:
-                print(json.dumps(r, sort_keys=True))
+                print(record_line(r))
         else:
             print(text(records, total))
         c = counts(statuses)

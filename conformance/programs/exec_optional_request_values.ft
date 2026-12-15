@@ -1,0 +1,118 @@
+// execute: /asked|3|/both/{n} 4 1|none 401|one 200 9|up 4
+// requires: runtime
+// covers: PLAT-04-01, LANG-11-07
+// D-2293: an endpoint may take what the host gives a request as an optional, a `RequestContext?`, a `Logger?` or its caller,
+// and natively too it is there: the host always gives one, and answers 401 itself to a request with no caller.
+// D-2347: a class or an enum holds a `RunningServer`, natively too.
+import fortis.host { Console, Environment, Network, Secret, SecretAccess, reveal }
+import fortis.http.client { Header }
+import fortis.http.server { Logger, PublicApi, RequestContext, get, operations }
+import fortis.runtime { RunningServer }
+import fortis.security { ApiKeys, Authorisation, Identity }
+
+error NoKey {
+  code: "shop.no_key"
+}
+
+export class Caller implements Identity {
+  export account: Int
+}
+
+export enum Access implements Authorisation[Caller] {
+  Read
+  export pure func grantedTo(self, who: Caller) Bool => who.account > 0
+}
+
+func held(log: Logger?) Int => if log != null { give 1 } else { give 0 }
+
+export class Shelf {
+  count: Int<0..100>
+
+  @get("/asked")
+  export PublicApi func asked(self, request: RequestContext?) String => match request {
+    present(r) => copy r.route
+    null => "none"
+  }
+
+  @get("/logger")
+  export PublicApi func logger(self, log: Logger?) Int {
+    if log != null {
+      return self.count
+    }
+    return 0
+  }
+
+  @get("/both/{n}")
+  export PublicApi func both(self, request: RequestContext?, log: Logger, n: Int<1..9>, other: Logger?) String {
+    log.info("both", n: n)
+    if request != null {
+      return "${request.route} ${n} ${held(other)}"
+    }
+    return "none"
+  }
+
+  @get("/orders", auth: Access.Read)
+  export PublicApi func orders(self, who: Caller?, request: RequestContext?) Int {
+    if who != null && request != null {
+      return who.account
+    }
+    return 0
+  }
+}
+
+application Shop {
+  state: Shelf
+  caller: Caller
+  routes: [Shelf.asked, Shelf.logger, Shelf.both, Shelf.orders, operations]
+}
+
+class Running {
+  export server: RunningServer
+}
+
+enum State {
+  Up(running: Running)
+  Down
+}
+
+try func secret(environment: Environment) Secret[String] {
+  match environment.get("PATH") {
+    present(key) => {
+      return move key
+    }
+    null => {
+    }
+  }
+  fail NoKey()
+}
+
+try func start(network: Network, environment: Environment, count: Int<0..100>) Running {
+  let keys = ApiKeys.header("X-Api-Key", key: secret(environment) or fail, caller: Caller(account: 9))
+  return Running(server: Shop.start(network, authenticate: move keys, state: Shelf(count: count)) or fail)
+}
+
+try func body(running: Running, target: StringView) String {
+  let r = running.server.client().get(target) or fail
+  return r.body.replace("\"", "")
+}
+
+try func main(network: Network, environment: Environment, access: SecretAccess, console: Console) {
+  let running = start(network, environment, 3) or fail
+  console.print(body(running, "/asked") or fail)
+  console.print(body(running, "/logger") or fail)
+  console.print(body(running, "/both/4") or fail)
+  let none = running.server.client().get("/orders") or fail
+  console.print("none ${none.status}")
+  let key = secret(environment) or fail
+  let one = running.server.client().send("GET", "/orders", List.of(Header.of("X-Api-Key", reveal(key, cap: access))), "") or fail
+  console.print("one ${one.status} ${one.body}")
+  let state = State.Up(running: start(network, environment, 4) or fail)
+  match state {
+    Up(up) => {
+      let count = body(up, "/logger") or fail
+      console.print("up ${count}")
+    }
+    Down => {
+    }
+  }
+}

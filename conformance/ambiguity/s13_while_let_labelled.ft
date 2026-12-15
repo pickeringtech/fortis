@@ -1,0 +1,15 @@
+// accept: S13: a label before `while let` is the loop's, and a body that begins with a labelled loop is a body,
+// not the record `{ name: value }`, as after a `while` condition (D-2313, X-1414)
+func drain(queue: editable List[Int]) Int {
+  let mut total = 0
+  outer: while let present(n) = queue.pop() {
+    inner: loop {
+      if n > 2 {
+        continue outer
+      }
+      break inner
+    }
+    total = Int.wrappingAdd(total, n)
+  }
+  return total
+}

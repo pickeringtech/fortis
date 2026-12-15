@@ -40,14 +40,23 @@ fn detached_blocking_work_uses_owned_registration_for_bound_and_inline_tasks() {
     let s = lower("import fortis.host { Supervisor }\nasync func main(supervisor: Supervisor) { scope tasks {\nlet text = \"owned\" as String\nlet t = tasks.launchBlocking(fn once[move text]() Int => text.scalarCount())\ntasks.detach(move t, supervisor)\nlet next = \"inline\" as String\ntasks.detach(tasks.launchBlocking(fn once[move next]() Int => next.scalarCount()), supervisor)\n} }");
     // owned plain work runs on the blocking pool, whose registration owns what it holds (D-1526)
     assert_eq!(s.matches(".launch_blocking_pooled(").count(), 2, "{s}");
-    // work holding a reference-counted capture stays on the scheduler's thread, still owned
+    // work holding a `Shared` handle stays on the scheduler's thread, still owned: tasks running at once would change
+    // it out of the interpreter's order (review findings of 11 December; D-3048)
     let s = lower("import fortis.host { Supervisor }\nasync func main(supervisor: Supervisor) { scope tasks {\nlet count = Shared.create(AtomicInt.create(0))\nlet held = count.retain()\nlet t = tasks.launchBlocking(fn once[move held]() Int => held.load())\ntasks.detach(move t, supervisor)\n} }");
+    assert_eq!((s.matches(".launch_blocking_pooled(").count(), s.matches(".launch_blocking_detachable(").count()), (0, 1), "{s}");
+    // work holding a function value stays on the scheduler's thread, still owned (D-3046)
+    let s = lower("import fortis.host { Supervisor }\nfunc twice(n: Int) Int => Int.wrappingAdd(n, n)\nasync func main(supervisor: Supervisor) { scope tasks {\nlet f: fn(Int) Int = twice\nlet t = tasks.launchBlocking(fn once[move f]() Int => f(2))\ntasks.detach(move t, supervisor)\n} }");
     assert_eq!(s.matches(".launch_blocking_detachable(").count(), 1, "{s}");
 }
 #[test]
 fn pool_and_detachable_outcome_tasks_keep_failure_handlers() {
     let parallel = lower("async try func risky() Int => 1\nasync recovers func main() { scope tasks { let t = tasks.launchParallel(risky())\n discard await t or recover 0 } }");
-    assert!(parallel.contains(".launch_parallel_try(__future.name, __future.future)"), "{parallel}");
+    // its future suspends only where pool work may, so it is made on the CPU worker pool from what it owns (D-1810)
+    assert!(parallel.contains(".launch_parallel_pooled_try(\"risky\", __make)"), "{parallel}");
+    assert!(parallel.contains("let __make = {  move || async move { risky().await } }"), "{parallel}");
+    // one that sleeps suspends on the scheduler's executor: it stays there, as the build's warning says
+    let sleeping = lower("import fortis.host { Clock }\nasync try func risky(clock: owned Clock) Int {\n await clock.sleep(1ms)\n return 1\n}\nasync recovers func main(clock: Clock) { scope tasks { let t = tasks.launchParallel(risky(move clock))\n discard await t or recover 0 } }");
+    assert!(sleeping.contains(".launch_parallel_try(__future.name, __future.future)"), "{sleeping}");
     let detachable = lower("import fortis.host { Supervisor }\nasync try func risky() Int => 1\nasync func main(supervisor: Supervisor) { scope tasks { let t = tasks.launch(risky())\n tasks.detach(move t, supervisor) } }");
     assert!(detachable.contains(".launch_detachable_try(__future.name, __future.future)"), "{detachable}");
 }

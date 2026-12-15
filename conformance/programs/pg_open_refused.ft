@@ -1,0 +1,37 @@
+// execute: data.unavailable|the URL is not a PostgreSQL URL|data.unavailable|database unavailable|network.not_allowed
+// requires: postgres
+// covers: PLAT-05-03
+// Postgres.open fails at startup with one failure (P-D2): a URL that is not PostgreSQL's, a wrong password (the
+// server's refusal names nothing), and a host the Network's allowHosts list does not reach, refused before anything
+// is looked up (P-D15). No failure shows any part of the URL.
+import fortis.data { Unavailable }
+import fortis.data.postgres { Postgres }
+import fortis.host { Console, Environment, Network, Secret }
+
+error NoDatabase {
+  code: "test.no_database"
+}
+
+try recovers func attempt(console: Console, network: Network, url: Secret[String]) {
+  let database = Postgres.open(network, url) catch e {
+    recover match move e {
+      is Unavailable(message: detail) => {
+        console.print("data.unavailable")
+        console.print(detail)
+        give null
+      }
+      otherwise(other) => {
+        console.print(other.code)
+        report other
+        give null
+      }
+    }
+  }
+}
+
+try recovers func main(console: Console, environment: Environment, network: Network) {
+  attempt(console, network, environment.get("APP__BAD_URL") or fail NoDatabase()) or fail
+  attempt(console, network, environment.get("APP__WRONG_PASSWORD_URL") or fail NoDatabase()) or fail
+  let elsewhere = network.allowHosts(List.of("db.internal.example")) or fail
+  attempt(console, elsewhere, environment.get("APP__DATABASE_URL") or fail NoDatabase()) or fail
+}

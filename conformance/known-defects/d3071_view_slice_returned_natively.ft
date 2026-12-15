@@ -1,0 +1,19 @@
+// D-3071, open since v1.0.0 (Grok's review of 10 December 2026): a `StringView`'s `slice` bound to a local and returned
+// as a loan of the text it views is accepted by both checkers and runs on the interpreter and the VM (`h`), but native
+// code copies a view's slice into an owned string, which a loan of it cannot outlive: native code refuses it by name
+// with E-INT-001 before generating Rust (since 1.1.0, X-1428); it gave E-INT-002 (rustc E0515). Workaround: slice the
+// `String` itself (`text.slice(0, 1) or fail`), or return the slice as it is made (`return v.slice(0, 1) or fail`).
+// native-refusal: D-3071
+import fortis.host { Console }
+
+try func fromView(text: String) StringView from text {
+  let v = alias text.trim()
+  let h = v.slice(0, 1) or fail
+  return h
+}
+
+try func main(console: Console) {
+  let s = String.from("hello")
+  let x = fromView(alias s) or fail
+  console.print("${x}")
+}

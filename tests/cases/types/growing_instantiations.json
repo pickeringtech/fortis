@@ -1,0 +1,164 @@
+[
+ {
+  "name": "grows_by_optional",
+  "input": {
+   "source": "enum Chain[T] {\n  End\n  Link(value: T, next: Chain[T?])\n}\nfunc again(c: owned Chain[Int]) Chain[Int] {\n  return move c\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-LIM-001"
+   ]
+  }
+ },
+ {
+  "name": "grows_by_refined_list",
+  "input": {
+   "source": "enum Chain[T] {\n  End\n  Link(value: T, next: Chain[List[T]<length: 0..10>])\n}\nfunc again(c: owned Chain[Int]) Chain[Int] {\n  return move c\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-LIM-001"
+   ]
+  }
+ },
+ {
+  "name": "class_grows_by_optional",
+  "input": {
+   "source": "class Box[T] {\n  item: T\n  next: Box[T?]?\n}\nfunc take(b: owned Box[Int]) {\n  discard move b\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-LIM-001"
+   ]
+  }
+ },
+ {
+  "name": "derived_equality_grows",
+  "input": {
+   "source": "enum Chain[T] derive Equatable {\n  End\n  Link(value: T, next: Chain[List[T]])\n}\nfunc eq(a: Chain[Int], b: Chain[Int]) Bool => a == b\n"
+  },
+  "expect": {
+   "codes": [
+    "E-LIM-001",
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "derived_display_grows",
+  "input": {
+   "source": "enum Chain[T] derive Displayable {\n  End\n  Link(value: T, next: Chain[List[T]])\n}\nfunc f(c: Chain[Int]) String => \"${c}\"\n"
+  },
+  "expect": {
+   "codes": [
+    "E-LIM-001",
+    "E-TYP-040",
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "finite_list_nesting",
+  "input": {
+   "source": "func f(x: owned List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[Int]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]) {\n  discard move x\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "finite_class_nesting",
+  "input": {
+   "source": "class Cell[T] {\n  item: T\n}\nfunc f(x: owned Cell[Cell[Cell[Cell[Cell[Cell[Cell[Cell[Cell[Cell[Int]]]]]]]]]]) {\n  discard move x\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "recursive_without_growth",
+  "input": {
+   "source": "enum Tree[T] derive Equatable, Displayable {\n  Leaf\n  Node(value: T, kids: List[Tree[T]])\n}\nfunc f(a: Tree[Int], b: owned Tree[Int]) Bool => a == b\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "finite_newtype_chain",
+  "input": {
+   "source": "type N0 = Int\ntype N1 = N0\ntype N2 = N1\ntype N3 = N2\ntype N4 = N3\ntype N5 = N4\ntype N6 = N5\ntype N7 = N6\ntype N8 = N7\ntype N9 = N8\ntype N10 = N9\ntype N11 = N10\ntype N12 = N11\ntype N13 = N12\ntype N14 = N13\ntype N15 = N14\ntype N16 = N15\ntype N17 = N16\ntype N18 = N17\ntype N19 = N18\ntype N20 = N19\ntype N21 = N20\ntype N22 = N21\ntype N23 = N22\ntype N24 = N23\ntype N25 = N24\ntype N26 = N25\ntype N27 = N26\ntype N28 = N27\ntype N29 = N28\ntype N30 = N29\ntype N31 = N30\ntype N32 = N31\ntype N33 = N32\ntype N34 = N33\ntype N35 = N34\ntype N36 = N35\ntype N37 = N36\ntype N38 = N37\ntype N39 = N38\ntype N40 = N39\nfunc f(x: N40, y: N40) String {\n  let same = x == y\n  return \"${x} ${same}\"\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3110_error_payload_grows",
+  "input": {
+   "source": "class Grow[T] { export next: Grow[List[T]]? }\nerror Boom {\n  code: \"probe.boom\"\n  payload { g: Grow[Int] }\n  message: \"boom\"\n}\nfunc main() {}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3110_derived_default_grows",
+  "input": {
+   "source": "class Grow[T] derive Default {\n  export next: Grow[List[T]]\n}\n\nconst g = Grow[Int].default()\n\nfunc main() {}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-LIM-001",
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3110_request_parameter_grows",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, post }\n\nexport class Grow[T] derive Codec {\n  export next: Grow[List[T]]?\n}\n\n@post(\"/grow\")\nexport PublicApi func grow(body: Grow[Int]) Int => 1\n\nfunc main() {}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002",
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3110_set_key_grows",
+  "input": {
+   "source": "class Grow[T] derive Equatable, Hashable {\n  export next: Grow[List[T]]?\n}\n\nfunc keys(s: Set[Grow[Int]]) Int => s.count()\n\nfunc main() {}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3110_constant_display_grows",
+  "input": {
+   "source": "class Grow[T] derive Displayable {\n  export next: Grow[List[T]]?\n}\n\nconst shown = \"${Grow[Int](next: null)}\"\n\nfunc main() {}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-LIM-001",
+    "E-TYP-040",
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "d3110_callable_parameter_grows",
+  "input": {
+   "source": "class Grow[T] {\n  export next: Grow[List[T]]?\n}\n\nfunc run[T](f: fn(owned Grow[T]) Void, g: owned Grow[T]) {\n  f(move g)\n}\n\nfunc main() {}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-LIM-001"
+   ]
+  }
+ }
+]

@@ -49,6 +49,9 @@ fn build_package_with(dir: &std::path::Path, search: &std::path::Path, lib: &bui
     let own = || ps.packages.iter().filter(|(_, q)| q.name != "fortis").flat_map(|(_, q)| q.modules.values());
     let kits = imported_kit_types(own());
     lib.qualify.types.extend(own().filter_map(|m| m.parsed.as_ref()).flat_map(|p| types_of(p, false)).filter(|t| kits.contains(t)));
+    // the same for the core library's type names, in every module of the package and not only the one that declares
+    // the type: a module that reaches a package's own `Money` through another module's field names it apart too (D-3233)
+    lib.qualify.types.extend(own().filter_map(|m| m.parsed.as_ref()).flat_map(|p| types_of(p, true)).filter(|t| lib.core_types.contains(t)));
     let lib = &lib;
     let root_key = ps.root_key.clone();
     let root_identity = ps.root().identity();
@@ -56,7 +59,10 @@ fn build_package_with(dir: &std::path::Path, search: &std::path::Path, lib: &bui
         if pkg.name == "fortis" {
             return None;
         }
-        Some((build::build_member_module(ty, root, key, lib), pkg.name.clone(), pkg.entry.clone(), pkg.identity() == root_identity))
+        // where the module's package is, and the module's file, for its head's `files:` (X-1366)
+        let module = pkg.modules.iter().find(|(path, _)| key == format!("{}.{path}", pkg.name)).map_or_else(|| pkg.dir.join("project.yaml"), |(_, m)| m.file.clone());
+        let module = fortis_names::resolve::rel(&module);
+        Some((build::build_member_module(ty, root, key, lib), pkg.name.clone(), pkg.entry.clone(), pkg.identity() == root_identity, (pkg.dir.clone(), module)))
     });
     let errors: Vec<Record> = records.into_iter().filter(|r| r.severity == "error").collect();
     if !errors.is_empty() {
@@ -69,8 +75,9 @@ fn build_package_with(dir: &std::path::Path, search: &std::path::Path, lib: &bui
     let mut kit_types: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     let mut impls: Vec<ImplDef> = Vec::new();
     let mut endpoints: Vec<HttpRoute> = Vec::new();
+    let mut jobs: Vec<HttpJob> = Vec::new();
     for (key, r) in built {
-        let (p, pkg, pkg_entry, is_root) = match r {
+        let (p, pkg, pkg_entry, is_root, place) = match r {
             Some(x) => x,
             None => continue,
         };
@@ -82,13 +89,23 @@ fn build_package_with(dir: &std::path::Path, search: &std::path::Path, lib: &bui
                     entry = p.entry.clone();
                 }
                 out.functions.extend(p.functions);
+                out.origins.extend(p.origins);
                 out.types.extend(p.types.into_iter().filter(|t| is_user_module(&t.module) || kit_types.insert((t.name.clone(), t.module.clone()))));
                 out.consts.extend(p.consts);
                 out.metrics.extend(p.metrics); // every module's `application` head (X-930)
-                if out.http.is_none() {
-                    out.http = p.http; // the route table of the module that declares the head (X-923)
+                // the route table of the module that declares the head (X-923), with the place of its `files:`; each
+                // application has its own, which only it serves (D-2401)
+                if let Some(mut app) = p.http {
+                    if let Some(files) = app.files.as_mut() {
+                        (files.local.base, files.local.module) = place;
+                    }
+                    match out.http {
+                        None => out.http = Some(app),
+                        Some(_) => out.http_others.push(app),
+                    }
                 }
                 endpoints.extend(p.http_endpoints); // other modules' endpoints, which it may route to (D-1056)
+                jobs.extend(p.http_jobs); // and their jobs, which it may list (X-1410)
                 // The runner selects the root package, never its dependencies (D-854). With `tests_of`, only
                 // that root module keeps its tests, including when another version shares its name.
                 if is_root && tests_of.map_or(true, |m| key == format!("{pkg}.{m}")) {
@@ -102,11 +119,17 @@ fn build_package_with(dir: &std::path::Path, search: &std::path::Path, lib: &bui
     }
     // a route to another module's endpoint takes the route that module built, where its aspects, `failures:` errors
     // and `auth:` rule are declared (D-1056)
-    if let Some(app) = &mut out.http {
+    for app in out.applications_mut() {
         for r in app.routes.iter_mut().filter(|r| r.kind == "elsewhere") {
             match endpoints.iter().find(|e| e.function == r.function) {
                 Some(e) => *r = HttpRoute { on_state: r.on_state, ..e.clone() },
                 None => build_errors.push(build::BuildError { line: 0, message: format!("`{}` carries no aspect of the HTTP kit", r.function) }),
+            }
+        }
+        for j in app.jobs.iter_mut().filter(|j| j.kind == "elsewhere") {
+            match jobs.iter().find(|x| x.function == j.function) {
+                Some(x) => *j = HttpJob { on_state: j.on_state, ..x.clone() },
+                None => build_errors.push(build::BuildError { line: 0, message: format!("`{}` carries no aspect of the job kit", j.function) }),
             }
         }
     }
@@ -121,6 +144,10 @@ fn build_package_with(dir: &std::path::Path, search: &std::path::Path, lib: &bui
     model::fold_impls(&mut out);
     if !lib.qualify.is_empty() {
         names::map_types(&mut out, &mut |t| lib.qualify.apply(t));
+    }
+    // each queue's job, once every route and job is in place and its types are qualified alike (X-1410)
+    for app in out.applications_mut() {
+        model::assign_queues(app);
     }
     Ok(out)
 }
@@ -174,22 +201,33 @@ pub fn build_source(src: &str, file: &str, lib: &build::LibIndex) -> Result<Prog
     if !errors.is_empty() {
         return Err((errors, vec![]));
     }
-    built.map_err(|e| (vec![], e))
+    let mut program = built.map_err(|e| (vec![], e))?;
+    if let Some(files) = program.http.as_mut().and_then(|h| h.files.as_mut()) {
+        files.local.base = std::path::Path::new(file).parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+        files.local.module = file.to_string();
+    }
+    Ok(program)
 }
 
-/// Check one library module (library/fortis/<m>.ft) under its module key and build the typed IR of its bodies.
+/// The kits whose declared errors the library links (`library_program`), so a route's `failures:`, `is` and a
+/// construction find them: the data kit's, the mail kit's (Platform 4.7; X-1419), and the sign-in kit's
+/// `SignInCancelled` and `SignInFailed` (X-1418).
+pub const KIT_ERROR_MODULES: &[&str] = &["data", "mail", "security.openid"];
+
+/// Check one library module (library/fortis/<m>.ft, or a kit's signatures in reference/library/kits for one of
+/// `KIT_ERROR_MODULES`) under its module key and build the typed IR of its bodies (a kit's declared errors alone).
 pub fn build_library_module(root: &std::path::Path, m: &str, lib: &build::LibIndex) -> Result<Program, (Vec<Record>, Vec<build::BuildError>)> {
-    let path = if m == "data" { root.join("reference/library/kits/fortis.data.ft") }
-        else { root.join("library").join("fortis").join(format!("{m}.ft")) };
+    let kit = KIT_ERROR_MODULES.contains(&m);
+    let file = if kit { format!("reference/library/kits/fortis.{m}.ft") } else { format!("library/fortis/{m}.ft") };
+    let path = root.join(&file);
     let src = std::fs::read_to_string(&path).unwrap_or_default();
-    let file = if m == "data" { "reference/library/kits/fortis.data.ft".into() } else { format!("library/fortis/{m}.ft") };
     let parsed = match fortis_syntax::parse_module(&src) {
         Ok(p) => p,
         Err(_) => return Err((vec![], vec![build::BuildError { line: 0, message: format!("{file} does not parse") }])),
     };
     let module = format!("fortis.{m}");
     let (records, built) = fortis_types::check::check_module_typed(&parsed, &file, &module, |ty, root| {
-        if m == "data" { build::build_error_module(ty, &module, lib) }
+        if kit { build::build_error_module(ty, &module, lib) }
         else { build::build_module(ty, root, &module, lib) }
     });
     let errors: Vec<Record> = records.into_iter().filter(|r| r.severity == "error").collect();
@@ -228,9 +266,17 @@ fn library_program_here(root: &std::path::Path, lib: &build::LibIndex) -> Progra
             out.consts.extend(p.consts);
         }
     }
-    // The data kit's declared errors must be linked for typed matching and construction.
-    // Its trusted authority types and private intrinsic signatures have no executable bodies here.
-    if let Ok(p) = build_library_module(root, "data", lib) { out.types.extend(p.types); }
+    // The data kit's and the sign-in kit's declared errors must be linked for typed matching and construction.
+    // Their trusted authority types and private intrinsic signatures have no executable bodies here. The values of
+    // `sqlite` blocks are classes with Fortis bodies (LR 16.3; X-1406): the data kit's functions link too.
+    for m in KIT_ERROR_MODULES {
+        if let Ok(p) = build_library_module(root, m, lib) {
+            out.types.extend(p.types);
+            if *m == "data" {
+                out.functions.extend(p.functions);
+            }
+        }
+    }
     out
 }
 

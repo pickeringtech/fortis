@@ -4,5 +4,7 @@ import fortis.host { FileSystem }
 
 /// Opens SQLite databases through a FileSystem authority. Connections use WAL and a five-second busy timeout.
 export class Sqlite {
+  // private (4.4), so no program constructs one: `Sqlite.open` gives the `Database` (9.2; D-1182); a `Void` holds nothing
+  handle: Void
   export trusted try func open(files: FileSystem, path: StringView) Database
 }

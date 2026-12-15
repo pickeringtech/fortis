@@ -1,0 +1,20 @@
+// accept — S12: a `[` that begins a line is no continuation token, so after a line that ends in an operand it begins
+// a new statement (a list literal), never an index; inside parentheses or brackets a newline ends nothing, so a `[`
+// on the next line indexes the operand before it, and a literal's own elements spread over lines (X-1379)
+func lines(xs: List[Int], n: Int) Int {
+  let ys = xs
+  [n].each(fn(x: Int) {
+  })
+  let a = (xs
+    [0])
+  let rows = [
+    [1, 2]
+    ,
+    [3],
+  ]
+  let b = [
+    xs
+    [1]
+  ]
+  return rows.count()
+}

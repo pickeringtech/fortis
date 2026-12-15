@@ -1,0 +1,39 @@
+// execute: 7 0 7|8 2
+// requires: runtime
+// covers: LANG-09-06
+// 7.5, 9.8 (D-2571): `copy p` is a duplicate independent of `p`, and a `match` of a value of its own owns it, so
+// `match copy p` binds owned values, as `match move c` of a copy does: a payload may be moved on, and `p` keeps its
+// own value. Every backend gives the same results.
+import fortis.host { Console }
+
+class Amount {
+  export minor: Int
+}
+
+func keep(a: owned Amount) Int => a.minor
+
+func local(x: Amount?) Int {
+  match copy x {
+    present(a) => {
+      return keep(move a)
+    }
+    null => {
+      return 0
+    }
+  }
+}
+
+func pair(p: (Amount, Int)) Int {
+  match copy p {
+    (a, n) => {
+      return Int.wrappingAdd(keep(move a), n)
+    }
+  }
+}
+
+func main(console: Console) {
+  let x: Amount? = Amount(minor: 7)
+  console.print("${local(x)} ${local(null)} ${x?.minor ?? 0}")
+  let p = (Amount(minor: 6), 2)
+  console.print("${pair(p)} ${p.1}")
+}

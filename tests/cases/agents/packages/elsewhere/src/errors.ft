@@ -1,0 +1,13 @@
+// The errors the package exports, each with the stable `code` its callers match on.
+
+// The account named is not open.
+export error NoSuchAccount {
+  code: "elsewhere.no_such_account"
+  payload { name: String }
+}
+
+// An amount is over the account's limit | a bar a table cell must escape.
+export error TooLarge {
+  code: "elsewhere.too_large"
+  payload { limit: Int, given: Int }
+}

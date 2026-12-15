@@ -13,6 +13,7 @@
 | LANG-03-04 | Every keyword of LR Appendix A is reserved in every declaration and binding position (`E-SYN-002`), including the kit heads; a keyword is a valid name after `.` and as a method or associated-function name. | LR 3.4 |
 | LANG-03-05 | Literal typing follows the LR 3.5 table; an out-of-range literal is rejected at compile time (`E-REF-001`). | LR 3.5 |
 | LANG-03-06 | Each interpolated expression is evaluated once, left to right, must be `Displayable`, and must not be fallible or suspending. | LR 3.6 |
+| LANG-03-09 | In a string or a byte string, `\\`, `\"`, `\$`, `\n`, `\t`, `\r` and `\0` are the escapes; a backslash before any other character leaves that character standing for itself in Edition 1, with the warning `E-NAM-014`; Edition 2 refuses it. | LR 3.6 |
 
 ## Token facts
 
@@ -22,13 +23,14 @@
 | Quotas: a file over 16 MiB or 2,000,000 tokens, or nesting of brackets, blocks, prefix operators or interpolations deeper than 256, is `E-LIM-002` and is not parsed. | LR 3.1 |
 | Trailing continuation tokens: `,` `(` `[` `=` `=>` `+` `-` `*` `/` `%` `<<` `>>` `&` `\|` `^` `&&` `\|\|` `??` `==` `!=` `<` `<=` `>` `>=` `..` `..<` `.` | LR 3.2 |
 | Leading continuation tokens: `.` `or` `catch` `??` `else` `)` `]` `with` `where` `implements` `derive` `from` | LR 3.2 |
+| `[` is not a leading continuation token: a line that starts with `[` after a line ending in an operand is a new statement (a list or map literal), never an index of the line above; inside `(…)` or `[…]` it is an index, as on one line (X-1379). | LR 3.2 |
 | Body brace (statement block or declaration body) vs expression brace (record literal or type): decided by the token before `{`; expression brace after `=`, `(`, `,`, `:`, `[`, `??`, `==`, `!=`, a compound assignment, `return`, `give`, `fail`, `recover`. A body may be one line: `{ statement }`. | LR 3.2 |
 | `return`, `fail`, `give` take their operand on the same line; a bare `return` on its own line returns `Void`. | LR 3.2 |
 | Parsing decisions P1 (one `NL` per run of blank/comment lines), P2 (longest chains), P3 (alternatives in grammar order) are normative for any parser. | LR 3.2 |
-| Integer literal: decimal, `0x`, `0b`, `0o`, `_` separators; type from context, default `Int`. Float: needs `.` or exponent; `f32` suffix gives `Float32`. Decimal: `d` suffix. Duration: `ms` `s` `min` `h`. | LR 3.5 |
+| List literal `[a, b]` is the expression `List.of(a, b)`, and map literal `[k: v]` the expression `Map.of((k, v))`, not tokens (LR 6.2). Integer literal: decimal, `0x`, `0b`, `0o`, `_` separators; type from context, default `Int`. Float: needs `.` or exponent; `f32` suffix gives `Float32`. Decimal: `d` suffix. Duration: `ms` `s` `min` `h`. | LR 3.5 |
 | `"text"` is `StringView from static`; `"a ${x}"` is a fresh `String` that a binding annotated `StringView` cannot hold (`E-TYP-040`); `"""raw"""` is `StringView from static`, no escapes, no interpolation; `b"abc"` is `BytesView from static`; `null` is the absent case of `T?`. | LR 3.5 |
 | Interpolation takes a read loan of the places it names; it never escapes for HTML or any other context. | LR 3.6 |
-| Comments: only `//`. Documentation is the `//` run directly above a declaration with no blank line between. A fenced `fortis` block in documentation needs a first-line marker (`// accept`, `// reject: CODE`, `// execute: R`, `// illustrative`). | LR 3.7 |
+| Comments: only `//`. Documentation is the `//` run directly above a declaration (or its first aspect) with no blank line between; a module's is the run on its first line followed by a blank line, an `import` or the end. A run's first-line marker (`// accept`, `// reject: CODE`, `// execute: R`, `// illustrative`) and tracing link lines are not its text. The text is Markdown; a code span that is a name path is a reference, checked by `fortis doc` (`E-DOC-001` to `E-DOC-004`, warnings; [scale](scale.md#document-a-package)). A fenced block in documentation is shown, never run; a `fortis` one must parse. Runnable examples are attached `examples` blocks (LR 14). | LR 3.7 |
 
 ## Diagnostics
 
@@ -37,6 +39,7 @@
 | E-SYN-001 | `;` in code | delete it; between two statements, break the line there instead (the record carries the edit); inside an expression (an argument list, a hole) the record carries none (D-1769) | LR 3.2 |
 | E-SYN-000 | not a sentence of the grammar: a line starting with a binary operator, `/* */`, a byte-order mark, a top-level statement | move the operator to the end of the previous line; use `//`; remove the mark | LR 3.2 |
 | E-SYN-002 | keyword used as a declaration, binding or parameter name (`match`, `view`, `model`, …) | rename; keywords are valid only after `.` and as method or associated-function names | LR 3.4 |
+| E-NAM-014 (warning) | a backslash before a character that is not an escape (`"C:\data"`, `"\u{1b}"`) | apply the correction, which writes the character alone; write `\\` for a backslash | LR 3.6 |
 | E-REF-001 | literal outside its target type or refinement | change the literal or widen the declared type | LR 3.5 |
 | E-TYP-040 | interpolated expression not `Displayable` (including an `Outcome` from a fallible call); interpolated literal bound to a `StringView` | bind the result first (`let v = f() or fail`, then `${v}`); annotate `String` | LR 3.5 |
 | E-LIM-002 | source over the size, token or nesting quota | split the file or reduce nesting | LR 3.1 |
@@ -137,7 +140,8 @@ test "pipeline" {
 ### E-SYN-002: keyword as a name (LR 3.4)
 
 Kit head words (`view`, `model`, `component`, `context`, `action`, `resource`, `inject`, `provide`, …)
-are reserved like every other keyword; `state` is not (LR A).
+are reserved like every other keyword; `state` is not (LR A). Every use of the word as a name is a record, the
+parameter and its use in the body here (D-2975).
 
 ```fortis
 // reject: E-SYN-002
@@ -149,7 +153,8 @@ test "size" {
 ```
 
 ```records
-{"class": "Syntax", "code": "E-SYN-002", "column": 16, "fields": {"expected_tokens": ["lowerIdent"], "found_token": "view"}, "file": "example.ft", "line": 2, "message": "keyword 'view' used as an identifier", "rule": "LANG-03-04", "severity": "error", "status": "violated"}
+{"class":"Syntax","code":"E-SYN-002","column":16,"fields":{"expected_tokens":["lowerIdent"],"found_token":"view"},"file":"example.ft","line":2,"message":"keyword 'view' used as an identifier","rule":"LANG-03-04","severity":"error","status":"violated"}
+{"class":"Syntax","code":"E-SYN-002","column":34,"fields":{"expected_tokens":["lowerIdent"],"found_token":"view"},"file":"example.ft","line":2,"message":"keyword 'view' used as an identifier","rule":"LANG-03-04","severity":"error","status":"violated"}
 ```
 
 ```fortis
@@ -172,6 +177,25 @@ class Celsius {
 
 test "from" {
   expect Celsius.from(21).degrees == 21
+}
+```
+
+### E-NAM-014: a backslash that is not an escape (LR 3.6)
+
+A warning: the program checks and runs, and the character after the backslash stands for itself. The correction writes
+that character alone, which keeps what the program means; where a backslash was meant, write `\\` instead.
+
+```fortis
+// reject: E-NAM-014
+pure func folder() String => "C:\data"   // reject: E-NAM-014
+```
+
+```fortis
+// accept
+pure func folder() String => "C:\\data"
+
+test "the backslash is kept" {
+  expect folder().scalarCount() == 7
 }
 ```
 

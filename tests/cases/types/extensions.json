@@ -1,0 +1,272 @@
+[
+ {
+  "name": "accept_refined_literal",
+  "input": {
+   "source": "extend Int<0..> {\n  pure func half(self) Int => self / 2\n}\n\npure func f() Int => 3.half()\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "unproved_receiver",
+  "input": {
+   "source": "extend Int<0..> {\n  pure func half(self) Int => self / 2\n}\n\npure func f(n: Int) Int => n.half()\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ]
+  }
+ },
+ {
+  "name": "narrowed_receiver",
+  "input": {
+   "source": "extend Int<0..> {\n  pure func half(self) Int => self / 2\n}\n\npure func f(n: Int) Int {\n  if n >= 0 {\n    return n.half()\n  }\n  return 0\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "refined_parameter_receiver",
+  "input": {
+   "source": "extend Int<0..> {\n  pure func half(self) Int => self / 2\n}\n\npure func f(n: Int<5..9>) Int => n.half()\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "interface_target",
+  "input": {
+   "source": "interface Shape {\n  pure func area(self) Int\n}\n\nextend Shape {\n  pure func twice(self) Int => 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-190"
+   ]
+  }
+ },
+ {
+  "name": "type_parameter_target",
+  "input": {
+   "source": "extend List[T] {\n  pure func size(self) Int => 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ]
+  }
+ },
+ {
+  "name": "associated_member",
+  "input": {
+   "source": "extend Int {\n  pure func zero() Int => 0\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-191"
+   ]
+  }
+ },
+ {
+  "name": "field_member",
+  "input": {
+   "source": "extend Int {\n  count: Int\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-191"
+   ]
+  }
+ },
+ {
+  "name": "core_member_clash",
+  "input": {
+   "source": "extend String {\n  pure func trim(self) String => \"x\"\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-070"
+   ]
+  }
+ },
+ {
+  "name": "private_member_clash",
+  "input": {
+   "source": "class Box {\n  secret: Int = 0\n}\n\nextend Box {\n  pure func secret(self) Int => 1\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-070"
+   ]
+  }
+ },
+ {
+  "name": "overlap_in_module",
+  "input": {
+   "source": "extend Int<0..> {\n  pure func half(self) Int => self / 2\n}\n\nextend Int<1..> {\n  pure func half(self) Int => self / 2\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-070"
+   ]
+  }
+ },
+ {
+  "name": "distinct_targets",
+  "input": {
+   "source": "enum A {\n  X\n}\n\nenum B {\n  Y\n}\n\nextend A {\n  pure func label(self) Int => 1\n}\n\nextend B {\n  pure func label(self) Int => 2\n}\n\npure func f() Bool => A.X.label() == B.Y.label()\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "newtype_does_not_reach_base",
+  "input": {
+   "source": "extend Int<0..> {\n  pure func half(self) Int => self / 2\n}\n\ntype Pence = Int<0..>\n\npure func f(p: Pence) Int => p.half()\n"
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ]
+  }
+ },
+ {
+  "name": "base_does_not_reach_newtype",
+  "input": {
+   "source": "type Pence = Int<0..>\n\nextend Pence {\n  pure func free(self) Bool => true\n}\n\npure func f(n: Int<0..>) Bool => n.free()\n"
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ]
+  }
+ },
+ {
+  "name": "string_reaches_view",
+  "input": {
+   "source": "extend StringView {\n  pure func loud(self) String => \"${self}!\"\n}\n\npure func f(s: String) String => s.loud()\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "list_reaches_view_read_only",
+  "input": {
+   "source": "extend ListView[Int] {\n  pure func size(self) Int => self.count()\n}\n\npure func f(xs: List[Int]) Int => xs.size()\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "view_reach_by_argument_type",
+  "input": {
+   "source": "extend ListView[String] {\n  pure func size(self) Int => self.count()\n}\n\npure func f(xs: List[Int]) Int => xs.size()\n"
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ]
+  }
+ },
+ {
+  "name": "editable_invariant",
+  "input": {
+   "source": "extend Int<0..> {\n  pure func bump(editable self) {\n  }\n}\n\npure func f() {\n  let mut n: Int<0..10> = 3\n  n.bump()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "editable_exact",
+  "input": {
+   "source": "extend Int<0..> {\n  pure func bump(editable self) {\n  }\n}\n\npure func f() {\n  let mut n: Int<0..> = 3\n  n.bump()\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "length_refined_editable",
+  "input": {
+   "source": "extend List[Int]<length: 1..> {\n  pure func grow(editable self) {\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-003"
+   ]
+  }
+ },
+ {
+  "name": "not_an_implementation",
+  "input": {
+   "source": "interface Shape {\n  pure func area(self) Int\n}\n\nclass Square {\n  export side: Int\n}\n\nextend Square {\n  pure func area(self) Int => self.side\n}\n\npure func size[T](shape: T) Int where T implements Shape => shape.area()\n\npure func f() Int => size(Square(side: 2))\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-090"
+   ]
+  }
+ },
+ {
+  "name": "type_parameter_reaches_none",
+  "input": {
+   "source": "extend Int<0..> {\n  pure func half(self) Int => self / 2\n}\n\npure func f[T](x: T) Int => x.half()\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "pure_caller",
+  "input": {
+   "source": "import fortis.host { Console }\n\nextend Int {\n  func shout(self, console: Console) {\n    console.print(\"${self}\")\n  }\n}\n\npure func f(n: Int, console: Console) {\n  n.shout(console)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "name_as_function",
+  "input": {
+   "source": "extend Int<0..> {\n  pure func half(self) Int => self / 2\n}\n\npure func f() Int => half(3)\n"
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ]
+  }
+ },
+ {
+  "name": "extend_is_a_name",
+  "input": {
+   "source": "pure func extend(extend: Int) Int => extend\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "exported_member_private_target",
+  "input": {
+   "source": "class Hidden {\n  export n: Int\n}\n\nextend Hidden {\n  export pure func twice(self) Int => self.n\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-030"
+   ]
+  }
+ }
+]

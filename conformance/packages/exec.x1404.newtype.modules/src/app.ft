@@ -1,0 +1,37 @@
+// LANG-06-17 (X-1404): a module that did not declare `Pence` writes its arithmetic, compares it with a literal, matches
+// it by range and reads a plain number from `Pence / Pence`; it still cannot unwrap it (6.9). A checked region fails
+// with `numeric.overflow` or `refinement.out_of_range` as the representation and the construction fail.
+import fortis.host { Console }
+import exec.x1404.newtype.modules.money { Pence, price }
+
+class Line {
+  export pence: Pence
+  export quantity: Int<1..100>
+}
+
+pure try func total(lines: List[Line]) Pence {
+  let mut sum = Pence(0)
+  for line in lines {
+    sum = sum + line.pence * line.quantity or fail
+  }
+  return sum
+}
+
+pure func band(sum: Pence) String {
+  return match sum {
+    0..<500 => "small"
+    500..<2000 => "medium"
+    otherwise => "large"
+  }
+}
+
+recovers func main(console: Console) {
+  let lines = [Line(pence: price(250), quantity: 3), Line(pence: price(99), quantity: 2)]
+  let sum = total(lines) or recover Pence(0)
+  console.print("${sum} ${band(sum)} ${sum / Pence(100)} ${sum % 100} ${sum > 900}")
+  let over = sum - Pence(2000) catch f {
+    console.print(f.code)
+    recover Pence(0)
+  }
+  console.print("${over}")
+}

@@ -67,7 +67,7 @@ class ProgramCommands(unittest.TestCase):
         for tool in tools():
             p = self.run_tool(tool, 'test', '--coverage')
             self.assertEqual(p.returncode, 1)
-            self.assertNotIn('"kind": "coverage"', p.stdout + p.stderr)
+            self.assertNotIn('"kind":"coverage"', p.stdout + p.stderr)
             self.assertNotIn('coverage', p.stdout.lower().replace('e-typ', ''), (tool, p.stdout))
 
 
@@ -358,10 +358,13 @@ class RunOnTheVm(unittest.TestCase):
                  'exec_defect_detached.ft': 'task broken#1 completed: Defect\n',
                  'exec_secret_reveal_audit.ft': 'audit secret.reveal Secret(_) at conformance/programs/exec_secret_reveal_audit.ft:11\n',
                  'exec_observation_overflow.ft': 'observation buffer overflow: bound 1000, 201 record(s) dropped\n'}
+        # the run's records, not the check's warnings before it, which `fortis run` gives and `--vm` leaves out (a
+        # program whose pooled work holds a `Shared` handle is named by E-INT-004; D-3048)
+        ran = lambda p: re.sub(r'(?m)^\S+:\d+:\d+: warning .*\n(?:    .*\n)*', '', shown(p))
         for name, line in kinds.items():
             target = os.path.join('conformance', 'programs', name)
             interp, vm = run(target), run(target, '--vm')
-            self.assertEqual((vm.returncode, shown(vm)), (interp.returncode, shown(interp)), name)
+            self.assertEqual((vm.returncode, ran(vm)), (interp.returncode, ran(interp)), name)
             self.assertIn(line, shown(vm), name)
             self.assertFalse([l for l in vm.stderr.splitlines() if l.startswith('{')], name)
 
@@ -387,9 +390,9 @@ class RunOnTheVm(unittest.TestCase):
         for fmt in ('text', 'json'):
             interp, vm = self.combined(source, fmt)
             self.assertEqual(vm, interp, fmt)
-        self.assertEqual(interp, (0, b'{"function": "main", "kind": "log", "level": "info", "message": "first", "rule": "LANG-13-04"}\nsecond\ntask\n'
-                                     b'{"function": "step", "kind": "log", "level": "warn", "message": "in task", "rule": "LANG-13-04"}\n'
-                                     b'{"fields": {"n": "1"}, "function": "main", "kind": "log", "level": "info", "message": "third", "rule": "LANG-13-04"}\nfourth\n'))
+        self.assertEqual(interp, (0, b'{"function":"main","kind":"log","level":"info","message":"first","rule":"LANG-13-04"}\nsecond\ntask\n'
+                                     b'{"function":"step","kind":"log","level":"warn","message":"in task","rule":"LANG-13-04"}\n'
+                                     b'{"fields":{"n":"1"},"function":"main","kind":"log","level":"info","message":"third","rule":"LANG-13-04"}\nfourth\n'))
         env = dict(os.environ, FORTIS_TELEMETRY='permit-all')
         events = os.path.join('conformance', 'programs', 'exec_record_event.ft')
         Path(os.path.join(self.dir.name, 'prog.ft')).write_text(Path(ROOT, events).read_text(encoding='utf-8'), encoding='utf-8', newline='')
@@ -431,9 +434,9 @@ class RunOnTheVm(unittest.TestCase):
             self.assertEqual(len(interp[1].decode().splitlines()), 3, interp)
         self.assertTrue(interp[1].isascii(), interp)
         self.assertEqual(interp[1].split(b'\n')[2],
-                         b'{"annotations": [], "cause": [], "code": "x.\\u001b[2J\\u0085FAIL forged", "kind": "runtime-failure", "message": "", '
-                         b'"origin": {"file": "prog.ft", "function": "main", "line": 11, "module": "main"}, "payload": {"who": "w\\u2028x"}, '
-                         b'"reported_by": "main", "rule": "LANG-10-07"}')
+                         b'{"annotations":[],"cause":[],"code":"x.\\u001b[2J\\u0085FAIL forged","kind":"runtime-failure","message":"",'
+                         b'"origin":{"file":"prog.ft","function":"main","line":11,"module":"main"},"payload":{"who":"w\\u2028x"},'
+                         b'"reported_by":"main","rule":"LANG-10-07"}')
         interp, _ = self.combined(source, 'text')
         self.assertEqual(interp[1], b'info: a\\u{2028}b (zeta: z\\u{2029}, alpha: \xc3\xa9)\nmid\n'
                                     b'failure x.\\u{1b}[2J\\u{85}FAIL forged in main at prog.ft:11 (who: w\\u{2028}x)\n')

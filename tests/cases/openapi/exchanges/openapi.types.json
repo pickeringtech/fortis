@@ -1,0 +1,257 @@
+{
+  "about": "The openapi.types package against its OpenAPI document: an envelope's variants (one payload field, several, none), query parameters of each kind, a whole-class body and one of several parameters, a lenient body, Void and 204, a HEAD route, a page, a free function, and the wire forms of Timestamp, Duration, Decimal, Float and Bytes.",
+  "package": "conformance/packages/openapi.types",
+  "steps": [
+    {
+      "method": "GET",
+      "path": "/health",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/ready",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/notes/1",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/notes/2",
+      "status": 409
+    },
+    {
+      "method": "GET",
+      "path": "/notes/3",
+      "status": 410
+    },
+    {
+      "method": "GET",
+      "path": "/notes/1001",
+      "status": 404
+    },
+    {
+      "method": "GET",
+      "path": "/notes",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/notes?kind=Urgent&start=2&tags=%5B%22a%22%2C%22b%22%5D",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/notes?kind=Loud",
+      "status": 422
+    },
+    {
+      "method": "GET",
+      "path": "/notes?start=0",
+      "status": 422
+    },
+    {
+      "method": "GET",
+      "path": "/notes?colour=red",
+      "status": 422
+    },
+    {
+      "method": "GET",
+      "path": "/notes?kind=%zz",
+      "status": 400
+    },
+    {
+      "method": "PUT",
+      "path": "/notes/1",
+      "body": {
+        "text": "again",
+        "kind": "Urgent",
+        "due": "2026-12-09T10:00:00Z"
+      },
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/notes/1",
+      "body": {
+        "text": "short"
+      },
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/notes/2",
+      "body": {
+        "text": "held"
+      },
+      "status": 409
+    },
+    {
+      "method": "PUT",
+      "path": "/notes/3",
+      "body": {
+        "text": "gone"
+      },
+      "status": 404
+    },
+    {
+      "method": "PUT",
+      "path": "/notes/1",
+      "body": {
+        "text": ""
+      },
+      "status": 422
+    },
+    {
+      "method": "PUT",
+      "path": "/notes/1",
+      "body": {
+        "text": "x",
+        "colour": "red"
+      },
+      "status": 422
+    },
+    {
+      "method": "PATCH",
+      "path": "/notes/1/flag/true",
+      "body": {
+        "reason": "late"
+      },
+      "status": 200
+    },
+    {
+      "method": "PATCH",
+      "path": "/notes/1/flag/false",
+      "body": {},
+      "status": 200
+    },
+    {
+      "method": "PATCH",
+      "path": "/notes/1/flag/maybe",
+      "body": {},
+      "status": 404
+    },
+    {
+      "method": "DELETE",
+      "path": "/notes/1",
+      "status": 204
+    },
+    {
+      "method": "POST",
+      "path": "/trees",
+      "body": {
+        "label": "a",
+        "children": [
+          {
+            "label": "b",
+            "children": [],
+            "extra": 1
+          }
+        ],
+        "extra": true
+      },
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/items",
+      "body": {
+        "left": {
+          "name": "flour"
+        },
+        "right": {
+          "weight": 5
+        }
+      },
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/items",
+      "body": {
+        "left": {
+          "name": "flour"
+        }
+      },
+      "status": 422
+    },
+    {
+      "method": "GET",
+      "path": "/kinds/Urgent",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/kinds/Other",
+      "status": 404
+    },
+    {
+      "method": "POST",
+      "path": "/stamps",
+      "body": {
+        "at": "2026-12-09T10:00:00Z",
+        "took": 5000000000,
+        "price": "12.50",
+        "ratio": 0.5,
+        "data": "AQID"
+      },
+      "status": 202
+    },
+    {
+      "method": "POST",
+      "path": "/stamps",
+      "body": {
+        "at": "2026-12-09T10:00:00Z",
+        "took": "90071992547409930",
+        "price": "-0.001",
+        "ratio": "NaN",
+        "data": ""
+      },
+      "status": 202
+    },
+    {
+      "method": "POST",
+      "path": "/stamps",
+      "body": {
+        "at": "today",
+        "took": 1,
+        "price": "1",
+        "ratio": 1,
+        "data": ""
+      },
+      "status": 422
+    },
+    {
+      "method": "GET",
+      "path": "/home",
+      "status": 200
+    },
+    {
+      "method": "HEAD",
+      "path": "/home",
+      "status": 204
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/nothing",
+      "status": 404
+    },
+    {
+      "method": "POST",
+      "path": "/version",
+      "status": 405
+    },
+    {
+      "method": "GET",
+      "path": "/metrics",
+      "status": 200
+    }
+  ]
+}

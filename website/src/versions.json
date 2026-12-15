@@ -189,7 +189,7 @@
  {
   "version": "v1.0.1",
   "theme": "Say where it can connect",
-  "when": "The latest",
+  "when": "Released 8 December 2026",
   "says": "Hand over a network that reaches only the hosts you name. A reviewer sees in one line where the data can go.",
   "after": {"file": "payments.ft", "source": "docs/guide/web-service.md#7", "sha256": "25a39af01faa85265be47ac82f840b9f4e54acf79f5998c67bd42bfc3b9b7d83", "breathe": [8, 14, 21, 23]},
   "lit": [[12, 15], [18, 23]],
@@ -199,5 +199,19 @@
    "Container images to build and to run an application come with it."
   ],
   "notes": "docs/releases/v1.0.1.md"
+ },
+ {
+  "version": "v1.1.0",
+  "theme": "Build the whole service",
+  "when": "The latest",
+  "says": "One command installs Fortis. One more writes this web service, with its tests, ready to run.",
+  "after": {"file": "main.ft", "source": "reference/templates/web/src/main.ft", "sha256": "95a0d0fe9462a548f5e5223c95ff3ccbe304545794d1b900538bfe8090dd23b1", "breathe": [30, 39]},
+  "lit": [[4, 4], [20, 21], [33, 34], [43, 46]],
+  "points": [
+   "`fortis new notes --web` also writes a Dockerfile, and an `AGENTS.md` for your AI agent.",
+   "`fortis run --watch .` checks each change you save, then starts the new program.",
+   "Your editor shows the checker’s errors as you type."
+  ],
+  "notes": "docs/releases/v1.1.0.md"
  }
 ]

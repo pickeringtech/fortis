@@ -1,0 +1,259 @@
+// accept
+// execute: 42|parse|100|100|sum overflow|7|div by zero|div overflow|uint8 by zero|rem by zero|shift|shift overflow|right shift|decimal by zero|int32 overflow|negate overflow|narrow 300|not integral 1.5|narrow decimal|not exact|parse x|range|refine 10|parse y|decimal parse|bool parse|scalar range|ok|refine 101|pence|enum purple
+// requires: runtime
+// covers: LANG-10-03, LANG-06-04, LANG-06-14
+// The checked operators' and the built-in conversions' closed failure sets (6.4, 6.13, 8.1; X-1401, D-58.10): a
+// region's set is its checked operations', a conversion's its row's, so a function states them with `fails` and a
+// `match` names every kind with no catch-all, on every backend. `ConversionNotUtf8` needs bytes from outside the
+// program, so its match is shown on valid text.
+import fortis.host { Console }
+import fortis.text { Scalar }
+
+type Pence = Int<0..>
+
+enum Colour derive convert from String {
+  Red
+  Green
+}
+
+// the natural code of the design's R3.7: the signature states the library's kinds, and the caller's match is complete
+try func parsePercent(text: StringView) Int<0..100> fails ConversionParse, ConversionOutOfRange, RefinementOutOfRange {
+  let n = text as Int or fail
+  return n as Int<0..100> or fail
+}
+
+recovers func percentOrZero(text: StringView) String {
+  let p = parsePercent(text) catch f {
+    return match move f {
+      is ConversionParse => "parse"
+      is ConversionOutOfRange | is RefinementOutOfRange => "100"
+    }
+  }
+  return "${p}"
+}
+
+// R3.10: a domain sum states its failure
+pure try func writtenSum(amounts: ListView[Int]) Int fails NumericOverflow {
+  let mut sum = 0
+  for minor in amounts {
+    sum = sum + minor or fail
+  }
+  return sum
+}
+
+recovers func quotient(a: Int, b: Int) String {
+  let q = a / b catch f {
+    return match move f {
+      is NumericDivideByZero => "div by zero"
+      is NumericOverflow => "div overflow"
+    }
+  }
+  return "${q}"
+}
+
+recovers func unsignedQuotient(a: UInt8, b: UInt8) String {
+  let q = a / b catch f {
+    return match move f {
+      is NumericDivideByZero => "uint8 by zero"
+    }
+  }
+  return "${q}"
+}
+
+recovers func remainder(a: Int, b: Int) String {
+  let r = a % b catch f {
+    return match move f {
+      is NumericDivideByZero => "rem by zero"
+    }
+  }
+  return "${r}"
+}
+
+recovers func shiftedLeft(a: Int, bits: Int) String {
+  let r = a << bits catch f {
+    return match move f {
+      is NumericShiftRange => "shift"
+      is NumericOverflow => "shift overflow"
+    }
+  }
+  return "${r}"
+}
+
+recovers func shiftedRight(a: Int, bits: Int) String {
+  let r = a >> bits catch f {
+    return match move f {
+      is NumericShiftRange => "right shift"
+    }
+  }
+  return "${r}"
+}
+
+recovers func decimalQuotient(a: Decimal, b: Decimal) String {
+  let r = a / b catch f {
+    return match move f {
+      is NumericDivideByZero => "decimal by zero"
+      is NumericOverflow => "decimal overflow"
+    }
+  }
+  return "${r}"
+}
+
+recovers func sum32(a: Int32, b: Int32) String {
+  let r = a + b catch f {
+    return match move f {
+      is NumericOverflow => "int32 overflow"
+    }
+  }
+  return "${r}"
+}
+
+recovers func negated(a: Int) String {
+  let r = -a catch f {
+    return match move f {
+      is NumericOverflow => "negate overflow"
+    }
+  }
+  return "${r}"
+}
+
+recovers func operators() List[String] {
+  let mut out: List[String] = []
+  out.push(quotient(15, 2))
+  out.push(quotient(15, 0))
+  out.push(quotient(-9223372036854775807 - 1, -1))
+  out.push(unsignedQuotient(7, 0))
+  out.push(remainder(7, 0))
+  out.push(shiftedLeft(1, 64))
+  out.push(shiftedLeft(9223372036854775807, 1))
+  out.push(shiftedRight(1, 64))
+  out.push(decimalQuotient(1d, 0d))
+  out.push(sum32(2147483647, 1))
+  out.push(negated(-9223372036854775807 - 1))
+  return move out
+}
+
+recovers func refined(text: StringView) String {
+  return match text as Int<1..9> {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is ConversionParse(text: t) => "parse ${t}"
+      is ConversionOutOfRange => "range"
+      is RefinementOutOfRange => "refine ${text}"
+    }
+  }
+}
+
+recovers func conversions() List[String] {
+  let mut out: List[String] = []
+  let wide = 300
+  out.push(match wide as Int8 {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is ConversionOutOfRange => "narrow 300"
+    }
+  })
+  out.push(match 1.5d as Int {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is ConversionNotIntegral(value: v) => "not integral ${v}"
+      is ConversionOutOfRange => "narrow decimal"
+    }
+  })
+  out.push(match 79228162514264337593543950335d as Int {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is ConversionNotIntegral(value: v) => "not integral ${v}"
+      is ConversionOutOfRange => "narrow decimal"
+    }
+  })
+  let odd = 9007199254740993
+  out.push(match odd as Float {
+    success(x) => "${x}"
+    failure(f) => match move f {
+      is ConversionNotExact => "not exact"
+    }
+  })
+  let x: StringView = "x"
+  out.push(match x as Int {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is ConversionParse(text: t) => "parse ${t}"
+      is ConversionOutOfRange => "range"
+    }
+  })
+  let huge: StringView = "99999999999999999999"
+  out.push(match huge as Int {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is ConversionParse(text: t) => "parse ${t}"
+      is ConversionOutOfRange => "range"
+    }
+  })
+  out.push(refined("10"))
+  out.push(refined("y"))
+  let dotted: StringView = "1.2.3"
+  out.push(match dotted as Decimal {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is ConversionParse => "decimal parse"
+    }
+  })
+  let yes: StringView = "yes"
+  out.push(match yes as Bool {
+    success(b) => "${b}"
+    failure(f) => match move f {
+      is ConversionParse => "bool parse"
+    }
+  })
+  let surrogate = 55296
+  out.push(match surrogate as Scalar {
+    success(c) => "${c}"
+    failure(f) => match move f {
+      is ConversionOutOfRange => "scalar range"
+    }
+  })
+  out.push(match b"ok" as String {
+    success(t) => move t
+    failure(f) => match move f {
+      is ConversionNotUtf8(position: p) => "not utf8 ${p}"
+    }
+  })
+  let n = 101
+  out.push(match n as Int<0..100> {
+    success(v) => "${v}"
+    failure(f) => match move f {
+      is RefinementOutOfRange => "refine 101"
+    }
+  })
+  let minus = -1
+  out.push(match minus as Pence {
+    success(_) => "a pence"
+    failure(f) => match move f {
+      is RefinementOutOfRange => "pence"
+    }
+  })
+  let purple: String = "Purple"
+  out.push(match purple as Colour {
+    success(_) => "a colour"
+    failure(f) => match move f {
+      is ConversionParse => "enum purple"
+    }
+  })
+  return move out
+}
+
+recovers func main(console: Console) {
+  console.print(percentOrZero("42"))
+  console.print(percentOrZero("forty"))
+  console.print(percentOrZero("101"))
+  console.print(percentOrZero("99999999999999999999"))
+  let amounts = [9223372036854775807, 1]
+  console.print(match writtenSum(amounts) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericOverflow => "sum overflow"
+    }
+  })
+  for line in operators() { console.print(line) }
+  for line in conversions() { console.print(line) }
+}

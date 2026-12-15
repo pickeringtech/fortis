@@ -1,0 +1,91 @@
+// accept
+// covers: PLAT-04-12
+// X-1419 (Platform 4.7, 5.5): a job sends each order's receipt through a mail server. A refusal for good, an address
+// that is none and a message the kit cannot write (a name with a line end) fail the same way every time, so the job logs
+// them and returns; a refusal for now fails the run, which is retried after its wait. tests/cases/mail/smtp_programs.json runs it against the scripted SMTP server
+// (tests/python/mail_kit/scripted_smtp.py), whose port the harness writes in place of the constant below, on the
+// interpreter, the VM and natively.
+import fortis.host { Clock, Console, Network }
+import fortis.http.server { PublicApi, post }
+import fortis.jobs { JobFull, JobOutcome, JobRun, Queue, TaskContext, job }
+import fortis.mail { Address, BadMessage, Mailer, Message, Rejected, Smtp, SmtpSecurity }
+
+const port: Int<1..65535> = 2525
+
+export class SendReceipt derive Codec {
+  export email: String
+  export name: String
+  export order: Int<1..>
+}
+
+export class Shop {
+  mailer: Mailer
+  shop: Address
+
+  @post("/orders", status: 201, failures: { JobFull: 503 })
+  export PublicApi try func placeOrder(self, receipts: Queue[SendReceipt], receipt: SendReceipt) Int {
+    receipts.enqueue(copy receipt) or fail
+    return receipt.order
+  }
+
+  @job(retry: { attempts: 3, backoff: 30s })
+  export try recovers func sendReceipt(self, receipt: SendReceipt, run: TaskContext) {
+    let customer = Address.parse(receipt.email) catch e {
+      run.log.warn("a receipt with no address", order: receipt.order)
+      return
+    }
+    self.mailer.send(Message(sender: copy self.shop, to: List.of(customer.withName(receipt.name)), subject: "Your order ${receipt.order}", text: "Thank you for your order.\n")) catch e {
+      match move e {
+        is Rejected(stage: stage, reply: reply) => {
+          run.log.warn("a receipt refused", order: receipt.order, stage: stage, reply: reply)
+          return
+        }
+        is BadMessage(field: field) => {
+          run.log.warn("a receipt that cannot be written", order: receipt.order, field: field)
+          return
+        }
+        otherwise(other) => {
+          fail move other
+        }
+      }
+    }
+  }
+}
+
+export application Orders {
+  state: Shop
+  routes: [Shop.placeOrder]
+  jobs: [Shop.sendReceipt]
+}
+
+func outcome(o: JobOutcome) String => match o {
+  Succeeded => "succeeded"
+  Retrying => "retrying"
+  Failed => "failed"
+  Skipped => "skipped"
+}
+
+func shown(runs: List[JobRun]) String {
+  let mut out = Builder.create()
+  for r in runs {
+    out.append("[attempt ${r.attempt} ${outcome(r.outcome)} ${(copy r.code) ?? "-"}]")
+  }
+  return out.finish()
+}
+
+try func main(network: Network, clock: Clock, console: Console) {
+  let shop = Address.parse("orders@shop.example") or fail
+  let mailer = Mailer.create(network, clock, Smtp(host: "127.0.0.1", port, security: Plain)) or fail
+  let server = Orders.start(network, clock, state: Shop(mailer: move mailer, shop: shop.withName("Orders"))) or fail
+  let client = server.client()
+  let first = client.post("/orders", json: "{\"email\":\"ada@example.com\",\"name\":\"Ada\",\"order\":1}") or fail
+  let second = client.post("/orders", json: "{\"email\":\"eve@example.com\",\"name\":\"Eve\",\"order\":2}") or fail
+  let third = client.post("/orders", json: "{\"email\":\"bob@example.com\",\"name\":\"Bob\",\"order\":3}") or fail
+  let fourth = client.post("/orders", json: "{\"email\":\"nobody\",\"name\":\"Nobody\",\"order\":4}") or fail
+  let fifth = client.post("/orders", json: "{\"email\":\"cy@example.com\",\"name\":\"Cy\\r\\nBcc: eve@example.com\",\"order\":5}") or fail
+  console.print("placed: ${first.status} ${second.status} ${third.status} ${fourth.status} ${fifth.status}")
+  let ran = server.runJobs() or fail
+  console.print("run: ${shown(ran)}")
+  let later = server.advance(by: Duration.seconds(30)) or fail
+  console.print("after 30s: ${shown(later)}")
+}

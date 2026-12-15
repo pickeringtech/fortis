@@ -1,0 +1,40 @@
+// execute: 200 5|422 codec.unknown_field
+// requires: runtime
+// covers: PLAT-04-10
+// Platform 4.1 (D-2326): the correction of a `model` taken as a request parameter. The request is a class of its own
+// fields, and a coercion the parameter names makes the model from it: the body supplies the stock and nothing else, so
+// a body naming the model's key is refused as an unknown field, on every backend.
+import fortis.host { Console, Network }
+import fortis.http.server { PublicApi, post }
+
+export model Item {
+  table: "items"
+  key id: Int
+  stock: Int
+}
+
+export class NewItem derive Codec {
+  export stock: Int<0..1000>
+}
+
+export coercion func newItem(n: NewItem) Item => Item(id: 0, stock: n.stock)
+
+export class Shop {
+  @post("/items")
+  export PublicApi func add(self, item: Item coerced by newItem) Int => item.stock
+}
+
+application Store {
+  state: Shop
+  routes: [Shop.add]
+}
+
+try func main(network: Network, console: Console) {
+  let server = Store.start(network, state: Shop()) or fail
+  let client = server.client()
+  let made = client.post("/items", "{\"stock\": 5}") or fail
+  console.print("${made.status} ${made.body}")
+  let refused = client.post("/items", "{\"id\": 1, \"stock\": 5}") or fail
+  let code = if refused.body.contains("codec.unknown_field") { give "codec.unknown_field" } else { give "another" }
+  console.print("${refused.status} ${code}")
+}

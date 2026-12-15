@@ -1,0 +1,16 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-06-04
+// 6.4, 6.13 (X-1377): a sized type's named operation takes values of an integer type whose range its type contains,
+// which widen as at any call, and literals within its range; a value of a type whose range it does not contain is
+// refused, since that conversion is fallible (`as`), never implicit.
+try func mixed(a: Int32, b: Int32, c: Int8, d: Byte, u: UInt64, s: Int8) UInt8 {
+  let wide = Int8.add(a, b) or fail             // reject: E-TYP-040 — Int32 does not fit Int8
+  let signed = UInt8.mul(s, d) or fail          // reject: E-TYP-040 — Int8 has values UInt8 lacks
+  let past = Int64.add(u, u) or fail            // reject: E-TYP-040 — UInt64 does not fit Int64
+  let widened = Int64.mul(c, c) or fail         // accepted: Int8 widens to Int64
+  let same = UInt8.add(d, d) or fail            // accepted: Byte names UInt8
+  let fine = Int8.add(c, 1) or fail             // accepted: a literal within Int8's range
+  discard widened
+  discard fine
+  return same
+}

@@ -1,0 +1,195 @@
+// Kit module `fortis.mail` (Platform 4.7; X-1419). A mailer submits messages to one mail server over SMTP (RFC 5321,
+// RFC 6409) with STARTTLS (RFC 3207), with TLS from the first byte (RFC 8314), or in plain text to a relay that needs
+// neither; or an outbox keeps them, for a test. Like a client, a mailer keeps the authority of the `Network` it came
+// from, and the `Clock` that dates its messages (Language Reference 11.6). Every backend checks and writes a message by
+// one rule, and submits it by one rule: interpreter/mail.py, and fortis-runtime's mail.rs under the VM and native code,
+// held together by the shared tables of tests/cases/mail.
+import fortis.host { Clock, Network, Secret, SecretAccess }
+import fortis.http.client { Header }
+import fortis.web.ssr { Flow, Html }
+
+/// `Address.parse`'s text is no address this kit sends to. The text is not kept: it is personal data.
+export error BadAddress {
+  code: "mail.bad_address"
+}
+
+/// The message cannot be written as it stands; `field` names the first fault, such as `subject` or `to[2].name`.
+export error BadMessage {
+  code: "mail.bad_message"
+  payload { field: String }
+  message: "the message's ${field} cannot be sent"
+}
+
+/// `Mailer.create` or `trusting` was given what cannot be used; `field` names it.
+export error BadSettings {
+  code: "mail.bad_settings"
+  payload { field: String }
+  message: "the mailer's ${field} cannot be used"
+}
+
+/// The message as written is longer than the mailer's limit or the server's.
+export error TooLarge {
+  code: "mail.too_large"
+  payload { limit: Int }
+  message: "the message is longer than ${limit} bytes"
+}
+
+/// The server refused for good (a 5xx reply) at `stage`: greeting, hello, sender, recipient or data.
+export error Rejected {
+  code: "mail.rejected"
+  payload { stage: String, reply: Int, status: String }
+  message: "the server refused the ${stage} (${reply} ${status})"
+}
+
+/// The server refused for now (a 4xx reply) at `stage`; the same message may be accepted later.
+export error Deferred {
+  code: "mail.deferred"
+  payload { stage: String, reply: Int, status: String }
+  message: "the server deferred the ${stage} (${reply} ${status})"
+}
+
+/// The login was refused (`reply`), or the server offers neither PLAIN nor LOGIN (`reply` 0).
+export error LoginFailed {
+  code: "mail.login_failed"
+  payload { reply: Int }
+  message: "the server refused the login (${reply})"
+}
+
+/// No secure connection could be agreed, or the server does not offer STARTTLS.
+export error Insecure {
+  code: "mail.insecure"
+}
+
+/// The server's certificate does not verify for its host.
+export error UntrustedCertificate {
+  code: "mail.untrusted_certificate"
+}
+
+/// The session took longer than the mailer's timeout or the remaining deadline.
+export error Timeout {
+  code: "mail.timeout"
+}
+
+/// The server answered with what is not an SMTP reply.
+export error BadReply {
+  code: "mail.bad_reply"
+}
+
+/// An email address: `local@domain` in ASCII, with a display name or none. The address and the name are personal
+/// data: neither is shown in a failure, a record, a metric or a span.
+export class Address derive Equatable {
+  address: String
+  name: String?
+
+  /// `text` as an address, such as `ada@example.com`: a dot-atom local part of at most 64 bytes, `@`, and a domain of
+  /// letters, digits and `-` labels, at most 254 bytes in all; fails `mail.bad_address` for anything else (a quoted
+  /// local part, an address literal, a display name, text that is not ASCII).
+  export trusted pure try func parse(text: StringView) Address
+  /// This address with the display name `name`, which may be any text; it is checked where the message is sent.
+  export trusted pure func withName(self, name: StringView) Address
+}
+
+/// A file sent with a message: its name, its media type (`type/subtype`) and its content.
+export class Attachment {
+  export name: String
+  export contentType: String
+  export content: Bytes
+}
+
+/// One message. `text` is always sent; `html`, when given, is its alternative. Every header is written by the kit
+/// from these fields: `bcc` goes into the envelope only, and `headers` adds others (such as `List-Unsubscribe`).
+export class Message {
+  export sender: Address
+  export to: List[Address]
+  export cc: List[Address] = List.of()
+  export bcc: List[Address] = List.of()
+  export replyTo: Address? = null
+  export subject: String
+  export text: String
+  export html: Html[Flow]? = null
+  export attachments: List[Attachment] = List.of()
+  export headers: List[Header] = List.of()
+}
+
+/// How a mailer's session is secured.
+export enum SmtpSecurity derive Equatable {
+  /// A plain connection, upgraded with STARTTLS before anything else is sent (port 587).
+  StartTls
+  /// TLS from the first byte (port 465).
+  Tls
+  /// No TLS, for a relay that delivers, beside the service or on a private network; never with a login.
+  Plain
+}
+
+/// A login for the server: the user and the password, which stays a `Secret` inside the kit.
+export class SmtpLogin {
+  user: String
+  password: Secret[String]
+
+  /// A login released for the kit's use by `access`: writes the `secret.reveal` audit record for this call's file and
+  /// line, once (Platform 8.1), as `reveal` does. The password leaves the kit only inside TLS, to the server named
+  /// beside it.
+  export trusted func of(user: StringView, password: Secret[String], access: SecretAccess) SmtpLogin
+}
+
+/// The mail server a mailer submits to.
+export class Smtp {
+  export host: String
+  export port: Int<1..65535> = 587
+  export security: SmtpSecurity = SmtpSecurity.StartTls
+  export login: SmtpLogin? = null
+  export hello: String = "localhost"
+}
+
+/// Submits messages to one mail server. Like a client, a mailer is no authority: it keeps the authority of the
+/// `Network` it came from, and the `Clock` that dates its messages (Language Reference 11.6).
+export class Mailer {
+  // private (4.4), so only the kit makes one (9.2; D-2330); a `Void` holds nothing
+  handle: Void
+  /// A mailer for `server` through `network`, dating messages by `clock`, with 60 seconds for each message's whole
+  /// session and 10 MiB for a message. Looks nothing up; fails `mail.bad_settings` naming the field: a host that is no
+  /// host, a `hello` that is not a domain name or an address literal, or a login with `Plain`.
+  export trusted try func create(network: Network, clock: Clock, server: Smtp) Mailer
+  /// This mailer with at most `timeout` for each message's session.
+  export trusted pure func withTimeout(self, timeout: Duration) Mailer
+  /// This mailer with messages of at most `bytes` bytes as written.
+  export trusted pure func withMaxSize(self, bytes: Int<1024..104857600>) Mailer
+  /// This mailer, also trusting the certificate authorities in `certificates` (PEM text); fails `mail.bad_settings`
+  /// with `field` `certificates` when the text holds no certificate or one that does not parse.
+  export trusted pure try func trusting(self, certificates: StringView) Mailer
+  /// Checks and writes `message`, then submits it in one session. Nothing is sent when the message fails its checks
+  /// (`mail.bad_message`, `mail.too_large`). The session fails `mail.rejected` or `mail.deferred` at the stage the
+  /// server refused, `mail.login_failed`, `mail.insecure`, `mail.untrusted_certificate`, `mail.timeout` or
+  /// `mail.bad_reply`; connecting fails as the client's does (`network.not_allowed`, `network.unreachable`). The
+  /// server accepts every recipient or the message is sent to none.
+  export trusted try func send(self, message: Message)
+}
+
+/// A message as it was handed to the transport: what an outbox keeps.
+export class Sent derive Equatable {
+  /// The envelope's sender, the address alone.
+  export sender: String
+  /// `to`, `cc` and `bcc`, in that order, each once.
+  export recipients: List[String]
+  export subject: String
+  export text: String
+  /// The HTML part's document as written, or null.
+  export html: String?
+  /// The files' names.
+  export attachments: List[String]
+  /// The whole message as submitted, with CR LF line ends.
+  export data: String
+}
+
+/// Keeps what its mailers send instead of sending it: a test's mail server.
+export class Outbox {
+  // private (4.4), so only the kit makes one (9.2; D-2330); a `Void` holds nothing
+  handle: Void
+  /// An empty outbox.
+  export trusted func create() Outbox
+  /// A mailer whose messages this outbox keeps after checking and writing them as a server mailer does; its message
+  /// IDs count from 1, and it dates them by `clock`.
+  export trusted func mailer(self, clock: Clock) Mailer
+  /// What was sent so far, in the order it was sent.
+  export trusted func sent(self) List[Sent]
+}

@@ -1,0 +1,19 @@
+// The pages of a web app, in a module that does not import `Flow` (D-2451): each field a `Shown[T]` shows is an
+// `Html[Flow]` in an `Html[Body]` block, and the application that app.ft's `main` starts serves the page.
+import fortis.web.forms { Shown }
+import fortis.web.ssr { Body, Html, Page }
+
+export class SignUp {
+  export email: String<scalars: 3..254>
+  export name: String<scalars: 1..80>
+}
+
+export pure func signUpPage(shown: Shown[SignUp]) Page {
+  let body: Html[Body] = ```html
+  <form method="post" action="/signup">
+    ${shown.input("email", label: "Email")}
+    ${shown.input("name", label: "Name")}
+  </form>
+  ```
+  return Page.html(body, title: "Sign up")
+}

@@ -1,0 +1,11 @@
+// Amounts of money in pence: a module the package does not export, so documented only with --private.
+
+// An amount in pence.
+export class Pence {
+  export value: Int
+
+  // The sum of two amounts; fails `numeric.overflow` when it does not fit an `Int`.
+  export pure try func plus(self, other: Pence) Pence {
+    return Pence(value: self.value + other.value or fail)
+  }
+}

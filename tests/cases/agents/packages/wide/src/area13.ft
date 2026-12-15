@@ -1,0 +1,3 @@
+// Area 13 of the wide fixture: a module whose only purpose is to make the Modules table longer than its cap of thirty rows, with a summary long enough that it is cut at two hundred scalars, at a space outside `a code span like this one`, and ended with an ellipsis.
+
+export pure func area13() Int => 13

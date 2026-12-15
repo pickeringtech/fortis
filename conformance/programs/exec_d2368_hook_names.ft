@@ -1,0 +1,35 @@
+// execute: five|5|five|5|1 100
+// requires: runtime
+// covers: LANG-11-09, LANG-04-08
+// LR 11.8 (D-2368): a hook's names are its aspect module's. `seen` names `most` and `label`, constants of this module,
+// and its targets have parameters of those names: the hook reads the constants, on a method and on a function alike,
+// since it reaches a target only through `needs` and `self`. Fortis 1.0's VM and native code read a method's parameter,
+// and both checkers typed `label` as the method's `Int`.
+import fortis.host { Console }
+
+const most = 5
+const label = "five"
+
+aspect seen() {
+  needs console: Console
+  before {
+    console.print(label)
+    console.print("${most}")
+  }
+}
+
+class Till {
+  n: Int<0..10>
+
+  @seen
+  func take(self, console: Console, most: Int<0..1000>, label: Int<0..1000>) Int => self.n + label - most
+}
+
+@seen
+func free(console: Console, most: Int, label: Int) Int => most
+
+func main(console: Console) {
+  let taken = Till(n: 1).take(console, most: 100, label: 100)
+  let kept = free(console, most: 100, label: 7)
+  console.print("${taken} ${kept}")
+}

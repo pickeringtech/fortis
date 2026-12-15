@@ -1,0 +1,56 @@
+// The deep review of 11 December (P0-4): the lowering's walk skipped a codec's operand, so a callee reached through
+// `.toText()` was not followed, and work whose callee registers a `defer` went ahead of its turn and lost the record
+// when cancelled at that checkpoint. The walk now names every expression kind (LR 12.4; D-3160).
+import fortis.host { Console }
+
+error Boom {
+  code: "demo.boom"
+}
+
+func mix(seed: Int, rounds: Int) Int {
+  let mut x = seed
+  let mut i = 0
+  while i < rounds {
+    x = Int.wrappingAdd(Int.wrappingMul(x, 6364136223846793005), 1442695040888963407)
+    i = Int.wrappingAdd(i, 1)
+  }
+  return x
+}
+
+async func spin(seed: Int) Int => mix(seed, 20000000)
+
+func tidy(n: Int) Int {
+  defer {
+    log.info("codec-defer-ran")
+  }
+  checkpoint()
+  return n
+}
+
+async func victim(n: Int) String => tidy(n).toText()
+
+async try func boom() Int {
+  fail Boom()
+}
+
+async try func run() Int {
+  scope tasks {
+    let a = tasks.launchParallel(spin(1))
+    let b = tasks.launchParallel(spin(2))
+    let c = tasks.launchParallel(victim(3))
+    let d = tasks.launch(boom())
+    let x = await d or fail
+    discard await a
+    discard await b
+    discard await c
+    return x
+  }
+}
+
+async func main(console: Console) {
+  let r = await run() catch e {
+    report e
+    recover 0
+  }
+  console.print("done ${r}")
+}

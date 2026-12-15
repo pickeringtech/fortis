@@ -157,7 +157,7 @@ def judge(backends, update):
     check = replies.get(2, {}).get("result", {}).get("structuredContent", {})
     explained = replies.get(3, {}).get("result", {}).get("structuredContent", {})
     _, effects, _ = run([*FORTIS_COMMAND, "effects", "checkout", "--format", "json"])
-    rows = [json.loads(line) for line in effects.splitlines() if '"name": "place"' in line]
+    rows = [r for r in (json.loads(line) for line in effects.splitlines() if line.strip()) if r.get("name") == "place"]
     expect(status == 0 and check.get("records") == [] and re.fullmatch(r"[0-9a-f]{64}", check.get("snapshot", "")),
            "`fortis mcp checkout`: `check` gives no records, with a snapshot", out[-400:] + err)
     expect(rows and explained.get("rows") == rows and explained.get("snapshot") == check.get("snapshot"),

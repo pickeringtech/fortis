@@ -1,0 +1,13 @@
+// illustrative
+import fortis.host { Clock, Network, SecretAccess }
+import fortis.mail { Address, Mailer, Message, Smtp, SmtpLogin }
+
+try func mailer(network: Network, clock: Clock, secrets: SecretAccess, config: MailConfig) Mailer {
+  let outbound = network.allowHosts(List.of(copy config.smtpHost)) or fail
+  return Mailer.create(outbound, clock, Smtp(host: copy config.smtpHost, login: SmtpLogin.of(config.smtpUser, config.smtpPassword, secrets))) or fail
+}
+
+try func receipt(mailer: Mailer, shop: Address, email: StringView, order: Int) {
+  let customer = Address.parse(email) or fail
+  mailer.send(Message(sender: copy shop, to: List.of(move customer), subject: "Your order ${order}", text: "Thank you.\n")) or fail
+}

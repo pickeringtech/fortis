@@ -1,0 +1,17 @@
+// reject: E-SYN-002 (at each marked line)
+// covers: LANG-03-04
+// D-2975: one check reports every keyword used as a name, in source order, on both checkers: two fields, two
+// parameters on one line, a binding and its use.
+class Span {
+  export from: Int                                      // reject: E-SYN-002
+  export to: Int
+}
+
+class HttpReq {
+  export version: Int                                   // reject: E-SYN-002
+}
+
+func describe(state: Int, model: String, error: Int) Int {   // reject: E-SYN-002
+  let record = state                                    // reject: E-SYN-002
+  return record                                         // reject: E-SYN-002
+}

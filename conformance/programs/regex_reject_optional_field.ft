@@ -1,0 +1,13 @@
+// reject: E-EMB-004
+// X-1405: a group that can be left out of a match needs a `String?` field (LR 16.2).
+import fortis.regex { Regex }
+
+export class Parts {
+  export name: String
+  export suffix: String
+}
+
+export pure func parts(text: StringView) Parts? {
+  let shape: Regex[Parts] = ```regex (?<name>[a-z]+)(-(?<suffix>[a-z]+))?``` // reject: E-EMB-004
+  return shape.groups(text)
+}

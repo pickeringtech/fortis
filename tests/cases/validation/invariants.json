@@ -366,13 +366,29 @@
     ]
   },
   {
-    "name": "c3_growth_list_default",
+    "name": "c3_empty_list_default",
     "input": {
       "kind": "growth",
       "arg": "List.default"
     },
+    "expect": []
+  },
+  {
+    "name": "c3_empty_map_default",
+    "input": {
+      "kind": "growth",
+      "arg": "Map.default"
+    },
+    "expect": []
+  },
+  {
+    "name": "c3_mutex_create",
+    "input": {
+      "kind": "growth",
+      "arg": "Mutex.create"
+    },
     "expect": [
-      "C3.growth"
+      "C3.shared-create"
     ]
   },
   {

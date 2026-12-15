@@ -1,0 +1,5 @@
+import fortis.host { FileSystem }
+
+extend Int {
+  export func readStuff(self, fs: FileSystem) Int => self
+}

@@ -1,0 +1,27 @@
+// reject: E-EFF-001, E-EFF-060 (at the marked lines)
+// covers: LANG-08-05, LANG-11-04, LANG-10-01
+// 8.5 (X-1413): a coercion's effects and failures are its function's: an allocating coercion is refused in `noalloc`
+// code, and a `fails` list bounds the coercion's failures as it bounds the body's.
+import fortis.text { Text }
+
+export error Low {
+  code: "demo.low"
+}
+
+export error High {
+  code: "demo.high"
+}
+
+try coercion func band(n: Int) Int<5..10> {
+  if n < 5 {
+    fail Low()
+  }
+  if n > 10 {
+    fail High()
+  }
+  return n
+}
+
+noalloc func shout(text: String coerced by Text.upper) Int => text.scalarCount()   // reject: E-EFF-001 — Text.upper allocates
+
+try func doubled(n: Int<5..10> coerced by band) Int fails Low => n * 2             // reject: E-EFF-060 — High is not listed

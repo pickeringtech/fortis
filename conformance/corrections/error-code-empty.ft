@@ -1,0 +1,8 @@
+// accept
+// Pinned for the corrections check: the warning E-NAM-013's correction writes the suggested code (LR 10.3; X-1364).
+error TooMany {
+  code: ""
+}
+
+func main() {
+}

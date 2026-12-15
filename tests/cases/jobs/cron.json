@@ -1,0 +1,562 @@
+[
+ {
+  "name": "nightly_at_three",
+  "input": {
+   "text": "0 3 * * *",
+   "from": "2026-12-09T14:30:00Z"
+  },
+  "expect": {
+   "next": [
+    "2026-12-10T03:00:00Z",
+    "2026-12-11T03:00:00Z",
+    "2026-12-12T03:00:00Z"
+   ]
+  }
+ },
+ {
+  "name": "every_minute",
+  "input": {
+   "text": "* * * * *",
+   "from": "2026-12-09T14:30:00Z"
+  },
+  "expect": {
+   "next": [
+    "2026-12-09T14:31:00Z",
+    "2026-12-09T14:32:00Z",
+    "2026-12-09T14:33:00Z"
+   ]
+  }
+ },
+ {
+  "name": "on_the_minute_is_strictly_after",
+  "input": {
+   "text": "15 * * * *",
+   "from": "2026-12-09T14:15:00Z"
+  },
+  "expect": {
+   "next": [
+    "2026-12-09T15:15:00Z",
+    "2026-12-09T16:15:00Z",
+    "2026-12-09T17:15:00Z"
+   ]
+  }
+ },
+ {
+  "name": "seconds_before_the_minute",
+  "input": {
+   "text": "15 * * * *",
+   "from": "2026-12-09T14:14:59Z"
+  },
+  "expect": {
+   "next": [
+    "2026-12-09T14:15:00Z",
+    "2026-12-09T15:15:00Z",
+    "2026-12-09T16:15:00Z"
+   ]
+  }
+ },
+ {
+  "name": "every_quarter_hour",
+  "input": {
+   "text": "*/15 * * * *",
+   "from": "2026-12-09T14:31:00Z"
+  },
+  "expect": {
+   "next": [
+    "2026-12-09T14:45:00Z",
+    "2026-12-09T15:00:00Z",
+    "2026-12-09T15:15:00Z"
+   ]
+  }
+ },
+ {
+  "name": "weekdays_at_half_past_seven",
+  "input": {
+   "text": "30 7 * * MON-FRI",
+   "from": "2026-12-11T08:00:00Z"
+  },
+  "expect": {
+   "next": [
+    "2026-12-14T07:30:00Z",
+    "2026-12-15T07:30:00Z",
+    "2026-12-16T07:30:00Z"
+   ]
+  }
+ },
+ {
+  "name": "names_in_any_case",
+  "input": {
+   "text": "30 7 * * mon-Fri",
+   "from": "2026-12-11T08:00:00Z"
+  },
+  "expect": {
+   "next": [
+    "2026-12-14T07:30:00Z",
+    "2026-12-15T07:30:00Z",
+    "2026-12-16T07:30:00Z"
+   ]
+  }
+ },
+ {
+  "name": "sunday_as_seven",
+  "input": {
+   "text": "0 12 * * 7",
+   "from": "2026-12-09T00:00:00Z"
+  },
+  "expect": {
+   "next": [
+    "2026-12-13T12:00:00Z",
+    "2026-12-20T12:00:00Z",
+    "2026-12-27T12:00:00Z"
+   ]
+  }
+ },
+ {
+  "name": "sunday_as_zero",
+  "input": {
+   "text": "0 12 * * 0",
+   "from": "2026-12-09T00:00:00Z"
+  },
+  "expect": {
+   "next": [
+    "2026-12-13T12:00:00Z",
+    "2026-12-20T12:00:00Z",
+    "2026-12-27T12:00:00Z"
+   ]
+  }
+ },
+ {
+  "name": "first_of_the_month",
+  "input": {
+   "text": "0 0 1 * *",
+   "from": "2026-12-09T00:00:00Z"
+  },
+  "expect": {
+   "next": [
+    "2027-01-01T00:00:00Z",
+    "2027-02-01T00:00:00Z",
+    "2027-03-01T00:00:00Z"
+   ]
+  }
+ },
+ {
+  "name": "leap_day",
+  "input": {
+   "text": "0 0 29 2 *",
+   "from": "2026-12-09T00:00:00Z"
+  },
+  "expect": {
+   "next": [
+    "2028-02-29T00:00:00Z",
+    "2032-02-29T00:00:00Z"
+   ]
+  }
+ },
+ {
+  "name": "leap_day_across_a_century",
+  "input": {
+   "text": "0 0 29 FEB *",
+   "from": "2096-03-01T00:00:00Z"
+  },
+  "expect": {
+   "next": [
+    "2104-02-29T00:00:00Z"
+   ]
+  }
+ },
+ {
+  "name": "thirty_first_skips_short_months",
+  "input": {
+   "text": "0 0 31 * *",
+   "from": "2026-04-01T00:00:00Z"
+  },
+  "expect": {
+   "next": [
+    "2026-05-31T00:00:00Z",
+    "2026-07-31T00:00:00Z",
+    "2026-08-31T00:00:00Z"
+   ]
+  }
+ },
+ {
+  "name": "range_with_a_step",
+  "input": {
+   "text": "0 9-17/4 * * *",
+   "from": "2026-12-09T10:00:00Z"
+  },
+  "expect": {
+   "next": [
+    "2026-12-09T13:00:00Z",
+    "2026-12-09T17:00:00Z",
+    "2026-12-10T09:00:00Z"
+   ]
+  }
+ },
+ {
+  "name": "a_list_of_items",
+  "input": {
+   "text": "5,10-12,*/30 0 * * *",
+   "from": "2026-12-09T00:00:00Z"
+  },
+  "expect": {
+   "next": [
+    "2026-12-09T00:05:00Z",
+    "2026-12-09T00:10:00Z",
+    "2026-12-09T00:11:00Z",
+    "2026-12-09T00:12:00Z",
+    "2026-12-09T00:30:00Z",
+    "2026-12-10T00:00:00Z"
+   ]
+  }
+ },
+ {
+  "name": "months_by_name",
+  "input": {
+   "text": "0 0 1 jan,JUL *",
+   "from": "2026-12-09T00:00:00Z"
+  },
+  "expect": {
+   "next": [
+    "2027-01-01T00:00:00Z",
+    "2027-07-01T00:00:00Z"
+   ]
+  }
+ },
+ {
+  "name": "tabs_and_spaces_separate",
+  "input": {
+   "text": "0\t3  *\t* *",
+   "from": "2026-12-09T14:30:00Z"
+  },
+  "expect": {
+   "next": [
+    "2026-12-10T03:00:00Z"
+   ]
+  }
+ },
+ {
+  "name": "year_end",
+  "input": {
+   "text": "59 23 31 12 *",
+   "from": "2026-12-31T23:59:00Z"
+  },
+  "expect": {
+   "next": [
+    "2027-12-31T23:59:00Z"
+   ]
+  }
+ },
+ {
+  "name": "before_the_epoch",
+  "input": {
+   "text": "0 0 * * *",
+   "from": "1969-12-31T12:00:00Z"
+  },
+  "expect": {
+   "next": [
+    "1970-01-01T00:00:00Z",
+    "1970-01-02T00:00:00Z"
+   ]
+  }
+ },
+ {
+  "name": "four_fields",
+  "input": {
+   "text": "0 3 * *"
+  },
+  "expect": {
+   "field": "fields",
+   "message": "a cron text has five fields (minute, hour, day of month, month, day of week); `0 3 * *` has 4"
+  }
+ },
+ {
+  "name": "six_fields_with_seconds",
+  "input": {
+   "text": "0 0 3 * * *"
+  },
+  "expect": {
+   "field": "fields",
+   "message": "a cron text has five fields (minute, hour, day of month, month, day of week); `0 0 3 * * *` has 6"
+  }
+ },
+ {
+  "name": "empty_text",
+  "input": {
+   "text": ""
+  },
+  "expect": {
+   "field": "fields",
+   "message": "a cron text has five fields (minute, hour, day of month, month, day of week); `` has 0"
+  }
+ },
+ {
+  "name": "macro_refused",
+  "input": {
+   "text": "@daily"
+  },
+  "expect": {
+   "field": "fields",
+   "message": "a cron text has five fields (minute, hour, day of month, month, day of week); `@daily` has 1"
+  }
+ },
+ {
+  "name": "time_zone_refused",
+  "input": {
+   "text": "CRON_TZ=Europe/London 0 3 * * *"
+  },
+  "expect": {
+   "field": "fields",
+   "message": "a cron text has five fields (minute, hour, day of month, month, day of week); `CRON_TZ=Europe/London 0 3 * * *` has 6"
+  }
+ },
+ {
+  "name": "minute_out_of_range",
+  "input": {
+   "text": "60 3 * * *"
+  },
+  "expect": {
+   "field": "minute",
+   "message": "60 is outside the minute field, 0 to 59"
+  }
+ },
+ {
+  "name": "hour_out_of_range",
+  "input": {
+   "text": "0 24 * * *"
+  },
+  "expect": {
+   "field": "hour",
+   "message": "24 is outside the hour field, 0 to 23"
+  }
+ },
+ {
+  "name": "day_zero",
+  "input": {
+   "text": "0 0 0 * *"
+  },
+  "expect": {
+   "field": "day of month",
+   "message": "0 is outside the day of month field, 1 to 31"
+  }
+ },
+ {
+  "name": "month_thirteen",
+  "input": {
+   "text": "0 0 1 13 *"
+  },
+  "expect": {
+   "field": "month",
+   "message": "13 is outside the month field, 1 to 12"
+  }
+ },
+ {
+  "name": "weekday_eight",
+  "input": {
+   "text": "0 0 * * 8"
+  },
+  "expect": {
+   "field": "day of week",
+   "message": "8 is outside the day of week field, 0 to 7"
+  }
+ },
+ {
+  "name": "unknown_name",
+  "input": {
+   "text": "0 0 * * MONDAY"
+  },
+  "expect": {
+   "field": "day of week",
+   "message": "`MONDAY` is not a value of the day of week field: a number from 0 to 7 or a name from SUN to SAT"
+  }
+ },
+ {
+  "name": "name_in_the_wrong_field",
+  "input": {
+   "text": "0 0 * MON *"
+  },
+  "expect": {
+   "field": "month",
+   "message": "`MON` is not a value of the month field: a number from 1 to 12 or a name from JAN to DEC"
+  }
+ },
+ {
+  "name": "question_mark",
+  "input": {
+   "text": "0 0 ? * MON"
+  },
+  "expect": {
+   "field": "day of month",
+   "message": "`?` is not a value of the day of month field: a number from 1 to 31"
+  }
+ },
+ {
+  "name": "last_day",
+  "input": {
+   "text": "0 0 L * *"
+  },
+  "expect": {
+   "field": "day of month",
+   "message": "`L` is not a value of the day of month field: a number from 1 to 31"
+  }
+ },
+ {
+  "name": "nearest_weekday",
+  "input": {
+   "text": "0 0 15W * *"
+  },
+  "expect": {
+   "field": "day of month",
+   "message": "`15W` is not a value of the day of month field: a number from 1 to 31"
+  }
+ },
+ {
+  "name": "nth_weekday",
+  "input": {
+   "text": "0 0 * * MON#2"
+  },
+  "expect": {
+   "field": "day of week",
+   "message": "`MON#2` is not a value of the day of week field: a number from 0 to 7 or a name from SUN to SAT"
+  }
+ },
+ {
+  "name": "negative_value",
+  "input": {
+   "text": "-5 * * * *"
+  },
+  "expect": {
+   "field": "minute",
+   "message": "`-5` is not a value of the minute field: a number from 0 to 59"
+  }
+ },
+ {
+  "name": "range_reversed",
+  "input": {
+   "text": "0 17-9 * * *"
+  },
+  "expect": {
+   "field": "hour",
+   "message": "the range `17-9` of the hour field starts after it ends"
+  }
+ },
+ {
+  "name": "names_reversed",
+  "input": {
+   "text": "0 0 * * SAT-SUN"
+  },
+  "expect": {
+   "field": "day of week",
+   "message": "the range `SAT-SUN` of the day of week field starts after it ends"
+  }
+ },
+ {
+  "name": "step_zero",
+  "input": {
+   "text": "*/0 * * * *"
+  },
+  "expect": {
+   "field": "minute",
+   "message": "the step 0 of the minute field is not from 1 to 59"
+  }
+ },
+ {
+  "name": "step_wider_than_the_field",
+  "input": {
+   "text": "*/60 * * * *"
+  },
+  "expect": {
+   "field": "minute",
+   "message": "the step 60 of the minute field is not from 1 to 59"
+  }
+ },
+ {
+  "name": "step_on_a_value",
+  "input": {
+   "text": "5/10 * * * *"
+  },
+  "expect": {
+   "field": "minute",
+   "message": "the step `5/10` of the minute field applies to `*` or a range `a-b`"
+  }
+ },
+ {
+  "name": "step_not_a_number",
+  "input": {
+   "text": "*/x * * * *"
+  },
+  "expect": {
+   "field": "minute",
+   "message": "the step of `*/x` in the minute field is not a number"
+  }
+ },
+ {
+  "name": "empty_list_item",
+  "input": {
+   "text": "0,,5 * * * *"
+  },
+  "expect": {
+   "field": "minute",
+   "message": "the minute field `0,,5` has an empty item in its list"
+  }
+ },
+ {
+  "name": "both_days_restricted",
+  "input": {
+   "text": "0 0 1 * MON"
+  },
+  "expect": {
+   "field": "days",
+   "message": "the day of month and the day of week are both restricted, so cron would run on a day either matches: write one of them as `*`, or write two schedules"
+  }
+ },
+ {
+  "name": "both_days_with_steps",
+  "input": {
+   "text": "0 0 */2 * */2"
+  },
+  "expect": {
+   "field": "days",
+   "message": "the day of month and the day of week are both restricted, so cron would run on a day either matches: write one of them as `*`, or write two schedules"
+  }
+ },
+ {
+  "name": "never_fires_february_thirtieth",
+  "input": {
+   "text": "0 0 30 2 *"
+  },
+  "expect": {
+   "field": "text",
+   "message": "`0 0 30 2 *` never fires: no month of its months has a day of its days"
+  }
+ },
+ {
+  "name": "never_fires_thirty_first_of_short_months",
+  "input": {
+   "text": "0 0 31 4,6,9,11 *"
+  },
+  "expect": {
+   "field": "text",
+   "message": "`0 0 31 4,6,9,11 *` never fires: no month of its months has a day of its days"
+  }
+ },
+ {
+  "name": "leading_zeros_out_of_range",
+  "input": {
+   "text": "0 0 00 * *"
+  },
+  "expect": {
+   "field": "day of month",
+   "message": "0 is outside the day of month field, 1 to 31"
+  }
+ },
+ {
+  "name": "huge_number",
+  "input": {
+   "text": "99999999999999999999999 * * * *"
+  },
+  "expect": {
+   "field": "minute",
+   "message": "99999999999999999999999 is outside the minute field, 0 to 59"
+  }
+ }
+]

@@ -1,0 +1,42 @@
+// execute: 1|-2|bad row|tea
+// requires: runtime
+import fortis.data { Query, BadRow }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export model Item {
+  table: "items"
+  key name: String<scalars: 1..40>
+  stock: Int<0..>
+}
+
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "block_bad_rows.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  discard Item.create(editable db, name: "tea", stock: 5) or fail
+  let quantity: Int<1..20> = 7
+  // a value the database computes is accepted into a refined column, and checked when it is read (16.3)
+  let take = ```sqlite UPDATE items SET stock = stock - ${quantity} WHERE name = 'tea'```
+  let changed = take.run(editable db) or fail
+  console.print("${changed}")
+  let plain: Query[Int] = ```sqlite SELECT stock FROM items```
+  let stocks = plain.all(db) or fail
+  let stock = stocks.at(0) or fail
+  console.print("${stock}")
+  let items: Query[Item] = ```sqlite SELECT * FROM items```
+  let read = items.all(db) catch e {
+    recover match move e {
+      is BadRow(column: column, message: message) => {
+        console.print("bad row")
+        give List[Item].of()
+      }
+      otherwise(other) => fail move other
+    }
+  }
+  discard read
+  let names: Query[String] = ```sqlite SELECT name FROM items WHERE stock < 0```
+  for name in names.all(db) or fail {
+    console.print(name)
+  }
+}

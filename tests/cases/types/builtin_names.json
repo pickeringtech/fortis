@@ -1,0 +1,70 @@
+[
+ {
+  "name": "d3024_user_scope_launches",
+  "input": {
+   "source": "class Scope {\n  n: Int\n\n  func launch(self, f: fn() Int) Int => f()\n\n  func launchBlocking(self, f: fn() Int) Int => f()\n\n  func launchParallel(self, f: fn() Int) Int => f()\n}\n\nfunc main() {\n  let s = Scope(n: 1)\n  let total = 6\n  discard s.launchBlocking(fn() => total)\n  discard s.launch(fn() => 3)\n  discard s.launchParallel(fn() => 4)\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3024_user_shared_create_takes_fn_mut",
+  "input": {
+   "source": "class Shared {\n  n: Int\n\n  func create(f: fn mut() Int) Shared {\n    return Shared(n: editable f())\n  }\n}\n\nfunc main() {\n  let mut count = 0\n  let made = Shared.create(fn mut[editable count]() Int {\n    count = 7\n    return count\n  })\n  discard made\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3024_user_mutex_create_takes_fn_mut",
+  "input": {
+   "source": "class Mutex {\n  n: Int\n\n  func create(f: fn mut() Int) Mutex {\n    return Mutex(n: editable f())\n  }\n}\n\nfunc main() {\n  let mut count = 0\n  let made = Mutex.create(fn mut[editable count]() Int {\n    count = 7\n    return count\n  })\n  discard made\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3024_library_shared_create_refuses_fn_mut",
+  "input": {
+   "source": "func main() {\n  let mut count = 0\n  let made = Shared.create(fn mut[editable count]() Int {\n    count = 7\n    return count\n  })\n  discard made\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-053",
+    "E-OWN-090"
+   ]
+  }
+ },
+ {
+  "name": "d3024_user_variant_map_exported",
+  "input": {
+   "source": "export class VariantMap {\n  export n: Int\n}\n\nexport func size(v: VariantMap) Int => v.n\n\nfunc main() {\n  discard size(VariantMap(n: 3))\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3024_library_variant_map_exported",
+  "input": {
+   "source": "export enum Colour {\n  Red\n  Blue\n}\n\nexport func size(v: VariantMap[Colour, Int]) Int => 1\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-030"
+   ]
+  }
+ },
+ {
+  "name": "d3024_user_observation_schema_argument",
+  "input": {
+   "source": "class ObservationSchema {\n  n: Int\n}\n\nexport aspect tagged(schema: ObservationSchema) {\n  before {\n  }\n}\n\n@tagged(schema: ObservationSchema(n: 1))\nfunc work() Int => 2\n\nfunc main() {\n  discard work()\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ }
+]

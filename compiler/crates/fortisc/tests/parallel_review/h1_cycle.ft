@@ -1,0 +1,51 @@
+// The review finding of 11 December (Grok, High): a cross-thread `lockBlocking` cycle hung natively instead of
+// failing `mutex.deadlock` as on the interpreter. Work holding a `Mutex` handle now stays on the scheduler's thread
+// (E-INT-004; LR 12.5, 12.7; D-3049).
+import fortis.host { Console }
+
+func take(first: owned Shared[Mutex[Int]], second: owned Shared[Mutex[Int]], go: owned Shared[AtomicInt], spin: owned Shared[AtomicInt], lead: Bool) Int {
+  let g1 = first.lockBlocking() catch e {
+    report e
+    return 1
+  }
+  if lead {
+    go.store(1)
+    let mut i = 0
+    while i < 80000 {
+      i = Int.wrappingAdd(i, 1)
+      spin.store(i)
+    }
+  } else {
+    while go.load() == 0 {
+      spin.store(Int.wrappingAdd(spin.load(), 1))
+    }
+  }
+  let g2 = second.lockBlocking() catch e {
+    report e
+    return 2
+  }
+  return Int.wrappingAdd(g1.get(), g2.get())
+}
+
+async func main(console: Console) {
+  let a = Shared.create(Mutex.create(0))
+  let b = Shared.create(Mutex.create(0))
+  let go = Shared.create(AtomicInt.create(0))
+  let spin = Shared.create(AtomicInt.create(0))
+  let a1 = a.retain()
+  let b1 = b.retain()
+  let go1 = go.retain()
+  let spin1 = spin.retain()
+  let a2 = a.retain()
+  let b2 = b.retain()
+  let go2 = go.retain()
+  let spin2 = spin.retain()
+  console.print("started")
+  scope tasks {
+    let first = tasks.launchBlocking(fn once[move a1, move b1, move go1, move spin1]() Int => take(move a1, move b1, move go1, move spin1, true))
+    let second = tasks.launchBlocking(fn once[move b2, move a2, move go2, move spin2]() Int => take(move b2, move a2, move go2, move spin2, false))
+    let r1 = await first
+    let r2 = await second
+    console.print("results ${r1} ${r2}")
+  }
+}

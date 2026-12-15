@@ -18,6 +18,10 @@
     [
       "--why",
       "DIR/src/main.ft:14"
+    ],
+    [
+      "--why",
+      "DIR/src/main.ft:19"
     ]
   ]
 }

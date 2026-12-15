@@ -97,6 +97,11 @@ class Token:
     # what a lower-case name names, which the interpreter's linker notes on a token of its own tree: no field, so a token is
     # compared, kept and read back (parser.py's cache) by its text and place alone
     key = None
+    # on the `match` that the parse layer reads an `if let` or a `while let` as (parser.py `if_let_tokens`; LR 5.2, 5.3,
+    # X-1414), the form written: "if let" or "while let"; on a map literal's key written as a name (parser.py
+    # `list_literal_tokens`; X-1415), "map key"; None on every other token. No field: the reading's own token carries it,
+    # and the parse cache's key holds it (parser.py `_token_text`)
+    rewritten = None
 
     def __repr__(self):
         return f"{self.kind}({self.text!r})@{self.line}:{self.col}"

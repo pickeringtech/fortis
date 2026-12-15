@@ -1,0 +1,15 @@
+// execute: 3|own 1
+// requires: runtime
+// covers: LANG-04-03
+// X-1379, the owner's decision of 9 December 2026: a literal whose module's only literal stands in a string's hole is
+// the standard `List` too, though the module declares its own, and the alias its call names is no unused import.
+import fortis.host { Console }
+
+class List {
+  n: Int
+}
+
+func main(console: Console) {
+  console.print("${[1, 2, 3].count()}")
+  console.print("own ${List(n: 1).n}")
+}

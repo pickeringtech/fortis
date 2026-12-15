@@ -1,0 +1,138 @@
+// execute: queue 2, copy 3|sizes 3, copy 4|bin 1, copy 2|page 1, copy 2|busy lanes 2|groups 2|report 1, copy 5|smallest y|tagged v (n)|queue 2, bounded copy 3|pending 4|filled 2|lanes 1, copy 2
+// requires: runtime
+// covers: LANG-06-07
+// X-1381 (LR 6.7, 6.11): a generic class, enum or newtype is copyable exactly when its fields are, once its type
+// arguments are put in, so each of these is accepted as written and runs alike on every backend: `copy` of a
+// `Deque[String]`, a `SortedSet[Int]`, a `Bin[String]` (D-548's own case), a `Page[String]`, a `Tagged[String]`, a
+// `Pending[Int]` and a plain class holding a `Pair[String, Int]` or a `Deque[Int]`; `filter`, `values`, `minBy` and
+// `Array.filled` at such types; and a generic body whose own parameter is bounded Copyable. Each copy is changed and
+// both are printed, so the copy is independent of the original.
+import fortis.host { Console }
+import fortis.collections { Deque, SortedSet }
+
+class Bin[T] {
+  values: List[T]
+}
+
+export class Pair[A, B] {
+  export first: A
+  export second: B
+}
+
+export class Page[T] {
+  export items: List[T]
+  export total: Int
+}
+
+export enum Tagged[T] {
+  Plain(value: T)
+  Marked(value: T, note: String)
+}
+
+export class Pending[T] where T: linear {
+  item: T
+}
+
+export class Report {
+  export title: String
+  export best: Pair[String, Int]
+}
+
+class Lanes {
+  export queue: Deque[Int]
+}
+
+func snapshot(queue: Deque[String]) Deque[String] {
+  return copy queue
+}
+
+func earlier(sizes: SortedSet[Int]) SortedSet[Int] {
+  return copy sizes
+}
+
+func duplicate(b: Bin[String]) Bin[String] {
+  return copy b
+}
+
+func cachedPage(page: Page[String]) Page[String] {
+  return copy page
+}
+
+func busyLanes(lanes: ListView[Deque[Int]]) List[Deque[Int]] {
+  return lanes.filter(fn(lane) => !lane.isEmpty())
+}
+
+func allMembers(groups: Map[String, SortedSet[Int]]) List[SortedSet[Int]] {
+  return groups.values()
+}
+
+func keep(summary: Report) Report {
+  return copy summary
+}
+
+func smallest(boxes: ListView[Pair[String, Int]]) Pair[String, Int]? {
+  return boxes.minBy(fn(b) => b.second)
+}
+
+func again(t: Tagged[String]) Tagged[String] {
+  return copy t
+}
+
+func snapshotOf[U](queue: Deque[U]) Deque[U] where U implements Copyable {
+  return copy queue
+}
+
+func peek(p: Pending[Int]) Pending[Int] {
+  return copy p
+}
+
+func show(t: Tagged[String]) String {
+  return match t {
+    Plain(value: v) => copy v
+    Marked(value: v, note: n) => "${v} (${n})"
+  }
+}
+
+func main(console: Console) {
+  let mut queue: Deque[String] = Deque.fromList(List.of("a", "b"))
+  let mut other = snapshot(queue)
+  other.pushBack("c")
+  console.print("queue ${queue.count()}, copy ${other.count()}")
+  let sizes = SortedSet.fromList(List.of(3, 1, 2))
+  let mut later = earlier(sizes)
+  discard later.add(9)
+  console.print("sizes ${sizes.count()}, copy ${later.count()}")
+  let b = Bin(values: List.of("x" as String))
+  let mut c = duplicate(b)
+  c.values.push("y")
+  console.print("bin ${b.values.count()}, copy ${c.values.count()}")
+  let page = Page(items: List.of("p" as String), total: 1)
+  let mut p2 = cachedPage(page)
+  p2.total = 2
+  console.print("page ${page.total}, copy ${p2.total}")
+  let lanes: List[Deque[Int]] = List.of(Deque.fromList(List.of(1)), Deque.default(), Deque.fromList(List.of(2, 3)))
+  console.print("busy lanes ${busyLanes(lanes).count()}")
+  let mut groups: Map[String, SortedSet[Int]] = Map.default()
+  groups.set("a", SortedSet.fromList(List.of(1, 2)))
+  groups.set("b", SortedSet.fromList(List.of(5)))
+  console.print("groups ${allMembers(groups).count()}")
+  let r = Report(title: "t", best: Pair(first: "f", second: 1))
+  let mut r2 = keep(r)
+  r2.best.second = 5
+  console.print("report ${r.best.second}, copy ${r2.best.second}")
+  let boxes: List[Pair[String, Int]] = List.of(Pair(first: "x", second: 3), Pair(first: "y", second: 1))
+  console.print("smallest ${smallest(boxes)?.first ?? "none"}")
+  let t = Tagged.Marked(value: "v" as String, note: "n")
+  console.print("tagged ${show(again(t))}")
+  let mut q2 = snapshotOf(queue)
+  q2.pushFront("z")
+  console.print("queue ${queue.count()}, bounded copy ${q2.count()}")
+  let pend = peek(Pending(item: 4))
+  console.print("pending ${pend.item}")
+  let filled = Array[Pair[Int, Int], 2].filled(Pair(first: 0, second: 0))
+  console.print("filled ${filled.count()}")
+  let holder = Lanes(queue: Deque.fromList(List.of(7)))
+  let mut h2 = copy holder
+  h2.queue.pushBack(8)
+  console.print("lanes ${holder.queue.count()}, copy ${h2.queue.count()}")
+}

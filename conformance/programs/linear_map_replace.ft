@@ -1,0 +1,79 @@
+// execute: new 1|new 2|1 was probe.bad|2 was 20|new 3|1: 10|2: 21|3: 30|removed 3: 30|old count 2|new count 0|{a: 7, b: 5}|nested was null|nested new|{1: 4, 2: null}|kept 10
+// requires: runtime
+// covers: LANG-10-02
+// X-1160, D-1677 (X-1400): `Map.replace` puts a linear value in and hands back the one it displaced, which the caller
+// handles; the stored key and its position are kept, and a value whose type is optional comes back as a nested one.
+import fortis.host { Console }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int {
+  fail Bad()
+}
+recovers func settle(console: Console, key: Int, old: owned Outcome[Int]?) {
+  match move old {
+    present(earlier) => {
+      let n = earlier catch e {
+        console.print("${key} was ${e.code}")
+        recover -1
+      }
+      if n >= 0 {
+        console.print("${key} was ${n}")
+      }
+    }
+    null => console.print("new ${key}")
+  }
+}
+recovers func main(console: Console) {
+  let mut results: Map[Int, Outcome[Int]] = Map.default()
+  settle(console, 1, results.replace(1, failer()))
+  settle(console, 2, results.replace(2, Outcome.success(20)))
+  settle(console, 1, results.replace(1, Outcome.success(10)))
+  settle(console, 2, results.replace(2, Outcome.success(21)))
+  settle(console, 3, results.replace(3, Outcome.success(30)))
+  for entry in results {
+    match entry.1 {
+      success(n) => console.print("${entry.0}: ${n}")
+      failure(f) => console.print("${entry.0}: ${f.code}")
+    }
+  }
+  match results.remove(3) {
+    present(gone) => {
+      let n = gone or recover 0
+      console.print("removed 3: ${n}")
+    }
+    null => console.print("no 3")
+  }
+  let mut counts: Map[String, Int] = Map.default()
+  counts.set("a", 2)
+  let earlier = counts.replace("a", 7) ?? 0
+  let fresh = counts.replace("b", 5) ?? 0
+  console.print("old count ${earlier}")
+  console.print("new count ${fresh}")
+  console.print("${counts}")
+  let mut nested: Map[Int, Int?] = Map.default()
+  nested.set(1, null)
+  match nested.replace(1, 4) {
+    present(old) => {
+      match old {
+        present(n) => console.print("nested was ${n}")
+        null => console.print("nested was null")
+      }
+    }
+    null => console.print("nested absent")
+  }
+  match nested.replace(2, null) {
+    present(old) => console.print("nested had ${old ?? -1}")
+    null => console.print("nested new")
+  }
+  console.print("${nested}")
+  let mut kept = 0
+  for entry in move results {
+    let (key, value) = move entry
+    let n = value or recover 0
+    if key == 1 {
+      kept = n
+    }
+  }
+  console.print("kept ${kept}")
+}

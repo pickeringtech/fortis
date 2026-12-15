@@ -1,0 +1,16 @@
+// A head whose state is another module's `Shop`, beside a class of the same name that holds other authority.
+import fortis.host { Clock, Console, FileSystem, Network }
+import fixture.shadow.billing as billing
+
+class Shop {
+  files: FileSystem
+}
+
+application App {
+  state: billing.Shop
+  routes: [billing.Shop.n]
+}
+
+try func main(network: Network, clock: Clock, console: Console) {
+  App.run(network, clock, state: billing.Shop(out: move console)) or fail
+}

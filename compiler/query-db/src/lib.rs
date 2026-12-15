@@ -166,6 +166,7 @@ fn unit_json(u: &Unit) -> Json {
     match u {
         Unit::Decl(n) => Json::Arr(vec![Json::str("decl"), Json::str(n)]),
         Unit::Implement(i, s) => Json::Arr(vec![Json::str("implement"), Json::Int(*i as i64), Json::str(s)]),
+        Unit::Extend(i, s) => Json::Arr(vec![Json::str("extend"), Json::Int(*i as i64), Json::str(s)]),
         Unit::Test(i, s) => Json::Arr(vec![Json::str("test"), Json::Int(*i as i64), Json::str(s)]),
     }
 }
@@ -175,6 +176,7 @@ fn unit_from_json(j: &Json) -> Option<Unit> {
     match (v.first()?, v.get(1), v.get(2)) {
         (Json::Str(k), Some(Json::Str(n)), None) if k == "decl" => Some(Unit::Decl(n.clone())),
         (Json::Str(k), Some(Json::Int(i)), Some(Json::Str(s))) if k == "implement" => Some(Unit::Implement(*i as usize, s.clone())),
+        (Json::Str(k), Some(Json::Int(i)), Some(Json::Str(s))) if k == "extend" => Some(Unit::Extend(*i as usize, s.clone())),
         (Json::Str(k), Some(Json::Int(i)), Some(Json::Str(s))) if k == "test" => Some(Unit::Test(*i as usize, s.clone())),
         _ => None,
     }
@@ -527,6 +529,13 @@ impl Db {
                     for u in &iface.units {
                         body.extend(self.pass(f, &u.id(), 2)?.records.iter().cloned());
                     }
+                    // the pool placement warnings (E-INT-004) judge the whole module (each launch's work through the
+                    // functions it awaits), after its units' final pass, as the batch check gives them: a module with a
+                    // pool launch is checked whole for them (LR 12.5; X-1451)
+                    if let Some(p) = self.parsed(f, true)?.filter(|p| p.toks.iter().any(|t| t.text == "launchParallel" || t.text == "launchBlocking")) {
+                        let (whole, _) = fortis_types::check::check_parsed_with(&p, f, |_| ());
+                        body.extend(whole.into_iter().filter(|r| r.code == fortis_types::typer::pool_placement::CODE));
+                    }
                     body.extend(iface.routes.iter().cloned());
                     out.extend(inc::dedupe(body));
                 }
@@ -536,6 +545,11 @@ impl Db {
                     if let Some(p) = self.parsed(f, true)? {
                         out.extend(import_lints(&p, f));
                     }
+                }
+                // and, either way and last, each escape of a string that LR 3.6 does not give (E-NAM-014; D-1911), as
+                // `check` gives a module's code lints (fortis_names::resolver's `code_lints`)
+                if let Some(p) = self.parsed(f, true)? {
+                    out.extend(fortis_syntax::escapes::warnings(f, &p.toks));
                 }
                 Ok(Value::Records(Rc::new(out)))
             }

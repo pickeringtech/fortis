@@ -287,5 +287,83 @@
       "rule": "LANG-11-09",
       "count": 1
     }
+  },
+  {
+    "name": "x1414_present_wildcard_moving_test_corrected_inside_the_reading",
+    "input": {
+      "source": "func g(p: owned Int?, q: Int?) Int {\n  if let present(_) = move p ?? q {\n    return 1\n  }\n  return 0\n}"
+    },
+    "expect": {
+      "code": "E-MAT-006",
+      "rule": "LANG-05-03",
+      "edits": [
+        {
+          "line": 2,
+          "column": 6,
+          "end_line": 2,
+          "end_column": 23,
+          "replacement": "("
+        },
+        {
+          "line": 2,
+          "column": 34,
+          "end_line": 2,
+          "end_column": 34,
+          "replacement": ") != null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "x1414_present_wildcard_place_corrected",
+    "input": {
+      "source": "func g(p: Int?) Int {\n  if let present(_) = p {\n    return 1\n  }\n  return 0\n}"
+    },
+    "expect": {
+      "code": "E-MAT-006",
+      "rule": "LANG-05-03",
+      "edits": [
+        {
+          "line": 2,
+          "column": 6,
+          "end_line": 2,
+          "end_column": 23,
+          "replacement": ""
+        },
+        {
+          "line": 2,
+          "column": 24,
+          "end_line": 2,
+          "end_column": 24,
+          "replacement": " != null"
+        }
+      ]
+    }
+  },
+  {
+    "name": "x1415_empty_map_literal_names_map",
+    "input": {
+      "source": "func g() Int {\n  let m = [:]\n  return 0\n}"
+    },
+    "expect": {
+      "code": "E-TYP-160",
+      "rule": "LANG-06-11",
+      "fields": {
+        "primary_span": "Map"
+      }
+    }
+  },
+  {
+    "name": "x1379_empty_list_literal_names_list",
+    "input": {
+      "source": "func g() Int {\n  let m = []\n  return 0\n}"
+    },
+    "expect": {
+      "code": "E-TYP-160",
+      "rule": "LANG-06-11",
+      "fields": {
+        "primary_span": "List"
+      }
+    }
   }
 ]

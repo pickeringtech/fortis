@@ -1,0 +1,29 @@
+// execute: 2|absent
+// requires: runtime
+// covers: LANG-05-03, LANG-09-06
+// D-2817: `if let present(x) = null` and `match null` test the absent value, whose type is `Never?`: native code builds
+// them as the interpreter and the VM run them.
+import fortis.host { Console }
+
+func f() Int {
+  if let present(x) = null {
+    return 1
+  }
+  return 2
+}
+
+func g() String {
+  match null {
+    present(x) => {
+      return "present"
+    }
+    null => {
+      return "absent"
+    }
+  }
+}
+
+func main(console: Console) {
+  console.print("${f()}")
+  console.print(g())
+}

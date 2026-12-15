@@ -1,0 +1,27 @@
+// accept
+// requires: runtime
+// execute: [1]|42 Red Point(x: 1, y: 2) [1, 2] n40
+// covers: LANG-04-02
+// D-3111: a `${…}` hole of a constant's string is a constant expression, read on its syntax tree: the library's
+// `Type.of` with its type arguments written (`List[Int].of(1)`) is one, and so are arithmetic over constants, a variant,
+// a constructor of a class whose display is derived, and a string with holes of its own.
+import fortis.host { Console }
+
+enum Color derive Displayable {
+  Red
+  Green
+}
+
+class Point derive Displayable {
+  export x: Int
+  export y: Int
+}
+
+const base = 40
+const listed = "${List[Int].of(1)}"
+const mixed = "${base + 2} ${Color.Red} ${Point(x: 1, y: 2)} ${List.of(1, 2)} ${"n${base}"}"
+
+func main(console: Console) {
+  console.print(listed)
+  console.print(mixed)
+}

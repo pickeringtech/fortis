@@ -1,0 +1,15 @@
+// reject: E-NAM-004 (at the marked lines)
+// covers: LANG-09-02
+// 4.4, 9.2 (D-3114): the HTTP client kit's `Response` is a call's result, made only by the kit, as its other handles
+// are (D-2330): it has a field that is not exported. Built by its fields, both checkers accepted it, the interpreter
+// stopped at it and the VM and native code refused the typed IR; no backend ever ran one.
+import fortis.http.client { Header, Response }
+
+func made() Response => Response(status: 200, headers: [], body: "ok")     // reject: E-NAM-004 — only the kit makes one
+
+func spread(r: Response) Response => Response(...copy r)                 // reject: E-NAM-004 — a spread of a real one too
+
+func header() Header => Header(name: "X", value: "1")
+
+func main() {
+}

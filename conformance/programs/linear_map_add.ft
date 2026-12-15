@@ -1,0 +1,63 @@
+// execute: added a|collection.duplicate_key|{a: 1, b: 2}|{1: x}|added lease 1|lease 1 refused|collection.duplicate_key|released lease 1|1 tasks|end
+// requires: runtime
+// covers: LANG-10-02, LANG-12-04
+// X-1160 (X-1400): a map's `add` puts an entry under a key that must be new. A key already present fails
+// `collection.duplicate_key` and leaves the map unchanged: a value that is not linear is destroyed, and a linear
+// Abandonable one (a program's handle, a task) is abandoned, as an unwind abandons it.
+import fortis.host { Console }
+class Lease implements Abandonable {
+  must: Must
+  export id: Int
+  export func release(owned self, console: Console) {
+    let Lease(must: must, id: id) = move self
+    console.print("released lease ${id}")
+    Must.discharge(move must)
+  }
+  export func abandon(owned self) {
+    let Lease(must: must, id: id) = move self
+    log.info("abandoned lease ${id}")
+    Must.discharge(move must)
+  }
+}
+try func track(counts: editable Map[String, Int], name: owned String, n: Int) {
+  counts.add(move name, n) or fail
+}
+async func measure(job: Int) Int => job
+async recovers func main(console: Console) {
+  let mut counts: Map[String, Int] = Map.default()
+  track(editable counts, "a", 1) or recover Void
+  console.print("added a")
+  track(editable counts, "a", 9) catch e {
+    console.print(e.code)
+    recover Void
+  }
+  counts.add("b", 2) or recover Void
+  console.print("${counts}")
+  let mut ordered: OrderedMap[Int, String] = OrderedMap.default()
+  ordered.add(1, "x") or recover Void
+  ordered.add(1, "y") or recover Void
+  console.print("${ordered}")
+  let mut leases: Map[Int, Lease] = Map.default()
+  leases.add(1, Lease(must: Must.create(), id: 1)) or recover Void
+  console.print("added lease 1")
+  leases.add(1, Lease(must: Must.create(), id: 1)) catch e {
+    console.print("lease 1 refused")
+    console.print(e.code)
+    recover Void
+  }
+  for entry in move leases {
+    let (id, lease) = move entry
+    move lease.release(console)
+  }
+  scope tasks {
+    let mut running: Map[Int, Task[Int]] = Map.default()
+    running.add(1, tasks.launch(measure(1))) or recover Void
+    running.add(1, tasks.launch(measure(2))) or recover Void
+    console.print("${running.count()} tasks")
+    for entry in move running {
+      let (job, task) = move entry
+      move task.abandon()
+    }
+  }
+  console.print("end")
+}

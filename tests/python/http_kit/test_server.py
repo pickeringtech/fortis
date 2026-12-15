@@ -165,6 +165,21 @@ class Host(unittest.TestCase):
         access = [r for r in fake.records if r["kind"] == "access"]
         self.assertEqual([(r["route"], r["status"]) for r in access], [("/hello", 200), ("unmatched", 404)])
 
+    def test_an_accepted_connection_sends_at_once(self):
+        # D-1856: Nagle's algorithm is off on every connection the host accepts, as fortis-runtime's host has it
+        seen, real = [], server.nodelay
+
+        def spy(sock):
+            real(sock)
+            seen.append(sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY))
+        with mock.patch.object(server, "nodelay", spy):
+            running, _ = started()
+            try:
+                self.assertEqual(send(running.port(), "GET", "/hello")[0], 200)
+            finally:
+                self.assertEqual(running.stop(), [])
+        self.assertTrue(seen and all(seen), seen)
+
     def test_a_burst_of_connections_opened_at_once_is_answered(self):
         # D-1059: every connection of a burst is accepted and answered, none reset by a short listen backlog; the
         # backlog holds at least the smallest pool's queue (four workers, sixteen requests each)
@@ -431,7 +446,7 @@ class Run(unittest.TestCase):
                     p.kill()
                     p.communicate()
         self.assertEqual(p.returncode, 0, err)
-        self.assertIn('"route": "/release"', err)
+        self.assertIn('"route":"/release"', err)
 
 
 def bodyless(test, data, expect):

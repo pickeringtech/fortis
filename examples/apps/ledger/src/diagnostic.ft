@@ -156,6 +156,7 @@ test "one problem per line, the first wins" {
   expect found.note(LineNo(3), MalformedAmount, "first")
   expect !(found.note(LineNo(3), Unbalanced, "second"))
   expect found.note(LineNo(1), DateOutOfOrder, "third")
+
   expect found.count() == 2
   expect found.hasLine(LineNo(3))
   expect !found.hasLine(LineNo(2))
@@ -168,6 +169,7 @@ test "problems come out in line order" {
   discard found.note(LineNo(9), Unbalanced, "nine")
   discard found.note(LineNo(2), MalformedDate, "two")
   discard found.note(LineNo(5), TooFewPostings, "five")
+
   let ordered = found.inLineOrder()
   expect ordered.at(0).line == LineNo(2)
   expect ordered.at(1).line == LineNo(5)
@@ -184,9 +186,11 @@ test "rendering" {
 test "merging keeps the first problem of a line" {
   let mut first = Diagnostics.empty()
   discard first.note(LineNo(1), MalformedDate, "a")
+
   let mut second = Diagnostics.empty()
   discard second.note(LineNo(1), Unbalanced, "b")
   discard second.note(LineNo(2), Unbalanced, "c")
+
   first.merge(second)
   expect first.count() == 2
   let ordered = first.inLineOrder()
@@ -201,5 +205,6 @@ property "a line is reported at most once" forall (lines: List[Int<1..20>]) {
     discard found.note(line, MalformedPosting, "x")
     discard distinct.add(n)
   }
+
   expect found.count() == distinct.count()
 }

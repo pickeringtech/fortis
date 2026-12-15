@@ -1,0 +1,70 @@
+// execute: created|value:schema mismatch|:CHECK constraint failed|ok
+// requires: postgres
+// covers: PLAT-05-03
+// createTable compares an existing table with the model through a temporary twin made from the same statement and
+// never alters it (P-D12): the same model twice is fine, a column of another type is BadRow naming it. An engine
+// refusal has an empty BadRow column on both engines (P-D9). The session table has its PostgreSQL spelling.
+import fortis.data { BadRow }
+import fortis.data.postgres { Postgres }
+import fortis.host { Console, Environment, Network }
+import fortis.security.sessions { Sessions }
+
+error NoDatabase {
+  code: "test.no_database"
+}
+
+export enum Plan {
+  Standard
+  Business
+}
+
+export model Account {
+  table: "accounts"
+  key id: Int
+  value: Int
+  plan: Plan = Plan.Standard
+}
+
+export model Wider {
+  table: "accounts"
+  key id: Int
+  value: String
+  plan: String = "Standard"
+}
+
+export model Loose {
+  table: "accounts"
+  key id: Int
+  value: Int
+  plan: String
+}
+
+try recovers func main(console: Console, environment: Environment, network: Network) {
+  let url = environment.get("APP__DATABASE_URL") or fail NoDatabase()
+  let database = Postgres.open(network, url) or fail
+  let mut db = database.connect() or fail
+  Account.createTable(editable db) or fail
+  Account.createTable(editable db) or fail
+  console.print("created")
+  let differs = Wider.createTable(editable db) catch e {
+    recover match move e {
+      is BadRow(column: column, message: detail) => {
+        console.print("${column}:${detail}")
+        give null
+      }
+      otherwise(other) => fail move other
+    }
+  }
+  let checked = Loose.create(editable db, id: 2, value: 2, plan: "Enterprise") catch e {
+    recover match move e {
+      is BadRow(column: column, message: detail) => {
+        console.print("${column}:${detail}")
+        give null
+      }
+      otherwise(other) => fail move other
+    }
+  }
+  Sessions.createTable(editable db) or fail
+  Sessions.createTable(editable db) or fail
+  console.print("ok")
+}

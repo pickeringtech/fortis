@@ -1,0 +1,19 @@
+[package]
+name = "fortis-agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "`fortis agents` (Platform 11.4; X-1416): a package's briefing for AI agents, the generated part of its AGENTS.md"
+
+[dependencies]
+fortis-diag = { path = "../fortis-diag" }
+fortis-names = { path = "../fortis-names" }
+fortis-syntax = { path = "../fortis-syntax" }
+fortis-types = { path = "../fortis-types" }
+fortis-mir = { path = "../fortis-mir" }
+fortis-di = { path = "../fortis-di" }
+fortis-view = { path = "../fortis-view" }
+fortis-openapi = { path = "../fortis-openapi" }
+
+[dev-dependencies]
+fortis-testkit = { path = "../fortis-testkit" }

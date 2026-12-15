@@ -1,0 +1,13 @@
+// reject: E-REF-001
+// X-1405: a digit group's integer field admits every number its digits spell: two digits spell 0 to 99, which
+// Int<1..12> does not admit (LR 16.2).
+import fortis.regex { Regex }
+
+export class Month {
+  export month: Int<1..12>
+}
+
+export pure func month(text: StringView) Month? {
+  let shape: Regex[Month] = ```regex m(?<month>\d{2})``` // reject: E-REF-001
+  return shape.groups(text)
+}

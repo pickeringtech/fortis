@@ -1,5 +1,6 @@
-"""D-901, D-2198, X-1349: the release workflow's shards cover the tier, fit 30 minutes by their measured durations, and
-every job the release needs is required; X-1350 and X-1351: what a run may take from an earlier one."""
+"""D-901, D-2198, X-1349: the release workflow's shards cover the tier, fit 40 minutes by their measured durations on
+GitHub's runners (30 until 1.1.0-rc.2, whose steps took 1.7 times the owner's pool's time there), with the jobs' limits
+above them, and every job the release needs is required; X-1350 and X-1351: what a run may take from an earlier one."""
 import os
 from pathlib import Path
 import re
@@ -8,12 +9,16 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
 
 from support import ROOT
 
-# the planned end of the last shard, in seconds: 30 minutes less the job's own set-up, on an average runner. The checker's
-# and the interpreter's whole runs, which several shards repeat, are most of the longest: a slow runner passes 30 minutes
-PLANNED = 1740
+# the planned end of the last shard, in seconds: 40 minutes less the job's own set-up (35 s at rc.2), on an average
+# runner. The interpreter's whole run, which several shards repeat, and the wait for the build job's toolchain are most of
+# the longest: a slow runner passes 40 minutes, so the jobs' limit is 75, which a shard 1.2 times slower still ends within
+PLANNED = 2360
+SETUP = 40
+LIMIT = 75
 
 
 class ReleasePlan(unittest.TestCase):
@@ -39,7 +44,7 @@ class ReleasePlan(unittest.TestCase):
         self.assertEqual(len(times), shards, out)
         return times, out
 
-    def test_every_shard_is_planned_to_end_within_the_half_hour(self):
+    def test_every_shard_is_planned_to_end_within_forty_minutes(self):
         build = self.number("BUILD_SECONDS")
         times, out = self.ends("full", self.number("SHARDS"), build, True)
         self.assertLess(max(times), PLANNED, out)
@@ -47,6 +52,23 @@ class ReleasePlan(unittest.TestCase):
         times, out = self.ends("quick", self.number("PUBLIC_SHARDS"), build)
         self.assertLess(max(times), PLANNED, out)
         self.assertEqual(self.jobs["public-tree"].count('--build-seconds "$BUILD_SECONDS"'), 1)
+
+    def test_a_slower_runner_still_ends_within_the_jobs_limits(self):
+        # rc.2: checks (3) and (7) were cancelled at the 60-minute limit, and public-tree (7) passed its gate's 50 minutes
+        sys.path.insert(0, str(ROOT / "conformance" / "tools"))
+        import gate
+        build = self.number("BUILD_SECONDS")
+        for job, tier, shards, thorough in (("checks", "full", self.number("SHARDS"), True), ("public-tree", "quick", self.number("PUBLIC_SHARDS"), False)):
+            with self.subTest(job=job), unittest.mock.patch.object(gate, "THOROUGH_ON", thorough):
+                limit = int(re.search(r"^    timeout-minutes: (\d+)$", self.jobs[job], re.M).group(1))
+                self.assertEqual(limit, LIMIT)
+                timings = gate.load_timings(tier)
+                for shard in gate.plan_shards(tier, shards, 0, build):
+                    self.assertLess(gate.shard_seconds(tier, shard, timings, build * 1.2, 1.2) + SETUP, limit * 60, shard)
+        # the public gate's own deadline stops it inside its job, which then still uploads its report
+        deadline = int(re.search(r"public_tree\.py --check .* --deadline (\d+) ", self.jobs["public-tree"]).group(1))
+        self.assertLess(deadline, LIMIT)
+        self.assertGreater(deadline * 60, PLANNED * 1.2 + SETUP)
 
     def test_the_build_jobs_deliver_the_html_checks_harness(self):
         # D-2269: a shard without it compiles the whole compiler again

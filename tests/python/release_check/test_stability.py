@@ -113,6 +113,46 @@ class Surface(unittest.TestCase):
             change(new)
             self.assertTrue(self.problems(new), name)
 
+    def test_a_coercion_mark_adds_a_use(self):
+        """LR 8.5 (X-1413): marking a function `coercion` lets a parameter name it and implies `pure`, so the head
+        with the mark, and without the `pure` it implies, is the same surface; dropping a modifier is still a change."""
+        marked = copy.deepcopy(SURFACE)
+        marked["fortis.text graphemes"].update(head="trusted coercion func graphemes(text: StringView) Int")
+        self.assertEqual(self.problems(marked), [])
+        self.assertEqual(sc.without_coercion("trusted noalloc coercion func trim(text: StringView) StringView from text"),
+                         "trusted pure noalloc func trim(text: StringView) StringView from text")
+        dropped = copy.deepcopy(SURFACE)
+        dropped["fortis.text graphemes"].update(head="coercion func graphemes(text: StringView) Int")
+        self.assertTrue(self.problems(dropped))
+
+    def test_a_field_with_an_initialiser_after_the_others_is_growth(self):
+        """X-1408: HttpLimits gains `fileBytes: Int<0..1073741824>? = null`; a field without one, or before another, is a change."""
+        base = dict(SURFACE, **{"fortis.text Builder": decl("class Builder", kind="class", fields=["export size: Int = 0"])})
+        def with_fields(fields):
+            new = copy.deepcopy(base)
+            new["fortis.text Builder"]["fields"] = fields
+            return sc.compare_surface(base, new)
+        self.assertEqual(with_fields(["export size: Int = 0", "export limit: Int? = null"]), [])
+        self.assertTrue(with_fields(["export size: Int = 0", "export limit: Int"]))
+        self.assertTrue(with_fields(["export limit: Int? = null", "export size: Int = 0"]))
+        self.assertTrue(with_fields(["export size: Int = 1", "export limit: Int? = null"]))
+
+    def test_a_parameter_with_a_default_after_an_aspects_last_is_growth(self):
+        """X-1417: the HTTP aspect gains `scopes: List[String]? = null` after `observe:`; a parameter without a default,
+        or before another, or an aspect changed besides, is a change."""
+        head = "aspect http[R](method: HttpMethod, path: StringView, observe: ObservationSchema? = null,)"
+        base = dict(SURFACE, **{"fortis.http.server http": decl(head, kind="aspect", whole="aa")})
+        def with_head(new_head, whole="aa"):
+            new = copy.deepcopy(base)
+            new["fortis.http.server http"]["head"] = new_head
+            new["fortis.http.server http"]["whole"] = whole
+            return sc.compare_surface(base, new)
+        self.assertEqual(with_head(head.replace("null,)", "null, scopes: List[String]? = null,)")), [])
+        self.assertTrue(with_head(head.replace("null,)", "null, scopes: List[String]?,)")))
+        self.assertTrue(with_head(head.replace("method:", "scopes: List[String]? = null, method:")))
+        self.assertTrue(with_head(head.replace("null,)", "null, scopes: List[String]? = null,)"), whole="bb"))
+        self.assertTrue(with_head(head.replace("observe: ObservationSchema? = null,", "")))
+
     def test_a_kits_major_version_may_break_and_a_core_modules_never(self):
         new = copy.deepcopy(SURFACE)
         new["fortis.http.server get"]["whole"] = "01"
@@ -124,6 +164,48 @@ class Surface(unittest.TestCase):
         new.pop("fortis.text graphemes")
         new["fortis.text"]["version"] = "2.0"
         self.assertTrue(self.problems(new))
+
+    def test_a_failure_set_narrowed_by_a_written_bound_is_allowed(self):
+        """LR 4.4's compatible change 2 (X-1401): a `fails` bound written where there was none closes an open set, and
+        a set may narrow, in a core module as in a kit, with no exception listed."""
+        old = dict(SURFACE, **{"fortis.text width": decl("trusted pure try func width(text: StringView) Int", failures={"identities": [], "open": True}),
+                               "fortis.text pad": decl("pure try func pad(text: StringView) String", failures={"identities": ["A", "B"], "open": False})})
+        new = copy.deepcopy(old)
+        new["fortis.text width"].update(head="trusted pure try func width(text: StringView) Int fails TextIndex",
+                                        failures={"identities": ["TextIndex"], "open": False})
+        new["fortis.text pad"].update(failures={"identities": ["A"], "open": False})
+        self.assertEqual(sc.compare_surface(old, new), [])
+        where = dict(old, **{"fortis.text sorted": decl("pure try func sorted[T](xs: List[T]) List[T] where T implements Comparable", failures={"identities": [], "open": True})})
+        grown = copy.deepcopy(where)
+        grown["fortis.text sorted"].update(head="pure try func sorted[T](xs: List[T]) List[T] fails A where T implements Comparable",
+                                           failures={"identities": ["A"], "open": False})
+        self.assertEqual(sc.compare_surface(where, grown), [])
+
+    def test_a_bound_removed_changed_or_widened_is_refused(self):
+        """Only a bound written where there was none, and only a set that narrows: everything else about failures is
+        a change (LR 4.4, 4.8; X-1401)."""
+        bounded = decl("trusted pure try func width(text: StringView) Int fails TextIndex", failures={"identities": ["TextIndex"], "open": False})
+        old = dict(SURFACE, **{"fortis.text width": bounded})
+        variants = {
+            "a bound removed": dict(head="trusted pure try func width(text: StringView) Int", failures={"identities": [], "open": True}),
+            "a bound changed": dict(head="trusted pure try func width(text: StringView) Int fails Other", failures={"identities": ["Other"], "open": False}),
+            "a bound widened": dict(head="trusted pure try func width(text: StringView) Int fails TextIndex, Other", failures={"identities": ["Other", "TextIndex"], "open": False}),
+            "a set widened": dict(failures={"identities": ["Other", "TextIndex"], "open": False}),
+            "a set opened": dict(failures={"identities": ["TextIndex"], "open": True}),
+            "a bound and another change": dict(head="trusted pure try func width(text: StringView, n: Int) Int fails TextIndex"),
+            "a contract changed beside it": dict(contracts=["bounded"]),
+        }
+        for name, change in variants.items():
+            new = copy.deepcopy(old)
+            new["fortis.text width"].update(change)
+            self.assertTrue(sc.compare_surface(old, new), name)
+        opened = dict(SURFACE, **{"fortis.text width": decl("trusted pure try func width(text: StringView) Int", failures={"identities": [], "open": True})})
+        new = copy.deepcopy(opened)
+        new["fortis.text width"].update(head="trusted pure try func width(text: StringView, n: Int) Int fails TextIndex", failures={"identities": ["TextIndex"], "open": False})
+        self.assertTrue(sc.compare_surface(opened, new), "a bound written with another change")
+        self.assertFalse(sc.narrowed_failures(None, {"identities": [], "open": False}))
+        self.assertTrue(sc.narrowed_failures({"identities": ["A", "B"], "open": True}, {"identities": ["A"], "open": True}))
+        self.assertFalse(sc.narrowed_failures({"identities": ["A"], "open": True}, {"identities": ["A", "B"], "open": True}))
 
     def test_the_kit_a_module_belongs_to(self):
         versions = {"fortis": "1.0", "fortis.http": "1.0", "fortis.security": "1.0", "fortis.codec": "1.0"}
@@ -273,7 +355,8 @@ class Environment(unittest.TestCase):
             self.skipTest("no fortisc")
         money = os.path.join(sc.ROOT, "library", "fortis", "money.ft")
         want = sc.module_surface(money)
-        self.assertEqual(want["Money.add"]["failures"]["identities"], ["CurrencyMismatch"])
+        # its written bound (X-1401): the standard package's names, never a single program's
+        self.assertEqual(want["Money.add"]["failures"], {"identities": ["CurrencyMismatch", "NumericOverflow"], "open": False})
         for root in (os.path.join(sc.ROOT, "compiler", ".."), os.path.join(sc.ROOT, "build"), "/"):
             with patch.dict(os.environ, {"FORTIS_ROOT": root}):
                 self.assertEqual(sc.module_surface(money), want, root)
@@ -408,6 +491,17 @@ class Baseline(unittest.TestCase):
         with patch.object(sc, "tagged", lambda tag=sc.TAG: True):
             self.assertEqual(sc.write(os.path.join(sc.ROOT, "build", "never-written")), 1)
         self.assertFalse(os.path.exists(os.path.join(sc.ROOT, "build", "never-written")))
+
+    def test_exceptions_only_grow_once_tagged(self):
+        old = json.dumps({"about": "a", "exceptions": [{"subject": "corpus PRG-a", "id": "X-0", "reason": "r"}]})
+        grown = json.dumps({"about": "a", "exceptions": [{"subject": "corpus PRG-a", "id": "X-0", "reason": "r"},
+                                                         {"subject": "corpus PRG-b", "id": "Q8", "reason": "s"}]})
+        self.assertTrue(sc.exceptions_grown(old, grown))
+        self.assertTrue(sc.exceptions_grown(old, old))
+        self.assertFalse(sc.exceptions_grown(grown, old))                                   # one removed
+        self.assertFalse(sc.exceptions_grown(old, grown.replace('"r"', '"changed"')))     # one changed
+        self.assertFalse(sc.exceptions_grown(old, grown.replace('"about": "a"', '"about": "b"')))
+        self.assertFalse(sc.exceptions_grown(old, "not json"))
 
     def test_one_entry_per_line(self):
         text = sc.dump({"b": {"y": 1, "x": [2]}, "a": ["accept", "x"]})

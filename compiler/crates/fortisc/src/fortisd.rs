@@ -10,11 +10,13 @@ use std::process::ExitCode;
 static ALLOC: fortis_query_db::alloc::Classes = fortis_query_db::alloc::Classes;
 
 fn main() -> ExitCode {
-    // the daemon checks on a thread of the same stack on every host, not on the platform's main thread (D-2192)
+    // the daemon checks on a thread of the same stack on every host, not on the platform's main thread (D-2192), and
+    // only there: its batch check takes the serial path (fortis_types::check, `with_check_threads`), since the
+    // allocator keeps each thread's runs for that thread alone and counts exactly only while one thread allocates
     std::thread::Builder::new()
         .name("fortisd".into())
         .stack_size(fortis_types::CHECK_STACK)
-        .spawn(serve)
+        .spawn(|| fortis_types::check::with_check_threads(1, serve))
         .expect("start the daemon's thread")
         .join()
         .unwrap_or_else(|e| std::panic::resume_unwind(e))

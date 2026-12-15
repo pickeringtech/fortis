@@ -104,7 +104,8 @@ def load_effect_data(directory: str = EFFECT_DATA, packages: Optional[List[str]]
     for f in sorted(os.listdir(directory)):
         if not f.endswith(".json"):
             continue
-        d = json.load(open(os.path.join(directory, f), encoding="utf-8"))
+        with open(os.path.join(directory, f), encoding="utf-8") as source:
+            d = json.load(source)
         where = f"effect data {f}"
         if not isinstance(d, dict) or d.get("schema") != "fortis.effects/v1" or set(d) - {"schema", "package", "about", "operations"}:
             raise ValueError(f"{where}: not a fortis.effects/v1 document")
@@ -121,8 +122,12 @@ def load_effect_data(directory: str = EFFECT_DATA, packages: Optional[List[str]]
                 raise ValueError(f"{where}: module {mod!r} is not one of package {pkg}'s")
             if not (owner is None or isinstance(owner, str) and owner) or not isinstance(nm, str) or not nm or not isinstance(r.get("why", ""), str):
                 raise ValueError(f"{where}: malformed owner, name or why in {r!r}")
-            if not isinstance(effs, list) or not effs or len(set(effs)) != len(effs) or any(e not in DECLARABLE for e in effs):
-                raise ValueError(f"{where}: {mod} {owner}.{nm}: effects must be a non-empty list of distinct {', '.join(DECLARABLE)}")
+            if not isinstance(effs, list) or len(set(effs)) != len(effs) or any(e not in DECLARABLE for e in effs):
+                raise ValueError(f"{where}: {mod} {owner}.{nm}: effects must be a list of distinct {', '.join(DECLARABLE)}")
+            # an operation that has none of the effects says so, and why: every trusted operation has its row, so a
+            # missing one is never read as "none" (D-3140)
+            if not effs and not r.get("why", "").strip():
+                raise ValueError(f"{where}: {mod} {owner}.{nm}: an empty effects list needs its why, the reason the operation has none")
             key = (mod, owner, nm)
             if key in rows:
                 raise ValueError(f"{where}: {mod} {owner}.{nm} is listed twice")
@@ -138,6 +143,36 @@ def effect_data():
     one analysis process shares the same validated metadata after its first library lookup.
     """
     return load_effect_data()
+
+
+@cache
+def failure_kinds():
+    """The failure kinds of the core operations no signature lists (LR 6.4, 6.13, 8.1; X-1401), from
+    reference/library/failure-kinds.json, which fortis-types reads too (`failure_kinds`)."""
+    with open(os.path.join(ROOT, "reference", "library", "failure-kinds.json"), encoding="utf-8") as source:
+        data = json.load(source)
+    if data.get("schema") != "fortis.failure-kinds/v1" or not all(isinstance(data.get(k), dict) for k in ("conversions", "operators", "results")):
+        raise ValueError("invalid failure kind data")
+    return data
+
+
+def conversion_failures(kind):
+    """The failure set of a fallible conversion of row `kind` (6.13; X-1401): closed, the row's kinds, for a built-in
+    row; open for a kind the data does not name, a conversion a type declares."""
+    kinds = failure_kinds()["conversions"].get(kind)
+    return FailureSet(frozenset(kinds)) if kinds is not None else OPEN_FAILURES
+
+
+def checked_operation(op):
+    """The checked operation an operator of a checked region is (`+` is `add`, 6.4), or None."""
+    return failure_kinds()["operators"].get(op)
+
+
+def result_failures(operation):
+    """The failure set of the `Failure` a prelude operation returns as a value (`Failures.aggregate`, 10.6; X-1401),
+    or None where the data names none."""
+    kinds = failure_kinds()["results"].get(operation)
+    return FailureSet(frozenset(kinds)) if kinds is not None else None
 
 
 @cache
@@ -212,7 +247,7 @@ def cancellation_data():
 class Summary:
     effects: Dict[str, str] = field(default_factory=dict)     # effect -> "proved" | "trusted"
     footprint: Set[str] = field(default_factory=set)          # own editable parameters written through
-    sites: Dict[str, object] = field(default_factory=dict)    # effect -> first token that introduced it
+    sites: Dict[str, object] = field(default_factory=dict)    # effect, or "fail IDENTITY" -> first token that introduced it
     authorities: Set[str] = field(default_factory=set)        # authority types the function requires (11.5, 11.6)
     terms: Dict[tuple, Dict[str, str]] = field(default_factory=dict)  # (type parameter, operation) -> forbidden effects and claims
     authority_exclusions: Optional[Set[str]] = None          # opaque permission: every authority except these; None means exact
@@ -229,14 +264,31 @@ class Summary:
     returned: object = None  # future facts in returned values; omitted for ordinary types
 
     def add(self, effect: str, label: str = "proved", tok=None):
-        if effect == "fail": self.failures = self.failures.join(OPEN_FAILURES)
+        if effect == "fail": self._fail(OPEN_FAILURES, tok)
         self.uncertain.pop(effect, None)
         self._add(effect, label, tok)
 
     def fails_with(self, failures, tok=None, label="proved"):
         self.uncertain.pop("fail", None)
         self._add("fail", label, tok)
+        self._fail(failures, tok)
+
+    def _fail(self, failures, tok):
         self.failures = self.failures.join(failures)
+        if tok is not None:
+            self.fail_sites(failures, tok)
+
+    def fail_sites(self, failures, tok):
+        """`tok` is where each of these failures enters the function, unless an earlier token is (D-2325)."""
+        for identity in [*failures.identities, *(["..."] if failures.open else [])]:
+            self.sites.setdefault("fail " + identity, tok)
+
+    def site_outside(self, bound):
+        """The first place in the source where a failure that `bound` leaves out enters the function (E-EFF-060; D-2325);
+        the first failure's when none is known."""
+        outside = [*(self.failures.identities - bound.identities), *(["..."] if self.failures.open else [])]
+        known = [self.sites["fail " + i] for i in outside if "fail " + i in self.sites]
+        return min(known, key=lambda t: (t.line, t.col)) if known else self.sites.get("fail")
 
     def _add(self, effect: str, label: str, tok):
         if effect not in self.effects or (self.effects[effect] == "trusted" and label == "proved"):
@@ -246,7 +298,7 @@ class Summary:
 
     def add_uncertain(self, effect: str, label: str, kind: str, tok=None):
         """An effect that is not certain; a certain occurrence of the same effect, before or after, wins."""
-        if effect == "fail": self.failures = self.failures.join(OPEN_FAILURES)
+        if effect == "fail": self._fail(OPEN_FAILURES, tok)
         certain = effect in self.effects and effect not in self.uncertain
         self._add(effect, label, tok)
         if not certain:
@@ -262,14 +314,19 @@ class Summary:
         self.cancel_params |= other.cancel_params
         self.cancel_guards |= other.cancel_guards
         self.cancels |= other.cancels
-        saved_failures = self.failures
+        saved_failures, open_site = self.failures, self.sites.get("fail ...")
         for e, lab in other.effects.items():
             if e not in skip:
                 if e in other.uncertain:
                     self.add_uncertain(e, lab, other.uncertain[e], tok)
                 else:
                     self.add(e, lab, tok)
-        self.failures = saved_failures if "fail" in skip else saved_failures.join(other.failures)
+        # the loop's `fail` is any failure's; what `other` fails with is known, and so is where each enters
+        self.failures = saved_failures
+        if open_site is None:
+            self.sites.pop("fail ...", None)
+        if "fail" not in skip:
+            self._fail(other.failures, tok)
         self.authorities |= other.authorities
         if other.authority_exclusions is not None:
             self.authority_exclusions = (set(other.authority_exclusions) if self.authority_exclusions is None
@@ -289,7 +346,9 @@ class Summary:
         self.effects.pop(effect, None)
         self.sites.pop(effect, None)
         self.uncertain.pop(effect, None)
-        if effect == "fail": self.failures = FailureSet()
+        if effect == "fail":
+            self.failures = FailureSet()
+            self.sites = {k: t for k, t in self.sites.items() if not k.startswith("fail ")}
 
     def constrain(self, claims):
         for parameter, operation in list(self.terms):
@@ -350,6 +409,12 @@ def library_summary(module: Optional[str], owner: Optional[str], name: str, modi
     if module == "fortis.http.client" and owner == "Client" and "io" in s.effects:
         s.needs_auth = False  # a client retains the authority of the Network it came from, as a File does (R13, X-932)
         s.authorities.add("Network")
+    if module == "fortis.security.testing" and owner == "TestIssuer" and "io" in s.effects:
+        s.needs_auth = False  # a test's issuer retains the Network it was started on, as a client does (X-1417; D-2872)
+        s.authorities.add("Network")
+    if module == "fortis.mail" and owner == "Mailer" and "io" in s.effects:
+        s.needs_auth = False  # a mailer retains the authority of the Network and the Clock it came from, as a client does (X-1419)
+        s.authorities |= {"Network", "Clock"}
     if receiver == "editable self" and "pure" not in mods:
         s.footprint.add("self")
     return s

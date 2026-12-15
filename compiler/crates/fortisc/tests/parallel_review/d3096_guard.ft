@@ -1,0 +1,61 @@
+// The review finding of 11 December (agy's re-check, High): a callee in a match guard was not followed, so work whose
+// guard registers a `defer` went ahead of its turn and lost the record when cancelled at that checkpoint. Every
+// position is now visited (LR 12.4; D-3096).
+import fortis.host { Console }
+
+error Boom {
+  code: "demo.boom"
+}
+
+func mix(seed: Int, rounds: Int) Int {
+  let mut x = seed
+  let mut i = 0
+  while i < rounds {
+    x = Int.wrappingAdd(Int.wrappingMul(x, 6364136223846793005), 1442695040888963407)
+    i = Int.wrappingAdd(i, 1)
+  }
+  return x
+}
+
+async func spin(seed: Int) Int => mix(seed, 20000000)
+
+func checkGuard(n: Int) Bool {
+  defer {
+    log.info("guard-defer-ran")
+  }
+  checkpoint()
+  return n > 0
+}
+
+async func victim(n: Int) Int {
+  match n {
+    x when checkGuard(x) => { return x }
+    otherwise => { return 0 }
+  }
+}
+
+async try func boom() Int {
+  fail Boom()
+}
+
+async try func run() Int {
+  scope tasks {
+    let a = tasks.launchParallel(spin(1))
+    let b = tasks.launchParallel(spin(2))
+    let c = tasks.launchParallel(victim(3))
+    let d = tasks.launch(boom())
+    let x = await d or fail
+    discard await a
+    discard await b
+    discard await c
+    return x
+  }
+}
+
+async func main(console: Console) {
+  let r = await run() catch e {
+    report e
+    recover 0
+  }
+  console.print("done ${r}")
+}

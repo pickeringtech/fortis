@@ -3,31 +3,11 @@
 //
 // Amounts are integers scaled by the commodity's declared number of decimal places: each commodity has a scale of its
 // own, and a total that does not fit is a reported problem.
+import pilot.ledger.errors { AmountSyntax, BadCommodityCode, TooPrecise }
 import pilot.ledger.order { sortedBy }
 
 // A commodity code such as GBP, USD or AAPL: one to ten upper-case ASCII letters.
 export type CommodityCode = String<scalars: 1..10>
-
-// The decimal text of an amount is malformed at the given scalar position.
-export error AmountSyntax {
-  code: "ledger.amount.syntax"
-  payload { position: Int }
-  message: "an amount is digits with optional thousands commas and decimals; problem at position ${position}"
-}
-
-// The amount has more decimal places than its commodity allows.
-export error TooPrecise {
-  code: "ledger.amount.too_precise"
-  payload { places: Int, scale: Int }
-  message: "the amount has ${places} decimal places but the commodity has ${scale}"
-}
-
-// A commodity code holds something other than upper-case letters, or has the wrong length.
-export error BadCommodityCode {
-  code: "ledger.amount.bad_code"
-  payload { position: Int }
-  message: "a commodity code is 1 to 10 upper-case letters; problem at position ${position}"
-}
 
 // A commodity and the number of decimal places its amounts are written with.
 export class Commodity {
@@ -57,6 +37,7 @@ pure try func isUpperLetter(s: Scalar) Bool {
       return true
     }
   }
+
   return false
 }
 
@@ -66,6 +47,7 @@ export pure try func parseCommodityCode(text: StringView) CommodityCode {
   if n == 0 || n > 10 {
     fail BadCommodityCode(position: 0)
   }
+
   for i in 0..<n {
     let s = text.scalarAt(i) or fail
     let letter = isUpperLetter(s) or fail
@@ -73,6 +55,7 @@ export pure try func parseCommodityCode(text: StringView) CommodityCode {
       fail BadCommodityCode(position: i)
     }
   }
+
   return text as String as CommodityCode or fail
 }
 
@@ -98,6 +81,7 @@ export pure try func parseAmount(text: StringView, scale: Int<0..8>) Int {
   if n == 0 {
     fail AmountSyntax(position: 0)
   }
+
   let first = text.scalarAt(0) or fail
   let mut i = 0
   let mut negative = false
@@ -107,6 +91,7 @@ export pure try func parseAmount(text: StringView, scale: Int<0..8>) Int {
   } else if first == Scalar.of("+") {
     i = 1
   }
+
   let mut whole = 0
   let mut wholeDigits = 0
   let mut groupDigits = 0
@@ -114,6 +99,7 @@ export pure try func parseAmount(text: StringView, scale: Int<0..8>) Int {
   let mut inFraction = false
   let mut fraction = 0
   let mut places = 0
+
   while i < n {
     let s = text.scalarAt(i) or fail
     let d = Scalar.digitValue(s)
@@ -145,8 +131,10 @@ export pure try func parseAmount(text: StringView, scale: Int<0..8>) Int {
     } else {
       fail AmountSyntax(position: i)
     }
+
     i = i + 1
   }
+
   if wholeDigits == 0 || (inFraction && places == 0) {
     fail AmountSyntax(position: n)
   }
@@ -156,17 +144,20 @@ export pure try func parseAmount(text: StringView, scale: Int<0..8>) Int {
   if places > scale {
     fail TooPrecise(places: places, scale)
   }
+
   let mut padded = fraction
   let mut k = places
   while k < scale {
     padded = padded * 10 or fail
     k = k + 1
   }
+
   let scaledWhole = whole * powerOfTen(scale) or fail
   let magnitude = scaledWhole + padded or fail
   if negative {
     return 0 - magnitude or fail
   }
+
   return magnitude
 }
 
@@ -177,6 +168,7 @@ pure func digitsOf(value: Int) List[Int<0..9>] {
   if rest == 0 {
     digits.push(0)
   }
+
   while rest != 0 {
     let d = rest % 10
     let mut positive: Int<0..9> = 0
@@ -188,22 +180,24 @@ pure func digitsOf(value: Int) List[Int<0..9>] {
     digits.push(positive)
     rest = rest / 10
   }
+
   return digits
 }
 
-// An amount in minor units written at the given scale with thousands commas: `-1,234.50` for -123450 at
-// scale 2, `7` for 7 at scale 0.
+// An amount in `minor` units written at the given `scale`, with thousands commas.
 export pure func formatAmount(minor: Int, scale: Int<0..8>) String {
   let mut digits = digitsOf(minor)
   while digits.count() <= scale {
     digits.push(0)
   }
+
   let total = digits.count()
   let wholeCount = Int.saturatingSub(total, scale)
   let mut out = Builder.create()
   if minor < 0 {
     out.append("-")
   }
+
   let mut position = Int.saturatingSub(total, 1)
   let mut written = 0
   while position >= scale {
@@ -216,6 +210,7 @@ export pure func formatAmount(minor: Int, scale: Int<0..8>) String {
     }
     position = Int.saturatingSub(position, 1)
   }
+
   if scale > 0 {
     out.append(".")
     while position >= 0 {
@@ -224,7 +219,16 @@ export pure func formatAmount(minor: Int, scale: Int<0..8>) String {
       position = Int.saturatingSub(position, 1)
     }
   }
+
   return out.finish()
+}
+examples {
+  test "pounds and pence" {
+    expect formatAmount(-123450, 2) == "-1,234.50"
+  }
+  test "a whole number" {
+    expect formatAmount(7, 0) == "7"
+  }
 }
 
 // The declared commodities of a journal and their scales.
@@ -283,14 +287,15 @@ export class Holdings {
     return h
   }
 
-  // Adds a quantity of one commodity; fails on overflow.
-  export pure try func add(editable self, code: CommodityCode, minor: Int) {
+  // Adds `minor` units of one commodity; fails `numeric.overflow` when the sum does not fit an `Int`.
+  export pure try func add(editable self, code: CommodityCode, minor: Int) fails NumericOverflow {
     let current = self.amounts.get(code)
     if current == null {
       self.seen.push(copy code)
       self.amounts.set(copy code, minor)
       return
     }
+
     let sum = current + minor or fail
     self.amounts.set(copy code, sum)
   }
@@ -343,11 +348,13 @@ export class Holdings {
         return false
       }
     }
+
     for code in other.seen {
       if self.amountOf(copy code) != other.amountOf(copy code) {
         return false
       }
     }
+
     return true
   }
 
@@ -449,12 +456,15 @@ test "commodity declarations" {
   let mut known = Commodities.empty()
   let gbp = parseCommodityCode("GBP")
   let jpy = parseCommodityCode("JPY")
+
   expect known.declare(copy gbp, 2)
   expect known.declare(copy jpy, 0)
   expect !(known.declare(copy gbp, 3))
+
   expect known.count() == 2
   expect known.scaleOf(copy gbp) == 2
   expect known.isDeclared(copy jpy)
+
   let usd = parseCommodityCode("USD")
   expect known.scaleOf(usd) == null
 }
@@ -466,12 +476,15 @@ test "holdings add up per commodity" {
   h.add(copy gbp, 100)
   h.add(copy usd, -50)
   h.add(copy gbp, -30)
+
   expect h.amountOf(copy gbp) == 70
   expect h.amountOf(copy usd) == -50
   expect !h.isZero()
+
   let codes = h.codes()
   expect codes.count() == 2
   expect codes.at(0) == gbp
+
   let back = h.negated()
   h.addAll(back)
   expect h.isZero()
@@ -481,10 +494,7 @@ test "holdings add up per commodity" {
 test "holdings overflow is a failure" {
   let gbp = parseCommodityCode("GBP")
   let mut h = Holdings.single(copy gbp, 9223372036854775807)
-  h.add(copy gbp, 1) catch e {
-    expect e.code == "numeric.overflow"
-    recover Void
-  }
+  expect h.add(copy gbp, 1) fails NumericOverflow
   expect h.amountOf(gbp) == 9223372036854775807
 }
 
@@ -502,16 +512,19 @@ property "negating an amount negates its text" forall (minor: Int<1..1000000000>
 property "adding holdings is commutative" forall (a: Int<-1000000..1000000>, b: Int<-1000000..1000000>, c: Int<-1000000..1000000>) {
   let gbp = parseCommodityCode("GBP")
   let eur = parseCommodityCode("EUR")
+
   let mut left = Holdings.single(copy gbp, a)
   left.add(copy eur, b)
   let mut right = Holdings.single(copy eur, c)
   right.add(copy gbp, b)
+
   let mut leftThenRight = Holdings.empty()
   leftThenRight.addAll(left)
   leftThenRight.addAll(right)
   let mut rightThenLeft = Holdings.empty()
   rightThenLeft.addAll(right)
   rightThenLeft.addAll(left)
+
   expect leftThenRight.sameAs(rightThenLeft)
 }
 

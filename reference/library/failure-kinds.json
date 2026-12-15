@@ -1,0 +1,60 @@
+{
+ "schema": "fortis.failure-kinds/v1",
+ "about": "The failure kinds of the core operations that no signature lists (Language Reference 6.4, 6.13, 8.1; X-1401): each fallible built-in conversion of 6.13, by its row's kind; each checked operator of 6.4, by the checked operation it is, whose set is the one that operation's signature lists in library/fortis/prelude.ft (`+` on an Int32 is Int32.add, which `fails NumericOverflow`); and the failure a prelude operation returns as a value (`Failures.aggregate`, 10.6). Both checkers read this file and nothing else for them: a conversion's kind not named here (a conversion a type declares) keeps an open set. Every kind named is an error of fortis.prelude; the corpus holds every backend to it.",
+ "conversions": {
+  "int_narrow": [
+   "ConversionOutOfRange"
+  ],
+  "int_to_scalar": [
+   "ConversionOutOfRange"
+  ],
+  "decimal_to_int": [
+   "ConversionNotIntegral",
+   "ConversionOutOfRange"
+  ],
+  "int_to_float": [
+   "ConversionNotExact"
+  ],
+  "parse_int": [
+   "ConversionOutOfRange",
+   "ConversionParse"
+  ],
+  "parse_refined": [
+   "ConversionOutOfRange",
+   "ConversionParse",
+   "RefinementOutOfRange"
+  ],
+  "parse_decimal": [
+   "ConversionParse"
+  ],
+  "parse_bool": [
+   "ConversionParse"
+  ],
+  "parse_enum": [
+   "ConversionParse"
+  ],
+  "bytes_to_string": [
+   "ConversionNotUtf8"
+  ],
+  "refine": [
+   "RefinementOutOfRange"
+  ],
+  "newtype_validate": [
+   "RefinementOutOfRange"
+  ]
+ },
+ "operators": {
+  "+": "add",
+  "-": "sub",
+  "*": "mul",
+  "/": "div",
+  "%": "rem",
+  "<<": "shiftLeft",
+  ">>": "shiftRight"
+ },
+ "results": {
+  "Failures.aggregate": [
+   "FailureAggregate"
+  ]
+ }
+}

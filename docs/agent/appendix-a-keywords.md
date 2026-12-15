@@ -20,7 +20,7 @@
 | Values | `true` `false` `null` `present` `success` `failure` `self` `Self` | LR A |
 | Observation | `capture` `record` `report` `observation` `required` `version` `encoding` | LR A |
 | Testing | `test` `cases` `property` `forall` `fuzz` `bench` `expect` | LR A |
-| Kit heads (reserved by the core) | `application` `context` `model` `component` `view` `explore`; in head bodies `inject` `provide` `action` `view` `resource` | LR A, LR 16 |
+| Kit heads (reserved by the core) | `application` `context` `model` `component` `view` `explore`; in head bodies `inject` `provide` `action` `resource` | LR A, LR 16 |
 | Contextual, not reserved | `launch` `launchParallel` `launchBlocking` `detach` `retain` `validate` `checkpoint` `join` `annotate` `cleanup` `capability` `lazy` `state`; the head prefixes `server` `client` `hybrid` (LR 16); `api`, kept free for a later version's API contracts head (an ordinary name in 1.x; `api Name {` at a module's top level is rejected; X-1344); `log` (the log statements `log.info`/`log.warn`/`log.error`, LR 13) | LR A |
 
 ## Diagnostics
@@ -29,8 +29,11 @@
 |---|---|---|---|
 | E-SYN-002 | a keyword in a declaration or binding position (`let match`, a field `from`, a parameter `type`) | rename (`pattern`, `start`, `kind`); a method may keep the keyword name | LR 3.4 |
 
-Tool behaviour: the checker stops parsing a module at its first `E-SYN-002`, so fix each one and re-check; the
-rule itself is LR 3.4.
+Tool behaviour: one check gives an `E-SYN-002` record for every keyword used as a name in a module, in source order
+(up to 100), then the `E-SYN-000` of the first other syntax error past them, if any. Two limits: a keyword whose
+statement still fails when it is read as a name (`let model = = 1`, a parameter list over several lines with another
+mistake) gets that statement's `E-SYN-000` at the keyword instead; and a keyword inside a string's interpolation hole is
+judged once no other is left, the first such hole only, so fix and check again (D-2975). The rule itself is LR 3.4.
 
 ## Correction patterns
 
@@ -40,7 +43,7 @@ rule itself is LR 3.4.
 // reject: E-SYN-002
 pure func span(start: Int, end: Int) Int {
   let match = end            // reject: E-SYN-002
-  return match
+  return match               // reject: E-SYN-002
 }
 
 test "span" {
@@ -69,7 +72,7 @@ class Span {
 }
 
 test "span" {
-  expect Span(from: 1).from == 1
+  expect Span(from: 1).from == 1   // reject: E-SYN-002
 }
 ```
 

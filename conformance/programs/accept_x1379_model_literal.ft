@@ -1,0 +1,25 @@
+// accept
+// covers: PLAT-08-01, LANG-06-11
+// D-2531: a module with a `model` head and a list literal is accepted. The data kit authorises its generated code by
+// the tokens the checker reads, and those are the literal's call (X-1379), not the brackets as lexed: before the fix
+// both checkers refused the generated code's private calls (E-NAM-004) and its password codec (E-TYP-090).
+import fortis.security { PasswordHash }
+
+export model Customer {
+  table: "customers"
+  key id: Int
+  name: String<scalars: 1..80>
+  password: PasswordHash
+}
+
+export func names() List[String] => ["Ada", "Brian"]
+
+export func none() Int {
+  let empty: List[Customer] = []
+  return empty.count()
+}
+
+test "two names" {
+  expect names().count() == 2
+  expect [none()].count() == 1
+}

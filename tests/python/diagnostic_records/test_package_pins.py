@@ -381,7 +381,9 @@ class RoundTwoPackages(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)
             (p / 'a').write_text('value', encoding='utf-8', newline='')
-            with patch.object(Path, 'read_bytes', side_effect=PermissionError('unreadable')):
+            # the walk has passed, and the digest's own read of the file fails
+            with patch.object(project, 'package_files', return_value=[str(p / 'a')]), \
+                    patch.object(project, 'open_regular', side_effect=PermissionError('unreadable')):
                 with self.assertRaisesRegex(project.ManifestError, 'cannot read package entry'):
                     package_lock.dir_digest(p)
 

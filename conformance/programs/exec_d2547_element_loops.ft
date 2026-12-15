@@ -1,0 +1,46 @@
+// execute: sum 20|kept 3|holder 1 1
+// requires: runtime
+// covers: LANG-07-05, LANG-07-07
+// D-2547: a `for` over a list's element, or over a field of one, at a literal or a variable index, reads it as over
+// the place itself (LR 7.5): the loop lends the items and the list keeps them. The VM took them out of the list.
+import fortis.host { Console }
+
+class Holder {
+  export items: List[Int]
+  export pair: (List[Int], Int)
+}
+
+func total(grid: List[List[Int]]) Int {
+  let mut sum = 0
+  for row in grid {
+    sum = Int.wrappingAdd(sum, row.count())
+  }
+  return sum
+}
+
+func main(console: Console) {
+  let grid = List.of(List.of(1, 2), List.of(3))
+  let hs = List.of(Holder(items: List.of(5), pair: (List.of(6), 7)))
+  let mut sum = 0
+  if 1 < grid.count() && 0 < hs.count() {
+    for x in grid[0] {
+      sum = Int.wrappingAdd(sum, x)
+    }
+    for i in 0..<grid.count() {
+      for x in grid[i] {
+        sum = Int.wrappingAdd(sum, x)
+      }
+    }
+    for x in hs[0].items {
+      sum = Int.wrappingAdd(sum, x)
+    }
+    for x in hs[0].pair.0 {
+      sum = Int.wrappingAdd(sum, x)
+    }
+  }
+  console.print("sum ${sum}")
+  console.print("kept ${total(grid)}")
+  for h in hs {
+    console.print("holder ${h.items.count()} ${h.pair.0.count()}")
+  }
+}

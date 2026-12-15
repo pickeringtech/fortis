@@ -1,0 +1,15 @@
+// reject: E-HTTP-002 (at the marked line)
+// covers: PLAT-04-10
+// Platform 4.1 (D-2326): a `model` is never a request parameter, so a request's shape is always written out and a caller
+// never sends a column the handler did not mean to take. Fortis 1.0 accepted this endpoint and decoded `id` and `stock`
+// from the body. The correction takes a class of the request's own fields and makes the model from it.
+import fortis.http.server { PublicApi, post }
+
+export model Item {
+  table: "items"
+  key id: Int
+  stock: Int
+}
+
+@post("/items")                   // reject: E-HTTP-002 — take a class of the request's own fields
+export PublicApi func add(item: Item) Int => item.stock

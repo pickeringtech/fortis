@@ -1,0 +1,102 @@
+// execute: task 3|opened gift|recovered 7|recovered 0|absent -1|drop ada|took ada|took none|in b|drop b|after b|kept c|drop c|done
+// requires: runtime
+// covers: LANG-05-03, LANG-09-06, LANG-10-01, LANG-12-03
+// X-1414: `if let present(x) = e` owns what a fresh value or `move p` gives, as the `match` it means does, on every
+// backend: a task taken from a list is awaited in the first block and an outcome recovered there, the absent case
+// holding nothing to consume; `move slot` consumes the place on both paths; and an owned payload is dropped at the end
+// of the first block, before the statement after it, while a place's payload stays with the place. A test that
+// begins with `move` and calls is a consuming call (`move b.open()`), not a `match move` of the call's result.
+import fortis.host { Console }
+
+error Bad {
+  code: "iflet.bad"
+}
+
+async func measure(n: Int) Int => n
+
+try func parse(n: Int) Int {
+  if n < 0 {
+    fail Bad()
+  }
+  return n
+}
+
+class Res {
+  export name: String
+  export console: Shared[Console]
+
+  cleanup(editable self) {
+    self.console.print("drop ${self.name}")
+  }
+}
+
+async func awaitOne(console: Shared[Console]) {
+  scope tasks {
+    let maybe: Task[Int]? = tasks.launch(measure(3))
+    if let present(t) = move maybe {
+      let got = await t
+      console.print("task ${got}")
+    }
+  }
+}
+
+recovers func recoverOne(results: editable List[Outcome[Int]]) Int {
+  if let present(r) = results.pop() {
+    return move r or recover 0
+  }
+  return -1
+}
+
+func take(slot: owned Res?) String {
+  if let present(r) = move slot {
+    return "took ${r.name}"
+  }
+  return "took none"
+}
+
+class Gift {
+  export inner: String?
+
+  export func open(owned self) String? {
+    let Gift(inner: i) = move self
+    return move i
+  }
+}
+
+func make(name: StringView, console: Shared[Console]) Res? {
+  return Res(name: name as String, console: console.retain())
+}
+
+async recovers func run(console: Shared[Console]) {
+  await awaitOne(console)
+  let gift = Gift(inner: "gift")
+  if let present(g) = move gift.open() {
+    console.print("opened ${g}")
+  }
+  let mut results: List[Outcome[Int]] = List.default()
+  results.push(parse(-1))
+  results.push(parse(7))
+  console.print("recovered ${recoverOne(editable results)}")
+  console.print("recovered ${recoverOne(editable results)}")
+  console.print("absent ${recoverOne(editable results)}")
+  for r in move results {
+    discard move r or recover 0
+  }
+  console.print(take(make("ada", console)))
+  console.print(take(null))
+  if let present(b) = make("b", console) {
+    console.print("in ${b.name}")
+  }
+  console.print("after b")
+  let kept = make("c", console)
+  if let present(c) = kept {
+    console.print("kept ${c.name}")
+  }
+  discard move kept
+  console.print("done")
+}
+
+async recovers func main(c: Console) {
+  let console = Shared.create(move c)
+  await run(console)
+}

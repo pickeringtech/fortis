@@ -1,0 +1,72 @@
+// execute: 3|2|tea 3|coffee 8|1|0|short|2|1|left 1|none|x'); DROP TABLE items; --|${name} "quoted" \ 😀|3
+// requires: runtime
+import fortis.data { Db, Query, Change, ChangeReturning }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export model Item {
+  table: "items"
+  key name: String<scalars: 1..60>
+  stock: Int<0..>
+  note: String?
+}
+
+try func takeStock(db: editable Db, name: String<scalars: 1..60>, quantity: Int<1..20>) Bool {
+  let taking = ```sqlite
+  UPDATE items SET stock = stock - ${quantity} WHERE name = ${name} AND stock >= ${quantity}
+  ```
+  let changed = taking.run(editable db) or fail
+  return changed > 0
+}
+
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "block_writes.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  let made: ChangeReturning[Int<0..>] = ```sqlite
+  INSERT INTO items (name, stock) VALUES ('tea', 5), ('coffee', 8), ('cocoa', 0) RETURNING stock
+  ```
+  let stocks = made.all(editable db) or fail
+  console.print("${stocks.count()}")
+  discard takeStock(editable db, "tea", 2) or fail
+  let low: Query[Item] = ```sqlite SELECT * FROM items WHERE stock > ${0} ORDER BY name DESC```
+  let items = low.all(db) or fail
+  console.print("${items.count()}")
+  for i in items {
+    console.print("${i.name} ${i.stock}")
+  }
+  let remove: Change = ```sqlite DELETE FROM items WHERE stock = 0```
+  let first = remove.run(editable db) or fail
+  let again = remove.run(editable db) or fail
+  console.print("${first}")
+  console.print("${again}")
+  let enough = takeStock(editable db, "tea", 9) or fail
+  console.print(if enough { give "taken" } else { give "short" })
+  let mut tx = db.transaction() or fail
+  let bump = ```sqlite UPDATE items SET stock = stock + 1```
+  let bumped = bump.run(editable tx) or fail
+  console.print("${bumped}")
+  let one: ChangeReturning[String] = ```sqlite DELETE FROM items WHERE name = ${"coffee"} RETURNING name```
+  let gone = one.first(editable tx) or fail
+  console.print(if gone == null { give "0" } else { give "1" })
+  move tx.rollback()
+  let left: Query[Int<0..>] = ```sqlite SELECT COUNT(*) FROM items WHERE name = 'coffee'```
+  let n = left.first(db) or fail
+  console.print("left ${n ?? 0}")
+  let hostile = "x'); DROP TABLE items; --"
+  let weird = "\${name} \"quoted\" \\ 😀"
+  let note = ```sqlite UPDATE items SET note = ${hostile} WHERE name = 'tea'```
+  discard note.run(editable db) or fail
+  let add = ```sqlite INSERT INTO items (name, stock, note) VALUES ('odd', 1, ${weird})```
+  discard add.run(editable db) or fail
+  let notes: Query[String?] = ```sqlite SELECT note FROM items ORDER BY stock DESC, name DESC```
+  for v in notes.all(db) or fail {
+    match v {
+      present(text) => console.print(text)
+      null => console.print("none")
+    }
+  }
+  let all: Query[Int<0..>] = ```sqlite SELECT COUNT(*) FROM items```
+  let total = all.first(db) or fail
+  console.print("${total ?? 0}")
+}

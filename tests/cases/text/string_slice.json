@@ -1,0 +1,9 @@
+[
+ {"name": "field_slice_and_scalar_at", "input": {"source": "class Account {\n  export name: String\n}\n\ntry func initials(a: Account) String {\n  let first = a.name.slice(0, 3) or fail\n  let s = a.name.scalarAt(4) or fail\n  return \"${first}${s}\"\n}\n"}, "expect": {"codes": []}},
+ {"name": "slice_a_parameter_from_it", "input": {"source": "try func head(text: String) StringView from text {\n  return text.slice(0, 1) or fail\n}\n"}, "expect": {"codes": []}},
+ {"name": "scalar_at_a_local", "input": {"source": "try func third() Scalar {\n  let word = String.from(\"Zoë\")\n  return word.scalarAt(2) or fail\n}\n"}, "expect": {"codes": []}},
+ {"name": "slice_of_a_temporary_dangles", "input": {"source": "func made() String => String.from(\"hello\")\n\ntry func first(keep: StringView) StringView from keep {\n  let v = made().slice(0, 1) or fail\n  discard v\n  return keep\n}\n"}, "expect": {"codes": ["E-OWN-051"]}},
+ {"name": "slice_without_its_origin", "input": {"source": "try func head(text: String) StringView {\n  return text.slice(0, 1) or fail\n}\n"}, "expect": {"codes": ["E-OWN-053", "E-OWN-053"]}},
+ {"name": "slice_outcome_dropped", "input": {"source": "func head(text: String) {\n  let part = text.slice(0, 1)\n}\n"}, "expect": {"codes": ["E-OBL-001"]}},
+ {"name": "scalar_at_outcome_as_a_scalar", "input": {"source": "func third(text: String) Scalar => text.scalarAt(2)\n"}, "expect": {"codes": ["E-TYP-040"]}}
+]

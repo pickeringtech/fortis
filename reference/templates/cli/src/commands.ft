@@ -1,0 +1,56 @@
+// The program's commands: `fortis run . hello Ada` greets Ada, `fortis run . sum 2 3` adds numbers up, and
+// `fortis run . help` lists them. A command that fails ends the program with exit status 1 and one report.
+import fortis.host { Console }
+import starter.errors { UnknownCommand }
+
+export pure func usage() String => "commands:\n  hello [NAME]    greet NAME, or the world\n  sum NUMBER...   add the numbers up\n  help            list the commands"
+
+export pure func greeting(name: StringView) String => "Hello, ${name}!"
+
+export pure try func total(words: ListView[String]) Int {
+  let mut sum = 0
+  for word in words {
+    let number = word as Int or fail
+    sum = sum + number or fail
+  }
+  return sum
+}
+
+export try func run(console: Console, args: List[String]) {
+  let command = args.get(0) ?? "help"
+  let rest = args.skip(1)
+
+  if command == "hello" {
+    console.print(greeting(rest.get(0) ?? "world"))
+  } else if command == "sum" {
+    let sum = total(rest) or fail
+    console.print("${sum}")
+  } else if command == "help" {
+    console.print(usage())
+  } else {
+    fail UnknownCommand(name: copy command)
+  }
+}
+
+test "a greeting names who it is for" {
+  expect greeting("Ada") == "Hello, Ada!"
+}
+
+test "sum adds the numbers up" {
+  expect total("2 3 -1".split(" ")) == 4
+  expect total(List.default()) == 0
+}
+
+test "sum refuses a word that is not a number" {
+  expect total("2 three".split(" ")) fails
+}
+
+test "a command line is read as the person typed it" (console: Console) {
+  run(console, "hello Ada".split(" "))
+  run(console, "sum 2 3".split(" "))
+  expect console.printed() == "Hello, Ada!\n5".lines()
+}
+
+test "a command that does not exist fails, so the program ends with status 1" (console: Console) {
+  expect run(console, "frob".split(" ")) fails UnknownCommand
+}

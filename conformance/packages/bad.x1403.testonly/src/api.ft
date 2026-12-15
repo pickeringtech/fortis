@@ -1,0 +1,9 @@
+// reject: E-TYP-120
+// X-1403 (LR 9.9, 4.3): an extension method of a test-only module serves test bodies only, as its other names do.
+import bad.x1403.testonly.tests.helpers { positive }
+
+export pure func price() Bool => 7.positive()
+
+test "a test body may call it" {
+  expect 7.positive()
+}

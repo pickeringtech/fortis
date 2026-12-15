@@ -1,0 +1,18 @@
+// reject: E-TYP-120 (at the marked lines)
+// covers: LANG-14-04
+// X-1417: `fortis.security.testing` is test code: its members are called only in a `test` or `property` body, a lambda
+// written there, or a function of a package's test module, so no program's build holds its fixed test keys.
+import fortis.host { Clock, Network }
+import fortis.security.testing { TestClaims, TestIssuer }
+
+func claims() TestClaims => TestClaims.of(subject: "7")   // reject: E-TYP-120: outside a test
+
+try func issuer(network: Network, clock: Clock) String {
+  let local = TestIssuer.start(network, clock) or fail   // reject: E-TYP-120: outside a test
+  return local.token(TestClaims.of(subject: "7"))   // reject: E-TYP-120: twice on one line
+}
+
+test "inside a test it is allowed" (network: Network, clock: Clock) {
+  let local = TestIssuer.start(network, clock)
+  expect local.token(TestClaims.of(subject: "7")) != ""
+}

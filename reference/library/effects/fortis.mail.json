@@ -1,0 +1,18 @@
+{
+ "schema": "fortis.effects/v1",
+ "package": "fortis.mail",
+ "about": "The effects of the fortis.mail package's bodiless (trusted) operations that their signatures cannot show (Language Reference 11.1, 11.3; D-112), in the format of fortis.json beside it (Platform 4.7; X-1419). A mailer keeps the authority of the Network it came from and the Clock that dates its messages, as a client keeps its Network's (11.6, X-940); an outbox's mailer has the same declared effects, so code checks the same in a test.",
+ "operations": [
+  {"module": "fortis.mail", "owner": "Address", "name": "parse", "effects": ["alloc"], "why": "a new address holding a copy of the text (X-127)"},
+  {"module": "fortis.mail", "owner": "Address", "name": "withName", "effects": ["alloc"], "why": "a new address holding copies of the address and the name (X-127)"},
+  {"module": "fortis.mail", "owner": "SmtpLogin", "name": "of", "effects": ["alloc", "io"], "why": "copies the user and the secret, and writes the secret.reveal audit record (Platform 8.1)"},
+  {"module": "fortis.mail", "owner": "Mailer", "name": "create", "effects": ["alloc"], "why": "a new mailer that keeps the Network's and the Clock's authority (Platform 4.7)"},
+  {"module": "fortis.mail", "owner": "Mailer", "name": "withTimeout", "effects": ["alloc"], "why": "a new mailer with another limit"},
+  {"module": "fortis.mail", "owner": "Mailer", "name": "withMaxSize", "effects": ["alloc"], "why": "a new mailer with another limit"},
+  {"module": "fortis.mail", "owner": "Mailer", "name": "trusting", "effects": ["alloc"], "why": "a new mailer trusting more certificate authorities, read from PEM text"},
+  {"module": "fortis.mail", "owner": "Mailer", "name": "send", "effects": ["block", "alloc", "io", "nondet"], "why": "an SMTP session over the network; the message's date and ID come from the clock and the kit's random source (11.1)"},
+  {"module": "fortis.mail", "owner": "Outbox", "name": "create", "effects": ["alloc"], "why": "a new, empty outbox held by the host"},
+  {"module": "fortis.mail", "owner": "Outbox", "name": "mailer", "effects": ["alloc"], "why": "a new mailer whose messages the outbox keeps"},
+  {"module": "fortis.mail", "owner": "Outbox", "name": "sent", "effects": ["alloc", "nondet"], "why": "a copy of what the outbox's mailers have sent so far"}
+ ]
+}

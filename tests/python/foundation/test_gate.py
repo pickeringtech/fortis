@@ -21,6 +21,20 @@ class Gate(unittest.TestCase):
         self.assertIn("cargo-test", [s[0] for s in steps])
         self.assertTrue(gate.python_only("unit"))
 
+    def test_no_step_that_needs_no_toolchain_names_the_compiled_one(self):
+        # 1.1.0-rc.1: diagnostics, marked as needing no toolchain, ran `fortisc check --short` (X-1374) in shards
+        # whose toolchain had not arrived, or that never get one (--py-shards), and failed there
+        import re
+        built = re.compile(r"""target["']\s*,\s*["'](?:release|debug)|target/(?:release|debug)""")
+        self.assertFalse(gate.python_only("diagnostics"))
+        for name, cmd, _ in gate.STEPS:
+            tool = re.search(r"(?:conformance|docs/delivery|website|acceptance)/[\w/]*?\w+\.py", cmd)
+            if name not in gate.PYTHON_ONLY or not tool or not (ROOT / tool.group(0)).exists():
+                continue
+            with self.subTest(step=name):
+                self.assertIsNone(built.search((ROOT / tool.group(0)).read_text(encoding="utf-8")),
+                                  f"{name} is in PYTHON_ONLY but {tool.group(0)} names compiler/target")
+
     def test_units_never_run_in_shards(self):
         for tier, n, py, build in (("quick", 14, 3, 100), ("full", 10, 1, 0)):
             for selected in (None, ["unit"], ["unit", "syntax", "plan"]):
@@ -76,6 +90,108 @@ class Gate(unittest.TestCase):
                 data = json.loads(report.read_text(encoding="utf-8"))
                 self.assertEqual(data["verdict"], "FAIL")
                 self.assertEqual(data["steps"][1]["status"], "not run (unit failed)")
+
+
+class GitHubShards(unittest.TestCase):
+    """1.1.0-rc.2's release run on GitHub's runners: the shard plan by GitHub's timings, the checker's checks of its caches
+    once, the frontend in parts, and the interpreter's run shared by the steps that read it."""
+
+    def test_a_prerequisite_leaves_the_checks_of_the_caches_to_its_own_run(self):
+        shards = gate.plan_shards("full", 16, 0, 660)
+        runs = {}
+        for shard in shards:
+            for name, cmd, _, role in shard:
+                runs.setdefault(name, []).append((cmd, role))
+        for name, switch in gate.FULL_ENV.items():
+            with self.subTest(step=name):
+                self.assertEqual([role for _, role in runs[name]].count("own"), 1)
+                for cmd, role in runs[name]:
+                    self.assertEqual(cmd.startswith(switch + " "), role == "own", cmd)
+        # the quick tier has no such checks, so its prerequisites are the steps' own commands
+        quick = dict((n, c) for n, c, _ in gate.tier_steps("quick"))
+        for shard in gate.plan_shards("quick", 8, 0, 660):
+            for name, cmd, _, role in shard:
+                if role == "prerequisite":
+                    self.assertEqual(cmd, quick[name])
+
+    def test_a_prerequisites_seconds_are_its_own_where_it_runs_without_the_checks(self):
+        table = {"checker": 1105, gate.PREREQUISITE_KEY.format("checker"): 561, "execute": 1051, "native": 900}
+        self.assertEqual(gate.step_seconds(table, "full", "checker"), 1105)
+        self.assertEqual(gate.step_seconds(table, "full", "checker", "prerequisite"), 561)
+        self.assertEqual(gate.step_seconds(table, "quick", "checker", "prerequisite"), 1105)    # no checks to leave out
+        self.assertEqual(gate.step_seconds(table, "full", "execute", "prerequisite"), 1051)     # none timed: its own
+        self.assertEqual(gate.step_seconds(table, "full", "native[2/4]"), 225)
+        self.assertEqual(gate.step_seconds(table, "full", "native[2/3]"), 900 * gate.PART_SHARES["native"][1])
+        self.assertEqual(gate.step_seconds(table, "full", "unknown"), gate.DEFAULT_SECONDS)
+
+    def test_timings_keep_a_prerequisite_without_the_checks_apart(self):
+        switch = gate.FULL_ENV["checker"]
+        step = lambda name, seconds, cmd, role="own": {"step": name, "seconds": seconds, "role": role, "status": "pass", "command": cmd}  # noqa: E731
+        reports = [{"tier": "full", "steps": [step("checker", 1100, f"{switch} python3 -I conformance/tools/checker_check.py")]},
+                   # rc.2's prerequisites still made the checks: they count as the step's own run
+                   {"tier": "full", "steps": [step("checker", 1300, f"{switch} python3 -I conformance/tools/checker_check.py", "prerequisite")]},
+                   {"tier": "full", "steps": [step("checker", 560, "python3 -I conformance/tools/checker_check.py", "prerequisite"),
+                                              step("execute", 900, "python3 -I conformance/tools/execute_check.py", "prerequisite")]},
+                   {"tier": "quick", "steps": [step("checker", 500, "python3 -I conformance/tools/checker_check.py", "prerequisite")]}]
+        with tempfile.TemporaryDirectory() as tmp:
+            table, paths = Path(tmp, "timings.json"), []
+            table.write_text("{}", encoding="utf-8", newline="")
+            for i, r in enumerate(reports):
+                paths.append(Path(tmp, f"{i}.json"))
+                paths[-1].write_text(json.dumps(r), encoding="utf-8", newline="")
+            with patch.object(gate, "TIMINGS", str(table)), redirect_stdout(io.StringIO()):
+                gate.timings_from([str(x) for x in paths])
+            got = json.loads(table.read_text(encoding="utf-8"))
+        # execute's prerequisite without FORTIS_LIBRARY_VERIFY is timed apart too
+        self.assertEqual(got, {"full": {"checker": 1200, "checker (prerequisite)": 560, "execute (prerequisite)": 900}, "quick": {"checker": 500}})
+
+    def test_the_frontend_goes_in_parts_in_the_full_tier(self):
+        commands = dict((n, c) for n, c, _ in gate.tier_steps("full"))
+        self.assertTrue(gate.splittable("frontend", commands["frontend"]))
+        self.assertNotIn("frontend", dict((n, c) for n, c, _ in gate.tier_steps("quick")))
+        parts = sorted((name, cmd) for shard in gate.plan_shards("full", 16, 0, 660) for name, cmd, _, _ in shard if name.startswith("frontend"))
+        k = len(parts)
+        self.assertGreater(k, 1)
+        self.assertLessEqual(k, gate.SPLIT_MAX["frontend"])
+        for j, (name, cmd) in enumerate(parts, 1):
+            self.assertEqual(name, f"frontend[{j}/{k}]")
+            self.assertTrue(cmd.endswith(f"--binary compiler/target/debug/fortisc --shard {j}/{k}"), cmd)
+
+    def test_the_frontend_parts_deal_every_case_once(self):
+        import frontend_check
+        self.assertEqual(frontend_check.shard([]), (1, 1))
+        self.assertEqual(frontend_check.shard(["--binary", "x", "--shard", "2/3"]), (2, 3))
+        for bad in (["--shard", "4/3"], ["--shard", "0/3"], ["--shard", "x"], ["--shard"]):
+            with self.assertRaises(SystemExit):
+                frontend_check.shard(bad)
+        items = list(range(23))
+        parts = [frontend_check.dealt(items, j, 4) for j in range(1, 5)]
+        self.assertEqual(sorted(x for p in parts for x in p), items)
+        self.assertEqual(parts[0], [0, 4, 8, 12, 16, 20])
+
+    def test_a_step_that_reads_the_interpreter_joins_a_shard_that_runs_it(self):
+        # rc.2's plan ran the interpreter (1,065 s on GitHub's runners) in a shard of its own for vm's 63 s
+        table = {"syntax": 100, "execute": 1000, "native": 1800, "vm": 60, "fmt": 800, "lock": 450, "codec": 400, "batch": 550}
+        with patch.object(gate, "load_timings", return_value=table):
+            shards = gate.plan_shards("full", 5, 0, 600, list(table))
+        runs = [s for s in shards if any(name == "execute" for name, _, _, _ in s)]
+        self.assertEqual(len(runs), 3, shards)          # native's three parts, and vm beside one of them
+        for shard in shards:
+            with self.subTest(shard=shard):
+                owns = [name for name, _, _, role in shard if role == "own"]
+                self.assertTrue(owns)
+            # no shard runs the interpreter for vm alone
+            if any(name == "execute" for name, _, _, _ in shard):
+                self.assertTrue(any(name.startswith("native[") for name, _, _, _ in shard), shard)
+
+    def test_shard_seconds_wait_for_the_toolchain(self):
+        table = {"syntax": 100, "checker": 1000, gate.PREREQUISITE_KEY.format("checker"): 500, "fmt": 800}
+        waits = [("syntax", "", 0, "prerequisite"), ("fmt", "", 0, "own")]
+        self.assertEqual(gate.shard_seconds("full", waits, table, 660), 660 + 800)
+        self.assertEqual(gate.shard_seconds("full", waits, table, 660, 1.5), 660 + 1200)
+        busy = [("syntax", "", 0, "prerequisite"), ("checker", "", 0, "prerequisite"), ("fmt", "", 0, "own")]
+        self.assertEqual(gate.shard_seconds("full", busy, table, 400), 600 + 800)
+        self.assertEqual(gate.shard_seconds("full", [("syntax", "", 0, "own")], table, 660), 100)     # never waits
 
 
 class UnitReport(unittest.TestCase):

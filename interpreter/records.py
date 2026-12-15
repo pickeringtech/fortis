@@ -84,6 +84,11 @@ SCHEMAS: Dict[str, Dict[str, type]] = {
     # the host's one record per request (R11; X-909): its ID, method, route template, status and duration in decimal
     # seconds, and (optional) the failure code of a request that failed
     "access": {"kind": str, "request": str, "method": str, "route": str, "status": int, "duration": str, "rule": str},
+    # the host's one record per run of a job or schedule when it ends (Platform 5.5; X-1410), as `access` is per request:
+    # the job's module-qualified name, `trigger` queue | schedule and `outcome` succeeded | retrying | failed | skipped;
+    # a run's ID, attempt and duration in decimal seconds (none for a skipped occurrence), the failure's code, and the
+    # seconds until the next attempt when retrying
+    "job": {"kind": str, "job": str, "trigger": str, "outcome": str, "rule": str},
     # the reporter's buffer overflowed (PROG-NFR-13): one visible record, the count of dropped records grows
     "buffer-overflow": {"kind": str, "bound": int, "dropped": int, "rule": str},
 }
@@ -118,6 +123,44 @@ def request_log(level: str, message: str, function: str, fields: Dict[str, str],
     return validate(rec)
 
 
+def job(name: str, trigger: str, outcome: str, run: Optional[str] = None, attempt: Optional[int] = None,
+        duration_ns: Optional[int] = None, failure: Optional[str] = None, retry_ns: Optional[int] = None) -> Dict[str, Any]:
+    """The host's `job` record, one per run's attempt when it ends and one per skipped occurrence (Platform 5.5;
+    X-1410): a payload is never written, as a request's body never is."""
+    from interpreter.metrics import seconds
+    rec: Dict[str, Any] = {"kind": "job", "job": name, "trigger": trigger, "outcome": outcome, "rule": "PLAT-05-06"}
+    if run is not None:
+        rec["run"] = run
+    if attempt is not None:
+        rec["attempt"] = attempt
+    if duration_ns is not None:
+        rec["duration"] = seconds(max(0, duration_ns))
+    if failure is not None:
+        rec["failure"] = failure
+    if retry_ns is not None:
+        rec["retry"] = seconds(max(0, retry_ns))
+    from interpreter.tracing import current_trace
+    trace = current_trace()
+    if trace is not None: rec["trace"] = trace
+    return validate(rec)
+
+
+def job_log(level: str, message: str, function: str, fields: Dict[str, str], name: str, run: Optional[str]) -> Dict[str, Any]:
+    """The `log` record a run's `Logger` writes (`run.log.info(...)`; Platform 5.5, 6.6): the statement's record with
+    the job's name and the run's ID, as a request's logger adds its ID and route; the host's own records about a job
+    (`job.dropped`, a run still running at the deadline) name it so too."""
+    rec: Dict[str, Any] = {"kind": "log", "level": level, "message": message, "function": function, "rule": "LANG-13-04"}
+    if fields:
+        rec["fields"] = dict(fields)
+    rec["job"] = name
+    if run is not None:
+        rec["run"] = run
+    from interpreter.tracing import current_trace
+    trace = current_trace()
+    if trace is not None: rec["trace"] = trace
+    return validate(rec)
+
+
 def access(request: str, method: str, route: str, status: int, duration_ns: int, failure: Optional[str] = None) -> Dict[str, Any]:
     """The host's access record, one per request (R11; X-909): the route is its template, never the raw path, and
     the duration is decimal seconds, exactly (the metrics' `seconds`)."""
@@ -132,9 +175,17 @@ def access(request: str, method: str, route: str, status: int, duration_ns: int,
     return validate(rec)
 
 
+def json_line(rec: Dict[str, Any]) -> str:
+    """A runtime record's JSON line, and a test run's own (`test-summary`, `coverage`, `mutant`), as `--format json`
+    writes it: keys sorted, compact (no space after `,` and `:`), and ASCII, each other character a `\\uXXXX` escape,
+    the same bytes on every backend (X-1295); fortis_runtime::records::json_line."""
+    import diagnostics
+    return diagnostics.record_json(rec, ascii=True)
+
+
 def lines(rec: Dict[str, Any]) -> Tuple[str, str]:
     """A record's two forms: the JSON line written off a terminal and the text line written on one."""
-    return json.dumps(rec, sort_keys=True), render(rec)
+    return json_line(rec), render(rec)
 
 
 def validate(rec: Dict[str, Any]) -> Dict[str, Any]:
@@ -157,7 +208,8 @@ def validate(rec: Dict[str, Any]) -> Dict[str, Any]:
             if type(rec[field]) is not int or rec[field] < 0:
                 raise RecordError(f"{kind} record field `{field}` must be a non-negative integer")
     optional = ({"capabilities": list, "seed": str, "clock": str, "printed": list} if kind == "test-result"
-                else {"task": str} if kind == "runtime-failure" else {"fields": dict, "request": str, "route": str, "trace": str} if kind == "log" else {"failure": str, "client": str, "scheme": str, "timeout": bool, "trace": str} if kind == "access" else {})
+                else {"task": str} if kind == "runtime-failure" else {"fields": dict, "request": str, "route": str, "job": str, "run": str, "trace": str} if kind == "log" else {"failure": str, "client": str, "scheme": str, "timeout": bool, "trace": str} if kind == "access"
+                else {"run": str, "attempt": int, "duration": str, "failure": str, "retry": str, "trace": str} if kind == "job" else {})
     for k, t in optional.items():
         if k in rec and (not isinstance(rec[k], t) or t is list and not all(isinstance(x, str) for x in rec[k])
                          or t is dict and not all(isinstance(x, str) for x in rec[k].values())):
@@ -277,11 +329,17 @@ def render(rec: Dict[str, Any]) -> str:
         return f"event {t('schema')}" + (f": {shown}" if shown else "")
     if k == "log":
         shown = ", ".join(f"{a}: {text_value(b)}" for a, b in rec.get("fields", {}).items())
-        where = f" [request {t('request')} {t('route')}]" if "request" in rec else ""
+        where = f" [request {t('request')} {t('route')}]" if "request" in rec else (f" [job {t('job')}" + (f" run {t('run')}" if "run" in rec else "") + "]") if "job" in rec else ""
         return f"{t('level')}: {t('message')}" + (f" ({shown})" if shown else "") + where
     if k == "access":
         failed = f" failed {t('failure')}" if "failure" in rec else ""
         return f"access: {t('method')} {t('route')} {rec['status']} in {t('duration')}s{failed} [request {t('request')}]"
+    if k == "job":
+        if rec["outcome"] == "skipped":
+            return f"job: {t('job')} skipped"
+        retry = f" in {t('retry')}s" if "retry" in rec else ""
+        failed = f" failed {t('failure')}" if "failure" in rec else ""
+        return f"job: {t('job')} attempt {rec['attempt']} {t('outcome')}{retry} after {t('duration')}s{failed} [run {t('run')}]"
     if k == "defect":
         return f"defect {t('class')} terminated task {t('task')}"
     if k == "buffer-overflow":

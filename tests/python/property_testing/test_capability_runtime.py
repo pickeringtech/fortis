@@ -94,3 +94,39 @@ class Runtime(unittest.TestCase):
         validate(dict(base, capabilities=['Clock'], seed='42', clock='0'))
 
 support.table_tests(Runtime, 'testing/capability_runtime.json', check)
+
+
+class PassedEnvironment(unittest.TestCase):
+    """`fortis test --env NAME` (LR 14; X-1407): the named variables reach every test's Environment, as secrets, and
+    Config.load with it; every other name stays absent, as without the option."""
+
+    SOURCE = ('import fortis.host { Environment }\n'
+              'test "passed" (environment: Environment) {\n'
+              '  expect environment.get("FORTIS_UNIT_PASSED") != null\n'
+              '  expect environment.get("FORTIS_UNIT_OTHER") == null\n'
+              '}\n')
+
+    def run_with(self, argv):
+        from unittest.mock import patch
+        import os
+        it = Interpreter(self.SOURCE, 'unit.ft')
+        it.flush_records = lambda: None
+        it.stream = io.StringIO()
+        opts, rest = testing.options(argv)
+        self.assertEqual(rest, [])
+        with patch.dict(os.environ, {'FORTIS_UNIT_PASSED': 'postgres://a@b/c', 'FORTIS_UNIT_OTHER': 'x'}):
+            it.run_tests(opts)
+        return [r['status'] for r in it.reports if r['kind'] == 'test-result']
+
+    def test_a_passed_variable_reaches_the_test_and_no_other(self):
+        self.assertEqual(self.run_with(['--env', 'FORTIS_UNIT_PASSED']), ['pass'])
+
+    def test_without_the_option_the_environment_is_empty(self):
+        self.assertEqual(self.run_with([]), ['fail'])
+
+    def test_the_option_needs_a_name(self):
+        for argv in (['--env'], ['--env', ''], ['--env', 'A=B'], ['--env', '1A'], ['--env', 'A-B'], ['--env', 'É']):
+            with self.assertRaises(ValueError):
+                testing.options(argv)
+        opts, _ = testing.options(['--env', 'A', '--env', 'B', '--env', 'A'])
+        self.assertEqual(opts.env, ['A', 'B', 'A'])

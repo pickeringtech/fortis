@@ -1,0 +1,8 @@
+// Specialisations of an imported base: the base is `rules`' `capped`, wherever they are applied (11.8; D-2371).
+import exec.aspect.imported.base.rules { capped }
+
+const most = 2
+
+export aspect half(label: StringView) = capped(label: label)
+
+export aspect tight(label: StringView) = capped(label: label, limit: most)

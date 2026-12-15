@@ -1,0 +1,51 @@
+// Defaults that name this module's own constants, through its own aliases: they mean the same wherever they are taken.
+import exec.writernames.limits
+import fortis.host { Console }
+
+export const most = 5
+const hidden = 8
+const width = 7
+
+export enum Door {
+  Closed
+  Open
+
+  export func label(self) String => match self {
+    Closed => "closed"
+    Open => "open"
+  }
+}
+
+const usual: Door = Open
+
+export func twice(n: Int) Int => Int.wrappingMul(n, 2)
+
+export aspect capped(label: StringView, limit: Int = most) {
+  needs console: Console
+  before {
+    console.print("${label} ${limit}")
+  }
+}
+
+export aspect through(label: StringView, limit: Int = limits.most, f: fn(Int) Int = twice) {
+  needs console: Console
+  before {
+    console.print("${label} ${limit} ${f(4)}")
+  }
+}
+
+export aspect fixed(label: StringView) = capped(label: label, limit: limits.least)
+
+export aspect shut(named: Door = usual, bare: Door = Closed) {
+  needs console: Console
+  before {
+    console.print("${named.label()} ${bare.label()}")
+  }
+}
+
+export class Room {
+  export n: Int = limits.most
+  export door: Door = Closed
+}
+
+export func spared(n: Int = hidden, m: Int = width, door: Door = Open) String => "${n} ${m} ${door.label()}"

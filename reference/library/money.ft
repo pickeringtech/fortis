@@ -14,9 +14,9 @@ export class Money {
   export amount: Decimal
   export trusted pure func of(currency: Currency, amount: Decimal) Money
   export trusted pure func zero(currency: Currency) Money
-  export trusted pure try func add(a: Money, b: Money) Money
-  export trusted pure try func subtract(a: Money, b: Money) Money
-  export trusted pure try func multiply(money: Money, factor: Int) Money
-  export trusted pure try func divide(money: Money, divisor: Int<1..>) Money
+  export trusted pure try func add(a: Money, b: Money) Money fails CurrencyMismatch, NumericOverflow
+  export trusted pure try func subtract(a: Money, b: Money) Money fails CurrencyMismatch, NumericOverflow
+  export trusted pure try func multiply(money: Money, factor: Int) Money fails NumericOverflow
+  export trusted pure try func divide(money: Money, divisor: Int<1..>) Money fails NumericOverflow
   export trusted pure func greaterThan(a: Money, b: Money) Bool
 }

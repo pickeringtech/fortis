@@ -352,6 +352,7 @@ class MapVal:
     """`Map[K, V]`: a hash container; iteration order is first-insertion order (deterministic per build, 6.7)."""
     entries: Dict[Any, Tuple[Any, Any]] = field(default_factory=dict)
     custom_seq: int = 0     # the next key of an entry whose type writes its own equality: never reused after a removal
+    removed: int = field(default=0, repr=False, compare=False)    # removals since `entries` was compacted (D-543)
 
     def display(self) -> str:
         """`{key: value, …}` in first-insertion order (6.7, X-850; D-945)."""

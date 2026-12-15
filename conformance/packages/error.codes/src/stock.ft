@@ -1,0 +1,19 @@
+// accept
+export error Closed {
+  code: "shop.closed"
+}
+
+export error Empty {
+  code: ""
+}
+
+export pure try func take(count: Int) Int {
+  if count < 0 { fail Closed() }
+  if count == 0 { fail Empty() }
+  return count
+}
+
+test "an empty code is a code" {
+  expect take(1) == 1
+  expect take(0) fails Empty
+}

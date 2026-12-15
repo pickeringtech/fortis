@@ -1,0 +1,17 @@
+// A validated name. Built only by `Name.parse`, so every value is well formed.
+export class Name derive Equatable {
+  text: String
+
+  // A name from its text: one or more lower-case letters.
+  export pure try func from(text: StringView) Name {
+    if text.scalarCount() == 0 {
+      fail BadName()
+    }
+    return Name(text: text as String)
+  }
+}
+
+// A name is malformed.
+export error BadName {
+  code: "drift.bad_name"
+}

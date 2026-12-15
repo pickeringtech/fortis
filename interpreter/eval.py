@@ -100,6 +100,8 @@ class Env:
         self.frame = False              # a call's own environment (its parameters): the locals of the call are below it
         # the module whose code runs in this environment: its scope resolves module-level names (X-136)
         self.module: Optional[str] = parent.module if parent is not None else None
+        # the library module whose own code runs in this environment, or None for the program's (a closure keeps its writer's)
+        self.library: Optional[str] = parent.library if parent is not None else None
         self.conversion_application = parent.conversion_application if parent is not None else None
 
     def declare(self, n: str, value, mutable=False, owns=True):
@@ -124,14 +126,37 @@ class Env:
 SPREAD = "..."                          # the name an argument list gives a constructor spread (`...copy p`, 9.2)
 
 
+
+def path_copy(owner, path):
+    """`owner` holding only a copy of `path`, a field path's fields and tuple indices below it, for a closure that
+    captured that path alone (8.3; D-3169): the other fields are not the closure's."""
+    if not path:
+        return deep_copy(owner)
+    step, rest = path[0], path[1:]
+    if isinstance(owner, Instance):
+        return Instance(owner.cls, {step: path_copy(owner.fields[step], rest)})
+    if isinstance(owner, dict):
+        return {step: path_copy(owner[step], rest)}
+    if isinstance(owner, tuple) and step.isdigit():
+        k = int(step)
+        return tuple(path_copy(x, rest) if i == k else None for i, x in enumerate(owner))
+    return deep_copy(owner)
+
+def declared_schema(schema: str) -> str:
+    """The name a schema has in its records, its telemetry and its counter: the name as declared (LR 13). The linker
+    keeps a schema that shares a core type's name apart as `Duration@main` (D-2345), and that key never leaves the
+    program (D-2370); fortis-mir's `metrics::declared`."""
+    return schema.split("@", 1)[0]
+
+
 def param_owned(p) -> bool:
     """A parameter written `name: owned T`: its own mode, not one inside its type (`f: fn(owned T) U` is a loan)."""
     pt = tree.child(p, "paramType")
     return (pt is not None and any(t.text == "owned" for t in direct_tokens(pt))) or any(tree.name(c) == "inferredParamMode" and c[1] == "owned" for c in p[1])
 
 
-LIBRARY_MODULES = ("prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security")
-DATA_MODULES = ("time", "money", "collections", "security")       # library modules whose classes with fields, enums and errors the interpreter registers
+LIBRARY_MODULES = ("prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security", "regex")
+DATA_MODULES = ("time", "money", "collections", "security", "regex")       # library modules whose classes with fields, enums and errors the interpreter registers
 _LIBRARY: Optional[Dict[str, dict]] = None
 _CHECKER_LIBRARY = None
 _DATA_ERRORS = None
@@ -151,6 +176,7 @@ TEMP_OR_CLOSURE = TEMP_TYPES + (Closure,)    # the values a statement's temporar
 FRESH_RESULTS = frozenset({
     ("List", "pop"), ("FixedList", "pop"),
     ("Map", "remove"), ("OrderedMap", "remove"), ("FixedMap", "remove"),
+    ("Map", "replace"), ("OrderedMap", "replace"), ("Set", "replace"), ("Set", "take"),   # X-1160, D-2586
     ("MutexGuard", "replace"),
     ("Passwords", "hash"), ("Sessions", "cookie"), ("LocalPath", "parse"), ("Database", "connect"), ("Db", "transaction"),
     ("Shared", "retain"), ("Weak", "upgrade"), ("Mutex", "lockBlocking"), ("FileSystem", "open"), ("FileSystem", "create"),
@@ -165,6 +191,10 @@ REJECTED_ON_FAILURE = {
     ("FixedList", "push"): (0,),
     ("FixedList", "set"): (1,),
     ("FixedMap", "set"): (1, 0),
+    # a map's `add` disposes of its value by the value's rule: abandoned when Abandonable, an outcome's failure handed
+    # on as the cause (6.7; X-1160, D-2586)
+    ("Map", "add"): (1, 0),
+    ("OrderedMap", "add"): (1, 0),
 }
 
 # A tuple is immutable, so moving one element out of a temporary replaces that element with this sentinel.
@@ -180,7 +210,7 @@ def die_of(signum: int) -> None:
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.flush()
-        except (OSError, ValueError):
+        except (OSError, ValueError, RuntimeError):  # RuntimeError: the signal came while that stream was writing (D-2436)
             pass
     if os.name == "posix":
         signal.signal(signum, signal.SIG_DFL)
@@ -372,6 +402,11 @@ def own_expr(node):
     return next((c for c in children(node) if name(c) == "constExpr"), None)
 
 
+def own_type(node):
+    """The type a constant's declaration writes after its name, or None."""
+    return next((c for c in children(node) if name(c) == "type"), None)
+
+
 def own_refinement(type_ref_node):
     """A typeRef's own refinement (`List[Int<0..9>]<length: 1..3>` has `<length: 1..3>`), never one of its type
     arguments', which a search of the subtree would find first."""
@@ -436,6 +471,7 @@ class BoundMember:
     def __init__(self, receiver, member: str, via: Optional[str] = None):
         self.receiver, self.member = receiver, member
         self.via = via          # `Optional` or `Outcome` when the checker recorded the receiver's type (6.8, 10; X-479)
+        self.extension = None   # the (head, body) of the extension method the checker resolved the call to (9.9; X-1403)
 
 
 class Scalar:
@@ -529,6 +565,8 @@ class Interpreter:
         self.region_cache: Dict[int, set] = {}     # id(left operand) -> its region's operators
         self.rec = fparser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf"))
         self.link, entry = linked if linked is not None else (None, None)
+        # a package program's version, which its traces name as `service.version` (X-1412); a single file has none
+        self.package_version = getattr(getattr(entry, "package", None), "version", None) if self.link is not None and self.link.package else None
         self.module = entry.tree if entry is not None else self.rec.parse(lexer.lex(src), "module")
         self.allow_nesting(self.module)
         # Loading another module extends these maps. Keep the prepared module's
@@ -540,6 +578,7 @@ class Interpreter:
         self.optional_sites = {}
         self.adjust_memo = {}                        # id(node) -> (node, module, count): optional_adjust (D-2238)
         self.local_paths = set(getattr(entry, "local_paths", set()))
+        self.variant_uses = dict(getattr(entry, "variant_uses", {}))     # a bare variant's place -> its checked enum (9.7)
         self.page_endpoints = set(getattr(entry, "page_endpoints", set()))
         self.test_fuel = None
         self.test_ended = False
@@ -561,7 +600,7 @@ class Interpreter:
                 check.check_tree(checked_library, self.module, file)
             self.snapshot_kinds = dict(check.SNAPSHOT_KINDS.get(file, {}))
             from interpreter.type_facts import array_sizes, property_domains, optional_actions, test_capabilities
-            self.optional_actions = optional_actions(self.module, checked_library, file, local_paths=self.local_paths, page_endpoints=self.page_endpoints)
+            self.optional_actions = optional_actions(self.module, checked_library, file, local_paths=self.local_paths, page_endpoints=self.page_endpoints, variant_uses=self.variant_uses)
             self.array_sizes = array_sizes(self.module, checked_library, file)
             self.property_domains = property_domains(self.module, checked_library, file)
             self.test_capabilities = test_capabilities(self.module, checked_library, file)
@@ -571,6 +610,13 @@ class Interpreter:
             self.link, entry = single(self.module, file, self.rec)
         self.module_key: Optional[str] = entry.key if entry is not None else None
         self.module_files = {self.module_key: file}
+        # each module's line origins, when a kit elaborated it: a runtime record names the source's line (D-1735)
+        import elaboration
+        origins = getattr(entry, "origins", None) or elaboration.origins_of(src)
+        # the lines past which this module's text is generated, for its coverage (D-3016)
+        self.module_source_lines = getattr(entry, "source_lines", 0) or elaboration.source_lines_of(src)
+        # a module on its own has no key, and its failures name it `main`
+        self.module_origins = {self.module_key: origins, **({"main": origins} if self.module_key is None else {})}
         from checker.check import LAMBDA_MODIFIERS, FUNCTION_MODIFIERS, ASPECT_BINDINGS
         self.lambda_modifiers = {path: dict(mods) for path, mods in LAMBDA_MODIFIERS.items()}
         self.function_modifiers = {path: dict(mods) for path, mods in FUNCTION_MODIFIERS.items()}
@@ -579,7 +625,12 @@ class Interpreter:
         self.head_files: Dict[int, str] = {}
         self.loading_module: Optional[str] = self.module_key
         self.head_module: Dict[int, str] = {}       # id(function or method head) -> the module that declares it
+        self.extension_members: Dict[tuple, tuple] = {}   # (declaring file, block, name) -> the (head, body) of an extension method (9.9)
+        self.extend_blocks_seen: Dict[int, int] = {}      # id(module tree) -> the `extend` blocks loaded from it so far
+        self.head_library: Dict[int, str] = {}      # the same for the library's heads, whose bodies name nothing of the program's
+        self.loading_library: Optional[str] = None
         self.const_module: Dict[str, Optional[str]] = {}
+        self.const_types: Dict[str, Any] = {}       # a constant's written type, which names the enum of a bare variant (9.7)
         self.out: List[str] = []
         self.stream = None                         # where a command-line run writes console lines as they are printed
         self.reports: List[dict] = []
@@ -599,6 +650,7 @@ class Interpreter:
         self.aspects: Dict[str, dict] = {}         # aspect declarations (11.8)
         self.aspect_homes: Dict[str, set] = {}     # aspect name -> the modules (program keys) that declare it
         self.method_aspects: Dict[int, list] = {}
+        self.coercion_heads: Dict[int, list] = {}  # id(head) -> its coerced parameters (8.5, X-1413)
         self.func_aspects: Dict[str, list] = {}    # a function's program key -> aspectUse nodes in application order
         self.head_aspects: Dict[int, list] = {}    # the same by id(head), where only the function's head is at hand
         self.observations: Dict[str, List[str]] = {}
@@ -607,7 +659,7 @@ class Interpreter:
         self.newtype_repr: Dict[str, Any] = {}      # newtype name -> representation type node (codec, 6.10)
         self.decl_file: Dict[str, str] = {}         # function or method name -> declaring module file (other modules)
         self.application_names: set = set()          # the program's `application` heads, whose `run` and `start` the kit generates
-        self.lifecycle: List[bool] = []              # per activation: whether it is one of those wrappers (D-1310, D-57.3)
+        self.lifecycle: List[Optional[str]] = []     # per activation: the head whose wrapper it is, if it is one (D-1310, D-57.3, D-2401)
         self.tests: List[dict] = []
         self.program_sched = Scheduler(self)       # the program's cooperative executor (12.5); see `sched`
         self.lib = library()
@@ -618,25 +670,57 @@ class Interpreter:
         for mod, entry in self.lib.items():
             for head, _ in list(entry['funcs'].values()) + list(entry['methods'].values()):
                 self.head_files[id(head)] = os.path.join(ROOT, 'library', 'fortis', mod + '.ft')
+                self.head_library[id(head)] = mod
             if entry.get("tree") is not None:
                 self.allow_nesting(entry["tree"], library=True)   # the library's bodies are evaluated too (LR 10.8)
-        self.lib_ctx: List[str] = []               # the core library module whose body is running (name resolution)
         for mod in DATA_MODULES:
+            self.loading_library = mod
             self.load_declarations(self.lib[mod]["tree"], library=True)
         # Web values have ordinary private storage. Load their declarations before the user's names,
         # as for the data-bearing core modules; trusted operations alone mint their values.
         before_web_classes, before_web_enums = dict(self.classes), dict(self.enums)
         for mod in ("fortis.web.ssr", "fortis.web.forms"):
+            self.loading_library = mod
             self.load_declarations(checker_library().modules[mod].tree, library=True)
-        self.web_classes = {n: self.classes[n] for n in ("Page", "Shown", "Html", "SafeUrl")}
+        self.web_classes = {n: self.classes[n] for n in ("Page", "Shown", "Html", "SafeUrl", "Upload")}
         self.web_form = self.enums["Form"]
         self.classes, self.enums = before_web_classes, before_web_enums
         before_http_classes = dict(self.classes)
+        self.loading_library = "fortis.http.server"
         self.load_declarations(checker_library().modules["fortis.http.server"].tree, library=True, kinds=("class",))
-        self.http_policy_classes = {n: self.classes[n] for n in ("Rate", "HttpLimits")}
+        self.http_policy_classes = {n: self.classes[n] for n in ("Rate", "HttpLimits", "Download")}
         self.classes = before_http_classes
+        before_http_errors = dict(self.errors)
+        self.load_declarations(checker_library().modules["fortis.http.server"].tree, library=True, kinds=("error",))
+        self.http_errors = {n: e for n, e in self.errors.items() if n not in before_http_errors}
+        self.errors = before_http_errors
         self.load_declarations(data_error_tree(), library=True, kinds=("error",))
-        self.load_declarations(self.lib["prelude"]["tree"], library=True, kinds=("enum",))   # Ordering.Less, `Less` (9.7)
+        # the sign-in kit's two declared errors, which a route's `failures:` names (Platform 8.4; X-1418)
+        self.load_declarations(kit_trees()["fortis.security.openid"], library=True, kinds=("error",))
+        # The mail kit's classes with fields, its enum and its errors (Platform 4.7; X-1419): entered under their names
+        # where a module imports them, as the HTTP server's policy classes are.
+        before_mail = (dict(self.classes), dict(self.enums), dict(self.errors))
+        self.loading_library = "fortis.mail"
+        self.load_declarations(checker_library().modules["fortis.mail"].tree, library=True)
+        self.mail_classes = {n: c for n, c in self.classes.items() if before_mail[0].get(n) is not c}
+        self.mail_enums = {n: e for n, e in self.enums.items() if before_mail[1].get(n) is not e}
+        self.mail_errors = {n: e for n, e in self.errors.items() if before_mail[2].get(n) is not e}
+        self.classes, self.enums, self.errors = before_mail
+        # the jobs kit's values (Platform 5.5; X-1410): `JobRun`, `Retry`, `JobOutcome`, `JobFull` and `JobStopping`, each
+        # a name of the module that imports it
+        before_jobs = (dict(self.classes), dict(self.enums), dict(self.errors))
+        self.loading_library = "fortis.jobs"
+        self.load_declarations(checker_library().modules["fortis.jobs"].tree, library=True)
+        self.jobs_kit = {n: v for table, old in zip((self.classes, self.enums, self.errors), before_jobs) for n, v in table.items() if n not in old}
+        self.classes, self.enums, self.errors = before_jobs
+        self.loading_library = "prelude"
+        # Ordering.Less, `Less` (9.7), and the failure kinds of the core's operations, `NumericOverflow` (10.3; D-58.10):
+        # a kind has the standard package's empty identity, so it matches what an intrinsic raises with its code; a
+        # program's error of the same name is its own (4.3; the linker gives a colliding one its own key)
+        self.load_declarations(self.lib["prelude"]["tree"], library=True, kinds=("enum", "error"))
+        self.loading_library = "host"
+        self.load_declarations(self.lib["host"]["tree"], library=True, kinds=("error",))   # `FsNotFound` (10.3)
+        self.loading_library = None
         self.trace: List[str] = []                 # scheduler and unwind events (`// execute-trace:`)
         self.json_out = False
         self.in_test_body = False                    # running a test or property body: `or fail` is implied (14, X-345)
@@ -660,10 +744,12 @@ class Interpreter:
             self.array_sizes.update(self.link.modules[key].array_sizes)
             self.optional_actions.update(self.link.modules[key].optional_actions)
             self.local_paths.update(self.link.modules[key].local_paths)
+            self.variant_uses.update(self.link.modules[key].variant_uses)
             self.page_endpoints.update(self.link.modules[key].page_endpoints)
         tests = list(self.tests)
         self.allow_nesting(mtree)
         self.module_files[key] = file
+        self.module_origins[key] = getattr(self.link.modules.get(key), "origins", None) if self.link is not None else None
         self.loading_module = key
         self.load_declarations(mtree)
         self.loading_module = self.module_key
@@ -695,7 +781,7 @@ class Interpreter:
             for imp in tree.imports(mtree):
                 path = ".".join(imp["path"])
                 if path in ("fortis.web.ssr", "fortis.web.forms"):
-                    available = ("Page", "Html", "SafeUrl") if path == "fortis.web.ssr" else ("Form", "Shown")
+                    available = ("Page", "Html", "SafeUrl") if path == "fortis.web.ssr" else ("Form", "Shown", "Upload")
                     for member in (imp["members"] or available):
                         if member == "Form": self.enums.setdefault("Form", self.web_form)
                         elif member in self.web_classes: self.classes.setdefault(member, self.web_classes[member])
@@ -703,6 +789,20 @@ class Interpreter:
                 if path == "fortis.http.server":
                     for member in (imp["members"] or self.http_policy_classes):
                         if member in self.http_policy_classes: self.classes.setdefault(member, self.http_policy_classes[member])
+                    for member in (imp["members"] or self.http_errors):
+                        if member in self.http_errors: self.errors.setdefault(member, self.http_errors[member])    # the kit's `Forbidden` (D-2291)
+                if path == "fortis.mail":
+                    for member in (imp["members"] or [*self.mail_classes, *self.mail_errors]):
+                        if member in self.mail_classes: self.classes.setdefault(member, self.mail_classes[member])
+                        if member in self.mail_errors: self.errors.setdefault(member, self.mail_errors[member])
+                    for member, enum in self.mail_enums.items():      # `Smtp`'s default `SmtpSecurity.StartTls` names it
+                        self.enums.setdefault(member, enum)
+                    self._open_names = None
+                if path == "fortis.jobs":
+                    for member in (imp["members"] or self.jobs_kit):
+                        v = self.jobs_kit.get(member)
+                        table = self.classes if isinstance(v, ClassInfo) else self.enums if isinstance(v, EnumInfo) else self.errors
+                        if v is not None: table.setdefault(member, v)
                 if not imp["members"]:
                     self.module_imports[self.loading_module, imp["alias"] or imp["path"][-1]] = path
                 for m in (imp["members"] or [imp["alias"] or imp["path"][-1]]):
@@ -817,6 +917,7 @@ class Interpreter:
             elif kind == "const":
                 key = self.decl_key(nm)
                 self.const_nodes[key] = own_expr(node)
+                self.const_types[key] = own_type(node)
                 self.const_module[key] = self.loading_module
             elif kind == "type":
                 self.newtypes[nm] = own_refinement(type_ref(next((c for c in children(node) if name(c) == "type"), None)))
@@ -855,6 +956,19 @@ class Interpreter:
                         ms[tokens(find_decl(head, "memberName"))[0].text] = (head, body)
                         self.note_module(head)
                 self.mixin_methods[nm] = ms
+            elif kind == "extend" and not library:
+                # `extend T { … }` (9.9; X-1403): each method is a function of this module whose first argument is its
+                # receiver, which a call the checker resolved to it calls directly (`extension_call`)
+                file = os.path.abspath(self.link.modules[self.loading_module].file if self.link is not None and self.loading_module in self.link.modules else self.file)
+                block = self.extend_blocks_seen.get(id(mtree), 0)
+                self.extend_blocks_seen[id(mtree)] = block + 1
+                for m in [c for c in children(node) if name(c) == "extendMember"]:
+                    head = tree.child(m, "funcHead")
+                    body = tree.child(m, "funcBody") if head is not None else None
+                    if head is not None and body is not None:
+                        ts = direct_tokens(head)
+                        self.extension_members[(file, block, ts[[t.text for t in ts].index("func") + 1].text)] = (head, body)
+                        self.note_module(head)
             elif kind == "implement":
                 # `implement I for T { … }` (9.5): in Language 1.0, T is a class or enum the program declares (X-180),
                 # so the block is T listing I in `implements` with these methods; joined to T below, once T is loaded
@@ -899,7 +1013,7 @@ class Interpreter:
         cd = next((c for c in children(member) if name(c) == "constDecl"), None) if member is not None else None
         if cd is None:
             return False
-        consts[direct_tokens(cd)[1].text] = (own_expr(cd), self.loading_module)
+        consts[direct_tokens(cd)[1].text] = (own_expr(cd), own_type(cd), self.loading_module)
         return True
 
     def associated_const(self, owner, member: str):
@@ -907,12 +1021,12 @@ class Interpreter:
         an `editable` use and an unmarked transfer of it, and `copy` and `move` of a constant take a copy (9.3; X-1333)."""
         key = (id(owner), member)
         if key not in self.assoc_consts:
-            node, module = owner.consts[member]
+            node, written, module = owner.consts[member]
             env = Env(self.globals)
             env.module = module or env.module
             v = self.eval(node, env)
             self.fresh_remove(v)                          # the cached constant outlives the statement that first reads it (9.3)
-            self.assoc_consts[key] = v
+            self.assoc_consts[key] = self.expected(v, written)        # a bare variant is the written type's (9.7; D-2292)
         return self.assoc_consts[key]
 
     @property
@@ -994,22 +1108,40 @@ class Interpreter:
             return nm
         return self.link.modules[self.loading_module].scope.get(nm, nm)
 
+    def home_env(self, module: Optional[str], library: Optional[str] = None) -> Env:
+        """No locals, and the names of one module: where a default of its declarations is evaluated (4.3; D-859)."""
+        env = Env(self.globals)
+        env.module = module or env.module
+        env.library = library
+        return env
+
     def note_module(self, head):
+        if head is not None and self.loading_library is not None:
+            self.head_library[id(head)] = self.loading_library
         if head is not None:
             file = self.link.modules[self.loading_module].file if self.link is not None and self.loading_module in self.link.modules else self.file
             self.head_files.setdefault(id(head), file)
         if self.loading_module is not None and head is not None:
             self.head_module[id(head)] = self.loading_module
 
-    def resolve(self, n: str, env) -> str:
-        """The table key of a module-level name as the running module writes it."""
+    def resolve(self, n: str, env) -> Optional[str]:
+        """The table key of a module-level name as the running module writes it, or None when that module sees none of the
+        name: it is then a local or the library's, whatever another module declares (4.3; D-2365)."""
         if self.link is None:
             return n
         m = (env.module if env is not None else None) or self.module_key
-        return self.link.modules[m].scope.get(n, n) if m in self.link.modules else n
+        return self.link.modules[m].scope.get(n) if m in self.link.modules else n
 
-    def module_alias(self, n: str, env) -> Optional[ModuleRef]:
-        if self.link is None:
+    def module_name(self, tok, env) -> Optional[str]:
+        """The key of the module-level name `tok` writes: the module that wrote it decides, and the linker has noted what that
+        module means (`Token.key`). The library's own bodies name nothing of the program's (D-2294, D-2358)."""
+        return tok.key or (None if env.library is not None else self.resolve(tok.text, env))
+
+    def module_alias(self, n: str, env, tok=None) -> Optional[ModuleRef]:
+        written = getattr(tok, "module_ref", None)     # the module the writing module's alias names (interpreter/link.py)
+        if written is not None:
+            return ModuleRef(written)
+        if self.link is None or env is not None and env.library is not None:
             return None
         m = (env.module if env is not None else None) or self.module_key
         target = self.link.modules[m].aliases.get(n) if m in self.link.modules else None
@@ -1085,7 +1217,7 @@ class Interpreter:
             env.module = self.const_module.get(nm) or env.module
             v = self.eval(self.const_nodes[nm], env)
             self.fresh_remove(v)                          # the cached constant outlives the statement that first reads it (9.3)
-            self.consts[nm] = v
+            self.consts[nm] = self.expected(v, self.const_types.get(nm))      # a bare variant is the written type's (9.7; D-2292)
         return self.consts[nm]
 
     # ---- call depth (LR 10.8; X-1299) ------------------------------------------
@@ -1247,7 +1379,8 @@ class Interpreter:
     # ---- tests (14) ----------------------------------------------------------------
     def run_tests(self, options=None, allow_empty=False) -> Tuple[int, int]:
         from interpreter.testing import run
-        from interpreter.test_capabilities import close_supplied
+        from interpreter.test_capabilities import close_supplied, pass_environment
+        pass_environment(getattr(options, "env", None) or [])
         telemetry.mode()
         restore = self.end_on_signal((output.flush, close_supplied))     # a signal removes the test's folders (D-2174)
         try:
@@ -1280,7 +1413,7 @@ class Interpreter:
             # past the bound each is written when it happens and is not counted; the record held at the bound, or the
             # overflow record, is still written when the run ends
             self.reports.append(rec)
-            output.write(sys.stderr, (json.dumps(rec, sort_keys=True) if self.json_out else records.shown(rec, sys.stderr)) + "\n")
+            output.write(sys.stderr, (records.json_line(rec) if self.json_out else records.shown(rec, sys.stderr)) + "\n")
             return
         if len(self.reports) >= OBSERVATION_BOUND:
             # the reporter's buffer has a declared bound (PROG-NFR-13): overflow is visible as one record whose count
@@ -1294,14 +1427,14 @@ class Interpreter:
         self.reports.append(rec)
         if len(self.reports) == OBSERVATION_BOUND:
             return                                   # the record at the bound is held: a later record replaces it (D-24)
-        output.write(sys.stderr, (json.dumps(rec, sort_keys=True) if self.json_out else records.shown(rec, sys.stderr)) + "\n")
+        output.write(sys.stderr, (records.json_line(rec) if self.json_out else records.shown(rec, sys.stderr)) + "\n")
 
     def flush_records(self):
         """The end of a run: the held record, or the overflow record with its final count (as the VM and native)."""
         if len(self.reports) >= OBSERVATION_BOUND and not getattr(self, "_flushed", False):
             self._flushed = True
             last = self.reports[OBSERVATION_BOUND - 1]       # a never-dropped record past the bound follows it (D-1871)
-            output.write(sys.stderr, (json.dumps(last, sort_keys=True) if self.json_out else records.shown(last, sys.stderr)) + "\n")
+            output.write(sys.stderr, (records.json_line(last) if self.json_out else records.shown(last, sys.stderr)) + "\n")
 
     def implied_calls(self) -> set:
         """The calls of the module's test bodies that have an implied `or fail`, by the position of their name token:
@@ -1427,10 +1560,12 @@ class Interpreter:
     def is_async(self, head) -> bool:
         return "async" in self.runtime_modifiers(head)
 
-    def call(self, head, body, args: List[Tuple[Optional[str], Any]], self_value, aspects: Optional[list] = None):
+    def call(self, head, body, args: List[Tuple[Optional[str], Any]], self_value, aspects: Optional[list] = None, coerced: Optional[dict] = None):
         """Bind arguments (positional, then named, then defaults) and run the body. A `try`
         function returns a Failure value instead of raising. Aspect hooks wrap the body (11.8).
-        An `async` call binds its arguments and returns a Future without running (12.3)."""
+        An `async` call binds its arguments and returns a Future without running (12.3).
+        `coerced` holds the coerced parameters a caller has coerced already, the HTTP kit's binding step: each name to
+        (its argument's coerced value, whether the function owns it), so the call runs past those coercions (8.5)."""
         if aspects is None:
             # Standard kit metadata has no runtime declaration; user aspects (including shadows) do.
             aspects = [u for u in self.method_aspects.get(id(head), [])
@@ -1439,7 +1574,12 @@ class Interpreter:
         if body is not None:
             self.step(body)
         if self.is_async(head) and body is not None:
-            return FutureVal(self.func_name(head), head, body, env, self.is_try(head), aspects or ())
+            fut = FutureVal(self.func_name(head), head, body, env, self.is_try(head), aspects or ())
+            fut.coerced = coerced
+            return fut
+        failed = self.coerce_arguments(head, env, coerced)  # before the hooks and the body (8.5, X-1413)
+        if failed is not None:
+            return failed
         in_test, self.in_test_body = self.in_test_body, False      # a callee's body is not the test's (14)
         try:
             if aspects:
@@ -1476,6 +1616,10 @@ class Interpreter:
             if fut.consumes is None:
                 return self.call_value(fut.closure, [])
             return self.consuming(fut.consumes, lambda: self.call_value(fut.closure, []))
+        # when the deferred call starts, as the hooks run (8.5, 12.3)
+        failed = self.coerce_arguments(fut.head, fut.env, getattr(fut, "coerced", None))
+        if failed is not None:
+            return failed
         if fut.aspects:
             return self.call_with_aspects(fut.head, fut.body, fut.env, fut.aspects)
         return self.run_bound(fut.head, fut.body, fut.env)
@@ -1637,6 +1781,7 @@ class Interpreter:
         env = Env(self.globals)
         env.frame = True
         env.module = self.head_module.get(id(head), env.module)
+        env.library = self.head_library.get(id(head))
         params = [p for p in self.params_of(head) if not p[2]]
         owned = set(self.owned_params(head))
         if self_value is not None or any(p[2] for p in self.params_of(head)):
@@ -1659,7 +1804,7 @@ class Interpreter:
                 env.declare(pn, self.expected(v, ptypes.get(pn)), mutable=False, owns=pn in owned)
             elif default is not None:
                 v = self.eval(default, env)
-                env.declare(pn, v, mutable=False, owns=pn in owned)
+                env.declare(pn, self.expected(v, ptypes.get(pn)), mutable=False, owns=pn in owned)
             else:
                 raise FortisError(f"missing argument `{pn}`")
             env.cell(pn).editable = pn in editable
@@ -1679,12 +1824,12 @@ class Interpreter:
         schema = self.schema_of(fname, head)
         from interpreter.timing import Clock
         from interpreter import tracing
-        span = tracing.start(f"{self.head_module.get(id(head)) or 'main'}.{self.head_labels.get(id(head), fname).removeprefix('function ').removeprefix('method ')}", 1, {"fortis.schema": f"{schema}.v{self.schema_versions.get(schema, 1)}"}) if schema else None
+        span = tracing.start(f"{self.head_module.get(id(head)) or 'main'}.{self.head_labels.get(id(head), fname).removeprefix('function ').removeprefix('method ')}", 1, {"fortis.schema": f"{declared_schema(schema)}.v{self.schema_versions.get(schema, 1)}"}) if schema else None
         activation_clock = Clock.start() if schema else None
         task = self.enter_activation()
         self.frames.append({"__schema": schema} if schema else None)
         self.stack.append(fname)
-        self.lifecycle.append(self.lifecycle_wrapper(head))
+        self.lifecycle.append(self.wrapper_application(head))
         outcome = "success"
         lent = True                                      # whether the value returned is a loan; a `from` result that is
         try:                                             # the function's own is owned by the binding that receives it (D-373)
@@ -1721,9 +1866,84 @@ class Interpreter:
                 self.observation(schema, fname, {k: display(v) for k, v in frame.items()}, outcome, truncated, *activation_clock.finish(), span=span)
             self.returned_lent = lent                    # last, so the destructors' own calls cannot overwrite it (D-373)
 
+    def head_coercions(self, head) -> List[Tuple[str, Any]]:
+        """[(parameter, coercionName node)] of a head's coerced parameters, in parameter order (8.5, X-1413)."""
+        out = self.coercion_heads.get(id(head))
+        if out is None:
+            sig = find(head, "funcSignature")
+            pl = find(sig, "paramList") if sig is not None else None
+            out = []
+            for p in ([c for c in children(pl) if name(c) == "param"] if pl is not None else []):
+                cb = tree.child(p, "coercedBy")
+                if cb is not None:
+                    out.append(([t for t in direct_tokens(p) if t.text != "..."][0].text, find(cb, "coercionName")))
+            self.coercion_heads[id(head)] = out
+        return out
+
+    def coercion_callable(self, cn, env: Env):
+        """The function `coerced by` names, resolved as a callee is in the head's module (8.5): `c`, `alias.c`, `Type.c`."""
+        kids = children(cn)
+        if not isinstance(kids[0], Token):
+            return self.type_member(kids, env)
+        if len(kids) == 3:
+            return self.module_member(self.module_alias(kids[0].text, env, kids[0]), kids[2].text)
+        return self.literal(kids[0], env)
+
+    def coerce_arguments(self, head, env: Env, given: Optional[dict] = None):
+        """A function with coerced parameters, entered: each coerced parameter is bound to its coercion's result, in
+        parameter order, after every argument was evaluated and before the aspects' hooks and the body (8.5, X-1413).
+        A `try` coercion's failure is the call's outcome, returned before the body runs; None otherwise. A parameter in
+        `given` was coerced by the caller (`call`'s `coerced`): its value is bound as it is, and its coercion not run
+        again."""
+        coercions = self.head_coercions(head)
+        if not coercions:
+            return None
+        ptypes = self.param_type_nodes(head)
+        for pn, cn in coercions:
+            if given is not None and pn in given:
+                r, owned = given[pn]
+            else:
+                r, owned = self.run_coercion(self.coercion_callable(cn, env), env.cell(pn).value)
+                if isinstance(r, Failure):
+                    self.destroy_parameters(head, env)     # what the call owns ends with it, as when a hook fails (11.8)
+                    return r
+            env.declare(pn, self.expected(r, ptypes.get(pn)), mutable=False, owns=owned)
+        return None
+
+    def run_coercion(self, fn, value):
+        """A coercion's call on one argument (8.5): (its result, or its Failure; whether the coerced function owns the
+        result, which it does unless the coercion lends it `from` its parameter or is the library's)."""
+        r = self.call_value(fn, [(None, value)])
+        lent = self.returned_lent if isinstance(fn, FuncVal) and fn.module is None else False
+        owned = isinstance(fn, FuncVal) and fn.module is None and not self.head_returns_loan(fn.head)
+        return r, owned and not lent
+
+    def coercion_of(self, head, pn: str):
+        """The function a parameter of `head` is `coerced by`, resolved in the head's module, or None (8.5)."""
+        cn = next((c for p, c in self.head_coercions(head) if p == pn), None)
+        if cn is None:
+            return None
+        env = Env(self.globals)
+        env.module = self.head_module.get(id(head), env.module)
+        return self.coercion_callable(cn, env)
+
+    @staticmethod
+    def head_returns_loan(head) -> bool:
+        """Whether a head's result is a loan written `from` one of its parameters (7.6)."""
+        rt = find(find(head, "funcSignature"), "returnType")
+        return rt is not None and find(rt, "loanType") is not None
+
     def destroy_parameters(self, head, env: Env):
-        """Owned inputs end with the body, or with the wrapper if no body ran (7.9, 11.8)."""
-        for pn in reversed(self.owned_params(head)):
+        """Owned inputs end with the body, or with the wrapper if no body ran (7.9, 11.8). A coerced parameter the body
+        owns, the coercion's owned result, ends with them, in parameter order (8.5)."""
+        owned = self.owned_params(head)
+        coerced = {pn for pn, _ in self.head_coercions(head)}
+        if coerced:
+            owned = [pn for pn, _, is_self in self.params_of(head) if ("self" if is_self else pn) in owned
+                     or (pn in coerced and env.vars.get(pn) is not None and env.vars[pn].owns)]
+            if "self" in self.owned_params(head) and "self" not in owned:
+                owned.insert(0, "self")
+        for pn in reversed(owned):
             cell = env.vars.get(pn)
             if cell is not None and not cell.moved:
                 self.announce_drop(cell.value)
@@ -1760,7 +1980,9 @@ class Interpreter:
         """A completed frame (`function` and `outcome` given) or an executed `record`: under a telemetry policy the
         canonical permitted record (Platform 6.3), and the diagnostic plane's record, which carries captured values
         only under `permit-all` (Language Reference 15)."""
-        permitted = telemetry.observe(schema, self.schema_versions.get(schema, 1), function, outcome, list(fields.items()), truncated, start, duration)
+        version = self.schema_versions.get(schema, 1)
+        schema = declared_schema(schema)                   # the records and the telemetry name it as declared (13; D-2370)
+        permitted = telemetry.observe(schema, version, function, outcome, list(fields.items()), truncated, start, duration)
         from interpreter import tracing
         if span is not None and outcome == "failure":
             span.error("failure")
@@ -1810,11 +2032,11 @@ class Interpreter:
                 extra.append((lbl, v))
         for pn, default in a["params"]:
             if pn not in bound and default is not None:
-                bound[pn] = self.eval(default, self.globals)
+                bound[pn] = self.eval(default, self.home_env(a["module"]))
         if a["base"] is None:
             return a, bound
         bname, bal = a["base"]
-        level = Env(self.globals)
+        level = self.home_env(a["module"])
         for pn, v in bound.items():
             level.declare(pn, v)
         fargs = []
@@ -1862,12 +2084,17 @@ class Interpreter:
             uts = direct_tokens(use)
             if self.core_aspect(uts[1].text, head):
                 continue                                 # core aspects with no hooks (11.8): `ignorable` is the checker's (5.5)
+            if uts[1].text not in self.aspects:
+                continue                                 # a kit's metadata (`@get`, `@job`): no runtime declaration, as for a method (X-1410)
             al = find(use, "argList")
-            a, bound = self.resolve_aspect(uts[1].text, self.args(al, self.globals) if al is not None else [])
+            a, bound = self.resolve_aspect(uts[1].text, self.args(al, self.home_env(self.head_module.get(id(head)))) if al is not None else [])
             henv = Env(self.globals)
             henv.module = a["module"]
             for pn in parameters:
-                henv.vars[pn] = env.cell(pn)
+                if pn == "self":
+                    # a hook reaches its target through `self` and `needs` only: its other names are its aspect
+                    # module's, a constant that shares a parameter's name included (11.8; D-2368)
+                    henv.vars[pn] = env.cell(pn)
             for pn, v in bound.items():
                 # an argument is a value of its parameter's type (11.8, X-1182): a bare payload variant where a
                 # function is expected is that variant's constructor, as for an argument of a call (9.7; D-1678)
@@ -2244,6 +2471,12 @@ class Interpreter:
                 v.state = v.authenticate = None
             finally:
                 server.let_go_for_program()            # the baton is the program's alone again (D-1126)
+            return
+        if isinstance(v, Instance) and v.cls is intrinsics.TEST_ISSUER:
+            if not v.destroyed:
+                v.destroyed = True
+                from interpreter import test_issuer
+                test_issuer.stop(v.fields["handle"])    # a test's issuer stops when it is destroyed (X-1417)
             return
         if isinstance(v, Instance):
             # a class value: its own cleanup if declared, then its fields in declaration order (7.9), whether or
@@ -2652,6 +2885,15 @@ class Interpreter:
             return
         self.destroy(self.excise(v, bound))
 
+    def dispose_unadded(self, value, failure):
+        """The value a map's `add` could not store (6.7; X-1160): an outcome's failure becomes the cause of the
+        `collection.duplicate_key` failure (10.6), a linear Abandonable value is abandoned as an unwind abandons it
+        (12.4), and any other value is destroyed."""
+        if isinstance(value, Failure) and isinstance(failure, Failure) and failure.cause is None:
+            failure.cause = value
+            return
+        self.destroy(value, abandoned="abandoned")
+
     def intrinsic_ownership(self, tn, mname, pos, out):
         """Ownership at the Python-registry intrinsics (7.9): an argument the intrinsic stored in persistent
         state stops being a statement temporary, and a result that is a new owned value becomes one. A result
@@ -2669,7 +2911,10 @@ class Interpreter:
             for i in REJECTED_ON_FAILURE.get((named, mname), ()):
                 if i < len(pos):
                     self.release(pos[i])
-                    self.destroy(pos[i])
+                    if mname == "add" and i == 1 and tn in ("Map", "OrderedMap"):
+                        self.dispose_unadded(pos[i], out)
+                    else:
+                        self.destroy(pos[i])
             if (named, mname) == ("Outcome", "collect") and pos and isinstance(pos[0], ListVal):
                 # the first failure is the result; the call owns every other element, and destroys each in index
                 # order, a success's value with its cleanup (7.9, 10.7; D-1682)
@@ -2691,6 +2936,18 @@ class Interpreter:
             self.release(pos[1])
         elif tn == "Set" and mname == "add":
             self.release(pos[0])                           # stored, or a duplicate `set_add` destroyed (D-1001)
+        elif tn in ("Map", "OrderedMap") and mname in ("add", "replace"):
+            self.release(pos[0])                           # stored, or the key given destroyed in the call (D-1001)
+            self.release(pos[1])
+            if mname == "replace":
+                return self.fresh_add(out)                 # the displaced value is the caller's (X-1160; D-2586)
+        elif tn == "Set" and mname == "replace":
+            self.release(pos[0])
+            return self.fresh_add(out)
+        elif tn in ("Map", "OrderedMap", "Set") and mname == "of":
+            for x in pos:
+                self.release(x)
+            return self.fresh_add(out)
         elif tn == "List" and mname == "of":
             for x in pos:
                 self.release(x)
@@ -2879,7 +3136,9 @@ class Interpreter:
                 optok = next(t for t in direct_tokens(first) if t.text == op)
                 self.regions.append({(optok.line, optok.col)})
                 try:
-                    result = self.checked(Token("PUNCT", op[0], optok.line, optok.col), old, value)
+                    synth = Token("PUNCT", op[0], optok.line, optok.col)
+                    result = self.checked(synth, old, value, env)
+                    result = self.refined(synth, result if result is not None else self.binary(op[0], old, value), env)
                 except RegionFailure as rf:
                     # the compound operator is the operation the evidence names, as in any implied region (14; D-1673)
                     raise TestFailureSignal(rf.failure, rf.tok)
@@ -3085,7 +3344,7 @@ class Interpreter:
             self.observation(ts[1].text, None, fields, None, [])
             labels = self.counted_fields(ts[1].text)
             if labels is not None:
-                self.metrics.count(ts[1].text, [(f, fields.get(f, "")) for f in labels])   # one event counted (R12, X-908)
+                self.metrics.count(declared_schema(ts[1].text), [(f, fields.get(f, "")) for f in labels])   # one event counted (R12, X-908)
             return
         if n == "expectStmt":
             e = find(first, "expr")
@@ -3112,7 +3371,7 @@ class Interpreter:
                 else:
                     self.destroy(value)
                     actual = "success"
-                raise ExpectFailure({"actual": actual, "expected": expected, "line": tokens(e)[0].line, "column": tokens(e)[0].col})
+                raise ExpectFailure({"actual": actual, "expected": expected, "line": self.source_line(env.module, tokens(e)[0].line), "column": tokens(e)[0].col})
             node = self.comparison_of(e)
             if node is not None:
                 # a comparison's operands are evaluated once; the evidence shows those values (14; X-121)
@@ -3120,12 +3379,12 @@ class Interpreter:
                 a = self.eval(kids[0], env)
                 b = self.eval(kids[2], env)
                 if not self.binary(kids[1].text, a, b):
-                    raise ExpectFailure({"actual": self.show(a), "expected": f"{kids[1].text} {self.show(b)}", "line": tokens(e)[0].line, "column": tokens(e)[0].col})
+                    raise ExpectFailure({"actual": self.show(a), "expected": f"{kids[1].text} {self.show(b)}", "line": self.source_line(env.module, tokens(e)[0].line), "column": tokens(e)[0].col})
                 return
             v = self.eval(e, env)
             self.expect_bool(v)
             if not v:
-                raise ExpectFailure({"actual": "false", "expected": "true", "line": tokens(e)[0].line, "column": tokens(e)[0].col})
+                raise ExpectFailure({"actual": "false", "expected": "true", "line": self.source_line(env.module, tokens(e)[0].line), "column": tokens(e)[0].col})
             return
         if n == "deferStmt":
             env.defers.append(find(first, "block"))
@@ -3154,7 +3413,7 @@ class Interpreter:
             self.snapshots = Store.for_file(self.file)
         evidence = self.snapshots.check(words[-1].text[1:-1], text)
         if evidence is not None:
-            evidence.update(line=tokens(e)[0].line, column=tokens(e)[0].col)
+            evidence.update(line=self.source_line(env.module, tokens(e)[0].line), column=tokens(e)[0].col)
             raise ExpectFailure(evidence)
 
     def comparison_of(self, e):
@@ -3213,6 +3472,17 @@ class Interpreter:
                     return False
             return True
         return self.place_path(n) is not None
+
+    def stored_element(self, prim, posts) -> bool:
+        """Whether the postfixes read an element by its index from a collection that a place holds (`gs[0]`,
+        `self.steps[i]`), rather than from one that the statement made. A binding of a function so read holds it as
+        `alias gs[0]` does and destroys nothing: the checkers ask no marker there (7.9; D-2300)."""
+        def part(pf) -> bool:
+            k = children(pf)
+            return bool(k) and isinstance(k[0], Token) and (k[0].text == "[" or k[0].text == "." and len(k) > 1
+                                                           and (name(k[1]) == "memberName" or (isinstance(k[1], Token) and k[1].kind == "INT")))
+        last = children(posts[-1])[0]
+        return isinstance(last, Token) and last.text == "[" and all(part(pf) for pf in posts) and self.place_path(prim) is not None
 
     def editable_loan(self, node):
         """An editable place loan retains permission when bound locally (7.6)."""
@@ -3318,11 +3588,28 @@ class Interpreter:
         """Whether `head` is the `run` or `start` the Runtime host kit generates for an `application` head: a wrapper the
         program did not write, transparent to a failure's origin (D-1310, D-57.3), as fortis_mir's
         `Program::is_lifecycle_wrapper`."""
+        return self.wrapper_application(head) is not None
+
+    def wrapper_application(self, head) -> Optional[str]:
+        """The name of the `application` head whose `run` or `start` `head` is, or None: the host serves the application
+        whose wrapper calls it (D-2401)."""
         for app in self.application_names:
             cls = self.classes.get(app)
             if cls is not None and any(cls.methods.get(m, (None, None))[0] is head for m in ("run", "start")):
-                return True
-        return False
+                return app
+        return None
+
+    def source_line(self, module, line: int) -> int:
+        """The line of `module`'s source that line `line` of the text it runs comes from (D-1735): the elaboration's
+        one mapping (conformance/tools/elaboration.py `source_line`), which every check record goes through too."""
+        import elaboration
+        return elaboration.source_line(self.module_origins.get(module), line)
+
+    def source_label(self, module, label: str) -> str:
+        """A function's label with the line it names moved to `module`'s source, as `source_line` moves a line
+        (D-3015)."""
+        import elaboration
+        return elaboration.label_lines(label, self.module_origins.get(module))
 
     def stamped(self, value, node, env):
         """A failure takes its origin where it first appears as the value of an expression written in the program
@@ -3333,9 +3620,9 @@ class Interpreter:
                 and not (self.lifecycle and self.lifecycle[-1]):
             ts = tokens(node)
             if ts and ts[0].line:
-                value.origin = self.stack[-1] if self.stack else (self.test_label or "main")
                 value.module = env.module or self.module_key or "main"
-                value.line = ts[0].line
+                value.origin = self.source_label(value.module, self.stack[-1] if self.stack else (self.test_label or "main"))
+                value.line = self.source_line(value.module, ts[0].line)
         return value
 
     def optional_adjust(self, value, node, env):
@@ -3449,10 +3736,10 @@ class Interpreter:
                     return self.await_value(self.eval(kids[1], env))
                 v = self.eval(kids[1], env)
                 if op == "-":
-                    r = self.checked(kids[0], 0, v)          # `-x` in a checked region is `Int.sub(0, x)` (6.4, X-345)
+                    r = self.checked(kids[0], 0, v, env)     # `-x` in a checked region is `Int.sub(0, x)` (6.4, X-345)
                     if r is not None:
-                        return r
-                    return check_int(-v, "neg") if isinstance(v, int) and not isinstance(v, bool) else self.negate(v)
+                        return self.refined(kids[0], r, env)
+                    return self.refined(kids[0], check_int(-v, "neg") if isinstance(v, int) and not isinstance(v, bool) else self.negate(v), env)
                 if op == "!":
                     self.expect_bool(v)
                     return not v
@@ -3478,6 +3765,8 @@ class Interpreter:
                                 self.receiver_method(env, pts[-1]) if pts[-1].text in RECEIVER_METHODS else None)
             else:
                 v = self.eval_place(place, env, move=(marker == "move"))
+            if called and isinstance(v, BoundMember) and self.extension_members and len(pts) >= 3:
+                v.extension = self.extension_call(env, pts[-1])   # `move p.m(…)`, `editable p.m(…)` of an extension (9.9)
             # a binding that holds a loan moves that loan: a tuple, a record or a binding that takes it borrows it, and
             # its end destroys nothing (7.9; D-368)
             held = marker == "move" and len(pts) == 1 and pts[0].text != "self" and self.has_binding(env, pts[0].text) and not env.cell(pts[0].text).owns
@@ -3532,6 +3821,8 @@ class Interpreter:
                 v = self.optional_adjust(self.postfix(v, k, env), k, env)
                 if self.in_test_body:
                     v = self.implied_fail(v, reading.postfix_call_token(posts, j, prim))
+            if isinstance(v, Closure) and posts and self.stored_element(prim, posts):
+                self.lend(v)                                     # the collection still owns the function (7.9; D-2300)
             return v
         if n == "primaryExpr":
             return self.primary(node, env)
@@ -3545,6 +3836,7 @@ class Interpreter:
             if cl is not None:
                 cenv = Env(self.globals)                     # an explicit capture list scopes the body (8.3)
                 cenv.module = env.module
+                cenv.library = env.library
                 cenv.conversion_application = env.conversion_application
                 for cap in [c for c in children(cl) if name(c) == "capture"]:
                     ck = children(cap)
@@ -3557,7 +3849,12 @@ class Interpreter:
                     if marker in ("alias", "editable"):
                         cenv.vars[root] = env.cell(root)     # the closure holds the loan: the same cell
                         continue
-                    if marker == "copy":
+                    path = [t.text for t in tokens(ck[1]) if t.text not in (".", "[", "]")]
+                    if marker == "copy" and len(path) > 1:
+                        # a field path captures that path only (8.3): the closure holds an owner with just the copied
+                        # path, never a copy of the whole owner (re-check of 11 December; D-3169)
+                        cenv.declare(root, path_copy(env.get(root), path[1:]))
+                    elif marker == "copy":
                         cenv.declare(root, deep_copy(env.get(root)))
                     else:
                         moved = self.eval_place(ck[1], env, move=True)
@@ -3633,21 +3930,24 @@ class Interpreter:
         try:
             return self.eval(node, env)
         except RegionFailure as rf:
-            return rf.failure
+            # the failure first appears as the region's value, so it takes its origin here, in the function whose body
+            # holds the region, as the VM and native code place it (10.3; D-2515)
+            return self.stamped(rf.failure, node, env)
         finally:
             self.regions.pop()
 
-    CHECKED = {"+": intrinsics.int_add, "-": intrinsics.int_sub, "*": intrinsics.int_mul, "/": intrinsics.int_div, "%": intrinsics.int_rem, "<<": intrinsics.int_shl, ">>": intrinsics.int_shr}
+    CHECKED = intrinsics.CHECKED_OPERATIONS
 
-    def checked(self, tok, a, b):
-        """The checked operation of an operator in the current region, or None outside one (6.4, X-345)."""
+    def checked(self, tok, a, b, env=None):
+        """The checked operation of an operator in the current region, or None outside one (6.4, X-345): the checked
+        operation of the operator's integer type, which the checker recorded (`Int32.add` on an `Int32`; X-1377)."""
         if not self.regions or (tok.line, tok.col) not in self.regions[-1] or tok.text not in self.CHECKED:
             return None
+        op = self.CHECKED[tok.text]
         if isinstance(a, numeric.Dec) and isinstance(b, numeric.Dec) and tok.text in ("+", "-", "*", "/", "%"):
-            op = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "rem"}[tok.text]
             r = intrinsics.ASSOC[("Decimal", op)](self, [a, b])
         elif isinstance(a, int) and isinstance(b, int) and not isinstance(a, bool) and not isinstance(b, bool):
-            r = self.CHECKED[tok.text](self, [a, b])
+            r = intrinsics.ASSOC[(self.region_type(env, tok), op)](self, [a, b])
         else:
             return None
         if isinstance(r, Failure):
@@ -3723,6 +4023,16 @@ class Interpreter:
             original = next((name for name, linked in loaded.scope.items()
                              if linked == cls.name and name[:1].isupper() and "." not in name), original)
         return os.path.abspath(file), original
+
+    def region_type(self, env, tok) -> str:
+        """The integer type of a checked region's operator, as the checker recorded it (6.4, X-1377); `Int` when it
+        recorded none, as for an operator the region does not reach on any other type."""
+        from checker import check
+        if env is None:
+            file = self.file
+        else:
+            file = self.link.modules[env.module].file if self.link is not None and env.module in self.link.modules else self.file
+        return check.REGION_TYPES.get(os.path.abspath(file), {}).get((tok.line, tok.col), "Int")
 
     def resolved_conversion(self, env, tok):
         """Use this application's facts while keeping the body's lexical source identity (D-524)."""
@@ -3907,6 +4217,7 @@ class Interpreter:
         env = Env(self.globals)
         env.frame = True
         env.module = self.head_module.get(id(cv.node), env.module)
+        env.library = self.head_library.get(id(cv.node))
         pname = "self" if cv.direction == "to" else cv.pname
         env.declare(pname, v, mutable=cv.direction == "to", owns=cv.owned)
         if cv.owned:
@@ -3955,9 +4266,29 @@ class Interpreter:
         v = self.eval(kids[0], env)
         for i in range(1, len(kids), 2):
             w = self.eval(kids[i + 1], env)
-            r = self.checked(kids[i], v, w)
+            r = self.checked(kids[i], v, w, env)
             v = r if r is not None else self.binary(kids[i].text, v, w)
+            v = self.refined(kids[i], v, env)
         return v
+
+    def refined(self, tok, v, env=None):
+        """An arithmetic newtype's construction that a checked region checks (6.9, X-1404): the operator's result is
+        `x as N`, which fails with `refinement.out_of_range` there, before the next operator runs, as the region's
+        failure. A newtype has no run-time identity, so a proved result is the value itself."""
+        if not self.regions or (tok.line, tok.col) not in self.regions[-1]:
+            return v
+        from checker import check
+        if env is None:
+            file = self.file
+        else:
+            file = self.link.modules[env.module].file if self.link is not None and env.module in self.link.modules else self.file
+        step = check.REGION_REFINES.get(os.path.abspath(file), {}).get((tok.line, tok.col))
+        if step is None:
+            return v
+        r = self.validate(v, Refinement(step[0], step[1], None))
+        if isinstance(r, Failure):
+            raise RegionFailure(r, tok)
+        return r
 
     def binary(self, op, a, b):
         if op in ("==", "!="):
@@ -4142,7 +4473,7 @@ class Interpreter:
         if tok.kind in ("STR", "RAW"):
             value = self.interpolate(tok, env) if tok.kind == "STR" else tok.text[3:-3]
             file = self.link.modules[env.module].file if self.link is not None and env.module in self.link.modules else self.file
-            if not self.lib_ctx and (os.path.abspath(file), tok.line, tok.col) in self.local_paths:
+            if env.library is None and (os.path.abspath(file), tok.line, tok.col) in self.local_paths:
                 from interpreter import web_adapter
                 return web_adapter.instance(self, "LocalPath", {"value": value})
             return value
@@ -4154,20 +4485,19 @@ class Interpreter:
             if tok.text == "null": return None
             if tok.text == "self": return self.read_binding(env, "self")
         if tok.kind == "LOWER":
-            # the module that wrote the name decides (Token.key); the library's own bodies name nothing of the program's (D-2358)
-            key = tok.key or (tok.text if self.lib_ctx else self.resolve(tok.text, env))
-            if key in self.const_nodes:
-                return self.const(key)
+            key = self.module_name(tok, env)
+            if key in self.const_nodes and not self.has_binding(env, tok.text):
+                return self.const(key)                    # a parameter of the constant's name is the parameter (4.5; D-2903)
             try:
                 return self.read_binding(env, tok.text)
             except FortisError:
-                if self.lib_ctx:
-                    v = self.library_name(self.lib_ctx[-1], tok.text)
+                if env.library is not None:
+                    v = self.library_name(env.library, tok.text)
                     if v is not None:
                         return v
                 if key in self.funcs:
                     return FuncVal(*self.funcs[key], key)
-                ref = self.module_alias(tok.text, env)
+                ref = self.module_alias(tok.text, env, tok)
                 if ref is not None:
                     return ref
                 whole = self.module_imports.get((env.module, tok.text))
@@ -4304,12 +4634,12 @@ class Interpreter:
                 # `move self` of an `owned self` hands the receiver on (`let me = move self`, `[move self]`): the
                 # method no longer owns it, and its exit destroys nothing (7.9; D-1604)
                 cell.moved = True
-        elif not self.has_binding(env, root) and (ts[0].key or self.resolve(root, env)) in self.const_nodes:
+        elif not self.has_binding(env, root) and self.module_name(ts[0], env) in self.const_nodes:
             # a module constant is a place no code changes: `move h` takes a copy of it, as `copy h` does (7.2, 9.3; X-1333)
-            v = self.const(ts[0].key or self.resolve(root, env))
+            v = self.const(self.module_name(ts[0], env))
             v = self.fresh_add(deep_copy(v)) if move else v
-        elif len(ts) > 2 and self.module_alias(root, env) is not None and not self.has_binding(env, root):
-            v = self.module_member(self.module_alias(root, env), ts[2].text)       # `copy boxes.h`, as `boxes.h` reads
+        elif len(ts) > 2 and self.module_alias(root, env, ts[0]) is not None and not self.has_binding(env, root):
+            v = self.module_member(self.module_alias(root, env, ts[0]), ts[2].text)       # `copy boxes.h`, as `boxes.h` reads
             v = self.fresh_add(deep_copy(v)) if move else v
             ts = [ts[0]] + list(ts[3:])
         else:
@@ -4321,11 +4651,14 @@ class Interpreter:
                 cell.moved = True                                     # plug-in: loans/moves (DEL-14)
             if not cell.owns:
                 self.lend(v)                                          # moved or read, a loan stays a loan (D-338)
-        for t in ts[1:]:
+        for k, t in enumerate(ts[1:], 1):
             if t.text in (".", "[", "]"):
                 continue
             if t.kind == "INT":
                 v = self.through(v, self.index(v, int(t.text)))
+            elif ts[k - 1].text == "[":
+                # an element at a variable index: the binding's value where the place is read (7.2; D-2545, X-1380)
+                v = self.through(v, self.index(v, self.read_binding(env, t.text)))
             else:
                 v = self.through(v, self.field(v, t.text))
         if move and len(ts) > 1:
@@ -4536,14 +4869,27 @@ class Interpreter:
             rep = self.type_desc(self.newtype_repr[tname], tenv, depth + 1)
             lo, hi = (self.range_bounds(self.newtypes[tname], self.globals) if self.newtypes[tname] is not None else (None, None))
             return ("newtype", tname, rep, lo, hi)
-        if tname in self.classes:
-            cls = self.classes[tname]
-            env2 = dict(zip(cls.type_params, args))
-            return ("class", cls, {f: self.type_desc(t, env2, depth + 1) for f, t in cls.field_types.items()})
-        if tname in self.enums:
-            en = self.enums[tname]
-            env2 = dict(zip(en.type_params, args))
-            return ("enum", en, {v: [(f, self.type_desc(t, env2, depth + 1)) for f, t in en.payload_types.get(v, [])] for v in en.variants})
+        if tname in self.classes or tname in self.enums:
+            # a class or enum without type parameters that reaches itself through an indirection (a `List`, an
+            # optional) is described again only where a value of it is read: ("lazy", node, tenv), as native code
+            # decodes it, holding one that reaches itself by value in a box; a generic one stays outside the codec, as
+            # native code refuses it (D-2720). Native code does not yet decode one reached through a generic wrapper
+            # (`List[Box[Tree]]`, D-3050).
+            key = (tname, len(args))
+            building = self.__dict__.setdefault("_desc_building", [])
+            if not args and key in building:
+                return ("lazy", node, tenv)
+            building.append(key)
+            try:
+                if tname in self.classes:
+                    cls = self.classes[tname]
+                    env2 = dict(zip(cls.type_params, args))
+                    return ("class", cls, {f: self.type_desc(t, env2, depth + 1) for f, t in cls.field_types.items()})
+                en = self.enums[tname]
+                env2 = dict(zip(en.type_params, args))
+                return ("enum", en, {v: [(f, self.type_desc(t, env2, depth + 1)) for f, t in en.payload_types.get(v, [])] for v in en.variants})
+            finally:
+                building.pop()
         raise FortisError(f"{tname} is not Decodable")
 
     def class_default(self, cls, field_name: str):
@@ -4609,7 +4955,11 @@ class Interpreter:
         tr = find(self.config_targets[-1], "typeRef")
         cls = self.classes[next(t.text for t in direct_tokens(tr) if t.kind == "UPPER")]
         schema = self.config_schema(cls)
-        env = {} if isinstance(environment, TestCapability) else dict(_os.environ)
+        if isinstance(environment, TestCapability):
+            from interpreter.test_capabilities import passed_variables
+            env = passed_variables()                       # the variables `fortis test --env` passes on (X-1407)
+        else:
+            env = dict(_os.environ)
         stage = env.get("FORTIS_STAGE", "development")
         texts, world = {}, False
         for path in ("config/base.yaml", f"config/{stage}.yaml" if config.STAGE.fullmatch(stage) else None, ".env"):
@@ -4676,11 +5026,7 @@ class Interpreter:
         return None
 
     def call_library(self, module: str, head, body, args, self_value):
-        self.lib_ctx.append(module)
-        try:
-            return self.call(head, body, args, self_value)
-        finally:
-            self.lib_ctx.pop()
+        return self.call(head, body, args, self_value)             # `bind` knows the library's heads (`head_library`)
 
     def library_method(self, tname: str, mname: str):
         for mod in LIBRARY_MODULES:
@@ -4695,6 +5041,8 @@ class Interpreter:
 
     def call_value(self, v, args):
         if isinstance(v, BoundMember):
+            if v.extension is not None:
+                return self.call(v.extension[0], v.extension[1], args, v.receiver)
             if v.via is not None:
                 lm = self.library_method(v.via, v.member)
                 if lm is not None:
@@ -4776,6 +5124,13 @@ class Interpreter:
         args = self.args(al, env) if al else []
         if launching:
             return self.launch_call(v, mname, args, before)
+        if self.extension_members:
+            ext = self.extension_call(env, tokens(find(mc, "memberName"))[0])
+            if ext is not None:
+                # the checker resolved this call to an extension method (9.9): its function, called directly with the
+                # receiver as its `self`, whatever the receiver's run-time value is (a newtype has none of its own)
+                self.call_site(mc, env)
+                return self.call(ext[0], ext[1], args, v)
         fields = v.fields if isinstance(v, Instance) else v if isinstance(v, dict) else {}
         if mname in fields:
             return self.call_value(self.through(v, fields[mname]), args)
@@ -4806,6 +5161,16 @@ class Interpreter:
                 return self.call_convert(member, v) if member is not None else convert.convert(v, target, self.stack[-1] if self.stack else (self.test_label or "main"), Scalar, intrinsics.BytesVal)
         self.call_site(mc, env)
         return self.invoke_method(v, mname, args)
+
+    def extension_call(self, env, tok):
+        """The (head, body) of the extension method the checker resolved the call at `tok` to (9.9), or None."""
+        fact = self.resolved_conversion(env, tok)
+        if fact.get("kind") != "extension":
+            return None
+        hb = self.extension_members.get((fact.get("file"), fact.get("block"), fact.get("name")))
+        if hb is None:
+            raise FortisError(f"extension method `{fact.get('name')}` of {fact.get('module')} is not loaded")
+        return hb
 
     def receiver_method(self, env, tok):
         """`Optional` or `Outcome` when the checker recorded a method call at `tok` on a receiver of that type."""
@@ -4987,7 +5352,7 @@ class Interpreter:
         else:
             tname = trs[0].text
             type_tok_text = tname
-        via_core = getattr(trs[0], "_html_origin", None) or via_core
+        via_core = getattr(trs[0], "_block_origin", None) or via_core
         member = None
         idx = 1
         if idx < len(kids) and isinstance(kids[idx], Token) and kids[idx].text == ".":
@@ -4999,11 +5364,20 @@ class Interpreter:
             called = True
             al = next((c for c in kids[idx:] if name(c) in ("argList", "constArgList")), None)
             args = self.args(al, env, self.classes.get(type_tok_text) if member is None else None) if al else []
+            # the call's own line, after its arguments' calls set theirs: `SmtpLogin.of`'s audit record names it (D-2902)
+            self.intrinsic_at = f"{self.module_files.get(env.module, self.file)}:{trs[0].line}"
         refinement = own_refinement(tr)                  # the type's own, not one of its arguments' (`List[Int<0..9>]`)
         bounds = self.refinement(refinement, env) if refinement is not None else None
         ta = find(tr, "typeArgs")
         file = self.link.modules[env.module].file if self.link is not None and env.module in self.link.modules else self.file
         array_size = self.array_sizes.get((os.path.abspath(file), trs[0].line, trs[0].col))
+        if member is None and env.library is None and type_tok_text in self.open_names():
+            # several enums declare the variant: the checker has said which one this is, wherever the value goes (9.7; D-2292)
+            en = self.checked_enum(self.variant_uses.get((os.path.abspath(file), trs[0].line, trs[0].col)))
+            if en is not None and type_tok_text in en.variants:
+                if called or not en.variants[type_tok_text]:
+                    return self.variant(en, type_tok_text, args)
+                return BoundMember(TypeRefVal(en.name), type_tok_text)       # where a function is expected, its constructor
         if member is None and not called:
             if refinement is None and ta is None and trs[0].kind != "LOWER" and self.declares_variant(type_tok_text):
                 return self.unprefixed_variant(type_tok_text, [])          # `return Pound` where a `Coin` is expected (9.7)
@@ -5023,6 +5397,8 @@ class Interpreter:
         if via_core == "fortis.http.server" and type_tok_text in self.http_policy_classes and called:
             if member is None: return self.construct(self.http_policy_classes[type_tok_text], args)
             if member == "default": return self.derived_default(self.http_policy_classes[type_tok_text])
+        if via_core == "fortis.mail" and type_tok_text in self.mail_classes and called and member is None:
+            return self.construct(self.mail_classes[type_tok_text], args)        # `mail.Message(...)` (X-1419)
         if via_core is not None and member is None and called:
             kit_class = intrinsics.KIT_CLASSES.get((via_core, type_tok_text))
             if kit_class is not None:
@@ -5143,6 +5519,18 @@ class Interpreter:
             types = set(self.classes) | set(self.enums) | set(self.newtypes) | set(self.errors)
             self._open_names = {vn for vn, c in count.items() if c > 1 or vn in types}
         return self._open_names
+
+    def checked_enum(self, use) -> Optional[EnumInfo]:
+        """The enum of the checker's (module, name), or None where the link holds two versions of that module."""
+        if use is None:
+            return None
+        module, nm = use
+        if module.startswith("fortis."):
+            return self.core_enums.get(nm) or self.enums.get(nm)
+        if self.link is None:
+            return self.enums.get(nm)
+        keys = [k for k in self.link.modules if k == module or k.startswith(module + "@")]
+        return self.enums.get(self.link.key(keys[0], nm)) if len(keys) == 1 else None
 
     def unprefixed_variant(self, vname: str, args):
         """A variant written without its enum's prefix where that enum is the expected type (9.7). The checker has
@@ -5389,7 +5777,7 @@ class Interpreter:
             if fname not in fields:
                 if default is None:
                     raise FortisError(f"{cls.name}: field `{fname}` not given")
-                fields[fname] = self.eval(default, self.globals)
+                fields[fname] = self.eval(default, self.home_env(self.head_module.get(id(cls.node)), self.head_library.get(id(cls.node))))
         # the fields in declaration order, whatever order they were given in: a derived `Displayable` prints them,
         # and destruction visits them, in that order (9.2, 7.9)
         given = dict(fields)
@@ -5444,9 +5832,9 @@ class Interpreter:
             return self.intrinsic_ownership(tname, member, pos, intrinsics.FUNCS[tname](self, pos))
         kit_class = intrinsics.KIT_CLASSES.get((self.imported.get(tname), tname))
         if kit_class is not None and member is None:
-            for _, v in args:
-                self.release(v)                        # a kit class's fields, given by name, move into the value
-            return self.fresh_add(Instance(kit_class, {k: v for k, v in args}))
+            # a kit class's fields, given by name or by a spread (`Header(...copy h)`), move into the value as a
+            # program class's do (9.2; D-3011)
+            return self.construct(kit_class, args)
         if tname in self.imported and self.imported[tname] not in ("fortis.prelude", "fortis.text", "fortis.collections", "fortis.numeric", "fortis.time", "fortis.money", "fortis.host"):
             raise FortisError(f"kit not available: `{tname}` comes from {self.imported[tname]}, which this kernel does not implement")
         raise FortisError(f"`{tname}.{member}` is not implemented in the kernel")
@@ -5498,6 +5886,8 @@ class Interpreter:
                 parts.append(tokens(k)[0].text)
             elif isinstance(k, Token) and k.kind == "INT":
                 parts.append("[" + k.text + "]")
+            elif isinstance(k, Token) and k.kind == "LOWER":
+                parts.append("[*]")                    # an element at a variable index (7.2; D-2545)
         return ".".join(parts)
 
     def pattern_binds(self, pat) -> bool:
@@ -5816,7 +6206,9 @@ class Interpreter:
         if isinstance(first, Token):
             if first.text == "null": return None
             if first.text == "-": return self.negate(self.eval(kids[1], env))
-            if first.text == "(": return self.eval(kids[1], env)
+            if first.text == "(":
+                items = [self.eval(k, env) for k in kids if name(k) == "constExpr"]
+                return tuple(items) if len(items) > 1 else items[0]     # a tuple of constants (5.1; X-1415)
             if first.text == "{":
                 out = {}
                 ks = [k for k in kids if not (isinstance(k, Token) and (k.text in ("{", "}", ",", ":") or k.kind == "NL"))]
@@ -5825,7 +6217,12 @@ class Interpreter:
                     out[key] = self.eval(ks[i + 1], env)
                 return VariantMapVal(out, ()) if variant_keyed(out) else out     # a constant VariantMap (6.9; X-1173)
             if first.kind == "LOWER":
-                return self.literal(first, env)
+                v = self.literal(first, env)
+                for member in [tokens(k)[0].text for k in kids[1:] if not isinstance(k, Token)]:
+                    if not isinstance(v, ModuleRef):
+                        raise FortisError(f"constant `{first.text}.{member}`")
+                    v = self.module_member(v, member)             # a constant through its module: `limits.most` (4.3; D-2367)
+                return v
         if name(first) == "literal":
             return self.literal(children(first)[0], env)
         if name(first) == "typeRef":

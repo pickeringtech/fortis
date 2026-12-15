@@ -1,0 +1,14 @@
+// execute: au{1b}b|q|x41|C:data|C:\data
+// requires: runtime
+// covers: LANG-03-09
+// D-1911: a backslash before a character that LR 3.6 gives no escape for leaves the character alone on every backend
+// (Edition 1 keeps that meaning, with the warning E-NAM-014); `\\` is a backslash.
+import fortis.host { Console }
+
+func main(console: Console) {
+  console.print("a\u{1b}b")
+  console.print("\q")
+  console.print("\x41")
+  console.print("C:\data")
+  console.print("C:\\data")
+}

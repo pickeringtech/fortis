@@ -1,0 +1,33 @@
+Shop (showcase.shop 0.5.0) at http://127.0.0.1:8080: up, ready                              12:06:40
+  port 8080: the configuration's initialiser; APP__PORT is not set here
+  now: not measured (--once without --window); since start: since 11:52:07, when this process began
+    counting
+
+REQUESTS                       since start    5xx      p50      p95
+  GET   /                                1     0%   2.5 ms   4.8 ms
+  /health, /ready and /metrics: 0 since start (--all lists them)
+
+FAILURES                                                since start
+  /          data.busy                                            1
+  /          http.timeout                                         1
+  /          http.too_large                                       1
+  /signup    data.busy                                            1
+  /signup    http.timeout                                         1
+  /signup    http.too_large                                       1
+  /login     data.busy                                            1
+  /login     http.timeout                                         1
+  /login     http.too_large                                       1
+  /orders    data.busy                                            1
+  2 more (--all lists them)
+
+READINESS  ready: every readiness check passes (service_ready 1)
+
+DATABASE: no operation yet
+
+COUNTED EVENTS (metrics:)                               since start
+  SignInAttempt: none recorded yet
+
+TRACING  off: the service exports no spans (set OTEL_EXPORTER_OTLP_ENDPOINT where it runs)
+
+Every series is in this folder's definition.
+p50 and p95 are estimated from the histogram's buckets, as the dashboard estimates them.

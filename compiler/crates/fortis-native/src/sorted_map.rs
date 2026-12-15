@@ -57,6 +57,26 @@ impl<K: PartialOrd, V> SortedMap<K, V> {
             Err(i) => self.entries.insert(i, (k, v)),
         }
     }
+    /// `OrderedMap.of`: the entries in key order, as `new()` followed by `set` of each: a key given twice keeps its last
+    /// value (6.7; X-1160).
+    pub fn of(entries: Vec<(K, V)>) -> Self {
+        let mut m = Self::new();
+        for (k, v) in entries {
+            m.set(k, v);
+        }
+        m
+    }
+    /// `replace`: as `set`, but the replaced value is handed back, now the caller's; none for a new key (6.7; X-1160).
+    #[inline]
+    pub fn replace(&mut self, k: K, v: V) -> Option<V> {
+        match self.position::<K>(&k) {
+            Ok(i) => Some(std::mem::replace(&mut self.entries[i].1, v)),
+            Err(i) => {
+                self.entries.insert(i, (k, v));
+                None
+            }
+        }
+    }
     /// `containsKey`: whether the key has an entry, by any borrowed form of the key.
     #[inline]
     pub fn contains_key<Q: ?Sized + PartialOrd>(&self, k: &Q) -> bool

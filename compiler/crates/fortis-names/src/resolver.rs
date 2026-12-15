@@ -35,27 +35,65 @@ pub fn is_application(d: &DeclInfo) -> bool {
     d.kind == "head" && fortis_di::application::is_application(d.node)
 }
 
+/// What a check collects beside its records: whether the unused imports are errors, those, and the warnings on a lone
+/// module's error codes.
+type Lints = (bool, Vec<Record>, Vec<Record>);
+
 thread_local! {
-    static IMPORT_LINTS: RefCell<Option<(bool, Vec<Record>)>> = const { RefCell::new(None) };
+    static IMPORT_LINTS: RefCell<Option<Lints>> = const { RefCell::new(None) };
 }
 
-/// Collect lints separately, so they cannot stop an intermediate checking pass.
+/// Collect lints separately, so they cannot stop an intermediate checking pass. The unused imports are given when nothing
+/// else is wrong; the warnings on a lone module's error codes (10.3; X-1364) are given either way, as a package gives
+/// them (`PackageSet::warning_records`).
 pub fn with_import_lints(strict: bool, check: impl FnOnce() -> Vec<Record>) -> Vec<Record> {
-    struct Restore(Option<(bool, Vec<Record>)>);
+    struct Restore(Option<Lints>);
     impl Drop for Restore {
         fn drop(&mut self) { IMPORT_LINTS.with(|slot| { slot.replace(self.0.take()); }); }
     }
-    let _restore = Restore(IMPORT_LINTS.with(|slot| slot.replace(Some((strict, vec![])))));
+    let _restore = Restore(IMPORT_LINTS.with(|slot| slot.replace(Some((strict, vec![], vec![])))));
     let mut records = check();
     if !records.iter().any(|r| r.severity == "error") {
         IMPORT_LINTS.with(|slot| { records.append(&mut slot.borrow_mut().as_mut().unwrap().1); });
     }
+    IMPORT_LINTS.with(|slot| { records.append(&mut slot.borrow_mut().as_mut().unwrap().2); });
     records
+}
+
+/// The collector this thread's checks publish their import lints to: None outside `with_import_lints`, else its
+/// `strict`. A check on another thread opens its own (`collecting_import_lints`) and hands them back here.
+pub fn import_lints_collector() -> Option<bool> {
+    IMPORT_LINTS.with(|slot| slot.borrow().as_ref().map(|(strict, _, _)| *strict))
+}
+
+/// `check` with a collector of its own, as `collector` (from `import_lints_collector`) describes the caller's: its
+/// value, and the unused imports and the error-code warnings its checks published, for `publish_collected_lints`.
+pub fn collecting_import_lints<T>(collector: Option<bool>, check: impl FnOnce() -> T) -> (T, Vec<Record>, Vec<Record>) {
+    struct Restore(Option<Lints>);
+    impl Drop for Restore {
+        fn drop(&mut self) { IMPORT_LINTS.with(|slot| { slot.replace(self.0.take()); }); }
+    }
+    let restore = Restore(IMPORT_LINTS.with(|slot| slot.replace(collector.map(|strict| (strict, vec![], vec![])))));
+    let value = check();
+    let (records, codes) = IMPORT_LINTS.with(|slot| slot.borrow_mut().take()).map_or((vec![], vec![]), |(_, records, codes)| (records, codes));
+    drop(restore);
+    (value, records, codes)
+}
+
+/// The lints a check on another thread collected (`collecting_import_lints`), published to this thread's collector
+/// as that check would have published them here.
+pub fn publish_collected_lints(records: Vec<Record>, codes: Vec<Record>) {
+    IMPORT_LINTS.with(|slot| {
+        if let Some((_, mine, my_codes)) = slot.borrow_mut().as_mut() {
+            mine.extend(records);
+            my_codes.extend(codes);
+        }
+    });
 }
 
 /// A caller computing its own per-package lint policy must not publish into an outer collector.
 pub fn without_import_lints<T>(check: impl FnOnce() -> T) -> T {
-    struct Restore(Option<(bool, Vec<Record>)>);
+    struct Restore(Option<Lints>);
     impl Drop for Restore {
         fn drop(&mut self) { IMPORT_LINTS.with(|slot| { slot.replace(self.0.take()); }); }
     }
@@ -104,11 +142,17 @@ pub struct Resolver<'l> {
     bare_names: Vec<((usize, usize), Record, bool)>,
     test_module: bool,
     import_bindings: Vec<(String, String, Token, Rc<Cell<bool>>)>,
+    /// (name, module path, binding's use) of each braced import that may bring extension methods (LR 9.9; X-1403): the
+    /// typer marks it used when a call resolves to one
+    pub extension_imports: Vec<(String, String, Rc<Cell<bool>>)>,
+    /// the warnings on a lone module's error codes; a module of a package is judged with its package's other modules, and
+    /// `run` and `build` judge neither
+    code_lints: Vec<Record>,
 }
 
 impl<'l> Resolver<'l> {
     pub fn new(lib: &'l Library, file: &str, entry: bool) -> Resolver<'l> {
-        Resolver { lib, file: file.to_string(), entry, records: vec![], scopes: vec![], module_scope: 0, enum_variants: BTreeSet::new(), test_scope: false, defer_import_lints: false, class_patterns: vec![], bare_names: vec![], test_module: lib.test_files.contains(file), import_bindings: vec![] }
+        Resolver { lib, file: file.to_string(), entry, records: vec![], scopes: vec![], module_scope: 0, enum_variants: BTreeSet::new(), test_scope: false, defer_import_lints: false, class_patterns: vec![], bare_names: vec![], test_module: lib.test_files.contains(file), import_bindings: vec![], extension_imports: vec![], code_lints: vec![] }
     }
 
     // A variant spelling is not a reference to an unrelated import (D-855).
@@ -146,10 +190,21 @@ impl<'l> Resolver<'l> {
         Some(info)
     }
 
+    /// A call the typer resolved to an imported extension method uses the braced import that brought it (9.9; X-1403).
+    pub fn use_extensions(&self, used: &BTreeSet<(String, String)>) {
+        for (name, path, flag) in &self.extension_imports {
+            if used.contains(&(path.clone(), name.clone())) {
+                flag.set(true);
+            }
+        }
+    }
+
     pub fn unused_imports(&self, strict: bool) -> Vec<Record> {
+        // a package's module is named as its other records name it, however the command spelt the package (D-2363)
+        let file = if self.entry { self.file.clone() } else { crate::resolve::rel(std::path::Path::new(&self.file)) };
         self.import_bindings.iter().filter(|(_, _, _, used)| !used.get()).map(|(name, path, tok, _)| {
             let mut r = Record::new("E-NAM-007", format!("unused import `{name}` from {path}"),
-                "LANG-04-03", &self.file, tok.line, tok.col, Self::nf(name, vec![path.clone()]));
+                "LANG-04-03", &file, tok.line, tok.col, Self::nf(name, vec![path.clone()]));
             r.severity = if strict { "error" } else { "warning" }.into();
             r
         }).collect()
@@ -301,9 +356,12 @@ impl<'l> Resolver<'l> {
             let test_only = self.lib.test_modules.contains(&path);
             // a program projection strips the test bodies that use a test-only import, and program code may not use
             // one (E-TYP-120), so it is not linted there: the full check judges it (D-914)
-            // the import the `application` head's elaboration writes so that a test reads what a running server's
-            // client answers (R13, X-932): the generated class does not name it, so it is never reported unused
-            let elaborated = path == "fortis.http.client" && imp.alias.as_deref() == Some(fortis_di::application::CLIENT_ALIAS);
+            // the imports the source does not write are never reported unused: the one the `application` head's
+            // elaboration writes so that a test reads what a running server's client answers (R13, X-932), which the
+            // generated class does not name, and the standard prelude under the alias a list literal's call names
+            // (fortis-syntax `lists`; X-1379), which a module whose only literal is in a hole does not name either
+            let elaborated = (path == "fortis.http.client" && imp.alias.as_deref() == Some(fortis_di::application::CLIENT_ALIAS))
+                || (path == "fortis.prelude" && imp.alias.as_deref() == Some(fortis_syntax::lists::STANDARD_ALIAS));
             let linted = !(test_only && !crate::project::test_modules_included()) && !elaborated;
             if libmod.is_none() && !test_only && imp.path.first().is_some_and(|p| p == "fortis") {
                 // every program depends on the standard library, and the toolchain holds all of it: a module path in the
@@ -326,6 +384,14 @@ impl<'l> Resolver<'l> {
                 }
                 Some(members) => {
                     for mm in members {
+                        if libmod.as_ref().is_some_and(|lm| !lm.decls.contains_key(mm) && lm.extensions.contains(mm)) {
+                            // an extension name only: it binds no name of the module's namespace, and two such imports of one
+                            // name may stand together when their targets do not overlap (9.9); the typer marks it used
+                            let used = Rc::new(Cell::new(false));
+                            self.extension_imports.push((mm.clone(), path.clone(), used.clone()));
+                            if linted { self.import_bindings.push((mm.clone(), path.clone(), imp.token.clone(), used)); }
+                            continue;
+                        }
                         if let Some(lm) = &libmod {
                             if !lm.decls.contains_key(mm) {
                                 let cands = lm.decls.keys().cloned().collect();
@@ -339,6 +405,9 @@ impl<'l> Resolver<'l> {
                             mm,
                             Info { kind: d.as_ref().map_or("imported".into(), |d| d.kind.to_string()), members: d.as_ref().map_or_else(BTreeSet::new, |d| d.members.clone()), origin: path.clone(), test_only, ..Default::default() },
                         );
+                        if libmod.as_ref().is_some_and(|lm| lm.extensions.contains(mm)) {
+                            self.extension_imports.push((mm.clone(), path.clone(), self.scopes[m].names[mm].used.clone()));
+                        }
                         if linted { self.import_bindings.push((mm.clone(), path.clone(), imp.token.clone(), self.scopes[m].names[mm].used.clone())); }
                         if let Some(d) = d {
                             if d.kind == "enum" {
@@ -349,12 +418,14 @@ impl<'l> Resolver<'l> {
                 }
             }
         }
-        // Importing SSR brings its html binding as well as the named members (LR 16).
-        if mtree.tokens().iter().any(|t| t.kind == Kind::Block && fortis_syntax::blocks::scan_block(&t.text, 0, t.line, t.col).is_ok_and(|b| b.tag == "html")) {
-            let mut bindings = self.import_bindings.iter().filter(|(_, path, _, _)| path == "fortis.web.ssr");
-            let anchor = bindings.clone().find(|(name, _, _, _)| name == "Html").or_else(|| bindings.next());
-            if let Some((_, _, _, used)) = anchor {
-                used.set(true);
+        // A block uses the import that installs its binding as well as the named members (LR 3.8, 16).
+        for installed in fortis_syntax::blocks::BINDINGS {
+            if mtree.tokens().iter().any(|t| t.kind == Kind::Block && fortis_syntax::blocks::scan_block(&t.text, 0, t.line, t.col).is_ok_and(|b| b.tag == installed.tag)) {
+                let mut bindings = self.import_bindings.iter().filter(|(_, path, _, _)| path == installed.module);
+                let anchor = bindings.clone().find(|(name, _, _, _)| name == installed.anchor).or_else(|| bindings.next());
+                if let Some((_, _, _, used)) = anchor {
+                    used.set(true);
+                }
             }
         }
         let decls = declarations(mtree);
@@ -374,6 +445,11 @@ impl<'l> Resolver<'l> {
             }
         }
         self.check_entry(&decls);
+        if self.entry && crate::project::test_modules_enabled() {
+            self.code_lints = fortis_syntax::error_codes::warnings(&[(String::new(), self.file.clone(), decls.clone())], "");
+            // and each escape of a string that 3.6 does not give (D-1911)
+            self.code_lints.extend(fortis_syntax::escapes::warnings(&self.file, mtree.tokens()));
+        }
         for d in &decls {
             self.test_scope = matches!(d.kind, "test" | "property");
             self.resolve_decl(d);
@@ -384,13 +460,14 @@ impl<'l> Resolver<'l> {
     }
 
     fn publish_import_lints(&self) {
-        if self.records.is_empty() {
-            IMPORT_LINTS.with(|slot| {
-                if let Some((strict, records)) = slot.borrow_mut().as_mut() {
+        IMPORT_LINTS.with(|slot| {
+            if let Some((strict, records, codes)) = slot.borrow_mut().as_mut() {
+                if self.records.is_empty() {
                     records.extend(self.unused_imports(*strict));
                 }
-            });
-        }
+                codes.extend(self.code_lints.iter().cloned());
+            }
+        });
     }
 
     /// A bare variant uses the import that binds its enum, by identity, not by spelling: `resolved` maps each bare
@@ -460,7 +537,7 @@ impl<'l> Resolver<'l> {
         std::mem::take(&mut self.records)
     }
 
-    /// The names an `application` head writes (Platform 2.3): its state's type, its routes, its readiness checks and its counted schemas (X-930),
+    /// The names an `application` head writes (Platform 2.3): its state's type, its routes, its readiness checks, its counted schemas (X-930) and its jobs (X-1410),
     /// each a use of the declaration, import or module alias it starts with; the kit's validator judges what each
     /// one is (fortis-types `heads`).
     fn resolve_application(&mut self, node: N, scope: usize) {
@@ -468,10 +545,10 @@ impl<'l> Resolver<'l> {
             return;
         }
         let (h, _) = fortis_di::application::head_of_node(node, false);
-        for r in h.state.iter().chain(h.caller.iter()).chain(h.routes.iter()).chain(h.readiness.iter()).chain(h.metrics.iter()) {
+        for r in h.state.iter().chain(h.caller.iter()).chain(h.routes.iter()).chain(h.readiness.iter()).chain(h.metrics.iter()).chain(h.jobs.iter()) {
             let first = &r.parts[0];
             let kind = if first.starts_with(|c: char| c.is_ascii_uppercase()) { Kind::Upper } else { Kind::Lower };
-            let tok = Token { html_generated: false, kind, text: first.clone(), line: r.line, col: r.col, interps: vec![], closes_type_args: false, holes: Default::default() };
+            let tok = Token { generated: None, rewritten: "", kind, text: first.clone(), line: r.line, col: r.col, interps: vec![], closes_type_args: false, holes: Default::default() };
             self.check_root(&tok, scope);
         }
     }
@@ -536,6 +613,15 @@ impl<'l> Resolver<'l> {
                 self.resolve_application(node, scope);
             } else {
                 self.check_head(node);
+            }
+            return;
+        }
+        if kind == "extend" {
+            // an extension's target and members resolve as a class's (9.9)
+            let rules: BTreeSet<&str> = ["extendMember"].into_iter().collect();
+            self.check_types_in(node, scope, &rules);
+            for m in node.child_nodes("extendMember") {
+                self.resolve_member(m, scope);
             }
             return;
         }
@@ -621,7 +707,8 @@ impl<'l> Resolver<'l> {
     fn resolve_member(&mut self, m: N, scope: usize) {
         for aspect in m.child_nodes("aspectUse") { self.use_aspect(aspect, scope); }
         let s = self.scope(Some(scope));
-        if let Some(head) = m.find("methodHead") {
+        let head = if m.name() == "extendMember" { m.child_node("funcHead") } else { m.find("methodHead") };
+        if let Some(head) = head {
             let body = m.find("funcBody");
             self.resolve_callable(head, body, s, true);
             return;
@@ -729,9 +816,27 @@ impl<'l> Resolver<'l> {
                 self.declare(scope, "self", info("self"));
             }
             self.check_types_beside(p, scope);
+            if let Some(cn) = p.child_node("coercedBy").and_then(|cb| cb.child_node("coercionName")) {
+                self.resolve_coercion_name(cn, scope);
+            }
             if let Some(ce) = p.child_node("constExpr") {
                 self.resolve_expr(C::N(ce), scope);
             }
+        }
+    }
+
+    /// The name after `coerced by` (8.5, X-1413), resolved as a callee's: `c`, `alias.c`; a type's associated function,
+    /// `Type.c`, has its type checked with the parameter's types. conformance/tools/names.py's `resolve_coercion_name`.
+    fn resolve_coercion_name(&mut self, cn: N, scope: usize) {
+        let kids = cn.kids();
+        let Some(root) = kids.first().and_then(|k| k.tok()) else { return };
+        let info = self.check_root(root, scope);
+        if kids.len() == 3 {
+            if let (Some(info), Some(member)) = (&info, kids[2].tok()) {
+                self.check_module_member(info, member);
+            }
+        } else {
+            self.module_value(info.as_ref(), root);
         }
     }
 
@@ -1011,7 +1116,9 @@ impl<'l> Resolver<'l> {
         }
         let first = tok.text.chars().next().map(|c| c.to_lowercase().to_string()).unwrap_or_default();
         let cands: Vec<String> = self.scopes[self.module_scope].names.keys().filter(|k| k.to_lowercase().starts_with(&first)).take(6).cloned().collect();
-        self.rec("E-NAM-001", format!("`{}` is not declared", tok.text), "LANG-04-08", tok, Self::nf(&tok.text, cands));
+        // a map literal's key is a value, not a field's name (6.2; X-1415)
+        let key = if tok.rewritten == "map key" { "; a map literal's key is a value: a record is written with braces, `{ name: … }` (6.2)" } else { "" };
+        self.rec("E-NAM-001", format!("`{}` is not declared{key}", tok.text), "LANG-04-08", tok, Self::nf(&tok.text, cands));
         if let Some(best) = self.closest(scope, &tok.text) {
             let end = tok.col + tok.text.chars().count();
             let edit = Json::obj([
@@ -1219,6 +1326,22 @@ impl<'l> Resolver<'l> {
     fn resolve_expr(&mut self, node: C, scope: usize) {
         let node = match node {
             C::T(t) => {
+                if t.kind == Kind::Block {
+                    // a fenced block's holes are Fortis, read at their place in the file, as names.py reads them (LR 3.8);
+                    // a hole that does not parse is the binding's E-SYN-013
+                    for (src, line, col) in &t.interps {
+                        let Ok(mut hole) = parse_from(src, "expr") else { continue };
+                        for tok in &mut hole.toks {
+                            if tok.line == 1 {
+                                tok.col += col - 1;
+                            }
+                            tok.line += line - 1;
+                        }
+                        let hole = Arc::new(hole);
+                        self.resolve_expr(C::N(N::new(&hole.root, &hole.toks)), scope);
+                    }
+                    return;
+                }
                 if t.kind == Kind::Str && t.text.contains("${") {
                     let mut places = &t.interps[..];
                     for (src, hole) in self.interpolation_holes(t) {

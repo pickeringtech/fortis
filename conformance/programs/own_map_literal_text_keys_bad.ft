@@ -1,0 +1,9 @@
+// reject: E-OWN-053 (at the marked lines)
+// covers: LANG-07-06
+// X-1415: a map literal's keys are typed as `Map.of`'s are: unannotated, text keys are views, so the map stores loans
+// (E-OWN-053, at the binding and where it is read), and the record's correction annotates the binding
+// `Map[String, Int]`.
+func stock() Int {
+  let m = ["tea": 4]  // reject: E-OWN-053
+  return m.count()  // reject: E-OWN-053
+}

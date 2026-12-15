@@ -1,0 +1,10 @@
+// The pinned correction of the Documentation class (E-DOC; X-1411): a reference to a member that does not exist, which
+// `fortis doc` reports with the nearest member's name as the correction.
+
+// A line of an order.
+export class Line {
+  export pence: Int
+}
+
+// The price of a line, `Line.price`.
+export pure func priceOf(line: Line) Int => line.pence

@@ -1,0 +1,62 @@
+// accept
+// execute: library: not mine|mine: not the library's|mine: mine
+// requires: runtime
+// covers: LANG-10-03
+// A program's error with a core kind's code is another identity (X-774; X-1401): `is Overflowed` does not match the
+// library's `numeric.overflow`, and `is NumericOverflow` does not match a failure the program's error made.
+import fortis.host { Console }
+
+error Overflowed {
+  code: "numeric.overflow"
+}
+
+pure try func mine() Int {
+  fail Overflowed()
+}
+
+recovers func which(f: owned Failure) String {
+  return match move f {
+    is Overflowed => "mine"
+    is NumericOverflow => "the library's"
+    otherwise(other) => {
+      report other
+      give "neither"
+    }
+  }
+}
+
+recovers func notMine(f: owned Failure) String {
+  return match move f {
+    is Overflowed => "mine"
+    otherwise(other) => {
+      report other
+      give "not mine"
+    }
+  }
+}
+
+recovers func notLibrary(f: owned Failure) String {
+  return match move f {
+    is NumericOverflow => "the library's"
+    otherwise(other) => {
+      report other
+      give "not the library's"
+    }
+  }
+}
+
+recovers func main(console: Console) {
+  let a = Int.add(9223372036854775807, 1) catch f {
+    console.print("library: ${notMine(move f)}")
+    recover 0
+  }
+  let b = mine() catch f {
+    console.print("mine: ${notLibrary(move f)}")
+    recover 0
+  }
+  let c = mine() catch f {
+    console.print("mine: ${which(move f)}")
+    recover 0
+  }
+  discard Int.saturatingAdd(Int.saturatingAdd(a, b), c)
+}

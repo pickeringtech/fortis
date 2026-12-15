@@ -1,0 +1,21 @@
+// execute: made
+// requires: runtime
+// covers: PLAT-04-12
+// audit-records: exact
+// X-1419 (Platform 4.7, 8.1): SmtpLogin.of releases a password for the mail kit with SecretAccess and writes one
+// `secret.reveal` audit record naming its call's line, as reveal does; making the mailer with that login writes none,
+// and nothing writes the password.
+import fortis.host { Clock, Console, Environment, Network, SecretAccess }
+import fortis.mail { Mailer, Smtp, SmtpLogin }
+
+try func main(network: Network, clock: Clock, environment: Environment, secrets: SecretAccess, console: Console) {
+  match environment.get("PATH") {
+    present(password) => {
+      let login = SmtpLogin.of("orders", password, secrets)
+      let mailer = Mailer.create(network, clock, Smtp(host: "smtp.example.com", login: move login)) or fail
+      discard mailer
+      console.print("made")
+    }
+    null => {}
+  }
+}

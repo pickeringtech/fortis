@@ -1,0 +1,24 @@
+// The application head in the entry module, listing the routes of orders.ft, which declares the model they read
+// (D-2557). Every backend creates the table, serves the orders and answers alike.
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem, Network }
+import fortis.http.client { Header }
+import exec.d2557.model.routes.orders { Order, Shop }
+
+application Orders {
+  state: Shop
+  routes: [Shop.order]
+}
+
+try func main(network: Network, files: FileSystem, console: Console) {
+  let database = Sqlite.open(files, "d2557.db") or fail
+  let mut db = database.connect() or fail
+  Order.createTable(editable db) or fail
+  discard Order.create(editable db, id: 1, item: "tea") or fail
+  let shop = Orders.start(network, state: Shop(database: move database)) or fail
+  let paths: List[String] = ["/orders/1", "/orders/2"]
+  for path in paths {
+    let r = shop.client().send("GET", path, List.of(Header.of("X-Request-Id", "1")), "") or fail
+    console.print("${path} ${r.status} ${r.body.trim()}")
+  }
+}

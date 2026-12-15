@@ -17,8 +17,14 @@ alloc-probe = []
 # the HTTP stack of `fortis.http` (v0.3 R14): the native build turns it on only for a program that imports
 # `fortis.http` (X-930), and builds that runtime apart from the one every other program links
 http = ["fortis-runtime/http"]
+# `fortis.security.testing`'s local issuer (X-1417): `fortisc native --tests` turns it on for a program whose tests
+# import that module, never for a program's own build
+testing = ["http", "fortis-runtime/testing"]
 
 data = ["fortis-runtime/data"]
+# PostgreSQL for `fortis.data` (X-1407): the native build turns it on only for a program that imports
+# `fortis.data.postgres`, which adds the wire client and the vendored rustls and ring to the data runtime
+postgres = ["data", "fortis-runtime/postgres"]
 
 [dev-dependencies]
 fortis-testkit = { path = "../fortis-testkit" }

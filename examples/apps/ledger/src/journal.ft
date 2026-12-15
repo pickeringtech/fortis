@@ -112,6 +112,7 @@ export class Journal {
     if first == null {
       return null
     }
+
     let mut low = first.date
     let mut high = first.date
     for t in self.transactions {
@@ -122,6 +123,7 @@ export class Journal {
         high = t.date
       }
     }
+
     return Period(first: low, last: high)
   }
 }

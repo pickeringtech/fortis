@@ -1,0 +1,6 @@
+// reject: E-TYP-185, E-TYP-186 (at the marked lines)
+coercion func first(a: Int, b: Int) Int => a                // reject: E-TYP-185 — a coercion takes exactly one parameter
+
+pure func half(n: Int) Int => n / 2
+
+func shown(n: Int coerced by half) String => "${n}"         // reject: E-TYP-186 — `half` is not marked `coercion`

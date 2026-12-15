@@ -24,6 +24,11 @@ pub struct Problem {
 }
 impl Problem {
     pub fn record(&self, file: &str) -> Record {
+        if self.code == "E-TYP-150" {
+            // an aspect above a model (11.8; D-3028): the aspect application's record, whose span is the `@name`
+            return Record::new(self.code, self.message.clone(), "LANG-11-09", file, self.line, self.col,
+                Json::obj([("expected_type", Json::str("a function or a method")), ("actual_type", Json::str("a model")), ("primary_span", Json::str(&self.entry))]));
+        }
         Record::new(self.code, self.message.clone(), RULE, file, self.line, self.col,
             Json::obj([("model", Json::str(&self.model)), ("entry", Json::str(&self.entry)),
                 ("candidates", Json::strs(self.candidates.clone()))]))
@@ -34,6 +39,9 @@ impl Problem {
 pub struct Column {
     pub lo: Option<i128>,
     pub hi: Option<i128>,
+    /// the PostgreSQL integer type of an integer column's base type, never its refinement; empty for the others
+    /// (Platform 5.2; X-1407)
+    pub pg_integer: &'static str,
     pub default_value: Option<ScalarValue>,
     pub name: String,
     pub storage: String,
@@ -65,6 +73,7 @@ pub struct Model {
 struct Scalar {
     lo: Option<i128>,
     hi: Option<i128>,
+    pg_integer: &'static str,
     base: String,
     optional: bool,
     nominal: bool,
@@ -105,7 +114,7 @@ fn resolve_type(ty: &str, defs: &BTreeMap<String, TypeDef>, seen: &mut BTreeSet<
                 if optional && s.optional { return None; }
                 s.optional|=optional; s.nominal=true; Some(s)
             },
-            TypeDef::Enum(variants,false) if !variants.is_empty()=>Some(Scalar{base:"String".into(),optional,nominal:false,variants:variants.clone(),lo:None,hi:None}),
+            TypeDef::Enum(variants,false) if !variants.is_empty()=>Some(Scalar{base:"String".into(),optional,nominal:false,variants:variants.clone(),lo:None,hi:None,pg_integer:""}),
             _=>None,
         };
     }
@@ -151,7 +160,17 @@ fn resolve_type(ty: &str, defs: &BTreeMap<String, TypeDef>, seen: &mut BTreeSet<
         if lo.is_some_and(|n|n<min||n>max)||hi.is_some_and(|n|n<min||n>max){return None;}
         lo=Some(lo.unwrap_or(min)); hi=Some(hi.unwrap_or(max));
     }
-    Some(Scalar{base:if integer(base){"Int".into()}else{base.into()},optional,nominal:false,variants:vec![],lo,hi})
+    Some(Scalar{base:if integer(base){"Int".into()}else{base.into()},optional,nominal:false,variants:vec![],lo,hi,pg_integer:pg_integer(base)})
+}
+/// The PostgreSQL type of a column whose base type is the builtin `base`: smallint, integer or bigint for the integer
+/// types (Platform 5.2's PostgreSQL column; X-1407), empty for the others.
+fn pg_integer(base: &str) -> &'static str {
+    match base {
+        "Int8" | "Int16" | "UInt8" | "Byte" => "smallint",
+        "Int32" | "UInt16" => "integer",
+        b if integer(b) => "bigint",
+        _ => "",
+    }
 }
 fn message(code: &str) -> &'static str {
     match code {
@@ -312,7 +331,7 @@ fn default_value(c:&Column,consts:&BTreeMap<String,String>,defs:&BTreeMap<String
             if let Some(repr)=repr {
                 let shape=resolve_type(repr,defs,&mut BTreeSet::new())?;
                 let mut inner=c.clone();inner.type_text=repr.clone();inner.default=Some(rest.trim_end().strip_suffix(')')?.to_string());
-                inner.base=shape.base;inner.nominal=shape.nominal;inner.optional=shape.optional;inner.variants=shape.variants;inner.lo=shape.lo;inner.hi=shape.hi;
+                inner.base=shape.base;inner.nominal=shape.nominal;inner.optional=shape.optional;inner.variants=shape.variants;inner.lo=shape.lo;inner.hi=shape.hi;inner.pg_integer=shape.pg_integer;
                 return default_value(&inner,consts,defs);
             }
         }
@@ -350,6 +369,14 @@ fn analyse_with_defs(text:&str,mut defs:BTreeMap<String,TypeDef>)->(Vec<Model>,V
         let last = node.tokens().last().copied().unwrap();
         let mut model = Model { name: name.clone(), table: String::new(), columns: vec![], methods: vec![], method_spans:vec![],
             line: word.line, col: word.col, start: offset(text, first.line, first.col), end: offset(text, last.line, last.col) + last.text.len() };
+        // an aspect applies to a function or a method (11.8): above a model it applies to nothing, and an elaboration
+        // that dropped it, or left it above the next declaration, would apply it to none or to the wrong one (D-3028)
+        for use_ in decl.child_nodes("aspectUse") {
+            let uts = use_.direct_tokens();
+            let shown = format!("@{}", uts[1].text);
+            problems.push(Problem { code: "E-TYP-150", message: format!("`{shown}` is written above a model, which no aspect applies to: an aspect applies to a function or a method (11.8); apply it to the model's methods it is meant for"),
+                line: uts[0].line, col: uts[0].col, model: name.clone(), entry: shown, candidates: vec![] });
+        }
         let mut bad = |code: &'static str, _message: String, t: &Token, entry: &str| {
             problems.push(Problem { code, message: message(code).into(), line: t.line, col: t.col, model: name.clone(), entry: entry.into(), candidates: vec![] });
         };
@@ -387,7 +414,7 @@ fn analyse_with_defs(text:&str,mut defs:BTreeMap<String,TypeDef>)->(Vec<Model>,V
                     let s = scalar.unwrap();
                     if key && s.optional { bad("E-DATA-002", format!("key {field_name} must not be optional (Platform 5.1)"), field, &field_name); }
                     let hint = format!("{}{}", if integer(&s.base) { "Int" } else if s.base == "PasswordHash" { "String" } else { &s.base }, if s.optional { "?" } else { "" });
-                    let mut col = Column { lo:s.lo, hi:s.hi, default_value:None, name: field_name.clone(), storage, type_text, generated: key && s.nominal && integer(&s.base),
+                    let mut col = Column { lo:s.lo, hi:s.hi, pg_integer:s.pg_integer, default_value:None, name: field_name.clone(), storage, type_text, generated: key && s.nominal && integer(&s.base),
                         base: s.base, hint, optional: s.optional, nominal: s.nominal, variants: s.variants, key, default, line: field.line, col: field.col };
                     if col.default.is_some() {
                         match default_value(&col,&consts,&defs) {
@@ -530,6 +557,86 @@ pub fn statements(m: &Model, fields: &[usize]) -> BTreeMap<String, String> {
     out
 }
 
+/// The longest name PostgreSQL keeps whole; a longer one it truncates (P-D5).
+const PG_NAME_BYTES: usize = 63;
+fn pg_value(v: &ScalarValue) -> String {
+    match v {
+        ScalarValue::Null => "NULL".into(),
+        ScalarValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.into(),
+        // PostgreSQL text holds no U+0000: such a default is written with an escape PostgreSQL refuses when the table
+        // is made
+        ScalarValue::String(s) if s.contains('\0') => format!("E'{}'", s.replace('\\', "\\\\").replace('\'', "\\'").replace('\0', "\\x00")),
+        ScalarValue::String(s) => format!("'{}'", s.replace('\'', "''")),
+        ScalarValue::Float(n) if n.is_infinite() => if n.is_sign_negative() { "'-Infinity'" } else { "'Infinity'" }.into(),
+        other => other.sql(),
+    }
+}
+fn pg_type(c: &Column) -> &'static str {
+    match c.base.as_str() {
+        "Float" => "double precision",
+        "Bool" => "boolean",
+        "String" | "PasswordHash" => "text COLLATE \"C\"",
+        _ if c.pg_integer.is_empty() => "bigint",
+        _ => c.pg_integer,
+    }
+}
+
+/// The same members' statements for PostgreSQL (Platform 5.2; X-1407): `$n` placeholders, PostgreSQL's column types
+/// without STRICT, a generated integer key as an identity column, a limit that is null when negative, the count's
+/// subquery named, and a String key ordered by code point. A model with a name PostgreSQL would truncate (more than
+/// 63 bytes) has an empty text for every member, which the runtime refuses on PostgreSQL alone.
+pub fn postgres_statements(m: &Model, fields: &[usize]) -> BTreeMap<String, String> {
+    let names = std::iter::once(&m.table).chain(m.columns.iter().map(|c| &c.storage)).chain(m.columns.iter().map(|c| &c.name));
+    if names.into_iter().any(|n| n.len() > PG_NAME_BYTES) {
+        return statements(m, fields).into_keys().map(|k| (k, String::new())).collect();
+    }
+    let mut out = BTreeMap::new();
+    let Some(key) = m.columns.iter().find(|c| c.key) else { return out };
+    let table = quote_identifier(&m.table);
+    let key_name = quote_identifier(&key.storage);
+    let order = format!(" ORDER BY {key_name}{}", if matches!(key.base.as_str(), "String" | "PasswordHash") { " COLLATE \"C\"" } else { "" });
+    let columns: Vec<_> = m.columns.iter().collect();
+    let row_hints = hints(&columns);
+    let select = projection(&m.columns);
+    let numbered = |from: usize, n: usize| (from..from + n).map(|i| format!("${i}")).collect::<Vec<_>>();
+    out.insert("find".into(), statement(format!("SELECT {select} FROM {table} WHERE {key_name} = $1{order} LIMIT 1"), vec![key.hint.clone()], row_hints.clone()));
+    let created: Vec<_> = columns.iter().copied().filter(|c| !c.generated).collect();
+    let insert = if created.is_empty() { format!("INSERT INTO {table} DEFAULT VALUES RETURNING {select}") }
+        else { format!("INSERT INTO {table} ({}) VALUES ({}) RETURNING {select}",
+            created.iter().map(|c| quote_identifier(&c.storage)).collect::<Vec<_>>().join(", "), numbered(1, created.len()).join(", ")) };
+    out.insert("create".into(), statement(insert, hints(&created), row_hints.clone()));
+    let saved: Vec<_> = columns.iter().copied().filter(|c| !c.key).collect();
+    let assignments = saved.iter().enumerate().map(|(i, c)| format!("{} = ${}", quote_identifier(&c.storage), i + 1)).collect::<Vec<_>>().join(", ");
+    let assignments = if assignments.is_empty() { format!("{key_name} = {key_name}") } else { assignments };
+    let mut save_hints = hints(&saved); save_hints.push(key.hint.clone());
+    out.insert("save".into(), statement(format!("UPDATE {table} SET {assignments} WHERE {key_name} = ${}", saved.len() + 1), save_hints, vec![]));
+    out.insert("delete".into(), statement(format!("DELETE FROM {table} WHERE {key_name} = $1"), vec![key.hint.clone()], vec![]));
+    let definitions = columns.iter().map(|c| {
+        let name = quote_identifier(&c.storage);
+        let mut definition = format!("{name} {}", pg_type(c));
+        if c.generated && c.default.is_none() {
+            definition.push_str(" GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY");
+        } else {
+            if !c.optional { definition.push_str(" NOT NULL"); }
+            if c.key { definition.push_str(" PRIMARY KEY"); }
+        }
+        if !c.variants.is_empty() { definition.push_str(&format!(" CHECK ({name} IN ({}))", c.variants.iter().map(|v| pg_value(&ScalarValue::String(v.clone()))).collect::<Vec<_>>().join(", "))); }
+        if let Some(d) = &c.default_value { definition.push_str(&format!(" DEFAULT {}", pg_value(d))); }
+        definition
+    }).collect::<Vec<_>>().join(", ");
+    out.insert("createTable".into(), statement(format!("CREATE TABLE IF NOT EXISTS {table} ({definitions})"), vec![], vec![]));
+    let predicates: Vec<_> = m.columns.iter().enumerate().filter(|(i,_)|fields.contains(i)).map(|(_,c)|c).collect();
+    let filter = if predicates.is_empty() { String::new() } else { format!(" WHERE {}", predicates.iter().enumerate().map(|(i, c)| format!("{} = ${}", quote_identifier(&c.storage), i + 1)).collect::<Vec<_>>().join(" AND ")) };
+    let n = predicates.len() + 1;
+    let limit = format!(" LIMIT CASE WHEN ${n} < 0 THEN NULL ELSE ${n} END");
+    let mut query_hints = hints(&predicates); query_hints.push("Int".into());
+    out.insert("all".into(), statement(format!("SELECT {select} FROM {table}{filter}{order}{limit}"), query_hints.clone(), row_hints.clone()));
+    let mut first_hints = query_hints.clone(); first_hints.push("Int".into());
+    out.insert("first".into(), statement(format!("SELECT {select} FROM {table}{filter}{order} LIMIT CASE WHEN ${n} < 0 THEN 1 ELSE LEAST(${}, 1) END", n + 1), first_hints, row_hints));
+    out.insert("count".into(), statement(format!("SELECT COUNT(*) AS \"count\" FROM (SELECT {key_name} FROM {table}{filter}{order}{limit}) AS \"rows\""), query_hints, vec!["Int".into()]));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -577,12 +684,14 @@ fn ft_string(text:&str)->String {
 fn values(m:&Model,columns:&[&Column],prefix:&str,prelude:&str)->String {
     format!("{prelude}.List[{prelude}.String].of({})",columns.iter().map(|c|format!("{}.fortisDataParam{}({prefix}{})",m.name,m.columns.iter().position(|x|x.name==c.name).unwrap(),c.name)).collect::<Vec<_>>().join(", "))
 }
+/// One statement per engine, as the private intrinsics take them: the connection's engine chooses (X-1407).
+fn both(sqlite:&BTreeMap<String,String>,postgres:&BTreeMap<String,String>,member:&str)->String { format!("{}, {}",ft_string(&sqlite[member]),ft_string(&postgres[member])) }
 fn bad_row(kit:&str,column:&str)->String { format!("{kit}.BadRow(column: {}, message: \"stored column does not decode\")",ft_string(column)) }
 /// Ordinary source declarations. User methods retain their source text, and only emitter-owned intrinsic
 /// lines acquire permission to call the kit's private statement boundary.
 pub fn generated_class(m:&Model, combinations:&BTreeSet<Vec<usize>>,kit:&str,helper:&str)->(Vec<String>,BTreeSet<usize>,BTreeSet<usize>) {
     let prelude=format!("{kit}Prelude");let name=&m.name;let cs=&m.columns;let key=cs.iter().find(|c|c.key).expect("validated key");
-    let sql=statements(m,&[]);let generic=format!("{helper}ConnectionType");let bound=format!("where {generic} implements {kit}.Connection");
+    let sql=statements(m,&[]);let pg=postgres_statements(m,&[]);let generic=format!("{helper}ConnectionType");let bound=format!("where {generic} implements {kit}.Connection");
     let mut out=vec![format!("export class {name} derive {prelude}.Codec implements {prelude}.Equatable {{")];
     out.extend(cs.iter().map(|c|format!("  export {}: {}{}",c.name,c.type_text,c.default.as_ref().map(|d|format!(" = {d}")).unwrap_or_default())));
     let authored_start=out.iter().map(|s|s.split('\n').count()).sum::<usize>();
@@ -599,10 +708,10 @@ pub fn generated_class(m:&Model, combinations:&BTreeSet<Vec<usize>>,kit:&str,hel
     }
     out.extend([
         format!("  export try func createTable[{generic}](fortisDataConnection: editable {generic}) {bound} {{"),
-        format!("    discard {kit}.execute(editable fortisDataConnection, {}, {prelude}.List[{prelude}.String].of()) or fail",ft_string(&sql["createTable"])),
+        format!("    discard {kit}.execute(editable fortisDataConnection, {}, {prelude}.List[{prelude}.String].of()) or fail",both(&sql,&pg,"createTable")),
         "  }".into(),
         format!("  export try func find[{generic}](fortisDataConnection: {generic}, key: {}) {name}? {bound} {{",key.type_text),
-        format!("    let fortisDataRows = {kit}.query(fortisDataConnection, {}, {prelude}.List[{prelude}.String].of({name}.fortisDataParam{}(key))) or fail",ft_string(&sql["find"]),cs.iter().position(|c|c.key).unwrap()),
+        format!("    let fortisDataRows = {kit}.query(fortisDataConnection, {}, {prelude}.List[{prelude}.String].of({name}.fortisDataParam{}(key))) or fail",both(&sql,&pg,"find"),cs.iter().position(|c|c.key).unwrap()),
         "    if fortisDataRows.isEmpty() { return null }".into(),
         format!("    let fortisDataRow = fortisDataRows.at(0) or fail {}",bad_row(kit,&key.name)),
         format!("    return {name}.fortisDataDecode(fortisDataRow) or fail"),"  }".into(),
@@ -613,13 +722,13 @@ pub fn generated_class(m:&Model, combinations:&BTreeSet<Vec<usize>>,kit:&str,hel
     let conflict=format!("    if fortisDataChanged != 1 {{ fail {kit}.Conflict(message: \"no row with this key\") }}");
     out.extend([
         format!("  export try func create[{generic}](fortisDataConnection: editable {generic}{}) {name} {bound} {{",if params.is_empty(){String::new()}else{format!(", {params}")}),
-        format!("    let fortisDataRows = {kit}.query(fortisDataConnection, {}, {}) or fail",ft_string(&sql["create"]),values(m,&insert,"",&prelude)),
+        format!("    let fortisDataRows = {kit}.query(fortisDataConnection, {}, {}) or fail",both(&sql,&pg,"create"),values(m,&insert,"",&prelude)),
         format!("    let fortisDataRow = fortisDataRows.at(0) or fail {}",bad_row(kit,&key.name)),
         format!("    return {name}.fortisDataDecode(fortisDataRow) or fail"),"  }".into(),
         format!("  export try func save[{generic}](self, fortisDataConnection: editable {generic}) {bound} {{"),
-        format!("    let fortisDataChanged = {kit}.execute(editable fortisDataConnection, {}, {}) or fail",ft_string(&sql["save"]),values(m,&saved,"self.",&prelude)),conflict.clone(),"  }".into(),
+        format!("    let fortisDataChanged = {kit}.execute(editable fortisDataConnection, {}, {}) or fail",both(&sql,&pg,"save"),values(m,&saved,"self.",&prelude)),conflict.clone(),"  }".into(),
         format!("  export try func delete[{generic}](owned self, fortisDataConnection: editable {generic}) {bound} {{"),
-        format!("    let fortisDataChanged = {kit}.execute(editable fortisDataConnection, {}, {}) or fail",ft_string(&sql["delete"]),values(m,&[key],"self.",&prelude)),conflict,"  }".into(),
+        format!("    let fortisDataChanged = {kit}.execute(editable fortisDataConnection, {}, {}) or fail",both(&sql,&pg,"delete"),values(m,&[key],"self.",&prelude)),conflict,"  }".into(),
     ]);
     for fields in combinations {
         let cols:Vec<_>=fields.iter().map(|i|&cs[*i]).collect();let qc=format!("{helper}Query{}",combination(fields));
@@ -639,14 +748,14 @@ pub fn generated_class(m:&Model, combinations:&BTreeSet<Vec<usize>>,kit:&str,hel
     for (i,c) in cs.iter().enumerate(){out.extend([format!("class {helper}Column{i} derive {prelude}.Codec {{"),format!("  export {}: {}",c.name,c.type_text),"}".into()]);}
     out.extend([format!("class {helper}Count derive {prelude}.Codec {{"),format!("  export count: {prelude}.Int"),"}".into()]);
     for fields in combinations {
-        let qc=format!("{helper}Query{}",combination(fields));let sq=statements(m,fields);
+        let qc=format!("{helper}Query{}",combination(fields));let sq=statements(m,fields);let pq=postgres_statements(m,fields);
         out.extend([format!("export class {qc} {{"),format!("  params: {prelude}.List[{prelude}.String]"),format!("  cap: {prelude}.Int"),
             format!("  export pure func limit(self, n: {prelude}.Int<0..>) {qc} => {qc}(params: copy self.params, cap: n)")]);
         for (member,ret) in [("all",format!("{prelude}.List[{name}]")),("first",format!("{name}?")),("count",format!("{prelude}.Int"))] {
             let extras=format!("{prelude}.List[{prelude}.String].of(self.cap.toText(){})",if member=="first"{", self.cap.toText()"}else{""});
             out.extend([format!("  export try func {member}[{generic}](self, fortisDataConnection: {generic}) {ret} {bound} {{"),
                 format!("    let fortisDataParams = self.params.concat({extras})"),
-                format!("    let fortisDataRows = {kit}.query(fortisDataConnection, {}, fortisDataParams) or fail",ft_string(&sq[member]))]);
+                format!("    let fortisDataRows = {kit}.query(fortisDataConnection, {}, fortisDataParams) or fail",both(&sq,&pq,member))]);
             match member {
                 "all"=>out.extend([format!("    let mut fortisDataResult = {prelude}.List[{name}].of()"),"    for fortisDataRow in fortisDataRows {".into(),
                     format!("      let fortisDataItem = {name}.fortisDataDecode(fortisDataRow) or fail"),"      fortisDataResult.push(move fortisDataItem)".into(),"    }".into(),"    return move fortisDataResult".into()]),
@@ -698,7 +807,37 @@ fn needs_elaboration(text:&str)->bool {
     )
 }
 pub fn elaborate(text:&str)->Elaborated{elaborate_at(text,None)}
+
+/// Whether a module holds a `sqlite` (or `postgres`) block, whose checking needs the models the module sees.
+fn sql_blocks(text:&str)->bool{
+    let mut rest=text;
+    while let Some(at)=rest.find("```"){
+        let after=rest[at..].trim_start_matches('`');
+        if after.starts_with("sqlite")||after.starts_with("postgres"){return true;}
+        rest=&rest[at+3..];
+    }
+    false
+}
+fn visible_store()->&'static std::sync::Mutex<BTreeMap<String,Vec<Model>>>{
+    static VISIBLE:std::sync::OnceLock<std::sync::Mutex<BTreeMap<String,Vec<Model>>>>=std::sync::OnceLock::new();
+    VISIBLE.get_or_init(||std::sync::Mutex::new(BTreeMap::new()))
+}
+/// The models a module's SQL blocks may name: those it declares or imports by name (LR 16.3; X-1406).
+pub fn visible_models(file:&str)->Vec<Model>{
+    visible_store().lock().unwrap().get(&super::key(std::path::Path::new(file))).cloned().unwrap_or_default()
+}
+
 pub fn elaborate_at(text:&str,path:Option<&std::path::Path>)->Elaborated{
+    if let Some(p)=path {
+        let key=super::key(p);
+        if sql_blocks(text) {
+            let context=sources::package_context(text,p);
+            let visible=if context.visible.is_empty(){analyse_with_defs(text,context.definitions.clone()).0}else{context.visible.clone()};
+            visible_store().lock().unwrap().insert(key,visible);
+        } else {
+            visible_store().lock().unwrap().remove(&key);
+        }
+    }
     // source_text revokes the previous activation's intrinsic permission before reaching this fast path.
     if !needs_elaboration(text){return Elaborated{text:text.into(),origins:None,source_lines:text.split('\n').count(),problems:vec![],models:vec![],intrinsics:BTreeSet::new(),codec_lines:BTreeSet::new(),model_keys:BTreeMap::new()};}
     let context=path.map(|p|sources::package_context(text,p));
@@ -762,7 +901,8 @@ fn authorizations()->&'static std::sync::Mutex<BTreeMap<String,Authorization>> {
 }
 fn signature(tokens:&[Token])->Vec<(String,usize,usize)>{tokens.iter().map(|t|(t.text.clone(),t.line,t.col)).collect()}
 pub fn register(path:&std::path::Path,e:&Elaborated){
-    let toks=fortis_syntax::lex(&e.text).unwrap_or_default();
+    // the tokens the checker reads, a list literal's call and its alias import included (X-1379; D-2531)
+    let toks=fortis_syntax::parse_module(&e.text).map(|p|p.toks).or_else(|_|fortis_syntax::lex(&e.text)).unwrap_or_default();
     authorizations().lock().unwrap().insert(super::key(path),Authorization{signature:signature(&toks),tokens:e.intrinsics.clone(),codec_lines:e.codec_lines.clone(),model_keys:e.model_keys.clone(),active:false});
 }
 pub fn forget(path:&std::path::Path){authorizations().lock().unwrap().remove(&super::key(path));}

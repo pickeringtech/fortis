@@ -1,11 +1,12 @@
 // reject: E-REF-001 (at the marked line)
 // covers: LANG-06-02
-// `||` and calls do not narrow (6.3).
+// A call does not narrow (6.3), so neither does a `||` one of whose disjuncts is a call: its true branch joins `n == 1`
+// with the call's state, where `n` is any Int (X-1402). `n == 1 || n == 2` alone gives `n` the hull [1, 2].
 pure func check(n: Int) Bool => n >= 0
 
 pure func noNarrow(n: Int) Int<0..100> {
-  if n == 1 || n == 2 {
-    return n                                 // reject: E-REF-001 — `||` establishes no fact
+  if n == 1 || check(n) {
+    return n                                 // reject: E-REF-001 — the call establishes no fact
   }
   return 0
 }

@@ -1,0 +1,20 @@
+// The ledger, which declares one of its errors beside the code that fails with it.
+
+// A posting names an account that closed before its date.
+export error Closed {
+  code: "elsewhere.closed"
+  payload { account: String }
+}
+
+// An error no other module sees is not the package's to list.
+error Internal {
+  code: "elsewhere.internal"
+}
+
+// The balance of an account that is open, or Closed.
+export try func balance(account: String, open: Bool) Int {
+  if !open {
+    fail Closed(account: account)
+  }
+  return 0
+}

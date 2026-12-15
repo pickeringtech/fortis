@@ -64,5 +64,35 @@
       null,
       null
     ]
+  },
+  {
+    "name": "file_bytes",
+    "input": "import fortis.http.server { PublicApi, post, HttpLimits }\nimport fortis.web.forms { Form, Upload }\nconst most = 256\nexport class Entry { file: Upload }\nclass State {}\n@post(\"/p\", limits: { bodyBytes: 4096, fileBytes: 1024 })\nexport PublicApi func p(form: Form[Entry]) Int => 7\napplication Probe { state: State\n routes: [p] }\nfunc main() {}\n",
+    "expect": [
+      4096,
+      null,
+      null,
+      1024
+    ]
+  },
+  {
+    "name": "file_bytes_constant",
+    "input": "import fortis.http.server { PublicApi, post, HttpLimits }\nimport fortis.web.forms { Form, Upload }\nconst most = 256\nexport class Entry { file: Upload }\nclass State {}\n@post(\"/p\", limits: HttpLimits(fileBytes: (most * 2)))\nexport PublicApi func p(form: Form[Entry]) Int => 7\napplication Probe { state: State\n routes: [p] }\nfunc main() {}\n",
+    "expect": [
+      8388608,
+      null,
+      null,
+      512
+    ]
+  },
+  {
+    "name": "file_bytes_null",
+    "input": "import fortis.http.server { PublicApi, post, HttpLimits }\nimport fortis.web.forms { Form, Upload }\nconst most = 256\nexport class Entry { file: Upload }\nclass State {}\n@post(\"/p\", limits: { fileBytes: null })\nexport PublicApi func p(form: Form[Entry]) Int => 7\napplication Probe { state: State\n routes: [p] }\nfunc main() {}\n",
+    "expect": [
+      8388608,
+      null,
+      null,
+      null
+    ]
   }
 ]

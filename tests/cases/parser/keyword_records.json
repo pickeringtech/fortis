@@ -90,5 +90,375 @@
         }
       }
     ]
+  },
+  {
+    "name": "keyword_every_field",
+    "input": "class Span {\n  export from: Int\n  export version: Int\n}\n",
+    "expect": [
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'from' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 2,
+        "column": 10,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "from"
+        }
+      },
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'version' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 3,
+        "column": 10,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "version"
+        }
+      }
+    ]
+  },
+  {
+    "name": "keyword_every_parameter",
+    "input": "func describe(state: Int, model: String, error: Int) {}",
+    "expect": [
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'model' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 1,
+        "column": 27,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "model"
+        }
+      },
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'error' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 1,
+        "column": 42,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "error"
+        }
+      }
+    ]
+  },
+  {
+    "name": "keyword_every_let",
+    "input": "func main() {\n  let model = 1\n  let record = model\n}\n",
+    "expect": [
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'model' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 2,
+        "column": 7,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "model"
+        }
+      },
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'record' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 3,
+        "column": 7,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "record"
+        }
+      },
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'model' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 3,
+        "column": 16,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "model"
+        }
+      }
+    ]
+  },
+  {
+    "name": "keyword_every_type",
+    "input": "class Self {\n}\n\nfunc pick[Self](x: Int) Int {\n  return x\n}\n",
+    "expect": [
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'Self' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 1,
+        "column": 7,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "Self"
+        }
+      },
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'Self' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 4,
+        "column": 11,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "Self"
+        }
+      }
+    ]
+  },
+  {
+    "name": "keyword_every_declaration",
+    "input": "class Span {\n  export from: Int\n  export to: Int\n}\n\nclass HttpReq {\n  export version: Int\n}\n\nfunc describe(state: Int, model: String, error: Int) Int {\n  let record = state\n  return state\n}\n",
+    "expect": [
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'from' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 2,
+        "column": 10,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "from"
+        }
+      },
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'version' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 7,
+        "column": 10,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "version"
+        }
+      },
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'model' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 10,
+        "column": 27,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "model"
+        }
+      },
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'error' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 10,
+        "column": 42,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "error"
+        }
+      },
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'record' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 11,
+        "column": 7,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "record"
+        }
+      }
+    ]
+  },
+  {
+    "name": "keyword_then_syntax_error",
+    "input": "func main() {\n  let model = 1\n  let x = = 2\n  let record = 3\n}\n",
+    "expect": [
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'model' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 2,
+        "column": 7,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "model"
+        }
+      },
+      {
+        "class": "Syntax",
+        "code": "E-SYN-000",
+        "message": "unexpected PUNCT '='",
+        "rule": "LANG-03-02",
+        "file": "unit.ft",
+        "line": 3,
+        "column": 11,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "'!'",
+            "'('",
+            "'-'",
+            "'['",
+            "'alias'",
+            "'async'",
+            "'await'",
+            "'coercion'",
+            "'copy'",
+            "'editable'",
+            "'fail'",
+            "'false'"
+          ],
+          "found_token": "="
+        }
+      }
+    ]
+  },
+  {
+    "name": "keyword_in_holes_first_only",
+    "input": "func main() {\n  let a = \"${model}\"\n  let b = \"${record}\"\n}\n",
+    "expect": [
+      {
+        "class": "Syntax",
+        "code": "E-SYN-002",
+        "message": "keyword 'model' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 2,
+        "column": 14,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "model"
+        }
+      }
+    ]
+  },
+  {
+    "name": "keyword_beside_another_mistake",
+    "input": "func f(\n  model: Int,\n  x: = Int\n) Int {\n  return 1\n}\n",
+    "expect": [
+      {
+        "class": "Syntax",
+        "code": "E-SYN-000",
+        "message": "unexpected KW 'model'",
+        "rule": "LANG-03-02",
+        "file": "unit.ft",
+        "line": 2,
+        "column": 3,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "')'",
+            "'...'",
+            "'editable'",
+            "'owned'",
+            "'self'",
+            "lowerIdent"
+          ],
+          "found_token": "model"
+        }
+      }
+    ]
   }
 ]

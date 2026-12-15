@@ -1,0 +1,17 @@
+// reject: E-NAM-004 (at the marked lines)
+// covers: LANG-09-02
+// 4.4, 9.2 (D-2330): the kits' handles are factory-only classes, each with a field that is not exported: a `Client`
+// comes from `Client.create(network)` or a running server's `client()`, a `Tls` from `Tls.load`, a `RunningServer`
+// from an application's `start`. A handle written from nothing has no `Network` or file behind it, and no backend
+// ever held one. Each E-NAM-004 record names the factory where the class has one, and its correction writes it.
+import fortis.host { FileSystem, Network, Path }
+import fortis.http.client { Client }
+import fortis.runtime { RunningServer, Tls }
+
+func client(network: Network) Client => Client(network)          // reject: E-NAM-004 — Client.create(network)
+
+func copied(client: Client) Client => Client(...copy client)      // reject: E-NAM-004 — a spread of a real one too
+
+try func tls(files: FileSystem, certificate: Path, key: Path) Tls => Tls(files, certificate, key) or fail  // reject: E-NAM-004
+
+func server() RunningServer => RunningServer()                    // reject: E-NAM-004 — an application's start makes one

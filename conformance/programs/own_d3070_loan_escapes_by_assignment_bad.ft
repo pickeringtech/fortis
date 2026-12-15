@@ -1,0 +1,21 @@
+// reject: E-OWN-011, E-OWN-051 (at the marked lines)
+// covers: LANG-07-05
+// D-3070 (LR 7.7): a loan of a block's local assigned to a `mut` view declared outside the block is E-OWN-011 at the
+// assignment, and returning the view as a loan of the parameter is E-OWN-051: the interpreter and the VM printed
+// `secret`, the local's text, after its owner had ended, and native code did not build. `trim()` gave the same.
+import fortis.host { Console }
+
+try func bad(a: String) StringView from a {
+  let mut outer: StringView = ""
+  if true {
+    let local = String.from("secret")
+    outer = local.slice(0, 6) or fail    // reject: E-OWN-011 — the loan outlives `local`
+  }
+  return outer    // reject: E-OWN-051 — a loan of a local returned
+}
+
+try func main(console: Console) {
+  let a = String.from("hi")
+  let v = bad(alias a) or fail
+  console.print("${v}")
+}

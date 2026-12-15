@@ -3,7 +3,8 @@
 // over loopback (R13, X-932). A client keeps the authority of the `Network` it came from, as an open `File` keeps its
 // `FileSystem`'s (Language Reference 11.6, X-812), so its requests are I/O through `Network` and block the calling
 // thread. Every backend sends the same bytes and reads a response by one rule: interpreter/http_client.py, and
-// fortis-runtime's client.rs under the VM and native code (X-940).
+// fortis-runtime's client.rs under the VM and native code (X-940). A connection may serve later requests to the same
+// host (Platform 4.6.1; X-1420).
 import fortis.host { Network }
 
 /// A header of a request or a response: its name and its value.
@@ -15,11 +16,26 @@ export class Header {
   export trusted pure func of(name: StringView, value: StringView) Header
 }
 
+/// One part of a multipart form that `postForm` sends: a text field or a file (Platform 4.6).
+export class FormPart {
+  name: String
+  fileName: String?
+  mediaType: String
+  bytes: Bytes
+
+  /// A text field named `name` with `value`.
+  export trusted pure func text(name: StringView, value: StringView) FormPart
+  /// A file field named `name`: the file's name, its media type and its content.
+  export trusted pure func file(name: StringView, fileName: StringView, mediaType: StringView, bytes: BytesView) FormPart
+}
+
 /// A response: its status, its headers in the order they came, and its body as text.
 export class Response {
   export status: Int<100..599>
   export headers: List[Header]
   export body: String
+  // private (4.4), so only the kit makes one, as a call's result (9.2; D-2330, D-3114); a `Void` holds nothing
+  handle: Void
 
   /// The body (a copy).
   export trusted pure func text(self) String
@@ -39,6 +55,9 @@ export class Response {
 /// redirect from `https` to `http`; `http.bad_response` for a response that is not HTTP/1.1 within its limits; and
 /// `http.bad_body` for a body that is not UTF-8.
 export class Client {
+  // private (4.4), so only the kit makes one, through `Client.create` or a running server's `client()` (9.2;
+  // D-2330); a `Void` holds nothing
+  handle: Void
   /// A client whose requests go through `network`, with Platform 8.3's limits: 30 seconds for each call's whole
   /// exchange, a body of at most 8 MiB, and at most 5 redirects followed. Certificates are verified against the
   /// system's authorities. From a `Network` that `allowHosts` narrowed, the client, and every client made from it,
@@ -50,6 +69,13 @@ export class Client {
   export trusted pure func withMaxBody(self, bytes: Int<0..1073741824>) Client
   /// This client following at most `count` redirects; with 0 it follows none, and a redirect is the response.
   export trusted pure func withMaxRedirects(self, count: Int<0..20>) Client
+  /// This client keeping an idle connection to a host for at most `timeout` for its next request (30 seconds unless
+  /// this says otherwise; less when the server asks for less). Zero or less keeps none: every request then asks the
+  /// server to close its connection (`Connection: close`).
+  export trusted pure func withIdleTimeout(self, timeout: Duration) Client
+  /// This client with at most `count` connections open to one host at once (64 unless this says otherwise); a request
+  /// that finds them all busy waits for one within its timeout.
+  export trusted pure func withMaxConnections(self, count: Int<1..1024>) Client
   /// This client, also trusting the certificate authorities in `certificates` (PEM text) for `https`; fails
   /// `http.bad_certificate` when the text holds no certificate or one that does not parse.
   export trusted pure try func trusting(self, certificates: StringView) Client
@@ -65,4 +91,6 @@ export class Client {
   export trusted try func put(self, target: StringView, json: StringView) Response
   /// `PATCH target` with a JSON body.
   export trusted try func patch(self, target: StringView, json: StringView) Response
+  /// `POST target` with a `multipart/form-data` body of `parts`, as a browser sends a form with files.
+  export trusted try func postForm(self, target: StringView, parts: ListView[FormPart]) Response
 }

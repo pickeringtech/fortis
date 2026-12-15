@@ -17,6 +17,7 @@ fn class(name: &str, fields: Vec<(&str, Type)>) -> TypeDef {
         kind: TypeKind::Class { fields: fields.into_iter().map(|(n, ty)| FieldDef { name: n.into(), ty, exported: false, default: None }).collect() },
         trivial: false,
         copyable: true,
+        copyable_at_arguments: true,
         implements: vec![],
         derives: vec![],
         mixins: vec![],

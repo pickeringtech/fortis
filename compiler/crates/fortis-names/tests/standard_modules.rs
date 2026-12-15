@@ -29,6 +29,7 @@ fortis_testkit::case_tests!("names/standard_modules.json", check;
     lr43_core_prelude,
     lr43_core_host,
     lr43_core_security,
+    lr43_core_regex,
     lr43_core_numeric_math,
     lr43_core_numeric_math_too_deep,
     lr43_kit_http_server,

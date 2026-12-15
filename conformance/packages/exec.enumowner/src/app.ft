@@ -1,0 +1,16 @@
+// A constant written as a bare variant is its declared type's, also where another module's enum has a variant of that name
+// (9.7). The interpreter took the enum from the program's whole table (D-2292). exec_bare_variant_owner.ft has one module's.
+import exec.enumowner.doors { Door }
+import fortis.host { Console }
+
+enum Shop derive Equatable {
+  Open
+  Closed
+
+  func label(self) String => "shop"
+}
+
+func main(console: Console) {
+  let s: Shop = Closed
+  console.print("${Door.usual.label()} ${s.label()} ${Door.usual == Door.Closed}")
+}

@@ -26,7 +26,13 @@ fortis_testkit::case_tests!("ownership/g3_match.json", check;
     guard_keeps_loan,
     owned_optional,
     outcome_failure_independent,
-    owned_sibling_independent
+    owned_sibling_independent,
+    d3072_while_let_exit_leaves_the_place_moved,
+    d3073_continue_skips_the_reassignment,
+    d3073_a_catch_binding_is_bound_afresh,
+    d3072_reassigned_on_every_exit,
+    d2814_parenthesised_move_consumes,
+    d2815_parenthesised_copy_owns
 );
 
 }

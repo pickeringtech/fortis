@@ -9,6 +9,21 @@ pub const BAD_TELEMETRY: &str = "runtime.bad_telemetry";
 pub const QUEUE_CAPACITY: usize = 2048;
 pub const BATCH_SIZE: usize = 512;
 const INTERVAL: Duration = Duration::from_secs(5);
+/// The toolchain's version, the resource's `telemetry.sdk.version` (Platform 6.6; X-1412): this crate's, which is the
+/// workspace's, as `fortis --version` prints it.
+pub const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn service_version_slot() -> &'static Mutex<Option<String>> {
+    static SLOT: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(None))
+}
+/// The package's `version:`, the resource's `service.version` (Platform 6.6; X-1412), set by the program's launcher
+/// before the program runs: the VM from the manifest of the package it runs, a native executable from the version
+/// its `main` was built with. A program that is a single file sets none, and its resource has no `service.version`.
+pub fn set_service_version(version: &str) {
+    *service_version_slot().lock().unwrap_or_else(|e| e.into_inner()) = Some(version.to_string()).filter(|v| !v.is_empty());
+}
+pub fn service_version() -> Option<String> { service_version_slot().lock().unwrap_or_else(|e| e.into_inner()).clone() }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Context {
@@ -108,6 +123,7 @@ struct Config {
     headers: Vec<(String, String)>,
     timeout: Duration,
     service: String,
+    version: Option<String>,
     instance: String,
     sampler: Sampler,
 }
@@ -139,7 +155,7 @@ impl Config {
             if !ratio.is_finite() || !(0.0..=1.0).contains(&ratio) { return Err(BAD_TELEMETRY); }
         }
         let sampler = Sampler::parse(&name, arg.as_deref());
-        Ok(Some(Self { endpoint, headers, timeout, sampler, service: nonempty(&get, "OTEL_SERVICE_NAME").unwrap_or_else(|| service.into()), instance: instance.into() }))
+        Ok(Some(Self { endpoint, headers, timeout, sampler, service: nonempty(&get, "OTEL_SERVICE_NAME").unwrap_or_else(|| service.into()), version: service_version(), instance: instance.into() }))
     }
 }
 fn append_trace_path(base: &str) -> String {
@@ -449,12 +465,14 @@ fn attributes(attrs: &[(String, Attribute)]) -> String {
     }).collect::<Vec<_>>().join(",")
 }
 fn payload(config: &Config, records: &[Record]) -> String {
-    let resource = attributes(&[
-        ("service.name".into(), Attribute::String(config.service.clone())),
-        ("service.instance.id".into(), Attribute::String(config.instance.clone())),
-        ("telemetry.sdk.name".into(), Attribute::String("fortis".into())),
-        ("telemetry.sdk.version".into(), Attribute::String("0.5.0".into())),
-    ]);
+    let mut resource = vec![("service.name".to_string(), Attribute::String(config.service.clone()))];
+    if let Some(version) = &config.version {
+        resource.push(("service.version".into(), Attribute::String(version.clone())));
+    }
+    resource.push(("service.instance.id".into(), Attribute::String(config.instance.clone())));
+    resource.push(("telemetry.sdk.name".into(), Attribute::String("fortis".into())));
+    resource.push(("telemetry.sdk.version".into(), Attribute::String(SDK_VERSION.into())));
+    let resource = attributes(&resource);
     let spans = records.iter().map(|s| {
         let parent = s.parent.as_ref().map_or(String::new(), |p| format!(",\"parentSpanId\":{}", quoted(p)));
         let state = s.context.tracestate.as_ref().filter(|s| !s.is_empty()).map_or(String::new(), |t| format!(",\"traceState\":{}", quoted(t)));
@@ -609,6 +627,18 @@ mod tests {
         assert!(p.contains("\"traceState\":\"vendor=opaque\""));
         assert!(p.contains("service.instance.id") && p.contains("telemetry.sdk.version"));
         assert_eq!(quoted("\"\\\n"), "\"\\\"\\\\\\n\"");
+    }
+    #[test]
+    fn the_resource_names_the_toolchain_and_the_package_version() {
+        let mut e = engine();
+        let p = payload(&e.config, &[record()]);
+        assert!(p.contains(&format!("{{\"key\":\"telemetry.sdk.version\",\"value\":{{\"stringValue\":\"{SDK_VERSION}\"}}}}")));
+        assert!(!p.contains("\"0.5.0\"") && !p.contains("service.version"));
+        e.config.version = Some("2.3.4".into());
+        let p = payload(&e.config, &[record()]);
+        let at = |key: &str| p.find(&format!("\"key\":\"{key}\"")).expect(key);
+        assert!(p.contains("{\"key\":\"service.version\",\"value\":{\"stringValue\":\"2.3.4\"}}"));
+        assert!(at("service.name") < at("service.version") && at("service.version") < at("service.instance.id"));
     }
     #[test]
     fn queue_is_bounded_and_close_has_a_deadline_even_without_worker() {

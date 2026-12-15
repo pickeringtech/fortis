@@ -58,6 +58,9 @@ pub fn dump(dc: &DeclChecker) -> String {
         if let Some(a) = &d.alias {
             lines.push(format!("  alias {}", a.show()));
         }
+        if let Some(k) = &d.newtype_derive {
+            lines.push(format!("  derive {}", k.text)); // a newtype's derivation (6.9, X-1404)
+        }
         for (tp, i) in &d.where_ {
             lines.push(format!("  where {tp} implements {}", i.show()));
         }

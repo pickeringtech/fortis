@@ -1,0 +1,52 @@
+// execute: level 6 2|at 0 6|at 1 2|cup 20|cup 21|shelf 8|end|drop 8|drop 20|drop 21
+// requires: runtime
+// covers: LANG-07-01, LANG-07-05
+// D-2549: a marked list's element as a method's receiver (`editable us[0].fill(6)`, `alias us[i].level()`), at a
+// literal or a variable index and through a field, calls the element's method on every backend, which both checkers
+// refused: they looked the method up on the list.
+import fortis.host { Console }
+
+class Cup {
+  export n: Int
+  export console: Shared[Console]
+
+  export func fill(editable self, n: Int) {
+    self.n = n
+  }
+
+  export func level(self) Int => self.n
+
+  cleanup(editable self) {
+    self.console.print("drop ${self.n}")
+  }
+}
+
+class Shelf {
+  export cups: List[Cup]
+}
+
+func main(console: Console) {
+  let c = Shared.create(move console)
+  let mut us = List.of(Cup(n: 1, console: c.retain()), Cup(n: 2, console: c.retain()))
+  let mut shelf = Shelf(cups: List.of(Cup(n: 3, console: c.retain())))
+  if 1 < us.count() && 0 < shelf.cups.count() {
+    editable us[0].fill(6)
+    c.print("level ${alias us[0].level()} ${alias us[1].level()}")
+    editable shelf.cups[0].fill(8)
+  }
+  for i in 0..<us.count() {
+    c.print("at ${i} ${alias us[i].level()}")
+  }
+  let mut k = 0
+  while 0 <= k && k < us.count() {
+    editable us[k].fill(Int.wrappingAdd(k, 20))
+    k = Int.wrappingAdd(k, 1)
+  }
+  for u in us {
+    c.print("cup ${u.n}")
+  }
+  for u in shelf.cups {
+    c.print("shelf ${u.n}")
+  }
+  c.print("end")
+}

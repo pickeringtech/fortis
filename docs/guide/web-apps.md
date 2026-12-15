@@ -14,6 +14,11 @@ Start with [Build a web service](web-service.md) for the application head and ca
 [Keep a service's data](data.md) for models and transactions. This chapter adds a browser-facing interface
 using the v0.4 subset (Platform 4.1, 5.3, 8.2). Components and client navigation come in v1.8.
 
+To start an app of your own, run `fortis new NAME --app`. It writes a smaller one, notes behind a password sign-in,
+with the same pages, forms, sessions and CSRF and tests that act as a browser; its README says how to serve it. A
+package that `fortis new NAME --cli` or `--data` started grows into one with `fortis new --upgrade --app`
+([the tour](tour.md)).
+
 ## Start with a package
 
 Create an empty directory containing `project.yaml`, `src/`, `tests/` and `migrations/`. The entry module is
@@ -79,7 +84,7 @@ func main() {}
 ````
 
 ```records
-{"class": "Embedded languages", "code": "E-EMB-004", "column": 27, "fields": {"binding": "html", "context": "html block"}, "file": "example.ft", "line": 4, "message": "a URL attribute hole must be one SafeUrl value", "rule": "LANG-16-01", "severity": "error", "status": "violated"}
+{"class":"Embedded languages","code":"E-EMB-004","column":27,"fields":{"binding":"html","context":"html block"},"file":"example.ft","line":4,"message":"a URL attribute hole must be one SafeUrl value","rule":"LANG-16-01","severity":"error","status":"violated"}
 ```
 
 Parse it before rendering. The parser refuses unsupported schemes, spaces, controls, backslashes and malformed
@@ -482,6 +487,111 @@ try func main(network: Network, clock: Clock, environment: Environment, files: F
 }
 ````
 
+## Serve a folder of files
+
+A site has stylesheets, pictures and pages that no handler writes. Name their folder in the head, and the application
+serves them beside its routes (Platform 2.3, 4.2):
+
+```yaml
+# file: guide.site/project.yaml
+schema: fortis.project/v1
+name: guide.site
+version: 1.0.0
+entry: main
+exports: []
+dependencies:
+  fortis: "1.0"
+```
+
+```html
+<!-- file: guide.site/public/index.html -->
+<!doctype html>
+<title>Guests</title>
+<h1>Welcome</h1>
+```
+
+```html
+<!-- file: guide.site/public/about/index.html -->
+<!doctype html>
+<title>About</title>
+<h1>About us</h1>
+```
+
+```fortis
+// accept
+// file: guide.site/src/main.ft
+import fortis.host { Console, Network }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Guests {
+  signed: Int
+
+  @get("/count")
+  export PublicApi func count(self) Int => self.signed
+}
+
+export application Site {
+  state: Guests
+  routes: [Guests.count, operations]
+  files: "public"
+}
+
+try func main(network: Network, console: Console) {
+  let server = Site.start(network, state: Guests(signed: 3)) or fail
+  let client = server.client()
+  let paths: List[String] = List.of("/", "/about/", "/count", "/nothing", "/../project.yaml")
+  for path in paths {
+    let answer = client.get(path) or fail
+    console.print("${path}: ${answer.status}, ${answer.header("content-type") ?? "no type"}")
+  }
+}
+```
+
+```output
+/: 200, text/html; charset=utf-8
+/about/: 200, text/html; charset=utf-8
+/count: 200, application/json
+/nothing: 404, application/problem+json
+/../project.yaml: 400, application/problem+json
+```
+
+(`main` uses `start` and asks itself, to show the answers. A real site calls `Site.run`, as the shop does.)
+
+**The files are part of the program.** `fortis build` puts them in the executable, which you can copy to another machine
+and start alone: it reads nothing from the disk to answer a request. To publish a change, build again. A request is
+looked up in a fixed table, so there is no path that reaches another file, and the program needs no `FileSystem`.
+
+**What is published is what you can see.** The folder is beside `project.yaml`, or beside the file when the program is
+one file. It cannot be, or be inside, the package's own `src`, `tests`, `config`, `build` or `target`: those are your source
+and settings, and what a build writes, which a lockfile does not cover. The build also stops at a `project.yaml`, in any
+letter case, in a folder on the way to the served one or anywhere inside it, since that folder is another package and
+its source would be published. A symbolic link, or a name that starts with a dot such as `.env` or `.git`, stops the
+build and names the path: nothing is published by accident, and nothing is left out in silence. The folder
+`.well-known` directly inside is the one exception. A folder holds at most 10,000 files and 256 MiB. `fortis check` asks
+nothing of the folder, so a tool may write it after the check and before the build.
+
+**Which file answers.**
+
+- Routes come first. A file answers only a path that no route matches.
+- `/about/` is `about/index.html`, and `/about` is a redirect to it. There are no listings.
+- `404.html` directly in the folder, when you write one, is the page for everything that is not found.
+- The answer is to `GET` and `HEAD`; another method is 405.
+
+**Caching.** A browser keeps a copy and asks each time whether it is still good. `ETag` is the file's SHA-256, so the
+answer to that question is a short 304 until the file changes.
+
+**Security headers.** Every file has `X-Content-Type-Options: nosniff`. No page, on your
+site or another, can show a page of the folder in a frame, and its forms can be sent to your site alone. It may hold
+inline scripts and styles, which a page from a handler cannot. A file is
+public: `auth:` protects routes, so keep what needs a sign-in out of the folder.
+
+A large site loads many files for one page, and the `limits:` you pass to `run` count all of them as one route: choose
+a rate with that in mind. In access records, metrics and traces every file has the route `files`.
+
+This version has no ranges, so some browsers, Safari among them, will not play a video from it, and no compression:
+put a proxy in front when you need either.
+`fortis run --watch` does not watch the folder: after you change a file there, start the program again, or save a source file.
+
 ## Apply a migration
 
 Save this as `migrations/0001_orders_by_owner.sql`:
@@ -496,8 +606,12 @@ CREATE UNIQUE INDEX accounts_by_email ON accounts (email);
 in its own `BEGIN IMMEDIATE` transaction with its checksum record in `fortis_migrations`. A failing file rolls
 back alone; earlier files stay committed. A changed or missing applied file, duplicate number or gap fails
 `MigrationMismatch` before pending files run. Keep applied files immutable. Migration SQL cannot control
-transactions, attach databases, issue pragmas or change the ledger. Data-loss classification and old/new binary
-compatibility checks move to v1.3.
+transactions, attach databases, issue pragmas or change the kit's tables (the ledger, `fortis_sessions` and
+`fortis_openid_flows`). Data-loss classification and old/new binary
+compatibility checks move to v1.3. On PostgreSQL (v1.1) the same folder serves: a plain file runs on both engines,
+and twins named `0002_name.postgres.sql` and `0002_name.sqlite.sql` hold SQL that differs; each file runs in a
+transaction of its own under an advisory lock, and a file that begins or commits its own transaction is refused
+before it runs ([Use PostgreSQL](data.md#use-postgresql), Platform 5.3).
 
 For local development, set `FORTIS_DEV_ROOT` to the package directory so `FileSystem` can read its migrations,
 and put the session key in the environment (Platform 10.1). Start with a fresh development database; `createTable`
@@ -715,3 +829,219 @@ test "password refusals share a page and sign-in rotates the cookie" (network: N
 Run `bin/fortis test examples/showcase/v0.4.0-shop`, `fortisc test examples/showcase/v0.4.0-shop` and
 `fortisc native examples/showcase/v0.4.0-shop --tests`. The [known limitations](known-limitations.md) describe
 the remaining gaps; [v0.4.0 notes](../releases/v0.4.0.md) list the shipped scope and deferred work.
+
+## Sign in with Google or Microsoft
+
+> Preview: sign-in through an OpenID Connect issuer (`fortis.security.openid`, and `fortis.security.testing`'s `signIn` and `declineSignIn`; X-1418) is a preview in 1.1, by the owner's decision of 10 December: it may change in a 1.x release without waiting for a new edition (LR 4.8).
+
+People can sign in with an account they already have at Google, Microsoft or any OpenID Connect issuer, by the
+authorisation code flow with PKCE (Platform 8.4). The application writes two handlers, each one call of
+`fortis.security.openid`: one route answers `begin`, which records the sign-in in the database, binds it to the
+browser with a cookie and sends the browser to the issuer; the route the issuer sends it back to calls `complete`,
+which checks the state, the browser, the route, the session, the code exchange and every claim of the ID token, and
+gives a `SignIn`: the issuer, the subject, the verified claims and where the person was going. From there it is the
+shop's own code, as after a password: find or create the account by `(issuer, subject)`, which never changes, and
+start the session. `signOut(then:)` sends the browser to the issuer's sign-out too, when the issuer has one.
+
+```fortis
+// accept (exit status 1)
+// Sign-in through an issuer (X-1418): two handlers, then the session the shop already has. Run without its keys,
+// `main` stops at `Config.load`, before any request.
+import fortis.config { Config }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Clock, Environment, FileSystem, Network, Secret }
+import fortis.http.client { Client }
+import fortis.http.server { PublicApi, RequestContext, get, post }
+import fortis.security { Authenticator, Authorisation, Identity }
+import fortis.security.issuers { Issuer }
+import fortis.security.openid { OpenIdProvider, SignInCancelled, SignInFailed }
+import fortis.security.sessions { Sessions }
+import fortis.web.ssr { Page }
+
+class Member derive Codec implements Identity {
+  export subject: String
+  export name: String
+}
+
+enum Signed implements Authorisation[Member] {
+  In
+
+  export pure func grantedTo(self, who: Member) Bool => true
+}
+
+class Club {
+  google: OpenIdProvider
+
+  @get("/signin/google", limits: { rate: { requests: 20, per: 1min } })
+  export PublicApi try func signIn(self, request: RequestContext, next: String?) Page => self.google.begin(request, returnTo: "/signin/google/done", next: next) or fail
+
+  @get("/signin/google/done", failures: { SignInCancelled: 403, SignInFailed: 400 })
+  export PublicApi try func done(self, request: RequestContext) Page {
+    let signIn = self.google.complete(request) or fail
+    let name = signIn.claims.text("name") ?? "member"
+    request.session.start(Member(subject: copy signIn.subject, name: move name)) or fail
+    return Page.redirect(signIn.next ?? "/home")
+  }
+
+  @post("/logout", auth: Signed.In)
+  export PublicApi try func signOut(self, who: Member, request: RequestContext) Page {
+    request.session.end() or fail
+    return self.google.signOut(then: "/")
+  }
+}
+
+application Members {
+  state: Club
+  caller: Member
+  routes: [Club.signIn, Club.done, Club.signOut]
+}
+
+class Keys {
+  export sessionKey: Secret[String]
+  export googleClientId: String<scalars: 1..200>
+  export googleSecret: Secret[String]
+}
+
+try func main(network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {
+  let keys: Keys = Config.load(environment, files, args) or fail
+  let database = Sqlite.open(files, "members.db") or fail
+  let mut db = database.connect() or fail
+  Sessions.createTable(editable db) or fail
+  OpenIdProvider.createTable(editable db) or fail
+  let providers = network.allowHosts(["accounts.google.com", "oauth2.googleapis.com", "www.googleapis.com"]) or fail
+  let issuer = Issuer.create(Client.create(providers), url: "https://accounts.google.com") or fail
+  let google = OpenIdProvider.create(issuer, database, clientId: keys.googleClientId, clientSecret: keys.googleSecret, site: "https://club.example") or fail
+  let sessions: Authenticator[Member] = Sessions.cookie(database, key: keys.sessionKey, sessionLifetime: 8h, loginPage: "/signin/google")
+  Members.run(network, clock, port: 8080, authenticate: move sessions, state: Club(google: move google)) or fail
+}
+```
+
+The issuer's hosts are the client's egress list: the discovery document and the keys are fetched at start, and a
+list that forgets the token endpoint's host stops `OpenIdProvider.create` before anything is sent. `site` is where
+people reach the shop, which behind a proxy is not what the server sees, so it is configuration; each return URL
+(`https://club.example/signin/google/done`) and the sign-out's return are registered at the issuer. A sign-in
+refused for any reason is the handler's `SignInFailed` (400 here) and one `warn` record, `sign-in refused`, whose
+`reason` says which check refused it; a person who declines at the issuer is `SignInCancelled`. A second issuer is a
+second provider and two more routes; to link one to an account that exists, begin from a `POST` route with
+`auth:`, so the flow completes only in that session. Each `begin` records a row that lives ten minutes and deletes
+the rows that have expired; the rate on the route that begins a sign-in keeps one client from filling the table.
+
+A test runs an issuer of its own on its loopback network and plays the browser through it, on every backend:
+`local.signIn(server.client(), start: "/signin/google?next=%2Fhome", user: TestClaims.of(subject: "g-123"))` returns
+the shop's last answer, a 303 to `/home` with the new session's cookie, and `declineSignIn` the 403
+([`conformance/programs/exec_x1418_openid_signin.ft`](../../conformance/programs/exec_x1418_openid_signin.ft) has
+the whole test).
+
+## Accept a file
+
+A form takes a file when its class has an `Upload` field, and its HTML form says `enctype="multipart/form-data"`
+(Platform 4.2, *Uploads*). `Upload` comes from `fortis.web.forms`: `name` is the file's name, `mediaType` the type the
+browser declared, `bytes` the content, `size()` its length, and `detectedType()` the type its first bytes show, from
+a short fixed list (PNG, JPEG, GIF, WebP, AVIF, PDF and ZIP), or null. None of it is trusted: the browser chose the name
+and the declared type, so check `detectedType()` when only some kinds of file will do. An `Upload?` field may be
+left empty, and `shown.input` writes a file input for either.
+
+````fortis
+// accept
+import fortis.host { Network }
+import fortis.http.client { FormPart }
+import fortis.http.server { PublicApi, get, post }
+import fortis.web.forms { Form, Shown, Upload }
+import fortis.web.ssr { Body, Html, Page }
+
+export class NewPicture {
+  export caption: String<scalars: 0..200>
+  export picture: Upload
+}
+
+func pictureForm(shown: Shown[NewPicture], notice: String?) Html[Body] => ```html
+<h1>Add a picture</h1>
+<p>${notice}</p>
+<form method="post" action="/pictures" enctype="multipart/form-data">
+  ${shown.input("caption", label: "Caption")}
+  ${shown.input("picture", label: "Picture")}
+  <button type="submit">Add</button>
+</form>
+```
+
+export class Gallery {
+  @get("/pictures")
+  export PublicApi func ask(self) Page => Page.html(pictureForm(Shown[NewPicture].blank(), null), title: "Add a picture")
+
+  @post("/pictures", limits: { bodyBytes: 10485760, fileBytes: 5242880 })
+  export PublicApi func add(self, form: Form[NewPicture]) Page {
+    match form {
+      Invalid(shown) => {
+        return Page.html(pictureForm(shown, null), title: "Add a picture")
+      }
+      Valid(entry) => {
+        let kind = entry.picture.detectedType() ?? ""
+        if kind != "image/png" && kind != "image/jpeg" && kind != "image/gif" {
+          return Page.html(pictureForm(Shown[NewPicture].blank(), "Choose a PNG, JPEG or GIF picture."), title: "Add a picture")
+        }
+        return Page.html(pictureForm(Shown[NewPicture].blank(), "Added ${entry.picture.name}, ${entry.picture.size()} bytes."), title: "Add a picture")
+      }
+    }
+  }
+}
+
+export application Pictures {
+  state: Gallery
+  routes: [Gallery.ask, Gallery.add]
+}
+
+test "a picture is taken and a text file is refused" (network: Network) {
+  let server = Pictures.start(network, state: Gallery())
+  let client = server.client()
+  let gif = FormPart.file("picture", fileName: "cat.gif", mediaType: "image/gif", bytes: "GIF89a" as Bytes)
+  let added = client.postForm("/pictures", List.of(FormPart.text("caption", "A cat"), move gif))
+  expect added.body.contains("Added cat.gif, 6 bytes.")
+  let text = FormPart.file("picture", fileName: "cat.gif", mediaType: "image/gif", bytes: "not a picture" as Bytes)
+  expect client.postForm("/pictures", List.of(FormPart.text("caption", "Notes"), move text)).body.contains("Choose a PNG, JPEG or GIF picture.")
+  expect client.postForm("/pictures", List.of(FormPart.text("caption", "None"))).body.contains("Choose a file")
+}
+````
+
+**Limits.** `bodyBytes` bounds the whole request, as for every route, and is checked before any of it is read: a
+larger one is 413. For an upload route it may be more than the host's usual 1 MiB, and the default is 8 MiB.
+`fileBytes` bounds each file; a larger one is a field error, `Choose a file of at most 5 MiB`, so the form comes back.
+`run(limits:)` takes both too, and the smaller wins. The host keeps every upload in memory until its handler returns,
+and holds at most 64 MiB of them at once (more when a route allows more): past that a request is answered 503 and may
+try again. A body has 30 seconds plus a second for every 64 KiB it declares.
+
+**Keeping a file.** Write it where your program's own authority reaches: a `FileSystem` folder its state holds, made with
+`subtree` in `main`, under a name you choose, such as the key of the row that describes it. Never use the browser's
+name as a path; the name is only the last segment of what it sent, without control characters, but it is still the
+browser's. Nothing an upload does adds to `files:`, which is part of the program.
+
+```fortis
+// illustrative
+…   // in a handler whose state holds `uploads: FileSystem`, after `stored` is saved
+let mut file = self.uploads.create(Path.parse("${stored.id}") or fail) or fail
+file.writeAll(entry.picture.bytes) or fail
+```
+
+**In tests**, `client.postForm(target, parts)` sends a form with files as a browser does, from `FormPart.text` and
+`FormPart.file` parts.
+
+**Serving a file back.** A handler that returns `Download` answers a file, such as a picture it kept
+(Platform 4.2, *Downloads*). `Download.of(bytes, mediaType:, name:)` takes the content, the type you stored (check it
+with `detectedType()` when the file arrives) and, if you like, the name a browser saves it under. The answer is an
+attachment: an `<img>` shows a picture, but no browser opens the file as a page of your site, whatever it holds. A type
+the [files table](#serve-a-folder-of-files) does not know is sent as `application/octet-stream`.
+
+```fortis
+// illustrative
+…   // a method of the state, which holds `database` and `uploads`
+@get("/pictures/{id}", failures: { NoSuchPicture: 404, Busy: 503, Unavailable: 503 })
+export PublicApi try func picture(self, id: PictureId) Download {
+  let db = self.database.connect() or fail
+  let found = Picture.find(db, id) or fail
+  let stored = move found or fail NoSuchPicture()
+  let bytes = self.uploads.readAll(Path.parse("${stored.id}") or fail) or fail
+  return Download.of(move bytes, mediaType: stored.mediaType)
+}
+```
+
+One file per field: `List[Upload]` is refused in this version (`E-HTTP-002`, Platform 4.1), and so is `Upload`
+anywhere but in a form's class, since it is not `Decodable`.

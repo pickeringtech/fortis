@@ -61,7 +61,7 @@ fn a_parent_after_a_link_searches_beside_the_resolved_package() {
     std::os::unix::fs::symlink(base.join("real/app"), base.join("alias/app")).unwrap();
     let codes = |path: &Path, action: &str| {
         let (lines, status) = run(&root(), &[action, "--format", "json", &path.display().to_string()]);
-        (lines.iter().filter(|l| l.starts_with('{')).map(|l| l.split("\"code\": \"").nth(1).unwrap_or("").split('"').next().unwrap().to_string()).collect::<Vec<_>>(), status)
+        (lines.iter().filter(|l| l.starts_with('{')).map(|l| l.split("\"code\":\"").nth(1).unwrap_or("").split('"').next().unwrap().to_string()).collect::<Vec<_>>(), status)
     };
     let resolved = base.join("alias/link/../app");
     let lexical = base.join("alias/app");

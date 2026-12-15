@@ -65,5 +65,13 @@ class BeforeAnyLookup(unittest.TestCase):
         self.assertEqual(self.refused(settings, "/path"), ("network.not_allowed", {"host": "127.0.0.1:9"}))
 
 
+class TlsNames(unittest.TestCase):
+    def test_a_name_is_checked_without_its_final_dot(self):
+        """D-3134: the name every TLS client sends and checks drops the dot that may end a name, as rustls does."""
+        for host, name in (("mail.example.com.", "mail.example.com"), ("mail.example.com", "mail.example.com"),
+                           ("localhost.", "localhost"), ("127.0.0.1", "127.0.0.1"), ("::1", "::1")):
+            self.assertEqual(egress.tls_name(host), name, host)
+
+
 if __name__ == "__main__":
     unittest.main()

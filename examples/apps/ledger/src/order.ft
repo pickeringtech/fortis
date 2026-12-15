@@ -1,19 +1,21 @@
 // Stable sorting for any copyable element type, given a "comes before" function.
 // When the ledger was written, the standard library sorted only `ListView[Int]` (`fortis.collections.sorted`); a list
-// now has `sortedBy(key)` too. Reports sort with this one, which takes a comparison.
+// now has `List.sortedBy` too, which takes a key. Reports sort with this one, which takes a comparison.
 //
 // The sort orders a list of indices and then copies the elements out of the caller's view, each of them once.
 import fortis.numeric { min }
 import fortis.collections { sorted }
 
 // The elements of `items` in the order given by `precedes`, which must say whether its first argument comes
-// strictly before its second. Equal elements keep their original order (a stable bottom-up merge sort).
+// strictly before its second. Equal elements keep their original order (a stable bottom-up merge sort):
+// O(n log n) calls of `precedes`.
 export pure func sortedBy[T](items: ListView[T], precedes: pure fn(T, T) Bool) List[T] where T implements Copyable {
   let n = items.count()
   let mut order: List[Int] = List.default()
   for i in 0..<n {
     order.push(i)
   }
+
   let mut width = 1
   while width < n {
     let mut next: List[Int] = List.default()
@@ -38,6 +40,7 @@ export pure func sortedBy[T](items: ListView[T], precedes: pure fn(T, T) Bool) L
             takeLeft = !precedes(b, a)
           }
         }
+
         if takeLeft {
           next.push(left)
           i = Int.saturatingAdd(i, 1)
@@ -46,11 +49,14 @@ export pure func sortedBy[T](items: ListView[T], precedes: pure fn(T, T) Bool) L
           j = Int.saturatingAdd(j, 1)
         }
       }
+
       lo = hi
     }
+
     order = move next
     width = Int.saturatingMul(width, 2)
   }
+
   let mut out: List[T] = List.default()
   for k in order {
     match items.get(k) {
@@ -61,6 +67,7 @@ export pure func sortedBy[T](items: ListView[T], precedes: pure fn(T, T) Bool) L
       }
     }
   }
+
   return out
 }
 
@@ -128,6 +135,7 @@ test "membership and distinct" {
   let items: List[String] = List.of("b", "a", "b", "c", "a")
   expect containsString(items, "c")
   expect !containsString(items, "d")
+
   let distinct = distinctStrings(items)
   expect distinct.count() == 3
   expect distinct.at(0) == "b"
@@ -138,6 +146,7 @@ property "sorted integers are in order and keep their count" forall (items: List
   let plain = items.map(pure noalloc fn(x: Int<-50..50>) Int => x)
   let ordered: List[Int] = sortedBy(plain, pure noalloc fn(a: Int, b: Int) Bool => a < b)
   expect ordered.count() == items.count()
+
   let n = ordered.count()
   let mut inOrder = true
   for i in 1..<n {
@@ -147,6 +156,7 @@ property "sorted integers are in order and keep their count" forall (items: List
       inOrder = false
     }
   }
+
   expect inOrder
 }
 

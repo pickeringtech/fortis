@@ -1,0 +1,69 @@
+// execute: 5 5 0|5 5|4 4|3
+// requires: runtime
+// covers: LANG-07-05, LANG-09-06
+// D-2816, D-2815: the bindings of `match copy p` and `if let present(a) = copy p` own the copy (D-2811), so a value
+// that owns heap storage (a `String`) moves out of them on every backend, the typed IR's check included; a
+// parenthesised `(copy p)` is `copy p` (LR 5.6), so it owns its binding too, and the place stays writable.
+import fortis.host { Console }
+
+class Box {
+  export n: Int
+}
+
+func keep(s: owned String) Int => s.scalarCount()
+
+func take(b: owned Box) Int => b.n
+
+func local(x: String?) Int {
+  match copy x {
+    present(a) => {
+      return keep(move a)
+    }
+    null => {
+      return 0
+    }
+  }
+}
+
+func written(x: String?) Int {
+  if let present(a) = copy x {
+    return keep(move a)
+  }
+  return 0
+}
+
+func wrapped(x: String?) Int {
+  if let present(a) = (copy x) {
+    return keep(move a)
+  }
+  return 0
+}
+
+func boxed(x: Box?) Int {
+  match (copy x) {
+    present(a) => {
+      return take(move a)
+    }
+    null => {
+      return 0
+    }
+  }
+}
+
+func rewritten() Int {
+  let mut slot: Int? = 1
+  if let present(r) = (copy slot) {
+    slot = 2
+    return Int.wrappingAdd(r, slot ?? 0)
+  }
+  return 0
+}
+
+func main(console: Console) {
+  let s: String? = "hello"
+  console.print("${local(s)} ${written(s)} ${written(null)}")
+  console.print("${wrapped(s)} ${s?.scalarCount() ?? 0}")
+  let b: Box? = Box(n: 4)
+  console.print("${boxed(b)} ${b?.n ?? 0}")
+  console.print("${rewritten()}")
+}

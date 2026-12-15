@@ -214,5 +214,7 @@ fortis_testkit::case_tests!("collections/intrinsics.json",check;
     lr6_7_deque_cursor_front,
     lr6_7_deque_cursor_back,
     lr6_7_deque_cursor_both,
-    lr6_7_deque_cursor_duplicates
+    lr6_7_deque_cursor_duplicates,
+    d543_map_remove_most_then_reinsert,
+    d543_set_remove_most_then_reinsert
 );

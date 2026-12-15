@@ -4,7 +4,9 @@
 // a lambda argument is still pending, or two lambdas would share that one function type.
 // Parentheses around a lambda do not make it a different argument. Either order is the same:
 // lambdas are typed after the other arguments. Each function item is moved once; a function
-// value is not copyable.
+// value is not copyable. Where a declared `fn` element type is expected (`List[fn(Int) Int]`), it
+// holds the declared function and both lambdas: the owner's decision of 9 December 2026 (D-2572),
+// so only the generic call with no expected type is refused.
 pure func id(n: Int) Int => n
 
 pure func idB(n: Int) Int => n
@@ -18,7 +20,7 @@ func pick[T](a: owned T, b: owned T, c: owned T) List[T] {
 }
 
 func twoThenDeclared() Int {
-  let xs: List[fn(Int) Int] = List.of(pure noalloc fn(x: Int) Int => x, pure noalloc fn(x: Int) Int => Int.saturatingAdd(x, 1), move id) // reject: E-TYP-040 — a declared function beside two lambdas
+  let xs: List[fn(Int) Int] = List.of(pure noalloc fn(x: Int) Int => x, pure noalloc fn(x: Int) Int => Int.saturatingAdd(x, 1), move id)
   discard xs
   return 0
 }
@@ -30,13 +32,13 @@ func throughGeneric() Int {
 }
 
 func declaredFirst() Int {
-  let zs: List[fn(Int) Int] = List.of(move idC, pure noalloc fn(x: Int) Int => x, pure noalloc fn(x: Int) Int => Int.saturatingAdd(x, 1)) // reject: E-TYP-040 — the declared function written first
+  let zs: List[fn(Int) Int] = List.of(move idC, pure noalloc fn(x: Int) Int => x, pure noalloc fn(x: Int) Int => Int.saturatingAdd(x, 1))
   discard zs
   return 0
 }
 
 func parenthesized() Int {
-  let xs: List[fn(Int) Int] = List.of(move idD, (pure noalloc fn(x: Int) Int => x), (pure noalloc fn(x: Int) Int => Int.saturatingAdd(x, 1))) // reject: E-TYP-040 — parentheses around a lambda
+  let xs: List[fn(Int) Int] = List.of(move idD, (pure noalloc fn(x: Int) Int => x), (pure noalloc fn(x: Int) Int => Int.saturatingAdd(x, 1)))
   discard xs
   return 0
 }

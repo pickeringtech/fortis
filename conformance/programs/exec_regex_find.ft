@@ -1,0 +1,43 @@
+// execute: tags travel,food-2|find 2 4 12|none true|all 1-2 1|all 3-5 22|all 6-9 333|empty 0-0 ''|empty 1-2 'x'|empty 3-3 ''|pair a '1'|pair bb ''|pair c '33'|leftmost 1 a|scalars 3 5
+// requires: runtime
+// covers: LANG-16-02
+// X-1405: `find` and `findAll`: a match's scalar offsets, its text and its groups, left to right and none
+// overlapping, an empty match where the previous match ended skipped; a match is leftmost, then by preference (R4).
+import fortis.host { Console }
+import fortis.regex { Regex }
+
+export pure func tagsOf(text: StringView) List[String] {
+  let tag = ```regex (^|\s)#(?<name>[a-z][a-z0-9-]*)```
+  return tag.findAll(text).map(fn(found) => copy found.groups.name)
+}
+
+func main(console: Console) {
+  console.print("tags ${String.join(tagsOf("#travel lunch #food-2 a#b #9 (#x)"), ",")}")
+  let digits = ```regex \d+```
+  let first = digits.find("ab12cd345")
+  if first != null {
+    console.print("find ${first.start} ${first.end} ${first.text}")
+  }
+  console.print("none ${digits.find("abc") == null}")
+  for found in digits.findAll("a1b22c333") {
+    console.print("all ${found.start}-${found.end} ${found.text}")
+  }
+  let empties = ```regex x*```
+  for found in empties.findAll("axb") {
+    console.print("empty ${found.start}-${found.end} '${found.text}'")
+  }
+  let pairs = ```regex (?<key>\w+)=(?<value>\w*)```
+  for found in pairs.findAll("a=1 bb= c=33") {
+    console.print("pair ${found.groups.key} '${found.groups.value}'")
+  }
+  let preference = ```regex a|ab```
+  let p = preference.find("xab")
+  if p != null {
+    console.print("leftmost ${p.start} ${p.text}")
+  }
+  let unicode = ```regex b+```
+  let u = unicode.find("😀éabb")
+  if u != null {
+    console.print("scalars ${u.start} ${u.end}")
+  }
+}

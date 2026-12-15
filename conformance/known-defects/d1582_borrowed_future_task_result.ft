@@ -1,7 +1,10 @@
 // accept
 // requires: runtime
 // covers: LANG-12-03, LANG-12-04
-// D-1582: native build limitation, not a lost owned-result failure.
+// D-1582: native build limitation, not a lost owned-result failure. A task whose result is a future that borrows `w`
+// is refused natively with E-INT-001 naming main and `w` (it gave E-INT-002, rustc E0597). Workaround: await the
+// future inside the task (`return await f`) instead of returning it unpolled.
+// native-refusal: D-1582
 import fortis.host { Console, Clock }
 error Bad {
   code: "probe.bad"

@@ -53,6 +53,21 @@ def resolved(case):
         return [{"code": "E-INT-000", "message": f"resolver failure: {e}", "line": 1}]
 
 
+
+def sql_block_lines(src):
+    """The 1-based lines a `sqlite` fenced block covers, its fences included (LR 16.3)."""
+    lines, inside = set(), False
+    for n, text in enumerate(src.split("\n"), 1):
+        opens = "```sqlite" in text
+        if inside or opens:
+            lines.add(n)
+        rest = text.split("```sqlite", 1)[1] if opens else text
+        if (inside or opens) and "```" in rest:
+            inside = False
+        elif opens:
+            inside = True
+    return lines
+
 def main(argv):
     import parallel
     library()
@@ -81,6 +96,11 @@ def main(argv):
         # resolution codes (E-NAM-005 and E-NAM-006: the entry main's parameters, X-345; E-NAM-034: a head whose kit is
         # not installed, X-231); E-NAM-002 is typing
         expected_nam = [c for c in sr.get("codes", []) if c in ("E-NAM-001", "E-NAM-003", "E-NAM-005", "E-NAM-006", "E-NAM-010", "E-NAM-034")]
+        # a name inside a `sqlite` block (a table or a column, LR 16.3) is the binding's to judge, as the typer reads the
+        # block against the models: the name resolver never reads SQL, so a code marked only on such lines is not its
+        in_sql = sql_block_lines(src)
+        expected_nam = [c for c in expected_nam if not (marked := [m["line"] for m in sr.get("marked_lines", []) if m["code"] == c])
+                        or not all(line in in_sql for line in marked)]
         if v == "illustrative" or (fragment and not expected_nam):
             # a statement fragment has free names by construction: reported, never judged (LR 0)
             status = "INFO"

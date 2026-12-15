@@ -11,6 +11,7 @@ The "<" and ">" of the refinement rule match only the lexer's REF_OPEN/REF_CLOSE
 from __future__ import annotations
 
 import collections
+import copy
 import hashlib
 import io
 import os
@@ -235,8 +236,13 @@ class Recogniser:
 
     def parse(self, toks: List[Token], start: str = "module"):
         """Recognise, then return one parse tree for the whole input (trailing NLs allowed
-        for fragments). Through the parse cache (`cached_parse`): a hit is the tree this method derives, around
-        these very tokens."""
+        for fragments), with each list literal read as the `List.of(...)` it means (`list_literals`). Through the
+        parse cache (`cached_parse`): a hit is the tree this method derives, around these very tokens."""
+        return list_literals(self.parse_written(toks, start), toks, lambda again: self.parse_written(again, start), start)
+
+    def parse_written(self, toks: List[Token], start: str = "module"):
+        """`parse` of the text as written: a list literal stays a `listLit` or `constListLit` node (the tree the
+        highlighter reads and `fortisc parse` prints)."""
         return cached_parse(toks, start, "recogniser:" + self.grammar_key(), lambda: self.derive_parse(toks, start))
 
     def derive_parse(self, toks: List[Token], start: str = "module"):
@@ -302,7 +308,7 @@ def load_grammar(path: str) -> Recogniser:
 CACHE_ENV = "FORTIS_PARSE_CACHE"
 CACHE_LIMIT_ENV = "FORTIS_PARSE_CACHE_MAX_MB"
 VERIFY_ENV = "FORTIS_PARSE_CACHE_VERIFY"
-CACHE_SCHEMA = b"fortis-parse-cache 2"
+CACHE_SCHEMA = b"fortis-parse-cache 3"
 _HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CACHE = os.path.join(_HERE, "..", "..", "build", "parse-cache")
 _CODE_FILES = ("parser.py", "lexer.py", "ebnf.py")
@@ -348,13 +354,14 @@ def cache_dir() -> Optional[str]:
 
 
 def _token_text(toks) -> Optional[bytes]:
-    """Every field of every token, as one text; None when a token is not the lexer's plain Token (another type, or
-    one carrying attributes beyond its fields), which is then parsed without the cache."""
+    """Every field of every token, and the form a reading's `match` stands for (`Token.rewritten`), as one text; None
+    when a token is not the lexer's plain Token (another type, or one carrying other attributes beyond its fields),
+    which is then parsed without the cache."""
     rows = []
     for t in toks:
-        if type(t) is not Token or len(t.__dict__) != 6:
+        if type(t) is not Token or len(t.__dict__) != 6 + ("rewritten" in t.__dict__):
             return None
-        rows.append((t.kind, t.text, t.line, t.col, t.interps, t.closes_type_args))
+        rows.append((t.kind, t.text, t.line, t.col, t.interps, t.closes_type_args, t.rewritten))
     return repr(rows).encode("utf-8", "surrogatepass")
 
 
@@ -589,25 +596,398 @@ def same_tree(a, b) -> bool:
 GRAMMAR_FILE = os.path.join(_HERE, "..", "..", "reference", "grammar", "fortis.ebnf")
 
 
-def generated_parse(parser_class, toks, start: str = "module"):
+def generated_parse(parser_class, toks, start: str = "module", written: bool = False):
     """`parser_class(toks).parse(start)` (the generated parser, conformance/generated/fortis_parser.py) through the
-    cache, keyed by the generated module's file and the grammar file its head-body scan reads."""
+    cache, keyed by the generated module's file and the grammar file its head-body scan reads; its list literals read
+    as `List.of(...)` unless `written` (`list_literals`)."""
     module = sys.modules[parser_class.__module__]
     key = f"generated:{parser_class.__qualname__}:" + file_key(module.__file__, GRAMMAR_FILE)
-    return cached_parse(toks, start, key, lambda: parser_class(toks).parse(start))
+    tree = cached_parse(toks, start, key, lambda: parser_class(toks).parse(start))
+    if written:
+        return tree
+    return list_literals(tree, toks, lambda again: cached_parse(again, start, key, lambda: parser_class(again).parse(start)), start)
 
 
 GENERATED_FILE = os.path.join(_HERE, "..", "generated", "fortis_parser.py")
 
 
-def generated_module_parse(toks, start: str = "module"):
+def generated_module_parse(toks, start: str = "module", written: bool = False):
     """`generated_parse` of the generated parser's FortisParser (conformance.generated.fortis_parser), under the same
     key, importing that module only when the cache misses: a hit needs no parser, and the module's tables cost 20 ms
     to import (D-2238)."""
-    def fresh():
-        from conformance.generated.fortis_parser import FortisParser
-        return FortisParser(toks).parse(start)
-    return cached_parse(toks, start, "generated:FortisParser:" + file_key(GENERATED_FILE, GRAMMAR_FILE), fresh)
+    def parse(these):
+        def fresh():
+            from conformance.generated.fortis_parser import FortisParser
+            return FortisParser(these).parse(start)
+        return cached_parse(these, start, "generated:FortisParser:" + file_key(GENERATED_FILE, GRAMMAR_FILE), fresh)
+    tree = parse(toks)
+    return tree if written else list_literals(tree, toks, parse, start)
+
+
+# ---------------------------------------------------------------- list and map literals (LR 6.2, X-1379, X-1415)
+LIST_LITERALS = ("listLit", "constListLit")
+# The module alias under which a literal's call names the standard `List`, whatever the module declares or imports as
+# `List` (the owner's decision of 9 December 2026): `$` begins no name a source can write (LR 3.1), so no declaration,
+# binding or import of the module can take or hide it. A module that needs it imports `fortis.prelude` under it, an
+# import the source does not write and the unused-import lint does not judge (names.py ELABORATED_IMPORTS).
+STANDARD_ALIAS = "$prelude"
+STANDARD_MODULE = ("fortis", "prelude")
+
+
+def _lone_token(node) -> Optional[Token]:
+    """The token of a node that is one token under single-child nodes, or None."""
+    while type(node) is tuple and len(node[1]) == 1:
+        node = node[1][0]
+    return node if isinstance(node, Token) else None
+
+
+def list_literal_brackets(tree) -> Dict[int, str]:
+    """The tokens of every list and map literal in `tree`, at any depth, by id, with the part each plays: a list's
+    "open" `[` and "close" `]`; a map literal's "map" `[` (`[:]`'s "empty" one, whose "drop" `:` is no token of the
+    call), each "entry" `:` between a key and its value, each "next" `,` between two entries, a "last" `,` after the
+    last entry, and its "end" `]` (a "close" one after a "last" `,` or in `[:]`). A "key" is a key written as one
+    lower-case name, a token of the call as written, which the reading marks (`Token.rewritten`) so that an E-NAM-001
+    for it says that a key is a value (X-1415 rule 6). LR 6.2, X-1379 and X-1415."""
+    found: Dict[int, str] = {}
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        if type(n) is not tuple:
+            continue
+        kids = n[1]
+        if n[0] in LIST_LITERALS and kids and isinstance(kids[0], Token) and isinstance(kids[-1], Token):
+            inner = kids[1:-1]
+            if not any(isinstance(k, Token) and k.text == ":" for k in inner):
+                found[id(kids[0])] = "open"
+                found[id(kids[-1])] = "close"
+            elif len(inner) == 1:
+                found[id(kids[0])] = "empty"
+                found[id(inner[0])] = "drop"
+                found[id(kids[-1])] = "close"
+            else:
+                found[id(kids[0])] = "map"
+                for i, k in enumerate(inner):
+                    if isinstance(k, Token) and k.text == ":":
+                        found[id(k)] = "entry"
+                        key = _lone_token(inner[i - 1]) if i > 0 else None
+                        if key is not None and key.kind == "LOWER":
+                            found[id(key)] = "key"            # a key written as a name: an E-NAM-001 says a key is a value
+                    elif isinstance(k, Token) and k.text == ",":
+                        found[id(k)] = "last" if i == len(inner) - 1 else "next"
+                found[id(kids[-1])] = "close" if found.get(id(inner[-1])) == "last" else "end"
+        stack.extend(k for k in kids if type(k) is tuple)
+    return found
+
+
+# each part of a literal written as the call: (kind, text) of every token at its place (`list_literal_brackets`)
+_CALL = {
+    "open": (("LOWER", STANDARD_ALIAS), ("PUNCT", "."), ("UPPER", "List"), ("PUNCT", "."), ("LOWER", "of"), ("PUNCT", "(")),
+    "map": (("LOWER", STANDARD_ALIAS), ("PUNCT", "."), ("UPPER", "Map"), ("PUNCT", "."), ("LOWER", "of"), ("PUNCT", "("), ("PUNCT", "(")),
+    "empty": (("LOWER", STANDARD_ALIAS), ("PUNCT", "."), ("UPPER", "Map"), ("PUNCT", "."), ("LOWER", "of"), ("PUNCT", "(")),
+    "drop": (),
+    "entry": (("PUNCT", ","),),
+    "next": (("PUNCT", ")"), ("PUNCT", ","), ("PUNCT", "(")),
+    "last": (("PUNCT", ")"), ("PUNCT", ",")),
+    "end": (("PUNCT", ")"), ("PUNCT", ")")),
+    "close": (("PUNCT", ")"),),
+}
+
+
+def list_literal_tokens(toks, brackets: Dict[int, str]) -> List[Token]:
+    """`toks` with each list literal written as the call it means, `[` as `$prelude . List . of (` and `]` as `)`, and
+    each map literal as `$prelude . Map . of ( ( k , v ) , ( k , v ) )`, its `:` between a key and its value as `,`
+    (X-1415): every new token at the place of the token it stands for, so a record about the call is at the
+    literal's bracket and one about an entry at the entry."""
+    out: List[Token] = []
+    for t in toks:
+        role = brackets.get(id(t))
+        if role is None:
+            out.append(t)
+        elif role == "key":
+            marked = copy.copy(t)
+            marked.rewritten = "map key"
+            out.append(marked)
+        else:
+            out.extend(Token(kind, text, t.line, t.col) for kind, text in _CALL[role])
+    return out
+
+
+def needs_standard_alias(tree, toks, brackets) -> bool:
+    """Whether a module's scope needs the standard alias: it holds a list literal, or a `[` where an expression is
+    parsed apart and read in the module's scope, a string's, template's or fenced block's hole or a kit head's body."""
+    if brackets:
+        return True
+    for t in toks:
+        if t.kind == "STR" and any("[" in src for src, _, _ in t.interps):
+            return True
+        if t.kind in ("TEMPLATE", "BLOCK") and "${" in t.text and "[" in t.text[t.text.index("${"):]:
+            return True
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        if type(n) is not tuple:
+            continue
+        if n[0] == "headBody" and any(isinstance(k, Token) and k.text == "[" for k in n[1]):
+            return True
+        stack.extend(k for k in n[1] if type(k) is tuple)
+    return False
+
+
+def with_standard_import(toks) -> List[Token]:
+    """A module's tokens with `import fortis.prelude as $prelude` first, at the module's first place."""
+    at = 0
+    while at < len(toks) and toks[at].kind == "NL":
+        at += 1
+    words = [("KW", "import"), ("LOWER", STANDARD_MODULE[0]), ("PUNCT", "."), ("LOWER", STANDARD_MODULE[1]), ("KW", "as"),
+             ("LOWER", STANDARD_ALIAS), ("NL", "\n")]
+    return list(toks[:at]) + [Token(kind, text, 1, 1) for kind, text in words] + list(toks[at:])
+
+
+def list_literals(tree, toks, parse, start: str = "module"):
+    """`tree`, or, when it holds a list or map literal or an `if let`, the tree `parse` gives for the same tokens with
+    each written as what it means: `[a, move b]` is `List.of(a, move b)` of the standard `List` (LR 6.2, X-1379),
+    `[k: v]` is `Map.of((k, v))` of the standard `Map` and `[:]` is `Map.of()` (X-1415), and
+    `if let present(x) = e { … }` is `match e { present(x) => { … } null => {} }` (LR 5.2, 5.3, X-1414; `if_let_tokens`),
+    so the checkers and the interpreter see exactly what `List.of` and `match` give, their types, markers, effects and
+    records. A module that needs it imports the standard alias first (`needs_standard_alias`). A literal is a primary
+    expression or a constant term, and so is the call, and an `if let` a statement or a primary expression, and so is
+    the match, so the tokens always parse. fortis-syntax's `read` is the same reading."""
+    brackets = list_literal_brackets(tree)
+    lets = if_let_nodes(tree)
+    importing = start == "module" and needs_standard_alias(tree, toks, brackets)
+    if not brackets and not lets and not importing:
+        return tree
+    again = if_let_tokens(toks, lets) if lets else toks
+    again = list_literal_tokens(again, brackets)
+    return parse(with_standard_import(again) if importing else again)
+
+
+# ---------------------------------------------------------------- if let and while let (LR 5.2, 5.3, X-1414)
+# `if let P = e`, `else if let P = e` and `while let P = e` are read as the `match` each means; the `match` token that
+# reading writes carries the form written (`Token.rewritten`), which the checkers read: its pattern's record (E-MAT-006),
+# its scrutinee's (E-TYP-040) and its messages name the written form. fortis-syntax's `iflets` is the same reading.
+IF_LET_RULES = ("ifStmt", "ifExpr", "whileStmt")
+
+
+def _tok(k, text: str) -> bool:
+    return isinstance(k, Token) and k.text == text and k.kind in ("KW", "PUNCT")
+
+
+def if_let_parts(node):
+    """An `if` node's tests and its last part: ([(if, let or None, pattern or None, `=` or None, expr, block, else or
+    None)], the `else`'s block or ifExpr node or None); a `while` node's ([(while, let, pattern, `=`, expr, block, None)],
+    its label node or None)."""
+    kids = node[1]
+    tests, last, i = [], None, 0
+    if node[0] == "whileStmt":
+        label = kids[0] if not isinstance(kids[0], Token) else None
+        i = 1 if label is not None else 0
+    while i < len(kids):
+        k = kids[i]
+        if _tok(k, "if") or _tok(k, "while"):
+            let = pat = eq = None
+            if _tok(kids[i + 1], "let"):
+                let, pat, eq = kids[i + 1], kids[i + 2], kids[i + 3]
+                i += 3
+            tests.append([k, let, pat, eq, kids[i + 1], kids[i + 2], None])
+            i += 3
+        elif _tok(k, "else"):
+            tests[-1][6] = k
+            if not _tok(kids[i + 1], "if"):
+                last = kids[i + 1]
+                i += 2
+            else:
+                i += 1
+        else:
+            i += 1
+    return tests, (label if node[0] == "whileStmt" else last)
+
+
+def _let_head(node) -> bool:
+    """Whether an ifExpr node's first test is an `if let`."""
+    return type(node) is tuple and node[0] == "ifExpr" and len(node[1]) > 1 and _tok(node[1][1], "let")
+
+
+def if_let_nodes(tree) -> Dict[int, tuple]:
+    """The nodes the reading writes again, by the id of their first token: each `if` statement with an `if let` test,
+    each `while let`, each `if let` expression, and each `if` expression whose `else` is an `if let` expression (it
+    gives the match from a block of its own)."""
+    found: Dict[int, tuple] = {}
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        if type(n) is not tuple:
+            continue
+        kids = n[1]
+        if n[0] in IF_LET_RULES and any(_tok(k, "let") for k in kids) or n[0] == "ifExpr" and _let_head(kids[-1]):
+            first = first_token(n)
+            if first is not None:
+                found[id(first)] = n
+        stack.extend(k for k in kids if type(k) is tuple)
+    return found
+
+
+def _span(n):
+    """The first and last tokens of a node."""
+    if isinstance(n, Token):
+        return n, n
+    first, last = first_token(n), None
+    stack = [n]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, Token):
+            last = x
+            break
+        stack.extend(x[1])
+    return first, last
+
+
+def _moves_more_than_a_place(expr) -> bool:
+    """Whether a test's expression begins with `move` and is more than `move place`, a consuming call (`move p.take()`)
+    or an operator's operand (`move p ?? q`): the match writes it in parentheses, since `match move …` would read the
+    `move` as the match's own and the rest as its scrutinee."""
+    first = first_token(expr)
+    if first is None or first.text != "move":
+        return False
+    e = expr
+    while type(e) is tuple and len(e[1]) == 1 and type(e[1][0]) is tuple:
+        e = e[1][0]
+    return not (type(e) is tuple and e[0] == "markerExpr" and len(e[1]) == 2)
+
+
+def if_let_tokens(toks, lets: Dict[int, tuple]) -> List[Token]:
+    """`toks` with each node of `lets` written as the `match` it means (LR 5.2, 5.3; the table of X-1414):
+
+        if let P = e { A } else { B }        match e { P => { A } null => { B } }
+        if let P = e { A } else if c { B }   match e { P => { A } null => { if c { B } } }
+        if c { A } else if let P = e { B }   if c { A } else { match e { P => { B } null => {} } }
+        if let P = e { give a } else …       match e { P => { give a } null => … }   (an expression)
+        l: while let P = e { A }             l: loop { match e { P => { A } null => { break } } }
+
+    A test's expression that begins with `move` and is more than `move place` is written in parentheses
+    (`_moves_more_than_a_place`). Every written token is kept, and every new one is at a written token's place: the
+    `match` (marked with the form written, `Token.rewritten`) and a `loop` at the `if` or `while`, the match's `{` at `let`, `=>` at `=`, the `null`
+    arm at the `else`, or at the `if` when there is none, and each closing brace at the last token it closes, so a
+    record of the match lies on the text written."""
+    index = {id(t): i for i, t in enumerate(toks)}
+    out: List[Token] = []
+
+    def new(kind, text, at, rewritten=None):
+        t = Token(kind, text, at.line, at.col)
+        if rewritten is not None:
+            t.rewritten = rewritten
+        out.append(t)
+
+    def emit(lo: int, hi: int) -> None:
+        i = lo
+        while i <= hi:
+            node = lets.get(id(toks[i]))
+            if node is None:
+                out.append(toks[i])
+                i += 1
+                continue
+            write(node)
+            i = index[id(_span(node)[1])] + 1
+
+    def part(n) -> None:
+        a, b = _span(n)
+        emit(index[id(a)], index[id(b)])
+
+    def arms(test, rest, closing, form) -> None:
+        """`match e { P => B NL null => ` …, the rest written by `rest`, then `NL }`."""
+        kw, let, pat, eq, cond, block, els = test
+        new("KW", "match", kw, form)
+        wrapped = _moves_more_than_a_place(cond)
+        if wrapped:
+            new("PUNCT", "(", _span(cond)[0], "paren")       # marked: a correction edits the test as written (D-2819)
+        part(cond)
+        if wrapped:
+            new("PUNCT", ")", _span(cond)[1], "paren")
+        new("PUNCT", "{", let)
+        new("NL", "\n", let)
+        part(pat)
+        new("PUNCT", "=>", eq)
+        part(block)
+        new("NL", "\n", _span(block)[1])
+        at = els or kw
+        new("KW", "null", at)
+        new("PUNCT", "=>", at)
+        rest(at)
+        new("NL", "\n", closing)
+        new("PUNCT", "}", closing)
+
+    def chain(tests, last, k: int, closing) -> None:
+        """The tests from the `k`th on, with the `else` block `last`, as one statement."""
+        test = tests[k]
+        if test[1] is None:
+            out.append(test[0])
+            part(test[4])
+            part(test[5])
+            if k + 1 < len(tests):
+                out.append(test[6])
+                if tests[k + 1][1] is None:
+                    chain(tests, last, k + 1, closing)
+                else:
+                    new("PUNCT", "{", tests[k + 1][0])
+                    new("NL", "\n", tests[k + 1][0])
+                    chain(tests, last, k + 1, closing)
+                    new("NL", "\n", closing)
+                    new("PUNCT", "}", closing)
+            elif last is not None:
+                out.append(test[6])
+                part(last)
+            return
+
+        def rest(at):
+            if k + 1 < len(tests):
+                new("PUNCT", "{", tests[k + 1][0])
+                new("NL", "\n", tests[k + 1][0])
+                chain(tests, last, k + 1, closing)
+                new("NL", "\n", closing)
+                new("PUNCT", "}", closing)
+            elif last is not None:
+                part(last)
+            else:
+                new("PUNCT", "{", at)
+                new("PUNCT", "}", at)
+        arms(test, rest, closing, "if let")
+
+    def write(node) -> None:
+        closing = _span(node)[1]
+        tests, last = if_let_parts(node)
+        if node[0] == "whileStmt":
+            if last is not None:
+                a, b = _span(last)                       # the label, now the loop's
+                out.extend(toks[index[id(a)]:index[id(b)] + 1])
+            kw = tests[0][0]
+            new("KW", "loop", kw)
+            new("PUNCT", "{", kw)
+            new("NL", "\n", kw)
+
+            def stop(at):
+                new("PUNCT", "{", kw)
+                new("KW", "break", kw)
+                new("PUNCT", "}", kw)
+            arms(tests[0], stop, closing, "while let")
+            new("NL", "\n", closing)
+            new("PUNCT", "}", closing)
+        elif node[0] == "ifStmt":
+            chain(tests, last, 0, closing)
+        elif tests[0][1] is not None:                    # an `if let` expression: its `else` is the `null` arm's
+            arms(tests[0], lambda at: part(last), closing, "if let")
+        else:                                            # `if c { … } else if let …`: the match is the else's value
+            test = tests[0]
+            out.append(test[0])
+            part(test[4])
+            part(test[5])
+            out.append(test[6])
+            new("PUNCT", "{", last[1][0])
+            new("KW", "give", last[1][0])
+            write(last)
+            new("PUNCT", "}", closing)
+
+    emit(0, len(toks) - 1)
+    return out
 
 
 def cached_parse(toks, start: str, parser_key: str, fresh):
@@ -683,7 +1063,7 @@ def first_token(tree):
 
 
 # LR 8.1: the single-word modifiers in their canonical order (the grammar's `modifiers` reads them in any order)
-MODIFIER_ORDER = ("trusted", "pure", "noalloc", "async", "try", "recovers")
+MODIFIER_ORDER = ("trusted", "pure", "noalloc", "async", "try", "recovers", "coercion")   # `coercion` last, directly before `func` (8.5, X-1413)
 
 
 def check_modifier_order(tree):

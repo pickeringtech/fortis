@@ -1,0 +1,36 @@
+// accept
+// covers: LANG-03-02, LANG-05-03
+// X-1414: the formatter lays out `if let present(x) = e {` as it lays out `if e {`, with a space on each side of `=`,
+// and `} else if let … {` on the closing brace's line; it rewrites neither an `if let` into a `match` nor a two-arm
+// `match` into an `if let`, and keeps a redundant `alias` on the scrutinee.
+func pick(o: Int?, p: Int?) Int {
+  if let present(x)=o {
+    return x
+  } else if let present(y)=p {
+    return y
+  }
+  match o {
+    present(z) => {
+      return z
+    }
+    null => {
+      return 0
+    }
+  }
+}
+
+func held(slot: String?) Int {
+  if let present(s)=alias slot {
+    return s.scalarCount()
+  }
+  return 0
+}
+
+func drain(q: editable List[Int]) Int {
+  let mut t = 0
+  while let present(n)=q.pop() {
+    t = Int.wrappingAdd(t, n)
+  }
+  let v = if let present(z)=q.pop() { give z } else { give 0 }
+  return Int.wrappingAdd(t, v)
+}

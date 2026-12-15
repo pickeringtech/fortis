@@ -1,0 +1,33 @@
+// reject: E-TYP-090, E-HTTP-002 (at the marked lines)
+// covers: LANG-06-10, LANG-13-04
+// D-3025: every backend encodes a value by its fields, so a hand-written `Encodable` holds only what is encodable
+// itself (6.10). `ApiKey` implements no codec, so its author keeps it off the wire; a class that claimed `Encodable` by
+// hand around it was accepted, and `toText` wrote `{"name":"ada","apiKey":{"key":"sk-live-123"}}` on every backend.
+import fortis.http.server { PublicApi, get }
+
+class ApiKey {
+  key: String
+}
+
+export class Account implements Encodable {
+  name: String
+  apiKey: ApiKey
+
+  pure func encode(self, into: editable Encoder) {
+  }
+}
+
+func texted(account: Account) String {
+  return account.toText()                // reject: E-TYP-090 — the key would be written
+}
+
+func logged(account: Account) {
+  log.info("loaded", account: account)   // reject: E-TYP-090 — and logged
+}
+
+export class Desk {
+  account: Account
+
+  @get("/account")                       // reject: E-HTTP-002 — and sent as a response body
+  export PublicApi func show(self) Account => copy self.account
+}

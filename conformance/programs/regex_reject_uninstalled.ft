@@ -1,0 +1,3 @@
+// reject: E-EMB-001
+// X-1405: a regex block needs fortis.regex imported; the record's correction imports it (LR 3.8).
+export pure func isCode(text: StringView) Bool => ```regex [A-Z]{3}```.matches(text) // reject: E-EMB-001

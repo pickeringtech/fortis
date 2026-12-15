@@ -11,7 +11,7 @@ fn records(stderr: &[u8]) -> Vec<(String, String)> {
         .lines()
         .filter(|l| l.starts_with('{'))
         .map(|l| {
-            let kind = l.split("\"kind\": \"").nth(1).and_then(|k| k.split('"').next()).unwrap_or("").to_string();
+            let kind = l.split("\"kind\":\"").nth(1).and_then(|k| k.split('"').next()).unwrap_or("").to_string();
             (kind, l.to_string())
         })
         .collect()
@@ -23,11 +23,11 @@ fn pooled_records_meet_the_run_s_one_bound_natively() {
     let dir = std::env::temp_dir().join(format!("fortisc-pool-records-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let overflow = |dropped: u32| format!("{{\"bound\": 1000, \"dropped\": {dropped}, \"kind\": \"buffer-overflow\", \"rule\": \"PROG-NFR-13\"}}");
+    let overflow = |dropped: u32| format!("{{\"bound\":1000,\"dropped\":{dropped},\"kind\":\"buffer-overflow\",\"rule\":\"PROG-NFR-13\"}}");
     // (fixture, standard output, events written, the last record): the interpreter's, which the corpus pins
     for (name, stdout, events, last) in [
         ("v10np_pool_record_bound", "ok 1\n", 999, overflow(203)),
-        ("v10np_pool_record_bound_exact", "ok 7\n", 1000, "{\"fields\": {\"value\": \"999\"}, \"kind\": \"observation-event\", \"rule\": \"LANG-13-01\", \"schema\": \"Sample\"}".to_string()),
+        ("v10np_pool_record_bound_exact", "ok 7\n", 1000, "{\"fields\":{\"value\":\"999\"},\"kind\":\"observation-event\",\"rule\":\"LANG-13-01\",\"schema\":\"Sample\"}".to_string()),
         ("v10np_record_nested_kind", "done\n", 999, overflow(202)),
         ("v10np_pool_record_nested_kind", "ok 1\n", 999, overflow(202)),
     ] {

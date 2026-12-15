@@ -6,11 +6,11 @@
 //! owns the futures launched on it, so a cooperative child may borrow the parent's locals; awaiting a task drives
 //! the scope's children in launch order until that task completes, which is the definitional interpreter's
 //! parent-first schedule (interpreter/executor.py). One thread polls the root (the main task); when every task is
-//! pending, virtual time advances to the earliest sleeper (the controlled scheduler). `launchParallel` work is
-//! modelled on the same thread, labelled by its executor, as the interpreter models it. `launchBlocking` work whose
-//! captures and result own `Send` values runs on the blocking pool's OS threads, a segment at a time on this
-//! schedule, so sibling blocking calls overlap while the output and the trace keep the logical order (`pool.rs`;
-//! LR 12.5, 12.7; D-1526); other blocking work runs here.
+//! pending, virtual time advances to the earliest sleeper (the controlled scheduler). `launchBlocking` work whose
+//! captures and result own `Send` values runs on the blocking pool's OS threads, and `launchParallel` work whose
+//! arguments and result do and whose body suspends only at `checkpoint()` on the CPU worker pool's, a segment at a
+//! time on this schedule, so sibling work runs at once while the output and the trace keep the logical order
+//! (`pool.rs`; LR 12.5, 12.7; D-1526, D-1810); other pool work runs here, labelled by its executor.
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -163,20 +163,58 @@ const MAIN: usize = usize::MAX;
 
 thread_local! {
     static EXEC: RefCell<Exec> = RefCell::new(Exec { last: MAIN, ..Default::default() });
-    static SERIALS: Cell<u64> = const { Cell::new(0) };
 }
+
+/// The executors made over the run, on every thread: one count for the process, so no two executors on two threads
+/// (two served requests, a scheduler and a pool) ever share an identity, which a mutex compares for its holder (D-1614;
+/// deep review of 11 December, P1-6.2; D-3165).
+static SERIALS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// A new executor's identity: each served request's executor has its own (D-1614).
 fn next_serial() -> u64 {
-    SERIALS.with(|s| {
-        s.set(s.get() + 1);
-        s.get()
-    })
+    SERIALS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }
 
 /// The running task's identity, which a mutex records for its holder: its executor and its task (12.7; D-1614).
+/// Pooled work has its task's, on its own thread.
 pub fn identity() -> (u64, usize) {
+    if let Some(identity) = crate::pool::worker_identity() {
+        return identity;
+    }
     (with(|e| e.serial), me())
+}
+
+/// A thread that runs Fortis tasks, as the holder of a lock knows it (12.7; D-1809): whether it runs one now. A lock
+/// held by a task on another thread that is running is given back without the waiting task giving way, so
+/// `lockBlocking` waits for it; one held by a task whose thread waits (the scheduler waiting for pooled work, a pool
+/// thread waiting for its turn) is the deadlock.
+#[derive(Clone, Debug)]
+pub struct Runner(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Runner {
+    pub(crate) fn same(&self, other: &Runner) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+    pub(crate) fn running(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+thread_local! {
+    static RUNNER: Runner = Runner(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)));
+}
+
+/// This thread, as a lock's holder knows it.
+pub fn runner() -> Runner {
+    RUNNER.with(|r| r.clone())
+}
+
+/// This thread runs no task while `wait` waits.
+pub(crate) fn idle<R>(wait: impl FnOnce() -> R) -> R {
+    RUNNER.with(|r| r.0.store(false, std::sync::atomic::Ordering::SeqCst));
+    let out = wait();
+    RUNNER.with(|r| r.0.store(true, std::sync::atomic::Ordering::SeqCst));
+    out
 }
 
 /// `await m.lock()` (12.7; D-1614): `attempt` gives the lock's outcome, or None while another task of this executor
@@ -542,6 +580,26 @@ impl<'s, 'a, T: 'static> Task<'s, 'a, T> {
         self
     }
 
+    /// Pooled work that starts at its task's turn, never earlier (`pool::Slot::at_turn`): the lowering marks work whose
+    /// captures or arguments a task that never starts consumes, reporting a failure or running a `cleanup` (12.3,
+    /// 12.5; D-1809). Other tasks are unchanged.
+    pub fn at_turn(self) -> Self {
+        if let Some(slot) = with(|e| e.tasks[self.id].pool.clone()) {
+            slot.at_turn();
+        }
+        self
+    }
+
+    /// Pooled work that never goes on past a checkpoint before its task's turn (`pool::Slot::no_ahead`): the lowering
+    /// marks work that does not unwind silently, holding a `defer`, a `cleanup` value or an `Abandonable` one, so a
+    /// cancellation the logical schedule delivers at a checkpoint unwinds it there, as on the interpreter (12.4; D-3096).
+    pub fn no_ahead(self) -> Self {
+        if let Some(slot) = with(|e| e.tasks[self.id].pool.clone()) {
+            slot.no_ahead();
+        }
+        self
+    }
+
     /// `task.abandon()` (12.4): cancel the task and wait for it to finish unwinding.
     pub async fn abandon(self) -> Async<()> {
         let cancels = with(|e| {
@@ -752,9 +810,9 @@ impl<'a> Scope<'a> {
         Task { id, scope: self, _t: PhantomData }
     }
 
-    /// `scope.launchParallel(f())`: pool work. The controlled scheduler runs it on the task thread, labelled by its
-    /// executor, as the interpreter does; its future is `'static` (C.2: a future holding a loan is not launched on
-    /// a parallel pool).
+    /// `scope.launchParallel(f())` that the lowering cannot pool (`launch_parallel_pooled`): the controlled scheduler
+    /// runs it on the task thread, labelled by its executor, as the interpreter does; its future is `'static` (C.2: a
+    /// future holding a loan is not launched on a parallel pool).
     pub fn launch_parallel<'s, F, T>(&'s self, fname: &str, fut: F) -> Task<'s, 'a, T>
     where
         F: Future<Output = Async<T>> + 'static,
@@ -808,17 +866,54 @@ impl<'a> Scope<'a> {
         T: Send + 'static,
     {
         let id = self.register("work", "blocking");
+        self.push_pooled(id, "work", crate::pool::Kind::Blocking, make, None);
+        Task { id, scope: self, _t: PhantomData }
+    }
+
+    /// `scope.launchParallel(f())` whose arguments and result own `Send` values and whose body suspends only at
+    /// `checkpoint()` (the lowering decides, `fortis-lower` `pool.rs`): it runs on the CPU worker pool's threads, a
+    /// segment at a time on this schedule, as pooled blocking work does (`pool.rs`; D-1810). `make` makes the future
+    /// where it runs, from the arguments it owns.
+    pub fn launch_parallel_pooled<'s, M, F, T>(&'s self, fname: &str, make: M) -> Task<'s, 'a, T>
+    where
+        M: FnOnce() -> F + Send + 'static,
+        F: Future<Output = Async<T>> + 'static,
+        T: Send + 'static,
+    {
+        let id = self.register(fname, "parallel");
+        self.push_pooled(id, fname, crate::pool::Kind::Parallel, make, None);
+        Task { id, scope: self, _t: PhantomData }
+    }
+
+    /// A pooled parallel task's unawaited failure is consumed by its scope, as a local task's is.
+    pub fn launch_parallel_pooled_try<'s, M, F, U>(&'s self, fname: &str, make: M) -> Task<'s, 'a, crate::Outcome<U>>
+    where
+        M: FnOnce() -> F + Send + 'static,
+        F: Future<Output = Async<crate::Outcome<U>>> + 'static,
+        U: Send + 'static,
+    {
+        let id = self.register(fname, "parallel");
+        self.push_pooled(id, fname, crate::pool::Kind::Parallel, make, Some(|v: Box<dyn Any>| v.downcast::<crate::Outcome<U>>().ok().and_then(|o| (*o).err())));
+        Task { id, scope: self, _t: PhantomData }
+    }
+
+    /// The task `id`'s work for the pool `kind`: `make` makes its future on the thread that runs it.
+    fn push_pooled<M, F, T>(&self, id: usize, fname: &str, kind: crate::pool::Kind, make: M, failure_of: Option<FailureOf>)
+    where
+        M: FnOnce() -> F + Send + 'static,
+        F: Future<Output = Async<T>> + 'static,
+        T: Send + 'static,
+    {
         let make: crate::pool::Make = Box::new(move || -> crate::pool::Work {
             let work = make();
             Box::pin(async move { work.await.ok().map(|value| Box::new(value) as Box<dyn Any + Send>) })
         });
-        let slot = crate::pool::Slot::new(make);
+        let slot = crate::pool::Slot::new(kind, make);
         with(|e| {
             e.tasks[id].pool = Some(slot.clone());
             e.pooled.push(id);
         });
-        self.push(id, "work", ChildFut::Pooled(slot), None);
-        Task { id, scope: self, _t: PhantomData }
+        self.push(id, fname, ChildFut::Pooled(slot), failure_of);
     }
 
     /// Blocking work with an owned environment may leave its original scope (D-182).
@@ -1189,8 +1284,8 @@ fn drive_child(child: &mut Child<'_>, cx: &mut Context<'_>) -> Poll<()> {
 
 /// What pooled work takes on from this thread: the task's name and trace context, and the request's deadline.
 fn setup(id: usize) -> crate::pool::Setup {
-    let (name, deadline, context) = with(|e| (e.tasks[id].name.clone(), e.request_clock.and_then(|c| c.deadline()), e.tasks[id].trace_context.clone()));
-    crate::pool::Setup::capture(name, deadline, context)
+    let (name, deadline, context, serial) = with(|e| (e.tasks[id].name.clone(), e.request_clock.and_then(|c| c.deadline()), e.tasks[id].trace_context.clone(), e.serial));
+    crate::pool::Setup::capture(name, (serial, id), deadline, context)
 }
 
 /// One logical poll of the pooled work of the task `id`: grant its next segment, wait for the segment to end, and
@@ -1266,7 +1361,7 @@ fn next_segment(id: usize, slot: &crate::pool::Slot) -> crate::pool::Segment {
             Some(false) => std::time::Duration::from_millis(1),
             None => std::time::Duration::from_millis(50),
         };
-        if let Some(segment) = slot.next(wait) {
+        if let Some(segment) = idle(|| slot.next(wait)) {
             return segment;
         }
     }
@@ -1277,7 +1372,8 @@ fn next_segment(id: usize, slot: &crate::pool::Slot) -> crate::pool::Segment {
 /// logical scan reaches next. Work launched before it waits for its turn: the scan reaches it again only after every
 /// later task, any of which may cancel it first. So does cancelled work, which observes the cancellation at its turn,
 /// and work parked at `checkpoint()` that must wait there, which the logical schedule holds until the schedule
-/// progresses or virtual time advances (X-1315; D-1831). A test case runs its work on its own thread.
+/// progresses or virtual time advances (X-1315; D-1831). Work that starts at its turn (`Task::at_turn`) is not started
+/// here. A test case runs its work on its own thread.
 fn release_others(waited: usize) {
     if crate::testing::in_case() {
         return;
@@ -1294,7 +1390,9 @@ fn release_others(waited: usize) {
     });
     for (id, slot) in others {
         if slot.waiting() {
-            slot.submit(setup(id));
+            if slot.starts_early() {
+                slot.submit(setup(id));
+            }
         } else {
             slot.release_early();
         }
@@ -2255,6 +2353,113 @@ mod pool_tests {
         assert!(threads_started() >= 1);
     }
 
+    #[test]
+    fn sibling_parallel_work_runs_at_once_on_the_cpu_pool_and_keeps_the_logical_trace() {
+        // D-1810: the two futures rendezvous, which no one-at-a-time schedule completes
+        let _pool = shared();
+        set_tracing(true);
+        let _ = take_trace();
+        let (to_b, from_a) = mpsc::channel();
+        let (to_a, from_b) = mpsc::channel();
+        let r = block_on(async move {
+            let tasks = Scope::new();
+            let a = tasks.launch_parallel_pooled("meet", move || async move { Ok(meet(to_b, from_b)) });
+            let b = tasks.launch_parallel_pooled("meet", move || async move { Ok(meet(to_a, from_a)) });
+            let x = tasks.join(a).await?;
+            let y = tasks.join(b).await?;
+            tasks.finish().await?;
+            Ok::<_, Cancelled>((x, y))
+        });
+        assert_eq!(r, Ok((true, true)), "the two parallel tasks did not run at once");
+        assert_eq!(take_trace().join("|"), "launch meet#1 on parallel|launch meet#2 on parallel|suspend main|start meet#1|complete meet#1|resume main|join meet#1|suspend main|start meet#2|complete meet#2|resume main|join meet#2");
+        assert!(crate::pool::started_in(crate::pool::Kind::Parallel) >= 1);
+    }
+
+    /// Parallel tasks that each count, passing a checkpoint after each step, the most of them that ran at once, and
+    /// the trace: one task at a time on one worker, whatever the schedule, and the same results and trace on any.
+    fn counted(workers: usize) -> (Vec<i64>, usize, String) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        crate::pool::force_parallel_workers(workers);
+        let running = std::sync::Arc::new(AtomicUsize::new(0));
+        let most = std::sync::Arc::new(AtomicUsize::new(0));
+        let (r, trace) = within(120, {
+            let (running, most) = (running.clone(), most.clone());
+            move || {
+                fresh();
+                set_tracing(true);
+                let _ = take_trace();
+                let r = block_on(async move {
+                    let tasks = Scope::new();
+                    let mut launched = Vec::new();
+                    for n in 1..=4i64 {
+                        let (running, most) = (running.clone(), most.clone());
+                        launched.push(tasks.launch_parallel_pooled("count", move || async move {
+                            let mut total = 0;
+                            for step in 0..n {
+                                let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                                most.fetch_max(now, Ordering::SeqCst);
+                                // long enough that two threads that may overlap do
+                                for _ in 0..20_000 { std::hint::black_box(()); }
+                                total += step;
+                                running.fetch_sub(1, Ordering::SeqCst);
+                                checkpoint().await?;
+                            }
+                            Ok(total)
+                        }));
+                    }
+                    let mut totals = Vec::new();
+                    for t in launched {
+                        totals.push(tasks.join(t).await?);
+                    }
+                    tasks.finish().await?;
+                    Ok::<_, Cancelled>(totals)
+                });
+                (r, take_trace().join("|"))
+            }
+        });
+        crate::pool::force_parallel_workers(0);
+        (r.unwrap(), most.load(Ordering::SeqCst), trace)
+    }
+
+    #[test]
+    fn the_cpu_pool_size_can_be_forced_and_never_changes_what_the_program_does() {
+        let _alone = POOL.write().unwrap_or_else(|e| e.into_inner());
+        let (one, at_once, one_trace) = counted(1);
+        assert_eq!(one, vec![0, 1, 3, 6]);
+        assert_eq!(at_once, 1, "one worker ran two tasks at once");
+        let (four, _, four_trace) = counted(4);
+        assert_eq!(four, one);
+        assert_eq!(four_trace, one_trace);
+        assert!(one_trace.starts_with("launch count#1 on parallel|launch count#2 on parallel"), "{one_trace}");
+    }
+
+    #[test]
+    fn three_parallel_tasks_meet_on_three_workers() {
+        // each waits until all three have arrived: only three workers at once complete it
+        let _alone = POOL.write().unwrap_or_else(|e| e.into_inner());
+        crate::pool::force_parallel_workers(3);
+        let arrived = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let r = within(150, move || {
+            fresh();
+            block_on(async move {
+                let tasks = Scope::new();
+                let mut launched = Vec::new();
+                for _ in 0..3 {
+                    let arrived = arrived.clone();
+                    launched.push(tasks.launch_parallel_pooled("meet", move || async move { Ok(arrived.wait().is_leader() as i64) }));
+                }
+                let mut leaders = 0;
+                for t in launched {
+                    leaders += tasks.join(t).await?;
+                }
+                tasks.finish().await?;
+                Ok::<_, Cancelled>(leaders)
+            })
+        });
+        crate::pool::force_parallel_workers(0);
+        assert_eq!(r, Ok(1));
+    }
+
     /// A fresh executor, so two runs on one thread number their tasks alike.
     fn fresh() {
         with(|e| *e = Exec { last: MAIN, ..Default::default() });
@@ -2309,7 +2514,7 @@ mod pool_tests {
         let (pooled_out, pooled_trace) = segments(true);
         assert_eq!(pooled_out, inline_out);
         assert_eq!(pooled_trace, inline_trace);
-        assert_eq!(inline_out, ["a one\n", "bb one\n", "{\"kind\": \"a\"}\n", "{\"kind\": \"bb\"}\n", "a two\n", "bb two\n"]);
+        assert_eq!(inline_out, ["a one\n", "bb one\n", "{\"kind\":\"a\"}\n", "{\"kind\":\"bb\"}\n", "a two\n", "bb two\n"]);
     }
 
     /// Exec_pool_blocking_checkpoint's shape: a sibling's failure leaves the scope while the work waits at its
@@ -2418,7 +2623,7 @@ mod pool_tests {
         .unwrap();
         assert_eq!(names.len(), SCOPE_BOUND);
         assert!(names.iter().any(|n| n == "fortis-blocking"));
-        assert!(threads_started() <= crate::pool::BOUND);
+        assert!(crate::pool::started_in(crate::pool::Kind::Blocking) <= crate::pool::BOUND);
         // a thread is free again a moment after its work has ended: the next test must find one
         let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while !crate::pool::every_thread_is_idle() {
@@ -2774,7 +2979,7 @@ mod pool_tests {
         let pooled = reported(true, main_then_work);
         assert_eq!(inline.3, (crate::records::OBSERVATION_BOUND, 203));
         assert_eq!(inline.1.len(), 1000, "999 events and the overflow record");
-        assert_eq!(inline.1[999], "{\"bound\": 1000, \"dropped\": 203, \"kind\": \"buffer-overflow\", \"rule\": \"PROG-NFR-13\"}\n");
+        assert_eq!(inline.1[999], "{\"bound\":1000,\"dropped\":203,\"kind\":\"buffer-overflow\",\"rule\":\"PROG-NFR-13\"}\n");
         assert_eq!(pooled, inline);
     }
 
@@ -2835,7 +3040,7 @@ mod pool_tests {
         let pooled = reported(true, nested_kind_past_the_bound);
         assert_eq!(inline.0, Ok(3));
         assert_eq!(inline.3, (crate::records::OBSERVATION_BOUND, 212), "1,211 records: 999 written, 212 dropped");
-        assert!(inline.1.iter().all(|l| !l.contains("\"message\": \"late\"")), "{:?}", inline.1.last());
+        assert!(inline.1.iter().all(|l| !l.contains("\"message\":\"late\"")), "{:?}", inline.1.last());
         assert_eq!(pooled, inline);
     }
 
@@ -2964,13 +3169,287 @@ mod pool_tests {
         for (i, shape) in shapes.into_iter().enumerate() {
             let inline = reported(false, shape);
             assert_eq!(inline.0, (Err(-1), false));
-            assert_eq!(inline.1, ["{\"function\": \"work\", \"kind\": \"task-lifecycle\", \"rule\": \"LANG-12-03\", \"state\": \"not_started\"}\n"]);
+            assert_eq!(inline.1, ["{\"function\":\"work\",\"kind\":\"task-lifecycle\",\"rule\":\"LANG-12-03\",\"state\":\"not_started\"}\n"]);
             assert_eq!(inline.3, (1, 0), "only the not_started record is counted");
             assert!(inline.2.ends_with("loans-end|cancel work#2|suspend main|cancelled work#2|complete work#2|resume main|join work#2"), "{}", inline.2);
             let pooled = reported(true, shape);
             assert!(pooled.0 .1, "shape {i}: b did not start early: the test did not reach the race");
             assert_eq!((pooled.0 .0, pooled.1, pooled.2, pooled.3), (inline.0 .0, inline.1, inline.2, inline.3), "shape {i}");
         }
+    }
+
+    #[test]
+    fn work_that_does_not_go_ahead_unwinds_at_the_checkpoint_where_it_is_cancelled() {
+        // D-3096 (review finding of 11 December): `c` stands for work holding a `defer`, a `cleanup` value or an
+        // `Abandonable` one. While the scheduler waits for `b`, `c` must not go on past its checkpoint: when `d` fails the
+        // scope and cancels `c` there, `c` unwinds at its turn, where its unwinding writes and abandons as on the
+        // interpreter, and nothing after the checkpoint ever runs. Without `no_ahead` it runs on early (`passed`)
+        use std::sync::atomic::Ordering::SeqCst;
+        let _pool = shared();
+        let (ready_tx, ready) = mpsc::channel::<()>();
+        let (passed_tx, passed) = mpsc::channel::<()>();
+        let (ran_on, unwound) = (went_on_flag(), went_on_flag());
+        let (flag, unwinding) = (ran_on.clone(), unwound.clone());
+        let r = within(150, move || {
+            fresh();
+            block_on(async move {
+                let tasks = Scope::new();
+                let _a = tasks.launch_blocking_pooled(move || async move {
+                    if ready.recv_timeout(Duration::from_secs(60)).is_ok() {
+                        std::thread::sleep(SETTLE);
+                    }
+                    Ok(1i64)
+                });
+                let _b = tasks.launch_blocking_pooled(move || async move { Ok(i64::from(passed.recv_timeout(Duration::from_secs(5)).is_ok())) });
+                let _c = tasks
+                    .launch_blocking_pooled(move || async move {
+                        let _ = ready_tx.send(());
+                        if checkpoint().await.is_err() {
+                            unwinding.store(true, SeqCst);
+                            return Err(Cancelled);
+                        }
+                        flag.store(true, SeqCst);
+                        let _ = passed_tx.send(());
+                        Ok(3i64)
+                    })
+                    .no_ahead();
+                let d = tasks.launch("bad", async { Ok::<Result<i64, i64>, Cancelled>(Err(-1)) });
+                let x = tasks.join(d).await?;
+                tasks.finish().await?;
+                Ok::<_, Cancelled>(x)
+            })
+        });
+        assert_eq!(r, Ok(Err(-1)));
+        assert!(!ran_on.load(SeqCst), "work that does not go ahead ran past its checkpoint before its turn");
+        assert!(unwound.load(SeqCst), "the work did not unwind at the checkpoint where it was cancelled");
+    }
+
+    #[test]
+    fn executors_on_two_threads_never_share_an_identity() {
+        // D-3165 (deep review of 11 December, P1-6.2): the serial was per thread, so the first executor of each thread
+        // had the same identity, and a mutex would take one thread's holder for the other's
+        let other = std::thread::spawn(next_serial).join().unwrap();
+        let here = next_serial();
+        assert_ne!(other, here);
+        let many: Vec<u64> = (0..4).map(|_| std::thread::spawn(next_serial)).map(|t| t.join().unwrap()).collect();
+        let distinct: std::collections::BTreeSet<u64> = many.iter().copied().chain([other, here]).collect();
+        assert_eq!(distinct.len(), 6, "{many:?} {other} {here}");
+    }
+
+    #[test]
+    fn a_place_is_free_as_soon_as_the_scope_that_waited_for_its_work_ends() {
+        // D-3172: a pool thread gave its place back only after it had published how its work ended, so for a moment
+        // after the scope ended the place was still taken, and work launched then found the pool full. The pause
+        // after the end widens that moment; the place must be free before it
+        use std::sync::atomic::Ordering::SeqCst;
+        let _alone = POOL.write().unwrap_or_else(|e| e.into_inner());
+        crate::pool::force_parallel_workers(1);
+        crate::pool::END_PAUSE_MS.store(400, SeqCst);
+        let r = within(120, move || {
+            fresh();
+            let ended = block_on(async move {
+                let tasks = Scope::new();
+                let t = tasks.launch_parallel_pooled("one", move || async move { Ok(1i64) });
+                let x = tasks.join(t).await?;
+                tasks.finish().await?;
+                Ok::<_, Cancelled>(x)
+            });
+            (ended, crate::pool::places_free(crate::pool::Kind::Parallel))
+        });
+        crate::pool::END_PAUSE_MS.store(0, SeqCst);
+        crate::pool::force_parallel_workers(0);
+        assert_eq!(r, (Ok(1), 1), "the place of work whose scope had ended was still taken");
+    }
+
+    #[test]
+    fn a_place_is_free_as_soon_as_dropped_work_ended_on_a_defect() {
+        // D-3172, the defect path (D-3097): the thread of dropped work that ended on a defect gave its place back
+        // after publishing that end; once the scope has ended, its three places must all be free
+        use std::sync::atomic::Ordering::SeqCst;
+        let _alone = POOL.write().unwrap_or_else(|e| e.into_inner());
+        crate::pool::force_parallel_workers(3);
+        crate::pool::END_PAUSE_MS.store(400, SeqCst);
+        let (ready_tx, ready) = mpsc::channel::<()>();
+        let (passed_tx, passed) = mpsc::channel::<()>();
+        let r = within(200, move || {
+            fresh();
+            let first = block_on(async move {
+                let tasks = Scope::new();
+                let _a = tasks.launch_parallel_pooled("waits", move || async move {
+                    if ready.recv_timeout(Duration::from_secs(60)).is_ok() {
+                        std::thread::sleep(SETTLE);
+                    }
+                    Ok(1i64)
+                });
+                let _b = tasks.launch_parallel_pooled("waits", move || async move { Ok(i64::from(passed.recv_timeout(Duration::from_secs(5)).is_ok())) });
+                let _c = tasks.launch_parallel_pooled("breaks", move || async move {
+                    let _ = ready_tx.send(());
+                    checkpoint().await?;
+                    let _ = passed_tx.send(());
+                    crate::pool::end_work(crate::pool::Ending::Defect);
+                    Ok(3i64)
+                });
+                let d = tasks.launch("bad", async { Ok::<Result<i64, i64>, Cancelled>(Err(-1)) });
+                let x = tasks.join(d).await?;
+                tasks.finish().await?;
+                Ok::<_, Cancelled>(x)
+            });
+            (first, crate::pool::places_free(crate::pool::Kind::Parallel))
+        });
+        crate::pool::END_PAUSE_MS.store(0, SeqCst);
+        crate::pool::force_parallel_workers(0);
+        assert_eq!(r, (Ok(Err(-1)), 3), "a place of the scope's work was still taken when the scope ended");
+    }
+
+    #[test]
+    fn a_thread_whose_dropped_work_ended_on_a_defect_gives_its_place_back() {
+        // D-3097 (review finding of 11 December): `c` goes on past its checkpoint early and reaches a defect, whose
+        // thread stops for good; the logical schedule cancels `c` at that checkpoint, so the run goes on. The CPU pool of
+        // three must still have three places: the next three tasks finish only if all three run at once
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let _alone = POOL.write().unwrap_or_else(|e| e.into_inner());
+        crate::pool::force_parallel_workers(3);
+        let (ready_tx, ready) = mpsc::channel::<()>();
+        let (passed_tx, passed) = mpsc::channel::<()>();
+        let arrived = std::sync::Arc::new(AtomicUsize::new(0));
+        let r = within(200, move || {
+            fresh();
+            let first = block_on(async move {
+                let tasks = Scope::new();
+                let _a = tasks.launch_parallel_pooled("waits", move || async move {
+                    if ready.recv_timeout(Duration::from_secs(60)).is_ok() {
+                        std::thread::sleep(SETTLE);
+                    }
+                    Ok(1i64)
+                });
+                let _b = tasks.launch_parallel_pooled("waits", move || async move { Ok(i64::from(passed.recv_timeout(Duration::from_secs(5)).is_ok())) });
+                let _c = tasks.launch_parallel_pooled("breaks", move || async move {
+                    let _ = ready_tx.send(());
+                    checkpoint().await?;
+                    let _ = passed_tx.send(());
+                    crate::pool::end_work(crate::pool::Ending::Defect);
+                    Ok(3i64)
+                });
+                let d = tasks.launch("bad", async { Ok::<Result<i64, i64>, Cancelled>(Err(-1)) });
+                let x = tasks.join(d).await?;
+                tasks.finish().await?;
+                Ok::<_, Cancelled>(x)
+            });
+            let second = block_on(async move {
+                let tasks = Scope::new();
+                let mut launched = Vec::new();
+                for _ in 0..3 {
+                    let arrived = arrived.clone();
+                    launched.push(tasks.launch_parallel_pooled("meet", move || async move {
+                        arrived.fetch_add(1, SeqCst);
+                        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+                        while arrived.load(SeqCst) < 3 && std::time::Instant::now() < deadline {
+                            std::thread::sleep(Duration::from_millis(2));
+                        }
+                        Ok(i64::from(arrived.load(SeqCst) >= 3))
+                    }));
+                }
+                let mut met = 0;
+                for t in launched {
+                    met += tasks.join(t).await?;
+                }
+                tasks.finish().await?;
+                Ok::<_, Cancelled>(met)
+            });
+            (first, second)
+        });
+        crate::pool::force_parallel_workers(0);
+        assert_eq!(r, (Ok(Err(-1)), Ok(3)), "the pool lost a place to the thread that stopped on a defect");
+    }
+
+    #[test]
+    fn work_that_starts_at_its_turn_never_starts_early_nor_runs_when_its_task_never_starts() {
+        // D-1809: work whose captures a task that never starts consumes is pooled from its turn: while the scheduler
+        // waits for `a`, `b` stays unstarted, so when `a` fails the scope and `b` never starts, `b` never ran
+        let _pool = shared();
+        let ran = went_on_flag();
+        let flag = ran.clone();
+        let r = within(120, move || {
+            fresh();
+            block_on(async move {
+                let tasks = Scope::new();
+                let a = tasks.launch_blocking_pooled(move || async move {
+                    // room for a wrong early start to happen
+                    std::thread::sleep(SETTLE);
+                    Ok(-1i64)
+                });
+                let _b = tasks
+                    .launch_blocking_pooled(move || async move {
+                        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                        Ok(6i64)
+                    })
+                    .at_turn();
+                let x = tasks.join(a).await?;
+                tasks.finish().await?;
+                Ok::<_, Cancelled>(x)
+            })
+        });
+        assert_eq!(r, Ok(-1));
+        assert!(!ran.load(std::sync::atomic::Ordering::SeqCst), "work that starts at its turn started early");
+    }
+
+    #[test]
+    fn work_that_starts_at_its_turn_lets_later_work_run_beside_it() {
+        // the first starts at its turn on a pool thread; the second starts while the scheduler waits for it: they meet
+        let _pool = shared();
+        let (to_b, from_a) = mpsc::channel();
+        let (to_a, from_b) = mpsc::channel();
+        let r = within(150, move || {
+            fresh();
+            block_on(async move {
+                let tasks = Scope::new();
+                let a = tasks.launch_blocking_pooled(move || async move { Ok(meet(to_b, from_b)) }).at_turn();
+                let b = tasks.launch_blocking_pooled(move || async move { Ok(meet(to_a, from_a)) });
+                let x = tasks.join(a).await?;
+                let y = tasks.join(b).await?;
+                tasks.finish().await?;
+                Ok::<_, Cancelled>((x, y))
+            })
+        });
+        assert_eq!(r, Ok((true, true)));
+    }
+
+    #[test]
+    fn lock_blocking_waits_for_a_holder_running_on_another_thread() {
+        // D-1809: two pooled pieces of work that run at once take one mutex in turn many times; each waits while the
+        // other holds it, and neither ever meets `mutex.deadlock`
+        let _pool = shared();
+        let counter = std::sync::Arc::new(crate::Mutex::create(0i64));
+        let (to_b, from_a) = mpsc::channel();
+        let (to_a, from_b) = mpsc::channel();
+        let bump = |counter: std::sync::Arc<crate::Mutex<i64>>, announce: mpsc::Sender<()>, other: mpsc::Receiver<()>| {
+            move || async move {
+                let met = meet(announce, other);
+                let mut refused = 0i64;
+                for _ in 0..2000 {
+                    match counter.lock_blocking() {
+                        Ok(g) => g.set(g.get() + 1),
+                        Err(_) => refused += 1,
+                    }
+                }
+                Ok((met, refused))
+            }
+        };
+        let (a_counter, b_counter, total) = (counter.clone(), counter.clone(), counter.clone());
+        let r = within(150, move || {
+            fresh();
+            block_on(async move {
+                let tasks = Scope::new();
+                let a = tasks.launch_blocking_pooled(bump(a_counter, to_b, from_b));
+                let b = tasks.launch_blocking_pooled(bump(b_counter, to_a, from_a));
+                let x = tasks.join(a).await?;
+                let y = tasks.join(b).await?;
+                tasks.finish().await?;
+                Ok::<_, Cancelled>((x, y))
+            })
+        });
+        assert_eq!(r, Ok(((true, 0), (true, 0))));
+        assert_eq!(total.lock_blocking().map(|g| g.get()).ok(), Some(4000));
     }
 
     /// The fixtures' shape with `abandon` (D-2092): `a` parks between two segments; `c` starts early while the

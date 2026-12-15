@@ -9,7 +9,7 @@ use crate::text::{lsp_pos, Encoding, Range};
 pub fn symbol_kind(kind: &str) -> i64 {
     match kind {
         "class" | "mixin" => 5,
-        "method" => 6,
+        "method" | "extension" => 6,
         "enum" => 10,
         "interface" | "contract" => 11,
         "func" | "aspect" | "test" | "property" => 12,
@@ -18,7 +18,7 @@ pub fn symbol_kind(kind: &str) -> i64 {
         "observation" => 24,
         "convert" => 25,
         "type" => 26,
-        // `implement` and any kind added later
+        // `implement`, `extend` and any kind added later
         _ => 3,
     }
 }
@@ -99,6 +99,21 @@ mod tests {
         assert_eq!(free.get("detail").and_then(Json::as_str), Some("pure func free(n: Int) Int"));
     }
 
+    /// D-2621 (X-1403, LR 9.9): an `extend` block is a symbol named by its target, as `fortis view` names it, with
+    /// its extension methods under it, each a method with its head as its detail.
+    #[test]
+    fn extension_methods_under_their_block() {
+        let text = "extend Int<1..9999> {\n  export pure func isLeapYear(self) Bool => self % 4 == 0\n}\n";
+        let out = symbols(text, Encoding::Utf16);
+        assert_eq!(names(&out), ["Int"]);
+        let block = &out.as_arr().unwrap()[0];
+        assert_eq!(block.get("detail").and_then(Json::as_str), Some("extend Int<1..9999>"));
+        assert_eq!(names(block.get("children").unwrap()), ["isLeapYear"]);
+        let member = &block.get("children").unwrap().as_arr().unwrap()[0];
+        assert_eq!(member.get("kind"), Some(&Json::Int(6)));
+        assert_eq!(member.get("detail").and_then(Json::as_str), Some("pure func isLeapYear(self) Bool"));
+    }
+
     #[test]
     fn a_text_that_does_not_parse_has_no_outline() {
         assert_eq!(symbols("func (\n", Encoding::Utf16), Json::Arr(vec![]));
@@ -106,7 +121,7 @@ mod tests {
 
     #[test]
     fn every_kind_has_a_symbol_kind() {
-        for (kind, n) in [("func", 12), ("method", 6), ("class", 5), ("enum", 10), ("error", 23), ("interface", 11), ("type", 26), ("const", 14), ("implement", 3), ("convert", 25), ("observation", 24)] {
+        for (kind, n) in [("func", 12), ("method", 6), ("class", 5), ("enum", 10), ("error", 23), ("interface", 11), ("type", 26), ("const", 14), ("implement", 3), ("extend", 3), ("extension", 6), ("convert", 25), ("observation", 24)] {
             assert_eq!(symbol_kind(kind), n, "{kind}");
         }
     }

@@ -1,0 +1,57 @@
+// The module that writes a name decides what it means (4.3). `rules` declares `most`, `hidden`, `width` and `capped`, and
+// imports `limits`; this module has constants, locals, an aspect and an alias of the same names. D-2359: the VM and native
+// code read an aspect's defaults here. D-2365: the interpreter read `rules`' constants for the locals and parameters here.
+import exec.writernames.other as limits
+import exec.writernames.rules { Room, fixed, shut, spared, through }
+import exec.writernames.rules as theirs
+import fortis.host { Console }
+
+const most = 3
+const usual = 9
+
+enum Shop {
+  Open
+  Closed
+
+  func label(self) String => match self {
+    Open => "shop open"
+    Closed => "shop closed"
+  }
+}
+
+func twice(n: Int) Int => Int.wrappingMul(n, 100)
+
+aspect capped(label: StringView, limit: Int = most) {
+  needs console: Console
+  before {
+    console.print("this module's ${label} ${limit}")
+  }
+}
+
+@capped("cap")
+func own(console: Console) Int => 1
+
+@through("alias")
+func alias1(console: Console) Int => 1
+
+@fixed("base")
+func base(console: Console) Int => 1
+
+@shut
+func doors(console: Console) Int => 1
+
+func add(hidden: Int) Int => Int.wrappingAdd(hidden, 1)
+
+func main(console: Console) {
+  discard own(console)
+  discard alias1(console)
+  discard base(console)
+  discard doors(console)
+  let hidden = 1000
+  let width = 2000
+  let grow = fn[copy width](hidden: Int) Int => Int.wrappingAdd(hidden, width)
+  console.print("${hidden} ${Int.wrappingAdd(hidden, width)} ${add(5)} ${grow(1)}")
+  console.print("${spared()} ${Room().n} ${Room().door.label()}")
+  let shop: Shop = Closed
+  console.print("${most} ${theirs.most} ${limits.most} ${usual} ${twice(1)} ${shop.label()}")
+}

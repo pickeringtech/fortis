@@ -1,7 +1,7 @@
 {
  "schema": "fortis.effects/v1",
  "package": "fortis",
- "about": "The effects of the fortis package's bodiless (trusted) operations that their signatures cannot show (Language Reference 11.1, 11.3; D-112). Both checkers read this file and nothing else for them: a row names one operation by module, owner (null for a free function) and name, and lists the effects it adds, from alloc, block, io, mutate and nondet. Modifiers give fail, suspend and recovers; a capability's method, or an operation that takes an Authority, has io (11.6). A malformed row stops the checker; library_check.py and fortis-types' unit test refuse a row that names no bodiless operation of its module. Reviewed with the package's trusted operations.",
+ "about": "The effects of the fortis package's bodiless (trusted) operations that their signatures cannot show (Language Reference 11.1, 11.3; D-112). Both checkers read this file and nothing else for them: a row names one operation by module, owner (null for a free function) and name, and lists the effects it adds, from alloc, block, io, mutate and nondet. Every trusted operation has its row: one that adds none lists none and gives its why, so no operation is read as pure and noalloc for want of a row (D-3140). Modifiers give fail, suspend and recovers; a capability's method, or an operation that takes an Authority, has io (11.6). A malformed row stops the checker; library_check.py and fortis-types' unit test refuse a row that names no bodiless operation of its module, and library_check.py a trusted operation of a core or kit module without its row, or whose row leaves alloc out though it returns a new heap value. Reviewed with the package's trusted operations.",
  "operations": [
   {
    "module": "fortis.collections",
@@ -685,7 +685,34 @@
   {
    "module": "fortis.prelude",
    "owner": "Map",
+   "name": "of",
+   "effects": [
+    "alloc"
+   ],
+   "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Map",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Map",
    "name": "set",
+   "effects": [
+    "alloc"
+   ],
+   "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Map",
+   "name": "replace",
    "effects": [
     "alloc"
    ],
@@ -748,7 +775,34 @@
   {
    "module": "fortis.prelude",
    "owner": "OrderedMap",
+   "name": "of",
+   "effects": [
+    "alloc"
+   ],
+   "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "OrderedMap",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "OrderedMap",
    "name": "set",
+   "effects": [
+    "alloc"
+   ],
+   "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "OrderedMap",
+   "name": "replace",
    "effects": [
     "alloc"
    ],
@@ -811,6 +865,15 @@
   {
    "module": "fortis.prelude",
    "owner": "Set",
+   "name": "replace",
+   "effects": [
+    "alloc"
+   ],
+   "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Set",
    "name": "difference",
    "effects": [
     "alloc"
@@ -821,6 +884,15 @@
    "module": "fortis.prelude",
    "owner": "Set",
    "name": "intersection",
+   "effects": [
+    "alloc"
+   ],
+   "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Set",
+   "name": "of",
    "effects": [
     "alloc"
    ],
@@ -843,6 +915,15 @@
     "alloc"
    ],
    "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Mutex",
+   "name": "create",
+   "effects": [
+    "alloc"
+   ],
+   "why": "creates the Rc-shared cell that holds the value, as Shared.create does (C.2, C.3; D-3010)"
   },
   {
    "module": "fortis.prelude",
@@ -1070,6 +1151,114 @@
    "why": "returns an owned string in Normalization Form D (LR 6.6; v0.8 R2 to R4)"
   },
   {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "matches",
+   "effects": [
+    "alloc"
+   ],
+   "why": "runs the engine, which builds the match's slots (LR 16.2)"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "groups",
+   "effects": [
+    "alloc"
+   ],
+   "why": "builds the groups' text (LR 16.2)"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "find",
+   "effects": [
+    "alloc"
+   ],
+   "why": "builds the match's text and groups (LR 16.2)"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "findAll",
+   "effects": [
+    "alloc"
+   ],
+   "why": "builds a list of matches (LR 16.2)"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "split",
+   "effects": [
+    "alloc"
+   ],
+   "why": "returns the pieces as owned strings (LR 16.2)"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "replace",
+   "effects": [
+    "alloc"
+   ],
+   "why": "returns an owned copy of the text (LR 16.2)"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "search",
+   "effects": [
+    "alloc"
+   ],
+   "why": "compiles the pattern once per process and returns the match's slots as a new list (LR 16.2)"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "searchAll",
+   "effects": [
+    "alloc"
+   ],
+   "why": "returns each match's slots as new lists (LR 16.2)"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "splitText",
+   "effects": [
+    "alloc"
+   ],
+   "why": "returns the pieces as owned strings (LR 16.2)"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "replaceText",
+   "effects": [
+    "alloc"
+   ],
+   "why": "returns an owned copy of the text (LR 16.2)"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "fortisGroup",
+   "effects": [
+    "alloc"
+   ],
+   "why": "returns the group's text as an owned string (LR 16.2)"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "fortisOptionalGroup",
+   "effects": [
+    "alloc"
+   ],
+   "why": "returns the group's text as an owned string (LR 16.2)"
+  },
+  {
    "module": "fortis.prelude",
    "owner": "String",
    "name": "splitOnce",
@@ -1252,6 +1441,13 @@
   {
    "module": "fortis.prelude",
    "owner": "Int",
+   "name": "rem",
+   "effects": [],
+   "why": "machine arithmetic; its one failure, numeric.divide_by_zero, carries no payload (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
    "name": "shiftLeft",
    "effects": [
     "alloc"
@@ -1262,6 +1458,1327 @@
    "module": "fortis.prelude",
    "owner": "Int",
    "name": "shiftRight",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "wrappingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "wrappingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "wrappingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "saturatingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "saturatingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "saturatingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "abs",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "min",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "max",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "clamp",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "pow",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "validate",
+   "effects": [],
+   "why": "a comparison with the refinement's bounds; refinement.out_of_range carries no payload (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "sub",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "mul",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "div",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "rem",
+   "effects": [],
+   "why": "machine arithmetic; its one failure, numeric.divide_by_zero, carries no payload (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "shiftLeft",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "shiftRight",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "wrappingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "wrappingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "wrappingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "saturatingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "saturatingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "saturatingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "abs",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "min",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "max",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "clamp",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int8",
+   "name": "pow",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "sub",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "mul",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "div",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "rem",
+   "effects": [],
+   "why": "machine arithmetic; its one failure, numeric.divide_by_zero, carries no payload (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "shiftLeft",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "shiftRight",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "wrappingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "wrappingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "wrappingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "saturatingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "saturatingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "saturatingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "abs",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "min",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "max",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "clamp",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int16",
+   "name": "pow",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "sub",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "mul",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "div",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "rem",
+   "effects": [],
+   "why": "machine arithmetic; its one failure, numeric.divide_by_zero, carries no payload (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "shiftLeft",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "shiftRight",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "wrappingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "wrappingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "wrappingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "saturatingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "saturatingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "saturatingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "abs",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "min",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "max",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "clamp",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int32",
+   "name": "pow",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "sub",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "mul",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "div",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "rem",
+   "effects": [],
+   "why": "machine arithmetic; its one failure, numeric.divide_by_zero, carries no payload (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "shiftLeft",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "shiftRight",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "wrappingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "wrappingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "wrappingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "saturatingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "saturatingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "saturatingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "abs",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "min",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "max",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "clamp",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int64",
+   "name": "pow",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "sub",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "mul",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "div",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "rem",
+   "effects": [],
+   "why": "machine arithmetic; its one failure, numeric.divide_by_zero, carries no payload (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "shiftLeft",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "shiftRight",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "wrappingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "wrappingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "wrappingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "saturatingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "saturatingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "saturatingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "min",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "max",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "clamp",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt8",
+   "name": "pow",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "sub",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "mul",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "div",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "rem",
+   "effects": [],
+   "why": "machine arithmetic; its one failure, numeric.divide_by_zero, carries no payload (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "shiftLeft",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "shiftRight",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "wrappingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "wrappingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "wrappingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "saturatingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "saturatingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "saturatingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "min",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "max",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "clamp",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt16",
+   "name": "pow",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "sub",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "mul",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "div",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "rem",
+   "effects": [],
+   "why": "machine arithmetic; its one failure, numeric.divide_by_zero, carries no payload (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "shiftLeft",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "shiftRight",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "wrappingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "wrappingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "wrappingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "saturatingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "saturatingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "saturatingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "min",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "max",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "clamp",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt32",
+   "name": "pow",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "sub",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "mul",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "div",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "rem",
+   "effects": [],
+   "why": "machine arithmetic; its one failure, numeric.divide_by_zero, carries no payload (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "shiftLeft",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "shiftRight",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "wrappingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "wrappingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "wrappingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "saturatingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "saturatingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "saturatingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "min",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "max",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "clamp",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt64",
+   "name": "pow",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "sub",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "mul",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "div",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "rem",
+   "effects": [],
+   "why": "machine arithmetic; its one failure, numeric.divide_by_zero, carries no payload (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "shiftLeft",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "shiftRight",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "wrappingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "wrappingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "wrappingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "saturatingAdd",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "saturatingSub",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "saturatingMul",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "min",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "max",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "clamp",
+   "effects": [],
+   "why": "total machine arithmetic on the type's own bits: no heap value, no failure (6.4)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "UInt",
+   "name": "pow",
    "effects": [
     "alloc"
    ],
@@ -1548,6 +3065,1038 @@
     "nondet"
    ],
    "why": "writes storage shared between tasks (11.1); returns whether the observed value matched (12.7; X-1130)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "List",
+   "name": "sumOf",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Its body allocates (D-2880); fails as its addition does."
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "ListView",
+   "name": "sumOf",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Its body allocates (D-2880); fails as its addition does."
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "String",
+   "name": "empty",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Makes a new String, which LR C.3 counts as allocation (D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.collections",
+   "owner": null,
+   "name": "sorted",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds a new list (D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.money",
+   "owner": "Money",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Decimal arithmetic allocates on the native plan (LR C.3; D-2880); fails money.currency or as the sum does."
+  },
+  {
+   "module": "fortis.money",
+   "owner": "Money",
+   "name": "greaterThan",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Decimal comparison allocates on the native plan (LR C.3; D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.money",
+   "owner": "Money",
+   "name": "subtract",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Decimal arithmetic allocates on the native plan (LR C.3; D-2880); fails money.currency or as the difference does."
+  },
+  {
+   "module": "fortis.money",
+   "owner": "Money",
+   "name": "zero",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Makes a decimal, which allocates on the native plan (LR C.3; D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "fortisRegexBlock",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds the regex a regex block compiles to (X-1405; D-2880); fails as the pattern does."
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "fortisText",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Displays a hole of a regex block as a new string (X-1405; D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "found",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds the match a regex block's binding reads (X-1405; D-2880); no declared failures."
+  },
+  {
+   "module": "fortis.collections",
+   "owner": "Deque",
+   "name": "iterate",
+   "effects": [],
+   "why": "a cursor over the deque's two lists in place (fortis-native `Cursor::joined`): no copy"
+  },
+  {
+   "module": "fortis.host",
+   "owner": "Clock",
+   "name": "frozen",
+   "effects": [],
+   "why": "a clock value holding the instant inline (fortis-native `Clock::frozen`)"
+  },
+  {
+   "module": "fortis.host",
+   "owner": "Clock",
+   "name": "sleep",
+   "effects": [],
+   "why": "suspends on the scheduler's clock without a heap value; its io is the Clock's own (11.6)"
+  },
+  {
+   "module": "fortis.host",
+   "owner": "Host",
+   "name": "capabilities",
+   "effects": [
+    "alloc"
+   ],
+   "why": "makes the process's capabilities once, the random source's seed cell on the heap (fortis-native `capabilities`)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Array",
+   "name": "asView",
+   "effects": [],
+   "why": "a view of the receiver's own storage: no copy (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Array",
+   "name": "count",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Array",
+   "name": "get",
+   "effects": [],
+   "why": "a loan of what the receiver holds, or null: no copy, no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Array",
+   "name": "set",
+   "effects": [],
+   "why": "replaces an element of fixed storage in place"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "AtomicBool",
+   "name": "create",
+   "effects": [],
+   "why": "an atomic held inline (fortis-native `AtomicBool`), unlike a Mutex's shared cell"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "AtomicInt",
+   "name": "create",
+   "effects": [],
+   "why": "an atomic held inline (fortis-native `AtomicInt`), unlike a Mutex's shared cell"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Bytes",
+   "name": "byteCount",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Bytes",
+   "name": "get",
+   "effects": [],
+   "why": "the byte at the index, read in place, or null"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "BytesView",
+   "name": "byteCount",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "BytesView",
+   "name": "count",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "BytesView",
+   "name": "get",
+   "effects": [],
+   "why": "the byte at the index, read in place, or null"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Decimal",
+   "name": "scale",
+   "effects": [],
+   "why": "reads the decimal's scale: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Duration",
+   "name": "nanoseconds",
+   "effects": [],
+   "why": "reads the value in place: no heap value, nothing written outside it"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedList",
+   "name": "asView",
+   "effects": [],
+   "why": "a view of the receiver's own storage: no copy (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedList",
+   "name": "at",
+   "effects": [],
+   "why": "inline storage, X-1177: no heap value, and its failure's payload is inline too"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedList",
+   "name": "count",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedList",
+   "name": "default",
+   "effects": [],
+   "why": "inline storage, X-1177: no heap value, and its failure's payload is inline too"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedList",
+   "name": "get",
+   "effects": [],
+   "why": "a loan of what the receiver holds, or null: no copy, no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedList",
+   "name": "pop",
+   "effects": [],
+   "why": "inline storage, X-1177: no heap value, and its failure's payload is inline too"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedList",
+   "name": "push",
+   "effects": [],
+   "why": "inline storage, X-1177: no heap value, and its failure's payload is inline too"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedList",
+   "name": "set",
+   "effects": [],
+   "why": "inline storage, X-1177: no heap value, and its failure's payload is inline too"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedMap",
+   "name": "containsKey",
+   "effects": [],
+   "why": "compares in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedMap",
+   "name": "count",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedMap",
+   "name": "default",
+   "effects": [],
+   "why": "inline storage, X-1177: no heap value, and its failure's payload is inline too"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedMap",
+   "name": "get",
+   "effects": [],
+   "why": "a loan of what the receiver holds, or null: no copy, no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedMap",
+   "name": "keys",
+   "effects": [],
+   "why": "inline storage, X-1177: no heap value, and its failure's payload is inline too"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedMap",
+   "name": "remove",
+   "effects": [],
+   "why": "inline storage, X-1177: no heap value, and its failure's payload is inline too"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedMap",
+   "name": "set",
+   "effects": [],
+   "why": "inline storage, X-1177: no heap value, and its failure's payload is inline too"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "FixedMap",
+   "name": "values",
+   "effects": [],
+   "why": "inline storage, X-1177: no heap value, and its failure's payload is inline too"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Float",
+   "name": "bitsEqual",
+   "effects": [],
+   "why": "IEEE 754 arithmetic on the value's bits: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Float",
+   "name": "isNaN",
+   "effects": [],
+   "why": "IEEE 754 arithmetic on the value's bits: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Float",
+   "name": "sqrt",
+   "effects": [],
+   "why": "IEEE 754 arithmetic on the value's bits: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Float",
+   "name": "totalOrder",
+   "effects": [],
+   "why": "IEEE 754 arithmetic on the value's bits: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Float32",
+   "name": "isNaN",
+   "effects": [],
+   "why": "IEEE 754 arithmetic on the value's bits: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Float32",
+   "name": "sqrt",
+   "effects": [],
+   "why": "IEEE 754 arithmetic on the value's bits: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "List",
+   "name": "clear",
+   "effects": [],
+   "why": "drops the elements; the storage is kept, and nothing is made"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "List",
+   "name": "consumeEach",
+   "effects": [],
+   "why": "hands each element to the callback, whose effects are its type's (11.3): the walk itself makes nothing"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "List",
+   "name": "count",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "List",
+   "name": "default",
+   "effects": [],
+   "why": "an empty list allocates nothing until its first element (C.3; D-3010)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "List",
+   "name": "get",
+   "effects": [],
+   "why": "a loan of what the receiver holds, or null: no copy, no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "List",
+   "name": "iterate",
+   "effects": [],
+   "why": "a cursor over the list in place: no copy"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "List",
+   "name": "pop",
+   "effects": [],
+   "why": "moves the last element out; the storage is kept"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "ListCursor",
+   "name": "next",
+   "effects": [],
+   "why": "a loan of what the receiver holds, or null: no copy, no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "ListView",
+   "name": "count",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "ListView",
+   "name": "get",
+   "effects": [],
+   "why": "a loan of what the receiver holds, or null: no copy, no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Map",
+   "name": "containsKey",
+   "effects": [],
+   "why": "compares in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Map",
+   "name": "count",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Map",
+   "name": "default",
+   "effects": [],
+   "why": "an empty map allocates nothing until its first entry (C.3; D-3010)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Map",
+   "name": "get",
+   "effects": [],
+   "why": "a loan of what the receiver holds, or null: no copy, no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Map",
+   "name": "remove",
+   "effects": [],
+   "why": "takes an entry out of the collection's storage: removing never allocates"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Must",
+   "name": "create",
+   "effects": [],
+   "why": "a zero-sized linear witness"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Must",
+   "name": "discharge",
+   "effects": [],
+   "why": "consumes a zero-sized witness"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Mutex",
+   "name": "lock",
+   "effects": [],
+   "why": "a guard sharing the mutex's existing cell (a count + 1); waiting for it makes nothing (fortis-native `Mutex::lock`)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "OrderedMap",
+   "name": "containsKey",
+   "effects": [],
+   "why": "compares in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "OrderedMap",
+   "name": "count",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "OrderedMap",
+   "name": "default",
+   "effects": [],
+   "why": "an empty map allocates nothing until its first entry (C.3; D-3010)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "OrderedMap",
+   "name": "get",
+   "effects": [],
+   "why": "a loan of what the receiver holds, or null: no copy, no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "OrderedMap",
+   "name": "remove",
+   "effects": [],
+   "why": "takes an entry out of the collection's storage: removing never allocates"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Outcome",
+   "name": "failure",
+   "effects": [],
+   "why": "wraps the failure it is given: the failure's own allocation is counted where it is made"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Outcome",
+   "name": "success",
+   "effects": [],
+   "why": "wraps the value it is given in place"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Scalar",
+   "name": "digitValue",
+   "effects": [],
+   "why": "a table lookup on the scalar"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Scalar",
+   "name": "hexValue",
+   "effects": [],
+   "why": "a table lookup on the scalar"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Scalar",
+   "name": "of",
+   "effects": [],
+   "why": "reads the one scalar of the view"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Scope",
+   "name": "detach",
+   "effects": [
+    "alloc"
+   ],
+   "why": "the supervisor keeps the detached task among the scope's detached tasks, which grow (fortis-native `Scope::detach`)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Set",
+   "name": "contains",
+   "effects": [],
+   "why": "compares in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Set",
+   "name": "count",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Set",
+   "name": "default",
+   "effects": [],
+   "why": "an empty set allocates nothing until its first item (C.3; D-3010)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Set",
+   "name": "remove",
+   "effects": [],
+   "why": "takes an entry out of the collection's storage: removing never allocates"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Set",
+   "name": "take",
+   "effects": [],
+   "why": "takes an entry out of the collection's storage: removing never allocates"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Shared",
+   "name": "downgrade",
+   "effects": [],
+   "why": "a weak handle to the existing cell (C.3: `downgrade()` is allocation-free)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Shared",
+   "name": "retain",
+   "effects": [],
+   "why": "a strong handle to the existing cell (C.3: `retain()` is allocation-free)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "String",
+   "name": "byteCount",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "String",
+   "name": "endsWith",
+   "effects": [],
+   "why": "compares in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "String",
+   "name": "find",
+   "effects": [],
+   "why": "walks the text in place: an offset, no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "String",
+   "name": "scalarAt",
+   "effects": [],
+   "why": "walks the text in place; text.index's one payload field is inline"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "String",
+   "name": "scalarCount",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "String",
+   "name": "slice",
+   "effects": [],
+   "why": "a view of the text in place (6.6): no copy"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "String",
+   "name": "startsWith",
+   "effects": [],
+   "why": "compares in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "String",
+   "name": "trim",
+   "effects": [],
+   "why": "a view of the text in place (6.6): no copy"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "String",
+   "name": "trimEnd",
+   "effects": [],
+   "why": "a view of the text in place (6.6): no copy"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "String",
+   "name": "trimStart",
+   "effects": [],
+   "why": "a view of the text in place (6.6): no copy"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "StringView",
+   "name": "byteCount",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "StringView",
+   "name": "endsWith",
+   "effects": [],
+   "why": "compares in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "StringView",
+   "name": "find",
+   "effects": [],
+   "why": "walks the text in place: an offset, no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "StringView",
+   "name": "scalarCount",
+   "effects": [],
+   "why": "a count the value keeps or walks in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "StringView",
+   "name": "startsWith",
+   "effects": [],
+   "why": "compares in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "StringView",
+   "name": "trim",
+   "effects": [],
+   "why": "a view of the text in place (6.6): no copy"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "StringView",
+   "name": "trimEnd",
+   "effects": [],
+   "why": "a view of the text in place (6.6): no copy"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "StringView",
+   "name": "trimStart",
+   "effects": [],
+   "why": "a view of the text in place (6.6): no copy"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Task",
+   "name": "abandon",
+   "effects": [],
+   "why": "cancels the task and lets it finish in the storage it has"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Timestamp",
+   "name": "after",
+   "effects": [],
+   "why": "compares in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Timestamp",
+   "name": "before",
+   "effects": [],
+   "why": "compares in place: no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Timestamp",
+   "name": "epoch",
+   "effects": [],
+   "why": "the constant 0 nanoseconds"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "VariantMap",
+   "name": "get",
+   "effects": [],
+   "why": "a loan of what the receiver holds, or null: no copy, no heap value"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Weak",
+   "name": "retain",
+   "effects": [],
+   "why": "a weak handle to the existing cell"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": null,
+   "name": "checkpoint",
+   "effects": [],
+   "why": "reads the task's cancellation flag"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": null,
+   "name": "injectDefect",
+   "effects": [
+    "alloc"
+   ],
+   "why": "writes the defect's record before the task ends (10.8; fortis-native `defect`)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": null,
+   "name": "join",
+   "effects": [],
+   "why": "polls both futures inside the parent (C.3: `join(a, b)` is not `alloc`)"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "fortisDigits",
+   "effects": [],
+   "why": "reads the group's ASCII digits in place into an integer"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "fortisOffset",
+   "effects": [],
+   "why": "reads a slot of the match"
+  },
+  {
+   "module": "fortis.regex",
+   "owner": "Regex",
+   "name": "fortisOptionalDigits",
+   "effects": [],
+   "why": "reads the group's ASCII digits in place into an integer, or null"
+  },
+  {
+   "module": "fortis.text",
+   "owner": "Scalar",
+   "name": "digitValue",
+   "effects": [],
+   "why": "a table lookup on the scalar"
+  },
+  {
+   "module": "fortis.text",
+   "owner": "Scalar",
+   "name": "hexValue",
+   "effects": [],
+   "why": "a table lookup on the scalar"
+  },
+  {
+   "module": "fortis.text",
+   "owner": "Scalar",
+   "name": "of",
+   "effects": [],
+   "why": "reads the one scalar of the view"
+  },
+  {
+   "module": "fortis.text",
+   "owner": "Text",
+   "name": "trim",
+   "effects": [],
+   "why": "a view of its argument in place, as its signature's noalloc says"
+  },
+  {
+   "module": "fortis.text",
+   "owner": null,
+   "name": "graphemes",
+   "effects": [],
+   "why": "walks the text against static Unicode tables (fortis-runtime `graphemes::count`): a count, no heap value"
+  },
+  {
+   "module": "fortis.time",
+   "owner": "Duration",
+   "name": "nanoseconds",
+   "effects": [],
+   "why": "reads the value in place: no heap value, nothing written outside it"
+  },
+  {
+   "module": "fortis.time",
+   "owner": "Timestamp",
+   "name": "after",
+   "effects": [],
+   "why": "compares in place: no heap value"
+  },
+  {
+   "module": "fortis.time",
+   "owner": "Timestamp",
+   "name": "before",
+   "effects": [],
+   "why": "compares in place: no heap value"
+  },
+  {
+   "module": "fortis.time",
+   "owner": "Timestamp",
+   "name": "epoch",
+   "effects": [],
+   "why": "the constant 0 nanoseconds"
+  },
+  {
+   "module": "fortis.jobs",
+   "owner": "Queue",
+   "name": "enqueue",
+   "effects": [
+    "alloc",
+    "io"
+   ],
+   "why": "writes the payload's JSON wire text into its job's queue in the host (fortis-native `Queue::enqueue`), through the queue the host minted (11.6)"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "acos",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "asin",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "atan",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "atan2",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "cbrt",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "cos",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "cosh",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "exp",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "hypot",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "ln",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "log10",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "log2",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "pow",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "sin",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "sinh",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "tan",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
+  },
+  {
+   "module": "fortis.numeric.math",
+   "owner": null,
+   "name": "tanh",
+   "effects": [],
+   "why": "a binary64 function of its arguments (the platform's libm): no heap value"
   }
  ]
 }

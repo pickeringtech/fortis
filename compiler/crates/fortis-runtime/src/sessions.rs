@@ -78,6 +78,8 @@ pub fn begin(config: Option<&str>, headers: &[(String,String)], now: i64) {
 pub fn enabled() -> bool { ACTIVE.with(|a| a.borrow().is_some()) }
 pub fn context() -> (String,String) { with_state(|s| s.map(|s| (s.handle.clone(),s.token.clone())).unwrap_or_default()) }
 pub fn caller() -> Option<String> { with_state(|s| s.and_then(|s| s.caller.clone())) }
+/// The identifier of the request's session, when it has one: what a sign-in begun in it is bound to (X-1418).
+pub fn id() -> Option<String> { with_state(|s| s.and_then(|s| s.id.clone())) }
 pub fn start(handle: &str, caller: &str) -> Result<(), DataError> {
     with_state(|state| {
         let s = state.filter(|s| s.handle == handle && !handle.is_empty()).ok_or_else(|| unavailable("session operation requires an active request with a session authenticator"))?;
@@ -111,7 +113,14 @@ fn check(req: &Request, head_only: bool) -> Option<Answer> {
             origins.is_empty() || origins.len() == 1 && same_origin(origins[0], one(&req.headers,"host").unwrap_or(""), req.secure)
         };
         let mut tokens: Vec<String> = values(&req.headers,"x-csrf-token").into_iter().map(str::to_string).collect();
-        if one(&req.headers,"content-type").unwrap_or("").split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/x-www-form-urlencoded") {
+        let kind = one(&req.headers,"content-type").unwrap_or("").split(';').next().unwrap_or("").trim();
+        if kind.eq_ignore_ascii_case("multipart/form-data") {
+            // an upload form's `_csrf` part, read as a URL-encoded field is (Platform 4.2, 8.2; X-1408)
+            if head_only && tokens.is_empty() { return if origin_ok && s.valid { None } else { Some(page(403,"http.forbidden")) }; }
+            let fields = crate::multipart::csrf_fields(&req.headers, req.bytes.as_deref().map_or(req.body.as_bytes(), Vec::as_slice)).unwrap_or_default();
+            if fields.len() > 1 { return Some(page(403,"http.forbidden")); }
+            if tokens.is_empty() { tokens = fields; }
+        } else if kind.eq_ignore_ascii_case("application/x-www-form-urlencoded") {
             if head_only && tokens.is_empty() { return if origin_ok && s.valid { None } else { Some(page(403,"http.forbidden")) }; }
             if let Some(pairs) = crate::dispatch::query_pairs(&req.body.replace('+', " ")) {
                 let fields: Vec<_> = pairs.into_iter().filter(|(k,_)| k == "_csrf").map(|(_,v)| v).collect();
@@ -124,7 +133,7 @@ fn check(req: &Request, head_only: bool) -> Option<Answer> {
 }
 pub fn page(status: u16, code: &str) -> Answer {
     Answer { status, content: Some(crate::web::HTML), body: crate::web::error_document(status, code),
-        failure: Some(code.into()), extra: crate::web::HEADERS.iter().map(|(k,v)| ((*k).into(),(*v).into())).collect() }
+        failure: Some(code.into()), extra: crate::web::HEADERS.iter().map(|(k,v)| ((*k).into(),(*v).into())).collect(), log: None }
 }
 pub fn auth_answer(req: &Request, status: u16) -> Answer {
     let mut answer = page(status, if status == 401 { "http.unauthorized" } else { "http.forbidden" });
@@ -143,7 +152,9 @@ pub fn finish(answer: &mut Answer) {
     with_state(|state| { if let Some(s) = state {
         if answer.content.is_some_and(|c| c.starts_with("text/html")) {
             s.cookies.push(format!("{CSRF}={}{ATTRS}",s.token)); }
-        if !s.cookies.is_empty() || answer.extra.iter().any(|(k, _)| k.eq_ignore_ascii_case("set-cookie")) {
+        // one `Cache-Control`, whoever adds it first (D-2878)
+        let cached = answer.extra.iter().any(|(k, _)| k.eq_ignore_ascii_case("cache-control"));
+        if (!s.cookies.is_empty() || answer.extra.iter().any(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))) && !cached {
             answer.extra.push(("Cache-Control".into(), "no-store".into()));
         }
         answer.extra.extend(std::mem::take(&mut s.cookies).into_iter().map(|c| ("Set-Cookie".into(),c)));

@@ -1,0 +1,90 @@
+// execute: popped c|popped b|popped a|drained 6|rounds zyx|first 9 left 3|outer 1,1 2,1|empty 0
+// requires: runtime
+// covers: LANG-05-03, LANG-06-08, LANG-10-01
+// X-1414: `while let present(x) = e { … }` is `loop { match e { present(x) => { … } null => { break } } }` on every
+// backend: it drains a queue (E03) and a list of outcomes, each consumed in the body (E08); a `move` scrutinee is given
+// a value again before the next evaluation; `continue` evaluates the scrutinee again, a label is the loop's, and
+// `break` leaves it; a scrutinee absent at once runs no round.
+import fortis.host { Console }
+
+error Odd {
+  code: "whilelet.odd"
+}
+
+try func checked(n: Int) Int {
+  if n % 2 != 0 {
+    fail Odd()
+  }
+  return n
+}
+
+recovers func drained(results: editable List[Outcome[Int]]) Int {
+  let mut total = 0
+  while let present(r) = results.pop() {
+    total = Int.saturatingAdd(total, move r or recover 0)
+  }
+  return total
+}
+
+func rounds(words: editable List[String]) String {
+  let mut slot: String? = words.pop()
+  let mut seen = String.from("rounds ")
+  while let present(w) = move slot {
+    seen = "${seen}${w}"
+    slot = words.pop()
+  }
+  return seen
+}
+
+func firstOver(queue: editable List[Int], limit: Int) Int {
+  let mut found = -1
+  scan: while let present(n) = queue.pop() {
+    if n < 0 {
+      continue scan
+    }
+    if n > limit {
+      found = n
+      break scan
+    }
+  }
+  return found
+}
+
+recovers func main(console: Console) {
+  let mut q: List[String] = ["a", "b", "c"]
+  while let present(r) = q.pop() {
+    console.print("popped ${r}")
+  }
+  let mut results: List[Outcome[Int]] = List.default()
+  results.push(checked(2))
+  results.push(checked(3))
+  results.push(checked(4))
+  console.print("drained ${drained(editable results)}")
+  for r in move results {
+    let n = move r or recover -1
+    console.print("left ${n}")
+  }
+  let mut words: List[String] = ["x", "y", "z"]
+  console.print(rounds(editable words))
+  let mut queue: List[Int] = [5, 1, 2, 9, -3, 7]
+  let first = firstOver(editable queue, 7)
+  console.print("first ${first} left ${queue.count()}")
+  let mut line = String.from("outer")
+  let mut rows: List[Int] = [2, 1]
+  outer: while let present(row) = rows.pop() {
+    let mut columns: List[Int] = [2, 1]
+    while let present(column) = columns.pop() {
+      if column == 2 {
+        continue outer
+      }
+      line = "${line} ${row},${column}"
+    }
+  }
+  console.print(line)
+  let mut none: List[Int] = []
+  let mut count = 0
+  while let present(n) = none.pop() {
+    count = Int.wrappingAdd(count, n)
+  }
+  console.print("empty ${count}")
+}

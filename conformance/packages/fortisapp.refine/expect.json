@@ -1,0 +1,1 @@
+{"verdict": "reject", "code": "E-TYP-020", "covers": ["LANG-06-02"], "at": ["fortisapp.refine/src/main.ft:9"]}

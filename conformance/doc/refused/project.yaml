@@ -1,0 +1,6 @@
+schema: fortis.project/v1
+name: acme.refused
+version: 0.1.0
+exports: [main]
+dependencies:
+  fortis: "1.0"

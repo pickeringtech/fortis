@@ -1,0 +1,6 @@
+// A module of the package that exports a type of its own named `List` (X-1379).
+export class List {
+  export size: Int
+
+  export pure noalloc func of(size: Int) List => List(size)
+}

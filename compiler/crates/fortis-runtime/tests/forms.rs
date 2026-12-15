@@ -1,8 +1,30 @@
 use fortis_runtime::web;
 use fortis_testkit::Json;
+/// A table's parts (X-1408): a text field, or a file with its name, declared type and content.
+fn parts(rows: &Json, contents: &[Vec<u8>]) -> Vec<fortis_runtime::multipart::Part<'static>> {
+    rows.as_arr().unwrap().iter().zip(contents).map(|(r, data)| {
+        let data: &'static [u8] = Box::leak(data.clone().into_boxed_slice());
+        let text = r.get("text").and_then(Json::as_str).map(str::to_string);
+        fortis_runtime::multipart::Part { name: r.get("name").unwrap().as_str().unwrap().into(), file_name: r.get("fileName").and_then(Json::as_str).map(str::to_string),
+            content_type: r.get("contentType").and_then(Json::as_str).map(str::to_string), data, text }
+    }).collect()
+}
 fn check(input: &Json, expected: &Json) {
     let fields = input.get("fields").unwrap().clone();
-    let got = web::decode(&fields, input.get("body").unwrap().as_str().unwrap()).unwrap();
+    let got = match input.get("parts") {
+        Some(rows) => {
+            let contents: Vec<Vec<u8>> = rows.as_arr().unwrap().iter().map(|r| r.get("text").or(r.get("content")).unwrap().as_str().unwrap().as_bytes().to_vec()).collect();
+            let limit = input.get("fileLimit").and_then(Json::as_i64).map(|n| n as usize);
+            let mut got = web::decode_parts(&fields, &parts(rows, &contents), limit);
+            let values = got.values.as_arr().unwrap().iter().zip(&got.files).map(|(v, f)| match f {
+                Some(u) => Json::obj([("name", Json::str(&u.name)), ("mediaType", Json::str(&u.media_type)), ("content", Json::str(String::from_utf8(u.bytes.clone()).unwrap()))]),
+                None => v.clone(),
+            }).collect();
+            got.values = Json::Arr(values);
+            got
+        }
+        None => web::decode(&fields, input.get("body").unwrap().as_str().unwrap()).unwrap(),
+    };
     assert_eq!(&got.values, expected.get("values").unwrap());
     assert_eq!(&got.text, expected.get("text").unwrap());
     assert_eq!(&got.errors, expected.get("errors").unwrap());
@@ -41,7 +63,11 @@ fortis_testkit::case_tests!("forms/decode.json", check;
     secret_repeated,
     duplicate,
     unknown_ignored,
-    hostile
+    hostile,
+    upload_valid, upload_missing, upload_empty_input, upload_optional_missing, upload_optional_empty_input, upload_optional_valid,
+    upload_text_part, upload_repeated, upload_repeated_with_empty_input, upload_too_large, upload_at_limit, upload_limit_kib,
+    upload_limit_zero, upload_file_for_text, upload_text_literal, upload_name_made_safe, upload_with_fields, upload_unknown_dropped,
+    upload_checkbox_and_integer
 );
 #[test]
 fn escaping() {
@@ -91,5 +117,16 @@ fn redirect_location() {
 fn shared_media_types() {
     for row in fortis_testkit::read_cases("forms/media_types.json") {
         assert_eq!(web::media_type(&[("Content-Type".into(), row.input.as_str().unwrap().into())]), row.expect.as_bool().unwrap(), "{}", row.name);
+    }
+}
+
+/// A download's headers, from the table tests/python/web_runtime/test_forms.py reads too (Platform 4.2; X-1408).
+#[test]
+fn download_headers_shared_table() {
+    for row in fortis_testkit::read_cases("http/downloads.json") {
+        let got: Vec<String> = web::download_headers(row.input.get("mediaType").unwrap().as_str().unwrap(), row.input.get("name").and_then(Json::as_str))
+            .into_iter().map(|(k, v)| format!("{k}: {v}")).collect();
+        let want: Vec<String> = row.expect.as_arr().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+        assert_eq!(got, want, "{}", row.name);
     }
 }

@@ -1,0 +1,40 @@
+// execute: 7.5|true false|1.25|-2.5|false false false true|3.0|0.5|6.0|2.25
+// requires: runtime
+// covers: LANG-06-17
+// 6.9 (X-1404): a newtype over `Float` or `Float32` that derives `Arithmetic` takes the unit table's operators as
+// the total IEEE operations of 6.5, and its comparisons are IEEE comparisons, `NaN` equal to nothing and ordered
+// with nothing; `Metres / Metres` is a plain `Float`. It is still neither `Equatable` nor `Comparable`.
+import fortis.host { Console }
+
+export type Metres = Float derive Arithmetic
+export type Seconds = Float32 derive Arithmetic
+
+pure func length(legs: List[Metres]) Metres {
+  let mut sum = Metres(0.0)
+  for leg in legs {
+    sum = sum + leg
+  }
+  return sum
+}
+
+pure func longer(a: Metres, b: Metres) Bool => a > b
+
+pure func halfway(leg: Metres) Metres => leg / 2.0
+
+pure func back(leg: Metres) Metres => -leg
+
+pure func ratio(a: Metres, b: Metres) Float => a / b
+
+func main(console: Console) {
+  console.print("${length([Metres(2.5), Metres(5.0)])}")
+  console.print("${longer(Metres(3.0), Metres(2.0))} ${longer(Metres(2.0), Metres(3.0))}")
+  console.print("${halfway(Metres(2.5))}")
+  console.print("${back(Metres(2.5))}")
+  let nan = Metres(0.0 / 0.0)
+  console.print("${nan == nan} ${nan < Metres(1.0)} ${nan >= Metres(1.0)} ${nan != nan}")
+  console.print("${Metres(1.5) * 2.0}")
+  console.print("${ratio(Metres(1.0), Metres(2.0))}")
+  let t = Seconds(1.5f32) + Seconds(4.5f32)
+  console.print("${t}")
+  console.print("${Seconds(1.5f32) * 1.5f32}")
+}

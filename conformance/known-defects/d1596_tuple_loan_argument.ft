@@ -4,6 +4,7 @@
 // D-1596: a tuple that holds a loan, moved into a parameter that is a tuple of values. Native code refuses it with
 // E-INT-001 naming main, szs and the parameter: it would have to copy what the tuple borrows. Workaround: pass the
 // tuple's elements as separate arguments.
+// native-refusal: D-1596
 import fortis.host { Console, Supervisor }
 class Word {
   s: String

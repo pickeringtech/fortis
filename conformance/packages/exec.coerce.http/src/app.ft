@@ -1,0 +1,27 @@
+// Platform 4.1, LR 8.5 (X-1413): a package's endpoints, declared in one module, coerce their parameters with another
+// module's coercions, through an imported name and through the module's alias; the head in a third module serves them.
+import fortis.host { Console, Network }
+import fortis.http.client { Header }
+import fortis.http.server { operations }
+import exec.coerce.http.shop { Shop, double }
+
+application Orders {
+  state: Shop
+  routes: [Shop.place, Shop.list, double, operations]
+}
+
+try func main(network: Network, console: Console) {
+  let server = Orders.start(network, state: Shop()) or fail
+  let client = server.client()
+  let json = List.of(Header.of("Content-Type", "application/json"))
+  let placed = client.send("POST", "/orders", json, "{\"sku\":\"TEA-01\",\"quantity\":3}") or fail
+  console.print("${placed.status} ${placed.body}")
+  let refused = client.send("POST", "/orders", json, "{\"sku\":\"XYZ\",\"quantity\":3}") or fail
+  console.print("${refused.status} ${refused.body.contains("\"code\":\"shop.unknown_item\"")} ${refused.body.contains("\"parameter\":\"order\"")}")
+  let first = client.get("/orders") or fail
+  let third = client.get("/orders?page=3") or fail
+  console.print("${first.body} ${third.body}")
+  let doubled = client.get("/double/4") or fail
+  let outside = client.get("/double/51") or fail
+  console.print("${doubled.body} ${outside.status}")
+}

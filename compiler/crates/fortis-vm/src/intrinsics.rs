@@ -125,11 +125,13 @@ pub(crate) fn cap_kind(type_name: &str) -> Option<&'static str> {
 /// Whether an intrinsic's result is a new value its caller owns, not a loan: `start`'s running server, which stops
 /// when its owner destroys it, and the HTTP client's values (Platform 2.3; R13, X-932).
 pub fn owned_result(name: &str) -> bool {
-    matches!(name, "LocalPath.parse" | "Passwords.hash" | "Sessions.cookie" | "SafeUrl.parse" | "Page.html" | "Page.redirect" | "Shown.blank" | "Shown.text" | "Shown.error" | "Shown.input" | "start" | "RunningServer.client" | "Header.of" | "kit:fortis.http.client:Header" | "kit:fortis.http.client:Client" | "kit:fortis.runtime:Tls" | "Response.text" | "Response.header") || name.starts_with("Client.")
+    crate::mail::handles(name) && name != "Mailer.send" || matches!(name, "LocalPath.parse" | "Passwords.hash" | "Sessions.cookie" | "SafeUrl.parse" | "Page.html" | "Page.redirect" | "Shown.blank" | "Shown.text" | "Shown.error" | "Shown.input" | "start" | "RunningServer.client" | "RunningServer.runJobs" | "RunningServer.advance" | "Header.of" | "kit:fortis.http.client:Header" | "kit:fortis.http.client:Client" | "kit:fortis.runtime:Tls" | "Response.text" | "Response.header" | "Upload.detectedType" | "FormPart.text" | "FormPart.file" | "Download.of") || name.starts_with("Client.")
+        // an issuer, a test's issuer and its claims are values their caller owns (X-1417)
+        || name.starts_with("Issuer.") || name.starts_with("TestClaims.") || name.starts_with("TestIssuer.")
 }
 
 /// A field of a kit object (`Client`, `Response`, `Header`) by name.
-fn obj_field(v: &Value, field: &str) -> R<Value> {
+pub(crate) fn obj_field(v: &Value, field: &str) -> R<Value> {
     match v.deref() {
         Value::Obj(o) => o.borrow().fields.iter().find(|(k, _)| &**k == field).map(|(_, v)| v.clone()).map_or_else(|| dynamic(format!("no field `{field}`")), Ok),
         other => dynamic(format!("`{field}` of {}", display(&other))),
@@ -153,6 +155,8 @@ fn client_value(s: &fortis_runtime::client::Settings) -> Value {
         (Rc::from("maxRedirects"), Value::Int(s.max_redirects as i128)),
         (Rc::from("trust"), Value::List(shared(trust))),
         (Rc::from("hosts"), hosts_value(s.hosts.as_ref())),
+        (Rc::from("maxConnections"), Value::Int(s.max_connections as i128)),
+        (Rc::from("idleTimeout"), Value::Int(s.idle_timeout_ns)),
     ])))
 }
 
@@ -198,17 +202,20 @@ fn network_call(name: &str, network: &Value, arg: &Value) -> R<Value> {
         }
         return Ok(made);
     }
+    // the system's resolver on a helper thread, within 10 seconds or the request's deadline (D-1062, X-1420)
     let h = text(arg)?;
-    Ok(if !egress::permits(hosts.as_ref(), &h) {
-        failure(egress::NOT_ALLOWED, vec![("host", Value::str(egress::shown(&h)))])
-    } else if &*h == "localhost" {
-        Value::str("127.0.0.1")
-    } else {
-        failure("network.unreachable", vec![("host", Value::Str(h))])
+    let loopback = match network.deref() {
+        Value::Cap(c) => matches!(c.state.borrow().get("loopback"), Some(Value::Bool(true))),
+        _ => false,
+    };
+    let timeout = fortis_runtime::request_limits::remaining().map_or(fortis_runtime::connect::RESOLVE_TIMEOUT, |left| left.min(fortis_runtime::connect::RESOLVE_TIMEOUT));
+    Ok(match fortis_runtime::connect::resolve(hosts.as_ref(), loopback, &h, timeout) {
+        Ok(address) => Value::str(&address),
+        Err((code, host)) => failure(code, vec![("host", Value::str(&host))]),
     })
 }
 
-fn client_settings(v: &Value) -> R<fortis_runtime::client::Settings> {
+pub(crate) fn client_settings(v: &Value) -> R<fortis_runtime::client::Settings> {
     let int = |f: &str| -> R<i128> {
         match obj_field(v, f)? {
             Value::Int(n) => Ok(n),
@@ -230,6 +237,8 @@ fn client_settings(v: &Value) -> R<fortis_runtime::client::Settings> {
         max_redirects: int("maxRedirects")?.clamp(0, u32::MAX as i128) as u32,
         trust,
         hosts: kept_hosts(&obj_field(v, "hosts")?)?,
+        max_connections: int("maxConnections")?.clamp(1, u32::MAX as i128) as u32,
+        idle_timeout_ns: int("idleTimeout")?,
     })
 }
 
@@ -258,6 +267,15 @@ fn client_make(name: &str, a: &[Value]) -> R<Value> {
             Value::Int(n) => s.max_redirects = n.clamp(0, u32::MAX as i128) as u32,
             _ => return dynamic("withMaxRedirects of a non-integer"),
         },
+        // the connections a client keeps (Platform 4.6.1; X-1420)
+        "Client.withIdleTimeout" => match arg(1) {
+            Value::Dur(ns) => s.idle_timeout_ns = ns as i128,
+            _ => return dynamic("withIdleTimeout of a non-duration"),
+        },
+        "Client.withMaxConnections" => match arg(1) {
+            Value::Int(n) => s.max_connections = n.clamp(1, u32::MAX as i128) as u32,
+            _ => return dynamic("withMaxConnections of a non-integer"),
+        },
         _ => {
             let pem = text(&arg(1))?.to_string();
             if let Err(e) = client::check_trust(&pem) {
@@ -276,6 +294,20 @@ fn client_request(name: &str, a: &[Value]) -> R<Value> {
     let arg = |i: usize| -> Value { a.get(i).cloned().unwrap_or(Value::Void) };
     let settings = client_settings(&arg(0))?;
     let verb = name.trim_start_matches("Client.");
+    if verb == "postForm" {
+        // POST with a multipart form body, the same bytes on every backend (Platform 4.6; X-1408)
+        let bytes = |v: &Value| -> R<Vec<u8>> { match v.deref() { Value::Bytes(b) => Ok(b.to_vec()), other => dynamic(format!("expected bytes, got {}", other.type_name())) } };
+        let parts = match arg(2).deref() {
+            Value::List(l) => l.borrow().iter().map(|p| Ok(fortis_runtime::multipart::Outgoing {
+                name: text(&obj_field(p, "name")?)?.to_string(),
+                file_name: match obj_field(p, "fileName")?.deref() { Value::Null => None, f => Some(text(&f)?.to_string()) },
+                media_type: text(&obj_field(p, "mediaType")?)?.to_string(),
+                data: bytes(&obj_field(p, "bytes")?)?,
+            })).collect::<R<Vec<_>>>()?,
+            _ => vec![],
+        };
+        return Ok(response(client::post_form(&settings, &text(&arg(1))?, &parts)));
+    }
     let (method, path, headers, body): (String, Rc<str>, Vec<(String, String)>, String) = match verb {
         "send" => {
             let hs = match arg(3).deref() {
@@ -287,7 +319,12 @@ fn client_request(name: &str, a: &[Value]) -> R<Value> {
         "get" | "delete" => (verb.to_uppercase(), text(&arg(1))?, vec![], String::new()),
         _ => (verb.to_uppercase(), text(&arg(1))?, vec![("Content-Type".to_string(), "application/json".to_string())], text(&arg(2))?.to_string()),
     };
-    Ok(match client::request(&settings, &method, &path, &headers, &body) {
+    Ok(response(client::request(&settings, &method, &path, &headers, &body)))
+}
+
+/// A client's `Response`, or its failure.
+pub(crate) fn response(got: Result<fortis_runtime::client::Response, fortis_runtime::client::Refused>) -> Value {
+    match got {
         Ok(r) => {
             let hs: Vec<Value> = r.headers.iter().map(|(k, v)| header_value(k, v)).collect();
             Value::Obj(shared(Obj::new(Rc::from("Response"), vec![
@@ -297,7 +334,7 @@ fn client_request(name: &str, a: &[Value]) -> R<Value> {
             ])))
         }
         Err(e) => failure(e.code, e.payload.iter().map(|(k, v)| (*k, Value::str(v))).collect()),
-    })
+    }
 }
 
 pub fn failure(code: &str, payload: Vec<(&str, Value)>) -> Value {
@@ -316,7 +353,7 @@ pub fn failure(code: &str, payload: Vec<(&str, Value)>) -> Value {
 fn int(v: &Value) -> R<i128> {
     v.as_int().ok_or(Exit::Halt(Halt::Dynamic(format!("expected an integer, got {}", v.type_name()))))
 }
-fn text(v: &Value) -> R<Rc<str>> {
+pub(crate) fn text(v: &Value) -> R<Rc<str>> {
     match v.deref() {
         Value::Str(s) | Value::Scalar(s) => Ok(s),
         other => dynamic(format!("expected a string, got {}", other.type_name())),
@@ -369,22 +406,121 @@ fn tokens(name: &str, a: &[Value]) -> R<Value> {
             }))
         }
         "Tokens.bearer" => opt(auth::bearer(Some(&text(&arg(0))?)).map(Value::str)),
+        // an array claim's strings and a token's scopes (X-1417)
+        "Tokens.claimTexts" => texts(auth::claim_texts(&text(&arg(0))?, &text(&arg(1))?)),
+        "Tokens.claimScopes" => texts(auth::claim_scopes(&text(&arg(0))?)),
         _ => Value::Bool(auth::same_key(&text(&arg(0))?, &secret(1)?)),
     })
 }
 
-fn checked(r: i128, op: &str) -> Value {
-    if !(INT_MIN..=INT_MAX).contains(&r) {
-        failure("numeric.overflow", vec![("operation", Value::str(op))])
-    } else {
-        Value::Int(r)
+/// A `List[String]` of texts.
+pub(crate) fn texts(items: Vec<String>) -> Value {
+    Value::List(shared(items.iter().map(|t| Value::str(t)).collect()))
+}
+
+/// The integer types that declare the checked, wrapping and saturating families, each with its width and whether it
+/// is signed (6.4; X-1377). Every value is an `i128` whichever its type, so each operation is computed exactly and
+/// judged against its own type's bounds; the table generating their declarations is
+/// conformance/tools/integer_families.py.
+const INTEGER_FAMILIES: &[(&str, u32, bool)] = &[
+    ("Int", 64, true),
+    ("Int8", 8, true),
+    ("Int16", 16, true),
+    ("Int32", 32, true),
+    ("Int64", 64, true),
+    ("UInt8", 8, false),
+    ("UInt16", 16, false),
+    ("UInt32", 32, false),
+    ("UInt64", 64, false),
+    ("UInt", 64, false),
+];
+
+/// `T.op(a, b)` of an integer family, or an integer function of `T` (X-1378), or `None` when `name` names no such
+/// operation.
+fn integer_family(name: &str, a: &[Value]) -> Option<R<Value>> {
+    let (ty, op) = name.split_once('.')?;
+    let &(_, width, signed) = INTEGER_FAMILIES.iter().find(|(n, _, _)| *n == ty)?;
+    let arity = match op {
+        "add" | "sub" | "mul" | "div" | "rem" | "shiftLeft" | "shiftRight" | "wrappingAdd" | "wrappingSub" | "wrappingMul" | "saturatingAdd" | "saturatingSub" | "saturatingMul" | "min" | "max" | "pow" => 2,
+        "abs" if signed => 1,
+        "clamp" => 3,
+        _ => return None,
+    };
+    let (lo, hi) = if signed { (-(1i128 << (width - 1)), (1i128 << (width - 1)) - 1) } else { (0, (1i128 << width) - 1) };
+    let mut n = Vec::with_capacity(arity);
+    for i in 0..arity {
+        match a.get(i).map(int) {
+            Some(Ok(v)) => n.push(v),
+            Some(Err(e)) => return Some(Err(e)),
+            None => return Some(dynamic("missing argument")),
+        }
     }
-}
-fn wrap(r: i128) -> i128 {
-    ((r - INT_MIN).rem_euclid(1i128 << 64)) + INT_MIN
-}
-fn sat(r: i128) -> i128 {
-    r.clamp(INT_MIN, INT_MAX)
+    let overflow = |what: &str| failure("numeric.overflow", vec![("operation", Value::str(what))]);
+    match op {
+        "abs" => return Some(Ok(if n[0].abs() > hi { overflow("abs") } else { Value::Int(n[0].abs()) })),
+        "min" => return Some(Ok(Value::Int(n[0].min(n[1])))),
+        "max" => return Some(Ok(Value::Int(n[0].max(n[1])))),
+        // the checker proves low <= high; otherwise the nearer bound, as the interpreter and native code give
+        "clamp" => return Some(Ok(Value::Int(n[0].max(n[1]).min(n[2])))),
+        "pow" => {
+            let (base, exponent) = (n[0], n[1]);
+            // the refined exponent rules out a negative one; |base|^exponent >= 2^width past the bounds, so at most
+            // width - 1 exact multiplications remain, each judged against the bounds
+            if exponent < 0 || (base.abs() >= 2 && exponent >= width as i128) {
+                return Some(Ok(overflow("pow")));
+            }
+            if base.abs() <= 1 {
+                let one_or = if base == -1 && exponent % 2 == 1 { -1 } else { 1 };
+                return Some(Ok(Value::Int(if base == 0 { if exponent == 0 { 1 } else { 0 } } else { one_or })));
+            }
+            let mut r: i128 = 1;
+            for _ in 0..exponent {
+                match r.checked_mul(base) {
+                    Some(v) if (lo..=hi).contains(&v) => r = v,
+                    _ => return Some(Ok(overflow("pow"))),
+                }
+            }
+            return Some(Ok(Value::Int(r)));
+        }
+        _ => {}
+    }
+    let (x, y) = (n[0], n[1]);
+    // an exact result: no operand exceeds 2^64 in magnitude, so a sum or difference fits an i128, and a product that
+    // does not fit one is past every type's bounds
+    let checked = |r: Option<i128>, what: &str| match r {
+        Some(r) if (lo..=hi).contains(&r) => Value::Int(r),
+        _ => failure("numeric.overflow", vec![("operation", Value::str(what))]),
+    };
+    let wrap = |r: i128| {
+        let m = r.rem_euclid(1i128 << width);
+        if m > hi { m - (1i128 << width) } else { m }
+    };
+    let sat = |r: Option<i128>, positive: bool| r.map_or(if positive { hi } else { lo }, |r| r.clamp(lo, hi));
+    Some(Ok(match op {
+        "add" => checked(Some(x + y), "add"),
+        "sub" => checked(Some(x - y), "sub"),
+        "mul" => checked(x.checked_mul(y), "mul"),
+        "div" | "rem" if y == 0 => failure("numeric.divide_by_zero", vec![]),
+        "div" => {
+            let q = x.abs() / y.abs();
+            checked(Some(if (x >= 0) == (y >= 0) { q } else { -q }), "div")
+        }
+        "rem" => {
+            let r = x.abs() % y.abs();
+            Value::Int(if x >= 0 { r } else { -r })
+        }
+        "shiftLeft" | "shiftRight" if !(0..width as i128).contains(&y) => failure("numeric.shift_range", vec![("bits", Value::Int(y))]),
+        // |x| < 2^64 and y < 64, so the shifted value fits an i128 exactly
+        "shiftLeft" => checked(Some(x << y), "shiftLeft"),
+        "shiftRight" => Value::Int(x >> y),
+        "wrappingAdd" => Value::Int(wrap(x + y)),
+        "wrappingSub" => Value::Int(wrap(x - y)),
+        // the product modulo 2^128 is the product modulo 2^width too
+        "wrappingMul" => Value::Int(wrap(x.wrapping_mul(y))),
+        "saturatingAdd" => Value::Int(sat(Some(x + y), true)),
+        "saturatingSub" => Value::Int(sat(Some(x - y), true)),
+        _ => Value::Int(sat(x.checked_mul(y), (x < 0) == (y < 0))),
+    }))
 }
 fn dec(v: &Value) -> R<Decimal> {
     match v.deref() {
@@ -413,6 +549,45 @@ fn items(v: &Value) -> R<Shared<Vec<Value>>> {
         other => dynamic(format!("expected a list, got {}", other.type_name())),
     }
 }
+/// `fortis.regex`'s intrinsics (16.2; X-1405): fortis-runtime's engine, which native code runs too. A slot is a scalar
+/// offset, -1 for a group that took no part; the checker proved every pattern, so a refusal here is a defect.
+fn regex(name: &str, a: &[Value]) -> R<Value> {
+    use fortis_runtime::regex as engine;
+    let arg = |i: usize| -> Value { a.get(i).map(Value::deref).unwrap_or(Value::Void) };
+    let ints = |v: Value| -> R<Vec<i64>> { items(&v)?.borrow().iter().map(|x| int(x).map(|n| n as i64)).collect() };
+    let slots = |m: Vec<i64>| Value::list(m.into_iter().map(|x| Value::Int(x as i128)).collect());
+    let chars = |i: usize| -> R<Vec<char>> { Ok(text(&arg(i))?.chars().collect()) };
+    let program = || -> R<std::sync::Arc<engine::Program>> {
+        let holes: Vec<String> = items(&arg(1))?.borrow().iter().map(|h| text(h).map(|t| t.to_string())).collect::<R<_>>()?;
+        engine::try_program(&text(&arg(0))?, &holes).or_else(|e| dynamic(format!("defect: {e}")))
+    };
+    let group = || -> R<Option<String>> { Ok(engine::group(&text(&arg(0))?, &ints(arg(1))?, int(&arg(2))? as i64)) };
+    Ok(match name {
+        "Regex.search" => match engine::search(&*program()?, &chars(2)?, 0, matches!(arg(3), Value::Bool(true))) {
+            Some(m) => slots(m),
+            None => Value::Null,
+        },
+        "Regex.searchAll" => Value::list(engine::find_all(&*program()?, &chars(2)?).into_iter().map(slots).collect()),
+        "Regex.splitText" => Value::list(engine::split(&*program()?, &chars(2)?).iter().map(|p| Value::str(p)).collect()),
+        "Regex.replaceText" => Value::str(&engine::replace(&*program()?, &chars(2)?, &text(&arg(3))?)),
+        "Regex.fortisGroup" => match group()? {
+            Some(g) => Value::str(&g),
+            None => return dynamic("defect: a group the checker proved present took no part"),
+        },
+        "Regex.fortisOptionalGroup" => group()?.map_or(Value::Null, |g| Value::str(&g)),
+        "Regex.fortisDigits" => match engine::digits(&text(&arg(0))?, &ints(arg(1))?, int(&arg(2))? as i64) {
+            Some(n) => Value::Int(n as i128),
+            None => return dynamic("defect: a digit group the checker proved present took no part"),
+        },
+        "Regex.fortisOptionalDigits" => engine::digits(&text(&arg(0))?, &ints(arg(1))?, int(&arg(2))? as i64).map_or(Value::Null, |n| Value::Int(n as i128)),
+        "Regex.fortisOffset" => match ints(arg(0))?.get(int(&arg(1))? as usize) {
+            Some(&n) if n >= 0 => Value::Int(n as i128),
+            _ => return dynamic("defect: a slot outside the match"),
+        },
+        other => return dynamic(format!("no intrinsic {other}")),
+    })
+}
+
 fn dur(ns: i128) -> Value {
     if ns < INT_MIN || ns > INT_MAX {
         failure("numeric.overflow", vec![("operation", Value::str("duration"))])
@@ -488,14 +663,20 @@ fn atomic_number(value: &Value) -> R<i64> {
 
 pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
     if name.starts_with("FixedList.") || name.starts_with("FixedMap.") { return crate::fixed::call(vm, name, a); }
-    if matches!(name, "LocalPath.parse" | "SafeUrl.parse" | "Page.html" | "Page.redirect" | "Shown.text" | "Shown.error" | "Shown.input") { return crate::web::call(name, &a); }
-    if matches!(name, "Sqlite.open" | "kit:fortis.data.sqlite:Sqlite" | "Database.migrate" | "Database.connect" | "Database.reachable" | "Db.transaction" | "Tx.commit" | "Tx.rollback" | "Tx.abandon" | "fortis.data.execute" | "fortis.data.query") {
+    if matches!(name, "LocalPath.parse" | "SafeUrl.parse" | "Page.html" | "Page.redirect" | "Shown.text" | "Shown.error" | "Shown.input" | "Upload.size" | "Upload.detectedType" | "FormPart.text" | "FormPart.file" | "Download.of") { return crate::web::call(name, &a); }
+    if matches!(name, "Sqlite.open" | "kit:fortis.data.sqlite:Sqlite" | "Postgres.open" | "Database.migrate" | "Database.connect" | "Database.reachable" | "Db.transaction" | "Tx.commit" | "Tx.rollback" | "Tx.abandon" | "fortis.data.execute" | "fortis.data.query") {
         #[cfg(feature = "data")]
         return crate::data::call(vm, name, &a);
         #[cfg(not(feature = "data"))]
         return dynamic("data kit unavailable: this VM was built without the data feature");
     }
+    if crate::mail::handles(name) { return crate::mail::call(vm, name, &a); }
     if let Some(value) = crate::test_capabilities::call(name, &a) { return value; }
+    // `fortis.security.issuers` and `fortis.security.testing`, and the tokens an issuer's set checks (X-1417)
+    if let Some(value) = crate::issuers::call(vm, name, &a) { return value; }
+    // `fortis.security.openid`: sign-in through an OpenID Connect issuer (X-1418)
+    if let Some(value) = crate::openid::call(vm, name, &a) { return value; }
+    if name.starts_with("Regex.") { return regex(name, &a); }
     let arg = |i: usize| -> Value { a.get(i).cloned().unwrap_or(Value::Void) };
     if let Some(target) = name.strip_prefix("enum_parse:") {
         let value = text(&arg(0))?;
@@ -521,48 +702,12 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
         }
         return Ok(value);
     }
+    // ---- Int and the sized integer types (6.4; X-1377)
+    if let Some(value) = integer_family(name, &a) {
+        return value;
+    }
     Ok(match name {
         // ---- Int (6.4)
-        "Int.add" => checked(int(&arg(0))? + int(&arg(1))?, "add"),
-        "Int.sub" => checked(int(&arg(0))? - int(&arg(1))?, "sub"),
-        "Int.mul" => checked(int(&arg(0))?.saturating_mul(int(&arg(1))?), "mul"),
-        "Int.div" => {
-            let (x, y) = (int(&arg(0))?, int(&arg(1))?);
-            if y == 0 {
-                failure("numeric.divide_by_zero", vec![])
-            } else {
-                let q = x.abs() / y.abs();
-                checked(if (x >= 0) == (y >= 0) { q } else { -q }, "div")
-            }
-        }
-        "Int.rem" => {
-            let (x, y) = (int(&arg(0))?, int(&arg(1))?);
-            if y == 0 {
-                failure("numeric.divide_by_zero", vec![])
-            } else {
-                let r = x.abs() % y.abs();
-                Value::Int(if x >= 0 { r } else { -r })
-            }
-        }
-        "Int.shiftLeft" => {
-            let (x, b) = (int(&arg(0))?, int(&arg(1))?);
-            if !(0..64).contains(&b) {
-                failure("numeric.shift_range", vec![("bits", Value::Int(b))])
-            } else {
-                checked(x.checked_shl(b as u32).unwrap_or(i128::MAX), "shiftLeft")
-            }
-        }
-        "Int.shiftRight" => {
-            let (x, b) = (int(&arg(0))?, int(&arg(1))?);
-            if !(0..64).contains(&b) { failure("numeric.shift_range", vec![("bits", Value::Int(b))]) }
-            else { Value::Int(x >> b) }
-        }
-        "Int.wrappingAdd" => Value::Int(wrap(int(&arg(0))? + int(&arg(1))?)),
-        "Int.wrappingSub" => Value::Int(wrap(int(&arg(0))? - int(&arg(1))?)),
-        "Int.wrappingMul" => Value::Int(wrap(int(&arg(0))?.wrapping_mul(int(&arg(1))?))),
-        "Int.saturatingAdd" => Value::Int(sat(int(&arg(0))? + int(&arg(1))?)),
-        "Int.saturatingSub" => Value::Int(sat(int(&arg(0))? - int(&arg(1))?)),
-        "Int.saturatingMul" => Value::Int(sat(int(&arg(0))?.saturating_mul(int(&arg(1))?))),
         "Int.validate" => arg(0),
         // ---- floats (6.5)
         "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2" | "sinh" | "cosh" | "tanh" | "exp" | "ln" | "log2" | "log10" | "pow" | "hypot" | "cbrt" => {
@@ -708,9 +853,12 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
         "Text.lower" => Value::str(&fortis_runtime::case::lower(&text(&arg(0))?)),
         "Text.nfc" => Value::str(&fortis_runtime::normalise::nfc(&text(&arg(0))?)),
         "Text.nfd" => Value::str(&fortis_runtime::normalise::nfd(&text(&arg(0))?)),
+        // `Text.trim`, a coercion (8.5, X-1413): the view without leading and trailing White_Space, as the method
+        "Text.trim" => Value::str(fortis_runtime::text::trim(&text(&arg(0))?)),
         // ---- time
-        // the unit constructors are total: a count whose nanoseconds leave the signed 64-bit range is a defect, as
-        // natively (`rt::value`), never a failure kept as the duration's value (10.8; D-1684)
+        // the unit constructors are total and saturate: a count whose nanoseconds leave the signed 64-bit range gives
+        // the largest `Duration` (the smallest below it), as natively (`rt::Duration::saturating`) and in the
+        // interpreter (15; the owner's decision of 10 December 2026, review Q8; D-1684)
         "Duration.days" | "Duration.hours" | "Duration.minutes" | "Duration.seconds" | "Duration.milliseconds" => {
             let unit: i128 = match name {
                 "Duration.days" => 86_400_000_000_000,
@@ -719,11 +867,8 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                 "Duration.seconds" => 1_000_000_000,
                 _ => 1_000_000,
             };
-            let ns = int(&arg(0))? * unit;
-            if !(INT_MIN..=INT_MAX).contains(&ns) {
-                return defect("numeric.overflow");
-            }
-            Value::Dur(ns as i64)
+            let ns = int(&arg(0))?.saturating_mul(unit);
+            Value::Dur(ns.clamp(INT_MIN, INT_MAX) as i64)
         }
         "Duration.add" | "Duration.sub" | "Duration.multiply" => match (arg(0), arg(1)) {
             (Value::Dur(x), Value::Dur(y)) if name == "Duration.add" => dur(x as i128 + y as i128),
@@ -794,7 +939,7 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             let i = int(&arg(1))?;
             let b = xs.borrow();
             if i >= 0 && (i as usize) < b.len() {
-                b[i as usize].clone()
+                deep_copy(&b[i as usize]) // a copy, never the element itself (6.11; D-2980), as natively
             } else {
                 failure("collection.index", vec![("index", Value::Int(i))])
             }
@@ -927,6 +1072,77 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             }
             _ => return dynamic("Map.set"),
         },
+        // a map's `add` (6.7; X-1160): a key already present fails `collection.duplicate_key` (no payload), the value
+        // abandoned when linear and Abandonable, else destroyed, and the key dropped; the map is unchanged
+        "Map.add" | "OrderedMap.add" => {
+            let present = call(vm, if name == "Map.add" { "Map.containsKey" } else { "OrderedMap.containsKey" }, vec![arg(0), arg(1)])?;
+            if matches!(present, Value::Bool(true)) {
+                let duplicate = failure("collection.duplicate_key", vec![]);
+                if let (Value::Failure(d), Value::Failure(f)) = (&duplicate, arg(2).deref()) {
+                    d.borrow_mut().cause = Some(f);           // an outcome's failure is handed on as the cause (10.6)
+                } else if !vm.abandon_value(&arg(2))? {
+                    vm.destroy(arg(2))?;
+                }
+                vm.destroy(arg(1))?;
+                duplicate
+            } else {
+                call(vm, if name == "Map.add" { "Map.set" } else { "OrderedMap.set" }, vec![arg(0), arg(1), arg(2)])?;
+                Value::Void
+            }
+        }
+        // the entries in argument order (an `OrderedMap` in key order), as `default()` followed by `set` of each: a key
+        // given twice keeps its first position and its last value (6.7; X-1160)
+        "Map.of" | "OrderedMap.of" => {
+            let map = call(vm, if name == "Map.of" { "Map.default" } else { "OrderedMap.default" }, vec![])?;
+            let set = if name == "Map.of" { "Map.set" } else { "OrderedMap.set" };
+            for entry in a.iter() {
+                let (k, v) = match entry.deref() {
+                    Value::Tuple(t) if t.items.len() == 2 => (t.items[0].clone(), t.items[1].clone()),
+                    _ => return dynamic(format!("{name}: an entry that is not a (key, value) tuple")),
+                };
+                call(vm, set, vec![map.clone(), k, v])?;
+            }
+            map
+        }
+        // puts the value under the key and hands back the one it replaced, now the caller's, or null when the key had no
+        // entry; replacing keeps the stored key and its position and drops the key given, as `set` does (6.7; X-1160)
+        "Map.replace" => match arg(0) {
+            Value::Map(m) => {
+                let (key, val) = (arg(1), arg(2));
+                // the entry's position, and the structural key a new entry is indexed by (none for a key whose type
+                // writes its own `equals`/`hash`, which is found by that equality, as `set` finds it)
+                let (hit, frozen) = if vm.custom_equality(&key) {
+                    let entries = m.borrow().entries.clone();
+                    let mut hit = None;
+                    for (i, (k, _)) in entries.iter().enumerate() {
+                        if vm.equal(k, &key)? {
+                            hit = Some(i);
+                            break;
+                        }
+                    }
+                    (hit, None)
+                } else {
+                    let k = freeze(&key).map_err(|e| Exit::Halt(Halt::Dynamic(e)))?;
+                    (m.borrow().index.get(&k).copied(), Some(k))
+                };
+                match (hit, frozen) {
+                    (Some(i), _) => {
+                        let old = std::mem::replace(&mut m.borrow_mut().entries[i].1, val);
+                        vm.destroy(key)?;               // the key given is not stored (D-1001)
+                        old.present()
+                    }
+                    (None, Some(k)) => {
+                        m.borrow_mut().insert(k, key, val);
+                        Value::Null
+                    }
+                    (None, None) => {
+                        m.borrow_mut().entries.push((key, val));
+                        Value::Null
+                    }
+                }
+            }
+            _ => return dynamic("Map.replace"),
+        },
         "Map.containsKey" => match arg(0) {
             Value::Map(m) => {
                 let key = arg(1);
@@ -947,8 +1163,9 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             }
             _ => return dynamic("Map.containsKey"),
         },
-        // `Map.remove` gives the removed value to the caller (null when absent); `Set.remove` says whether the item was there
-        "Map.remove" | "Set.remove" => match arg(0) {
+        // `Map.remove` gives the removed value to the caller (null when absent); `Set.remove` says whether the item was
+        // there, and `Set.take` gives the removed member (6.7; X-1160)
+        "Map.remove" | "Set.remove" | "Set.take" => match arg(0) {
             Value::Map(m) | Value::Set(m) => {
                 let key = arg(1);
                 let pos = if vm.custom_equality(&key) {
@@ -976,11 +1193,15 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                     }
                     Some(i) => {
                         let (k, v) = m.borrow_mut().remove_at(i);
-                        vm.destroy(k)?;
-                        if is_set {
-                            Value::Bool(true)
+                        if name == "Set.take" {
+                            k.present()
                         } else {
-                            v.present()
+                            vm.destroy(k)?;
+                            if is_set {
+                                Value::Bool(true)
+                            } else {
+                                v.present()
+                            }
                         }
                     }
                 }
@@ -1025,6 +1246,24 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             }
             _ => return dynamic("OrderedMap.set"),
         },
+        // as `Map.replace`, in key order: the replaced value, now the caller's, or null for a new key (6.7; X-1160)
+        "OrderedMap.replace" => match arg(0) {
+            Value::Map(m) => {
+                let (key, val) = (arg(1), arg(2));
+                match ordered_find(vm, &m, &key)? {
+                    Ok(i) => {
+                        let old = std::mem::replace(&mut m.borrow_mut().entries[i].1, val);
+                        vm.destroy(key)?;
+                        old.present()
+                    }
+                    Err(i) => {
+                        m.borrow_mut().entries.insert(i, (key, val));
+                        Value::Null
+                    }
+                }
+            }
+            _ => return dynamic("OrderedMap.replace"),
+        },
         "OrderedMap.remove" => match arg(0) {
             Value::Map(m) => match ordered_find(vm, &m, &arg(1))? {
                 Ok(i) => {
@@ -1045,6 +1284,15 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             _ => return dynamic("VariantMap.get"),
         },
         "Set.default" => Value::Set(shared(OrderedMap::default())),
+        // the items in argument order, as `default()` followed by `add` of each: an item given twice keeps the first
+        // (6.7; X-1160)
+        "Set.of" => {
+            let set = Value::Set(shared(OrderedMap::default()));
+            for item in a.iter() {
+                call(vm, "Set.add", vec![set.clone(), item.clone()])?;
+            }
+            set
+        }
         "Set.add" => match arg(0) {
             Value::Set(m) => {
                 let key = arg(1);
@@ -1070,6 +1318,39 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                 }
             }
             _ => return dynamic("Set.add"),
+        },
+        // puts the item in and hands back the equal member it replaced, now the caller's, or null; the new member takes
+        // the old one's place in first-insertion order (6.7; X-1160)
+        "Set.replace" => match arg(0) {
+            Value::Set(m) => {
+                let item = arg(1);
+                let (hit, frozen) = if vm.custom_equality(&item) {
+                    let entries = m.borrow().entries.clone();
+                    let mut hit = None;
+                    for (i, (k, _)) in entries.iter().enumerate() {
+                        if vm.equal(k, &item)? {
+                            hit = Some(i);
+                            break;
+                        }
+                    }
+                    (hit, None)
+                } else {
+                    let k = freeze(&item).map_err(|e| Exit::Halt(Halt::Dynamic(e)))?;
+                    (m.borrow().index.get(&k).copied(), Some(k))
+                };
+                match (hit, frozen) {
+                    (Some(i), _) => std::mem::replace(&mut m.borrow_mut().entries[i].0, item).present(),
+                    (None, Some(k)) => {
+                        m.borrow_mut().insert(k, item, Value::Void);
+                        Value::Null
+                    }
+                    (None, None) => {
+                        m.borrow_mut().entries.push((item, Value::Void));
+                        Value::Null
+                    }
+                }
+            }
+            _ => return dynamic("Set.replace"),
         },
         "Set.contains" => match arg(0) {
             Value::Set(m) => {
@@ -1318,6 +1599,8 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
         "serve" | "start" => return crate::http::intrinsic(vm, name, &a),
         // `fortis.runtime`'s `Tls.load` (X-942), the kit class's one associated function, which the IR names by its class
         "kit:fortis.runtime:Tls" | "Tls.load" => return crate::http::tls_load(&a),
+        // jobs and schedules (`fortis.jobs`; Platform 5.5, X-1410)
+        "Queue.enqueue" | "RunningServer.runJobs" | "RunningServer.advance" => return crate::http::jobs_intrinsic(vm, name, &a),
         "RunningServer.port" => match arg(0).deref() {
             Value::Obj(o) => o.borrow().fields.iter().find(|(k, _)| &**k == "port").map(|(_, v)| v.clone()).unwrap_or(Value::Int(0)),
             _ => return dynamic("RunningServer.port of a non-server"),
@@ -1337,12 +1620,12 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             }
             _ => return dynamic("RunningServer.client of a non-server"),
         },
-        "Client.send" | "Client.get" | "Client.delete" | "Client.post" | "Client.put" | "Client.patch" => {
+        "Client.send" | "Client.get" | "Client.delete" | "Client.post" | "Client.put" | "Client.patch" | "Client.postForm" => {
             // the program and a started server's handlers take turns, and a request is where the turn passes (D-1153)
             let _outside = crate::http::outside(vm);
             return client_request(name, &a);
         }
-        "kit:fortis.http.client:Client" | "Client.create" | "Client.withTimeout" | "Client.withMaxBody" | "Client.withMaxRedirects" | "Client.trusting" => return client_make(name, &a),
+        "kit:fortis.http.client:Client" | "Client.create" | "Client.withTimeout" | "Client.withMaxBody" | "Client.withMaxRedirects" | "Client.withIdleTimeout" | "Client.withMaxConnections" | "Client.trusting" => return client_make(name, &a),
         // `Header.of(name, value)`, the kit class's one associated function, which the IR names by its class
         "Header.of" | "kit:fortis.http.client:Header" => header_value(&text(&arg(0))?, &text(&arg(1))?),
         "Response.text" => obj_field(&arg(0), "body")?,
@@ -1371,7 +1654,8 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
         },
         // the token verifiers of `fortis.security` (v0.3 R19; X-926 to X-929): fortis-runtime's auth core on ring,
         // as natively; a failure carries its code alone
-        "Tokens.checkKey" | "Tokens.verify" | "Tokens.claimText" | "Tokens.claimInteger" | "Tokens.claimFlag" | "Tokens.bearer" | "Tokens.sameKey" => return tokens(name, &a),
+        "Tokens.checkKey" | "Tokens.verify" | "Tokens.claimText" | "Tokens.claimInteger" | "Tokens.claimFlag" | "Tokens.bearer" | "Tokens.sameKey"
+        | "Tokens.claimTexts" | "Tokens.claimScopes" => return tokens(name, &a),
         // a log statement (13, LANG-13-04): one `log` record on the diagnostic plane, never the program's output
         "log.info" | "log.warn" | "log.error" => return log(vm, name, vec![(String::new(), arg(0))]),
         "Console.print" => {
@@ -1592,11 +1876,12 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                             Ok(h) => h, Err(_) => return dynamic("invalid session configuration"),
                         };
                         Value::Obj(shared(Obj::new(Rc::from("Authenticator"), vec![(Rc::from("session"),Value::str(&handle)),
-                            (Rc::from("token"),Value::Null), (Rc::from("identify"),Value::Null), (Rc::from("keys"),Value::List(shared(vec![])))])))
+                            (Rc::from("token"),Value::Null), (Rc::from("identify"),Value::Null), (Rc::from("keys"),Value::List(shared(vec![]))),
+                            (Rc::from("issuer"),Value::Null)])))
                     }
                     "Sessions.createTable" => {
                         let Value::Db(db) = arg(0) else { return dynamic("session table requires Db"); };
-                        db.execute(fortis_runtime::data::sessions::TABLE, &[]).map_or_else(crate::data::error, |_| Value::Void)
+                        db.create_sessions().map_or_else(crate::data::error, |_| Value::Void)
                     }
                     _ => {
                         let handle = text(&obj_field(&arg(0),"handle")?)?;

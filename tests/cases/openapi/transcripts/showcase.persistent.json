@@ -1,0 +1,662 @@
+[
+ {
+  "method": "GET",
+  "path": "/health",
+  "credential": null,
+  "expect": 200,
+  "status": 200,
+  "headers": [
+   [
+    "Content-Type",
+    "application/json"
+   ],
+   [
+    "X-Request-Id",
+    "4a8b8e3b851260d73e81f8763df7bf0d"
+   ]
+  ],
+  "body": "\"ok\""
+ },
+ {
+  "method": "GET",
+  "path": "/ready",
+  "credential": null,
+  "expect": 200,
+  "status": 200,
+  "headers": [
+   [
+    "Content-Type",
+    "application/json"
+   ],
+   [
+    "X-Request-Id",
+    "cf94a952c0db00bbbce8e24be1882925"
+   ]
+  ],
+  "body": "\"ready\""
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "credential": "apiKey.X-Api-Key",
+  "expect": 201,
+  "status": 201,
+  "headers": [
+   [
+    "Content-Type",
+    "application/json"
+   ],
+   [
+    "X-Request-Id",
+    "76dc21ff79632eed0b07f59f944951c0"
+   ]
+  ],
+  "body": "{\"name\":\"tea\",\"stock\":10}"
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "credential": "bearer",
+  "expect": 409,
+  "status": 409,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "c637a92a28e9e70fabeac20ef134b94e"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Conflict\",\"status\":409,\"code\":\"data.conflict\",\"requestId\":\"c637a92a28e9e70fabeac20ef134b94e\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/items/tea",
+  "credential": "bearer",
+  "expect": 200,
+  "status": 200,
+  "headers": [
+   [
+    "Content-Type",
+    "application/json"
+   ],
+   [
+    "X-Request-Id",
+    "be8420b6801890dfa401bc04684ac77b"
+   ]
+  ],
+  "body": "{\"name\":\"tea\",\"stock\":10}"
+ },
+ {
+  "method": "GET",
+  "path": "/items/coffee",
+  "credential": "bearer",
+  "expect": 404,
+  "status": 404,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "312c7e9027ec767c9fc4e95d7bbd80f1"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"code\":\"orders.no_such_item\",\"requestId\":\"312c7e9027ec767c9fc4e95d7bbd80f1\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/orders",
+  "credential": "bearer",
+  "expect": 201,
+  "status": 201,
+  "headers": [
+   [
+    "Content-Type",
+    "application/json"
+   ],
+   [
+    "X-Request-Id",
+    "df775465fa2e066dcd64c74282d9a652"
+   ]
+  ],
+  "body": "{\"id\":1,\"item\":\"tea\",\"quantity\":2,\"account\":42}"
+ },
+ {
+  "method": "GET",
+  "path": "/orders/1",
+  "credential": "apiKey.X-Api-Key",
+  "expect": 200,
+  "status": 200,
+  "headers": [
+   [
+    "Content-Type",
+    "application/json"
+   ],
+   [
+    "X-Request-Id",
+    "13952ee29b491054bb0fd823609b2e8e"
+   ]
+  ],
+  "body": "{\"id\":1,\"item\":\"tea\",\"quantity\":2,\"account\":42}"
+ },
+ {
+  "method": "GET",
+  "path": "/orders/99",
+  "credential": "bearer",
+  "expect": 404,
+  "status": 404,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "79b010766338e0557d93afce33b8769d"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"code\":\"orders.no_such_order\",\"requestId\":\"79b010766338e0557d93afce33b8769d\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/orders",
+  "credential": "bearer",
+  "expect": 200,
+  "status": 200,
+  "headers": [
+   [
+    "Content-Type",
+    "application/json"
+   ],
+   [
+    "X-Request-Id",
+    "f89863800feb40972a41defc731995dd"
+   ]
+  ],
+  "body": "{\"count\":1}"
+ },
+ {
+  "method": "POST",
+  "path": "/orders",
+  "credential": "bearer",
+  "expect": 422,
+  "status": 422,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "08a746051ffb5b1dfd7002d02009841a"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"orders.too_many\",\"requestId\":\"08a746051ffb5b1dfd7002d02009841a\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/orders",
+  "credential": "bearer",
+  "expect": 404,
+  "status": 404,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "9770e989b55a1c8eeab29a42f83892df"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"code\":\"orders.no_such_item\",\"requestId\":\"9770e989b55a1c8eeab29a42f83892df\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/orders",
+  "credential": "bearer",
+  "expect": 409,
+  "status": 409,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "8d066fbeb5a914b9bc3cd78060bb5bcd"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Conflict\",\"status\":409,\"code\":\"orders.out_of_stock\",\"requestId\":\"8d066fbeb5a914b9bc3cd78060bb5bcd\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/orders",
+  "credential": "bearer",
+  "expect": 422,
+  "status": 422,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "a3e2627280680d2fab6775f9753eb91d"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"a3e2627280680d2fab6775f9753eb91d\",\"parameter\":\"order\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/orders",
+  "credential": "bearer",
+  "expect": 422,
+  "status": 422,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "ac2fd2736de108d8c6207c36a5946edd"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.unknown_field\",\"requestId\":\"ac2fd2736de108d8c6207c36a5946edd\",\"parameter\":\"order\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/orders",
+  "credential": null,
+  "expect": 401,
+  "status": 401,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "WWW-Authenticate",
+    "Bearer"
+   ],
+   [
+    "X-Request-Id",
+    "59c4364fa333559aac7c409e81f02b1d"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"code\":\"http.unauthorized\",\"requestId\":\"59c4364fa333559aac7c409e81f02b1d\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/orders",
+  "credential": null,
+  "expect": 401,
+  "status": 401,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "WWW-Authenticate",
+    "Bearer"
+   ],
+   [
+    "X-Request-Id",
+    "fc308cd9ce197cc4c9a38ace8493886b"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"code\":\"http.unauthorized\",\"requestId\":\"fc308cd9ce197cc4c9a38ace8493886b\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/orders",
+  "credential": "bearer",
+  "expect": 403,
+  "status": 403,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "53d631ec04a3eea15eedffc71c124cb5"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Forbidden\",\"status\":403,\"code\":\"http.forbidden\",\"requestId\":\"53d631ec04a3eea15eedffc71c124cb5\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/orders/0",
+  "credential": "bearer",
+  "expect": 404,
+  "status": 404,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "8086da1899d15bdac41d6e6a72aed750"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"code\":\"http.not_found\",\"requestId\":\"8086da1899d15bdac41d6e6a72aed750\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/orders/abc",
+  "credential": "bearer",
+  "expect": 404,
+  "status": 404,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "cefce485fea23cf21c92fd48d997b56e"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"code\":\"http.not_found\",\"requestId\":\"cefce485fea23cf21c92fd48d997b56e\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/orders?x=%zz",
+  "credential": "bearer",
+  "expect": 400,
+  "status": 400,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "d30e2addcf755ce104143f7ab69f34e8"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_query\",\"requestId\":\"d30e2addcf755ce104143f7ab69f34e8\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/orders?page=2",
+  "credential": "bearer",
+  "expect": 422,
+  "status": 422,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "4bd29e21d1f0413931d852eaf8b2ee0d"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.unknown_field\",\"requestId\":\"4bd29e21d1f0413931d852eaf8b2ee0d\",\"parameter\":\"page\"}"
+ },
+ {
+  "method": "PUT",
+  "path": "/orders",
+  "credential": "bearer",
+  "expect": 405,
+  "status": 405,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "Allow",
+    "GET, POST"
+   ],
+   [
+    "X-Request-Id",
+    "f3b319f040c624f366ff8a876d10c8bc"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Method Not Allowed\",\"status\":405,\"code\":\"http.method_not_allowed\",\"requestId\":\"f3b319f040c624f366ff8a876d10c8bc\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "credential": "bearer",
+  "expect": 503,
+  "status": 503,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "701d7c02a371616db84aff898cd34b8f"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Service Unavailable\",\"status\":503,\"code\":\"data.busy\",\"requestId\":\"701d7c02a371616db84aff898cd34b8f\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/orders",
+  "credential": "bearer",
+  "expect": 503,
+  "status": 503,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "f10de1e2b6503b923850a14487b208db"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Service Unavailable\",\"status\":503,\"code\":\"data.busy\",\"requestId\":\"f10de1e2b6503b923850a14487b208db\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/items/tea",
+  "credential": "bearer",
+  "expect": 500,
+  "status": 500,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "574caefb260429c4f0ed28b512d2afb1"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Internal Server Error\",\"status\":500,\"code\":\"data.bad_row\",\"requestId\":\"574caefb260429c4f0ed28b512d2afb1\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/orders/1",
+  "credential": "bearer",
+  "expect": 500,
+  "status": 500,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "941113a7929ba2645793da1b29ddb6ad"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Internal Server Error\",\"status\":500,\"code\":\"data.bad_row\",\"requestId\":\"941113a7929ba2645793da1b29ddb6ad\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/orders",
+  "credential": "bearer",
+  "expect": 500,
+  "status": 500,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "51a0df4ef3adf7c1c7f575a7e216ee64"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Internal Server Error\",\"status\":500,\"code\":\"data.bad_row\",\"requestId\":\"51a0df4ef3adf7c1c7f575a7e216ee64\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/ready",
+  "credential": null,
+  "expect": 503,
+  "status": 503,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "fa78d2d520704f322bf5d8d2aab93731"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Service Unavailable\",\"status\":503,\"code\":\"http.not_ready\",\"requestId\":\"fa78d2d520704f322bf5d8d2aab93731\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/orders",
+  "credential": "bearer",
+  "expect": 503,
+  "status": 503,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "f078d67243ff5525de833ec3e2be95ac"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Service Unavailable\",\"status\":503,\"code\":\"data.unavailable\",\"requestId\":\"f078d67243ff5525de833ec3e2be95ac\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/orders/1",
+  "credential": "bearer",
+  "expect": 503,
+  "status": 503,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "024fcfc6d008fb495dbf41423d86a5cf"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Service Unavailable\",\"status\":503,\"code\":\"data.unavailable\",\"requestId\":\"024fcfc6d008fb495dbf41423d86a5cf\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/items/tea",
+  "credential": "bearer",
+  "expect": 503,
+  "status": 503,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "b462caf44d9deaa0ae5abaea9d582114"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Service Unavailable\",\"status\":503,\"code\":\"data.unavailable\",\"requestId\":\"b462caf44d9deaa0ae5abaea9d582114\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "credential": "bearer",
+  "expect": 503,
+  "status": 503,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "41d07594b76052d3fd377fe2dabbbb0c"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Service Unavailable\",\"status\":503,\"code\":\"data.unavailable\",\"requestId\":\"41d07594b76052d3fd377fe2dabbbb0c\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/orders",
+  "credential": "bearer",
+  "expect": 503,
+  "status": 503,
+  "headers": [
+   [
+    "Content-Type",
+    "application/problem+json"
+   ],
+   [
+    "X-Request-Id",
+    "c4b4d9483b516f667beba31d6e6cd512"
+   ]
+  ],
+  "body": "{\"type\":\"about:blank\",\"title\":\"Service Unavailable\",\"status\":503,\"code\":\"data.unavailable\",\"requestId\":\"c4b4d9483b516f667beba31d6e6cd512\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/ready",
+  "credential": null,
+  "expect": 200,
+  "status": 200,
+  "headers": [
+   [
+    "Content-Type",
+    "application/json"
+   ],
+   [
+    "X-Request-Id",
+    "fe17a85cb682a831517671c7e0fd6ba8"
+   ]
+  ],
+  "body": "\"ready\""
+ },
+ {
+  "method": "GET",
+  "path": "/metrics",
+  "credential": null,
+  "expect": 200,
+  "status": 200,
+  "headers": [
+   [
+    "Content-Type",
+    "text/plain; version=0.0.4"
+   ],
+   [
+    "X-Request-Id",
+    "ba9432093c525d5a429845adb7d57bcf"
+   ]
+  ],
+  "body": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\nhttp_requests_total{method=\"GET\",route=\"/health\",status=\"200\"} 1\nhttp_requests_total{method=\"GET\",route=\"/items/{name}\",status=\"200\"} 1\nhttp_requests_total{method=\"GET\",route=\"/items/{name}\",status=\"404\"} 1\nhttp_requests_total{method=\"GET\",route=\"/items/{name}\",status=\"500\"} 1\nhttp_requests_total{method=\"GET\",route=\"/items/{name}\",status=\"503\"} 1\nhttp_requests_total{method=\"GET\",route=\"/orders\",status=\"200\"} 1\nhttp_requests_total{method=\"GET\",route=\"/orders\",status=\"400\"} 1\nhttp_requests_total{method=\"GET\",route=\"/orders\",status=\"401\"} 2\nhttp_requests_total{method=\"GET\",route=\"/orders\",status=\"422\"} 1\nhttp_requests_total{method=\"GET\",route=\"/orders\",status=\"503\"} 1\nhttp_requests_total{method=\"GET\",route=\"/orders/{id}\",status=\"200\"} 1\nhttp_requests_total{method=\"GET\",route=\"/orders/{id}\",status=\"404\"} 1\nhttp_requests_total{method=\"GET\",route=\"/orders/{id}\",status=\"500\"} 1\nhttp_requests_total{method=\"GET\",route=\"/orders/{id}\",status=\"503\"} 1\nhttp_requests_total{method=\"GET\",route=\"/ready\",status=\"200\"} 2\nhttp_requests_total{method=\"GET\",route=\"/ready\",status=\"503\"} 1\nhttp_requests_total{method=\"GET\",route=\"unmatched\",status=\"404\"} 2\nhttp_requests_total{method=\"POST\",route=\"/items\",status=\"201\"} 1\nhttp_requests_total{method=\"POST\",route=\"/items\",status=\"409\"} 1\nhttp_requests_total{method=\"POST\",route=\"/items\",status=\"503\"} 2\nhttp_requests_total{method=\"POST\",route=\"/orders\",status=\"201\"} 1\nhttp_requests_total{method=\"POST\",route=\"/orders\",status=\"403\"} 1\nhttp_requests_total{method=\"POST\",route=\"/orders\",status=\"404\"} 1\nhttp_requests_total{method=\"POST\",route=\"/orders\",status=\"409\"} 1\nhttp_requests_total{method=\"POST\",route=\"/orders\",status=\"422\"} 3\nhttp_requests_total{method=\"POST\",route=\"/orders\",status=\"500\"} 1\nhttp_requests_total{method=\"POST\",route=\"/orders\",status=\"503\"} 2\nhttp_requests_total{method=\"PUT\",route=\"unmatched\",status=\"405\"} 1\n# HELP http_request_duration_seconds Time to answer a request, by method and route template.\n# TYPE http_request_duration_seconds histogram\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/health\",le=\"0.005\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/health\",le=\"0.01\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/health\",le=\"0.025\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/health\",le=\"0.05\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/health\",le=\"0.1\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/health\",le=\"0.25\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/health\",le=\"0.5\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/health\",le=\"1\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/health\",le=\"2.5\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/health\",le=\"5\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/health\",le=\"10\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/health\",le=\"+Inf\"} 1\nhttp_request_duration_seconds_sum{method=\"GET\",route=\"/health\"} 0.001873406\nhttp_request_duration_seconds_count{method=\"GET\",route=\"/health\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/items/{name}\",le=\"0.005\"} 0\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/items/{name}\",le=\"0.01\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/items/{name}\",le=\"0.025\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/items/{name}\",le=\"0.05\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/items/{name}\",le=\"0.1\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/items/{name}\",le=\"0.25\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/items/{name}\",le=\"0.5\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/items/{name}\",le=\"1\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/items/{name}\",le=\"2.5\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/items/{name}\",le=\"5\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/items/{name}\",le=\"10\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/items/{name}\",le=\"+Inf\"} 4\nhttp_request_duration_seconds_sum{method=\"GET\",route=\"/items/{name}\"} 0.048966463\nhttp_request_duration_seconds_count{method=\"GET\",route=\"/items/{name}\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders\",le=\"0.005\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders\",le=\"0.01\"} 5\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders\",le=\"0.025\"} 6\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders\",le=\"0.05\"} 6\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders\",le=\"0.1\"} 6\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders\",le=\"0.25\"} 6\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders\",le=\"0.5\"} 6\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders\",le=\"1\"} 6\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders\",le=\"2.5\"} 6\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders\",le=\"5\"} 6\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders\",le=\"10\"} 6\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders\",le=\"+Inf\"} 6\nhttp_request_duration_seconds_sum{method=\"GET\",route=\"/orders\"} 0.049441688\nhttp_request_duration_seconds_count{method=\"GET\",route=\"/orders\"} 6\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders/{id}\",le=\"0.005\"} 0\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders/{id}\",le=\"0.01\"} 1\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders/{id}\",le=\"0.025\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders/{id}\",le=\"0.05\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders/{id}\",le=\"0.1\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders/{id}\",le=\"0.25\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders/{id}\",le=\"0.5\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders/{id}\",le=\"1\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders/{id}\",le=\"2.5\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders/{id}\",le=\"5\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders/{id}\",le=\"10\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/orders/{id}\",le=\"+Inf\"} 4\nhttp_request_duration_seconds_sum{method=\"GET\",route=\"/orders/{id}\"} 0.043289377\nhttp_request_duration_seconds_count{method=\"GET\",route=\"/orders/{id}\"} 4\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/ready\",le=\"0.005\"} 2\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/ready\",le=\"0.01\"} 3\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/ready\",le=\"0.025\"} 3\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/ready\",le=\"0.05\"} 3\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/ready\",le=\"0.1\"} 3\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/ready\",le=\"0.25\"} 3\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/ready\",le=\"0.5\"} 3\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/ready\",le=\"1\"} 3\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/ready\",le=\"2.5\"} 3\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/ready\",le=\"5\"} 3\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/ready\",le=\"10\"} 3\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"/ready\",le=\"+Inf\"} 3\nhttp_request_duration_seconds_sum{method=\"GET\",route=\"/ready\"} 0.011289569\nhttp_request_duration_seconds_count{method=\"GET\",route=\"/ready\"} 3\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"unmatched\",le=\"0.005\"} 2\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"unmatched\",le=\"0.01\"} 2\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"unmatched\",le=\"0.025\"} 2\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"unmatched\",le=\"0.05\"} 2\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"unmatched\",le=\"0.1\"} 2\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"unmatched\",le=\"0.25\"} 2\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"unmatched\",le=\"0.5\"} 2\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"unmatched\",le=\"1\"} 2\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"unmatched\",le=\"2.5\"} 2\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"unmatched\",le=\"5\"} 2\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"unmatched\",le=\"10\"} 2\nhttp_request_duration_seconds_bucket{method=\"GET\",route=\"unmatched\",le=\"+Inf\"} 2\nhttp_request_duration_seconds_sum{method=\"GET\",route=\"unmatched\"} 0.001070906\nhttp_request_duration_seconds_count{method=\"GET\",route=\"unmatched\"} 2\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/items\",le=\"0.005\"} 0\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/items\",le=\"0.01\"} 1\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/items\",le=\"0.025\"} 3\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/items\",le=\"0.05\"} 3\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/items\",le=\"0.1\"} 3\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/items\",le=\"0.25\"} 3\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/items\",le=\"0.5\"} 3\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/items\",le=\"1\"} 3\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/items\",le=\"2.5\"} 3\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/items\",le=\"5\"} 3\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/items\",le=\"10\"} 4\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/items\",le=\"+Inf\"} 4\nhttp_request_duration_seconds_sum{method=\"POST\",route=\"/items\"} 5.067354744\nhttp_request_duration_seconds_count{method=\"POST\",route=\"/items\"} 4\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/orders\",le=\"0.005\"} 1\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/orders\",le=\"0.01\"} 4\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/orders\",le=\"0.025\"} 8\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/orders\",le=\"0.05\"} 9\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/orders\",le=\"0.1\"} 9\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/orders\",le=\"0.25\"} 9\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/orders\",le=\"0.5\"} 9\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/orders\",le=\"1\"} 9\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/orders\",le=\"2.5\"} 9\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/orders\",le=\"5\"} 9\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/orders\",le=\"10\"} 10\nhttp_request_duration_seconds_bucket{method=\"POST\",route=\"/orders\",le=\"+Inf\"} 10\nhttp_request_duration_seconds_sum{method=\"POST\",route=\"/orders\"} 5.131890328\nhttp_request_duration_seconds_count{method=\"POST\",route=\"/orders\"} 10\nhttp_request_duration_seconds_bucket{method=\"PUT\",route=\"unmatched\",le=\"0.005\"} 1\nhttp_request_duration_seconds_bucket{method=\"PUT\",route=\"unmatched\",le=\"0.01\"} 1\nhttp_request_duration_seconds_bucket{method=\"PUT\",route=\"unmatched\",le=\"0.025\"} 1\nhttp_request_duration_seconds_bucket{method=\"PUT\",route=\"unmatched\",le=\"0.05\"} 1\nhttp_request_duration_seconds_bucket{method=\"PUT\",route=\"unmatched\",le=\"0.1\"} 1\nhttp_request_duration_seconds_bucket{method=\"PUT\",route=\"unmatched\",le=\"0.25\"} 1\nhttp_request_duration_seconds_bucket{method=\"PUT\",route=\"unmatched\",le=\"0.5\"} 1\nhttp_request_duration_seconds_bucket{method=\"PUT\",route=\"unmatched\",le=\"1\"} 1\nhttp_request_duration_seconds_bucket{method=\"PUT\",route=\"unmatched\",le=\"2.5\"} 1\nhttp_request_duration_seconds_bucket{method=\"PUT\",route=\"unmatched\",le=\"5\"} 1\nhttp_request_duration_seconds_bucket{method=\"PUT\",route=\"unmatched\",le=\"10\"} 1\nhttp_request_duration_seconds_bucket{method=\"PUT\",route=\"unmatched\",le=\"+Inf\"} 1\nhttp_request_duration_seconds_sum{method=\"PUT\",route=\"unmatched\"} 0.000631839\nhttp_request_duration_seconds_count{method=\"PUT\",route=\"unmatched\"} 1\n# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\nhttp_requests_in_flight{route=\"/health\"} 0\nhttp_requests_in_flight{route=\"/items\"} 0\nhttp_requests_in_flight{route=\"/items/{name}\"} 0\nhttp_requests_in_flight{route=\"/metrics\"} 1\nhttp_requests_in_flight{route=\"/orders\"} 0\nhttp_requests_in_flight{route=\"/orders/{id}\"} 0\nhttp_requests_in_flight{route=\"/ready\"} 0\nhttp_requests_in_flight{route=\"unmatched\"} 0\n# HELP http_request_failures_total Requests that failed, by route template and failure code.\n# TYPE http_request_failures_total counter\nhttp_request_failures_total{route=\"/items\",code=\"data.busy\"} 1\nhttp_request_failures_total{route=\"/items\",code=\"data.conflict\"} 1\nhttp_request_failures_total{route=\"/items\",code=\"data.unavailable\"} 1\nhttp_request_failures_total{route=\"/items/{name}\",code=\"data.bad_row\"} 1\nhttp_request_failures_total{route=\"/items/{name}\",code=\"data.unavailable\"} 1\nhttp_request_failures_total{route=\"/items/{name}\",code=\"orders.no_such_item\"} 1\nhttp_request_failures_total{route=\"/orders\",code=\"codec.invalid\"} 1\nhttp_request_failures_total{route=\"/orders\",code=\"codec.unknown_field\"} 2\nhttp_request_failures_total{route=\"/orders\",code=\"data.bad_row\"} 1\nhttp_request_failures_total{route=\"/orders\",code=\"data.busy\"} 1\nhttp_request_failures_total{route=\"/orders\",code=\"data.unavailable\"} 2\nhttp_request_failures_total{route=\"/orders\",code=\"http.bad_query\"} 1\nhttp_request_failures_total{route=\"/orders\",code=\"http.forbidden\"} 1\nhttp_request_failures_total{route=\"/orders\",code=\"http.unauthorized\"} 2\nhttp_request_failures_total{route=\"/orders\",code=\"orders.no_such_item\"} 1\nhttp_request_failures_total{route=\"/orders\",code=\"orders.out_of_stock\"} 1\nhttp_request_failures_total{route=\"/orders\",code=\"orders.too_many\"} 1\nhttp_request_failures_total{route=\"/orders/{id}\",code=\"data.bad_row\"} 1\nhttp_request_failures_total{route=\"/orders/{id}\",code=\"data.unavailable\"} 1\nhttp_request_failures_total{route=\"/orders/{id}\",code=\"orders.no_such_order\"} 1\nhttp_request_failures_total{route=\"/ready\",code=\"http.not_ready\"} 1\nhttp_request_failures_total{route=\"unmatched\",code=\"http.method_not_allowed\"} 1\nhttp_request_failures_total{route=\"unmatched\",code=\"http.not_found\"} 2\n# HELP order_placed_total Events recorded.\n# TYPE order_placed_total counter\norder_placed_total{large=\"false\"} 1\n# HELP db_client_operation_duration_seconds Time for a database operation, by system, operation and collection.\n# TYPE db_client_operation_duration_seconds histogram\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"BEGIN\",collection=\"\",le=\"0.001\"} 4\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"BEGIN\",collection=\"\",le=\"0.005\"} 4\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"BEGIN\",collection=\"\",le=\"0.01\"} 4\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"BEGIN\",collection=\"\",le=\"0.05\"} 4\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"BEGIN\",collection=\"\",le=\"0.1\"} 4\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"BEGIN\",collection=\"\",le=\"0.5\"} 4\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"BEGIN\",collection=\"\",le=\"1\"} 4\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"BEGIN\",collection=\"\",le=\"5\"} 4\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"BEGIN\",collection=\"\",le=\"10\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"BEGIN\",collection=\"\",le=\"+Inf\"} 5\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"BEGIN\",collection=\"\"} 5.007490779\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"BEGIN\",collection=\"\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"COMMIT\",collection=\"\",le=\"0.001\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"COMMIT\",collection=\"\",le=\"0.005\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"COMMIT\",collection=\"\",le=\"0.01\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"COMMIT\",collection=\"\",le=\"0.05\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"COMMIT\",collection=\"\",le=\"0.1\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"COMMIT\",collection=\"\",le=\"0.5\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"COMMIT\",collection=\"\",le=\"1\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"COMMIT\",collection=\"\",le=\"5\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"COMMIT\",collection=\"\",le=\"10\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"COMMIT\",collection=\"\",le=\"+Inf\"} 1\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"COMMIT\",collection=\"\"} 0.000872182\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"COMMIT\",collection=\"\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CONNECT\",collection=\"\",le=\"0.001\"} 24\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CONNECT\",collection=\"\",le=\"0.005\"} 27\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CONNECT\",collection=\"\",le=\"0.01\"} 27\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CONNECT\",collection=\"\",le=\"0.05\"} 27\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CONNECT\",collection=\"\",le=\"0.1\"} 27\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CONNECT\",collection=\"\",le=\"0.5\"} 27\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CONNECT\",collection=\"\",le=\"1\"} 27\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CONNECT\",collection=\"\",le=\"5\"} 27\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CONNECT\",collection=\"\",le=\"10\"} 27\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CONNECT\",collection=\"\",le=\"+Inf\"} 27\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"CONNECT\",collection=\"\"} 0.015407168\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"CONNECT\",collection=\"\"} 27\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"items\",le=\"0.001\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"items\",le=\"0.005\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"items\",le=\"0.01\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"items\",le=\"0.05\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"items\",le=\"0.1\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"items\",le=\"0.5\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"items\",le=\"1\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"items\",le=\"5\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"items\",le=\"10\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"items\",le=\"+Inf\"} 1\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"CREATE\",collection=\"items\"} 0.000864457\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"CREATE\",collection=\"items\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"orders\",le=\"0.001\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"orders\",le=\"0.005\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"orders\",le=\"0.01\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"orders\",le=\"0.05\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"orders\",le=\"0.1\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"orders\",le=\"0.5\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"orders\",le=\"1\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"orders\",le=\"5\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"orders\",le=\"10\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"CREATE\",collection=\"orders\",le=\"+Inf\"} 1\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"CREATE\",collection=\"orders\"} 0.000570934\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"CREATE\",collection=\"orders\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"items\",le=\"0.001\"} 2\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"items\",le=\"0.005\"} 2\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"items\",le=\"0.01\"} 2\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"items\",le=\"0.05\"} 2\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"items\",le=\"0.1\"} 2\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"items\",le=\"0.5\"} 2\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"items\",le=\"1\"} 2\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"items\",le=\"5\"} 2\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"items\",le=\"10\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"items\",le=\"+Inf\"} 3\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"INSERT\",collection=\"items\"} 5.006131954\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"INSERT\",collection=\"items\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"orders\",le=\"0.001\"} 0\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"orders\",le=\"0.005\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"orders\",le=\"0.01\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"orders\",le=\"0.05\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"orders\",le=\"0.1\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"orders\",le=\"0.5\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"orders\",le=\"1\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"orders\",le=\"5\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"orders\",le=\"10\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"INSERT\",collection=\"orders\",le=\"+Inf\"} 1\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"INSERT\",collection=\"orders\"} 0.001135507\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"INSERT\",collection=\"orders\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"REACHABLE\",collection=\"\",le=\"0.001\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"REACHABLE\",collection=\"\",le=\"0.005\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"REACHABLE\",collection=\"\",le=\"0.01\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"REACHABLE\",collection=\"\",le=\"0.05\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"REACHABLE\",collection=\"\",le=\"0.1\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"REACHABLE\",collection=\"\",le=\"0.5\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"REACHABLE\",collection=\"\",le=\"1\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"REACHABLE\",collection=\"\",le=\"5\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"REACHABLE\",collection=\"\",le=\"10\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"REACHABLE\",collection=\"\",le=\"+Inf\"} 5\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"REACHABLE\",collection=\"\"} 0.005865398\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"REACHABLE\",collection=\"\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"ROLLBACK\",collection=\"\",le=\"0.001\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"ROLLBACK\",collection=\"\",le=\"0.005\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"ROLLBACK\",collection=\"\",le=\"0.01\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"ROLLBACK\",collection=\"\",le=\"0.05\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"ROLLBACK\",collection=\"\",le=\"0.1\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"ROLLBACK\",collection=\"\",le=\"0.5\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"ROLLBACK\",collection=\"\",le=\"1\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"ROLLBACK\",collection=\"\",le=\"5\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"ROLLBACK\",collection=\"\",le=\"10\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"ROLLBACK\",collection=\"\",le=\"+Inf\"} 3\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"ROLLBACK\",collection=\"\"} 0.000134914\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"ROLLBACK\",collection=\"\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"\",le=\"0.001\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"\",le=\"0.005\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"\",le=\"0.01\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"\",le=\"0.05\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"\",le=\"0.1\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"\",le=\"0.5\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"\",le=\"1\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"\",le=\"5\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"\",le=\"10\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"\",le=\"+Inf\"} 5\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"SELECT\",collection=\"\"} 0.00068534\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"SELECT\",collection=\"\"} 5\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"items\",le=\"0.001\"} 7\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"items\",le=\"0.005\"} 7\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"items\",le=\"0.01\"} 7\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"items\",le=\"0.05\"} 7\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"items\",le=\"0.1\"} 7\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"items\",le=\"0.5\"} 7\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"items\",le=\"1\"} 7\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"items\",le=\"5\"} 7\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"items\",le=\"10\"} 7\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"items\",le=\"+Inf\"} 7\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"SELECT\",collection=\"items\"} 0.000995062\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"SELECT\",collection=\"items\"} 7\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"orders\",le=\"0.001\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"orders\",le=\"0.005\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"orders\",le=\"0.01\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"orders\",le=\"0.05\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"orders\",le=\"0.1\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"orders\",le=\"0.5\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"orders\",le=\"1\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"orders\",le=\"5\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"orders\",le=\"10\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"SELECT\",collection=\"orders\",le=\"+Inf\"} 3\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"SELECT\",collection=\"orders\"} 0.000454595\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"SELECT\",collection=\"orders\"} 3\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"UPDATE\",collection=\"items\",le=\"0.001\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"UPDATE\",collection=\"items\",le=\"0.005\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"UPDATE\",collection=\"items\",le=\"0.01\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"UPDATE\",collection=\"items\",le=\"0.05\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"UPDATE\",collection=\"items\",le=\"0.1\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"UPDATE\",collection=\"items\",le=\"0.5\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"UPDATE\",collection=\"items\",le=\"1\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"UPDATE\",collection=\"items\",le=\"5\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"UPDATE\",collection=\"items\",le=\"10\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"UPDATE\",collection=\"items\",le=\"+Inf\"} 1\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"UPDATE\",collection=\"items\"} 0.000219533\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"UPDATE\",collection=\"items\"} 1\n"
+ }
+]

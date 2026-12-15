@@ -1,0 +1,96 @@
+[
+  {
+    "name": "unknown_escapes",
+    "input": "func f() {\n  let a = \"x\\qy\"\n  let b = b\"\\x41\"\n}\n",
+    "expect": [
+      [
+        2,
+        13,
+        "\\q",
+        [
+          "q",
+          "\\\\q"
+        ]
+      ],
+      [
+        3,
+        13,
+        "\\x",
+        [
+          "x",
+          "\\\\x"
+        ]
+      ]
+    ]
+  },
+  {
+    "name": "every_escape_3_6_gives",
+    "input": "func f() {\n  let a = \"\\\\ \\\" \\$ \\n \\t \\r \\0\"\n}\n",
+    "expect": []
+  },
+  {
+    "name": "raw_string_has_none",
+    "input": "func f() {\n  let a = \"\"\"C:\\data\"\"\"\n}\n",
+    "expect": []
+  },
+  {
+    "name": "a_holes_string",
+    "input": "func f() {\n  let a = \"<${g(\"\\u{1b}\")}>\"\n}\n",
+    "expect": [
+      [
+        2,
+        18,
+        "\\u",
+        [
+          "u",
+          "\\\\u"
+        ]
+      ]
+    ]
+  },
+  {
+    "name": "after_a_backslash",
+    "input": "func f() {\n  let a = \"\\\\q é\\é\"\n}\n",
+    "expect": [
+      [
+        2,
+        17,
+        "\\é",
+        [
+          "é",
+          "\\\\é"
+        ]
+      ]
+    ]
+  },
+  {
+    "name": "a_raw_string_in_a_hole",
+    "input": "func f() {\n  let a = \"x${\"\"\"a\\qb\"\"\"}\\qy\"\n}\n",
+    "expect": [
+      [
+        2,
+        26,
+        "\\q",
+        [
+          "q",
+          "\\\\q"
+        ]
+      ]
+    ]
+  },
+  {
+    "name": "a_fenced_blocks_hole",
+    "input": "func f() Int => ```html\n<p>${\"\\q\"}</p>\n```\n",
+    "expect": [
+      [
+        2,
+        7,
+        "\\q",
+        [
+          "q",
+          "\\\\q"
+        ]
+      ]
+    ]
+  }
+]

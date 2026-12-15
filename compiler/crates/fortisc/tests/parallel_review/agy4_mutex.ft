@@ -1,0 +1,57 @@
+// The review finding of 11 December (agy, High): a speculative task that stopped on a defect while holding a `Mutex`
+// left it locked and its pool thread taken. Work holding a `Mutex` handle now stays on the scheduler's thread
+// (E-INT-004; LR 12.7; D-3049), and a pool thread stopped by dropped work gives its place back (D-3097).
+import fortis.host { Console }
+
+error Boom {
+  code: "demo.boom"
+}
+
+try func waiter(locked: owned Shared[AtomicInt]) Int {
+  let mut i = 0
+  while locked.load() == 0 && i < 50000 {
+    i = Int.wrappingAdd(i, 1)
+  }
+  fail Boom()
+}
+
+func breaker(m: owned Shared[Mutex[Int]], locked: owned Shared[AtomicInt]) Int {
+  let g = m.lockBlocking() catch e {
+    report e
+    return 1
+  }
+  g.set(42)
+  locked.store(1)
+  let big = Duration.seconds(9223372036854775807)
+  discard big
+  return g.get()
+}
+
+async try func runScope(m: Shared[Mutex[Int]], locked: Shared[AtomicInt]) Int {
+  let l1 = locked.retain()
+  let m1 = m.retain()
+  let l2 = locked.retain()
+  scope tasks {
+    let a = tasks.launchBlocking(fn once[move l1]() Outcome[Int] => waiter(move l1))
+    let b = tasks.launchBlocking(fn once[move m1, move l2]() Int => breaker(move m1, move l2))
+    let r = await a or fail
+    let bv = await b
+    return Int.wrappingAdd(r, bv)
+  }
+}
+
+async func main(console: Console) {
+  let m = Shared.create(Mutex.create(0))
+  let locked = Shared.create(AtomicInt.create(0))
+  let r = await runScope(m, locked) catch e {
+    report e
+    recover 0
+  }
+  console.print("after scope r=${r} locked=${locked.load()}")
+  let g = await m.lock() catch e {
+    report e
+    console.print("FAILED TO LOCK")
+    return
+  }
+  console.print("after scope value=${g.get()}")
+}

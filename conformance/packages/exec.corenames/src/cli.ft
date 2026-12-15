@@ -1,0 +1,10 @@
+import exec.corenames.money { Money }
+
+export enum Command {
+  Income(first: Money?, last: Money?)
+  Other
+}
+
+export func command(day: Int) Command {
+  return Command.Income(first: Money(day: day), last: Money(day: day))
+}

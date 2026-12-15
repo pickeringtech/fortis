@@ -1,0 +1,57 @@
+// execute: Zoë S|Zo ë|text.slice_bounds text.index|ë|6
+// requires: runtime
+// covers: LANG-06-06
+// 6.6 (the owner's decision of 10 December 2026, review Q7): `String` has `slice` and `scalarAt`, as `StringView` has,
+// with the same signatures, failures and costs: `slice(start, end)` is a view of the string's scalars [start, end),
+// failing `text.slice_bounds`, and `scalarAt(i)` its scalar at `i`, failing `text.index` past the end. A class's
+// `String` field is read without lending it as a view first. Every backend gives the same results and failures.
+import fortis.host { Console }
+
+class Account {
+  export name: String
+}
+
+try func part(text: String, start: Int, end: Int) String => String.from(text.slice(start, end) or fail)
+
+try func at(text: String, i: Int) String {
+  let s = text.scalarAt(i) or fail
+  return "${s}"
+}
+
+recovers func cut(text: String, start: Int, end: Int) String {
+  let v = part(text, start, end) catch e {
+    return String.from(e.code)
+  }
+  return v
+}
+
+recovers func scalar(text: String, i: Int) String {
+  let v = at(text, i) catch e {
+    return String.from(e.code)
+  }
+  return v
+}
+
+pure try func digits(text: String) Int {
+  let mut found = 0
+  for i in 0..<text.scalarCount() {
+    if Scalar.digitValue(text.scalarAt(i) or fail) != null {
+      found = Int.saturatingAdd(found, 1)
+    }
+  }
+  return found
+}
+
+try recovers func main(console: Console) {
+  let a = Account(name: "Zoë Smith")
+  let first = a.name.slice(0, 3) or fail
+  let last = a.name.scalarAt(4) or fail
+  console.print("${first} ${last}")
+  let word = String.from("Zoë")
+  console.print("${cut(word, 0, 2)} ${scalar(word, 2)}")
+  console.print("${cut(word, 2, 1)} ${scalar(word, 3)}")
+  let tail = word.slice(2, 3) or fail
+  console.print("${tail}")
+  let n = digits(String.from("a1b22c333")) or fail
+  console.print("${n}")
+}

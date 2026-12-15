@@ -17,7 +17,7 @@ import names
 import parser
 from checker import check, effects
 
-MODULES = ('prelude', 'text', 'collections', 'numeric', 'time', 'money', 'host', 'config', 'security')
+MODULES = ('prelude', 'text', 'collections', 'numeric', 'time', 'money', 'host', 'config', 'security', 'regex')
 PATH = ROOT / 'reference/library/parametric-effects.json'
 
 

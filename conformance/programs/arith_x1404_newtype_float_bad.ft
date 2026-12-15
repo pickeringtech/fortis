@@ -1,0 +1,18 @@
+// reject: E-TYP-040, E-TYP-090 (at the marked lines)
+// covers: LANG-06-17
+// 6.9 (X-1404): a newtype over `Float` or `Float32` that derives `Arithmetic` has IEEE's operators, which give no
+// `%`; its literal operands are float literals of its representation's type; the unit table refuses a product of
+// two; and it is still neither `Hashable` nor `Comparable`, as its representation is not (6.5).
+export type Metres = Float derive Arithmetic
+export type Seconds = Float32 derive Arithmetic
+
+pure func rest(a: Metres, b: Metres) Metres => a % b               // reject: E-TYP-040, Float has no `%`
+pure func twice(a: Metres) Metres => a * 2                         // reject: E-TYP-040, write 2.0
+pure func area(a: Metres) Metres => a * a                          // reject: E-TYP-040, a product of two Metres
+pure func longer(t: Seconds) Seconds => t * 2.0                    // reject: E-TYP-040, write 2.0f32
+pure func mixed(a: Metres, t: Seconds) Bool => a < t               // reject: E-TYP-040, two newtypes
+
+pure func seen(legs: List[Metres]) Int {
+  let s: Set[Metres] = Set.default()                               // reject: E-TYP-090, not Hashable
+  return legs.count()
+}

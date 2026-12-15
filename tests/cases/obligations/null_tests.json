@@ -1,0 +1,98 @@
+[
+  {
+    "name": "present_test_consumes",
+    "input": {
+      "source": "recovers func f(xs: editable List[Outcome[Int]], flag: Bool) {\n let o = xs.pop()\n if o != null {\n  discard move o or recover 0\n }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "reversed_operands",
+    "input": {
+      "source": "recovers func f(xs: editable List[Outcome[Int]], flag: Bool) {\n let o = xs.pop()\n if null != o {\n  discard move o or recover 0\n }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "absent_test_returns",
+    "input": {
+      "source": "recovers func f(xs: editable List[Outcome[Int]], flag: Bool) {\n let o = xs.pop()\n if o == null {\n  return\n }\n discard move o or recover 0\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "absent_test_with_else",
+    "input": {
+      "source": "recovers func f(xs: editable List[Outcome[Int]], flag: Bool) {\n let o = xs.pop()\n if o == null {\n  discard xs.count()\n } else {\n  discard move o or recover 0\n }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "else_if_chain",
+    "input": {
+      "source": "recovers func f(xs: editable List[Outcome[Int]], flag: Bool) {\n let o = xs.pop()\n if flag {\n  discard move o ?? Outcome.success(0) or recover 0\n } else if o != null {\n  discard move o or recover 0\n }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parenthesised_test",
+    "input": {
+      "source": "recovers func f(xs: editable List[Outcome[Int]], flag: Bool) {\n let o = xs.pop()\n if (o != null) {\n  discard move o or recover 0\n }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "joined_test_does_not_discharge",
+    "input": {
+      "source": "recovers func f(xs: editable List[Outcome[Int]], flag: Bool) {\n let o = xs.pop()\n if o != null && flag {\n  discard move o or recover 0\n }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "present_path_must_consume",
+    "input": {
+      "source": "recovers func f(xs: editable List[Outcome[Int]], flag: Bool) {\n let o = xs.pop()\n if o != null {\n  discard xs.count()\n }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "absent_path_of_equality_only",
+    "input": {
+      "source": "recovers func f(xs: editable List[Outcome[Int]], flag: Bool) {\n let o = xs.pop()\n if o == null {\n  discard move o ?? Outcome.success(0) or recover 0\n }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "absent_path_consumed_anyway_accepted",
+    "input": {
+      "source": "recovers func f(xs: editable List[Outcome[Int]]) {\n let o = xs.pop()\n if o == null {\n  discard (move o ?? Outcome.success(0)) or recover 0\n } else {\n  discard move o or recover 0\n }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

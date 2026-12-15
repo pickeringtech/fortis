@@ -1,0 +1,30 @@
+// parallel: in-turn
+// result: mixed -785878792658960727 -2474187345088925878
+// meet_parallel.ft, shorter, on every backend, each step passing `checkpoint()`, where a backend that runs one task at
+// a time lets the other run (LR 12.4, 12.7). The results are fixed; when each task runs is not.
+import fortis.host { Console }
+
+// The value after `rounds` steps of a 64-bit linear congruential generator from `seed`: work the optimiser cannot
+// shorten, so a task doing it is still running when its sibling starts.
+func mix(seed: Int, rounds: Int) Int {
+  let mut x = seed
+  let mut i = 0
+  while i < rounds {
+    x = Int.wrappingAdd(Int.wrappingMul(x, 6364136223846793005), 1442695040888963407)
+    i = Int.wrappingAdd(i, 1)
+    checkpoint()
+  }
+  return x
+}
+
+async func mixed(seed: Int, rounds: Int) Int => mix(seed, rounds)
+
+async func main(console: Console) {
+  scope tasks {
+    let first = tasks.launchParallel(mixed(1, 1000))
+    let second = tasks.launchParallel(mixed(2, 1000))
+    let a = await first
+    let b = await second
+    console.print("mixed ${a} ${b}")
+  }
+}

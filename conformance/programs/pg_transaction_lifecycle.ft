@@ -1,0 +1,66 @@
+// execute: true|committed|rolled back|data.busy|abandoned|1
+// requires: postgres
+// covers: PLAT-05-05
+// exec_data_lifecycle.ft on PostgreSQL: commit, rollback, a second transaction through a Db with a live one fails Busy,
+// and a failure unwinds the Tx through abandon; only the committed row is stored.
+import fortis.host { Console, Environment, Network }
+import fortis.data { Database, Db, Tx }
+import fortis.data.postgres { Postgres }
+
+export error Stop {
+  code: "test.stop"
+}
+
+error NoDatabase {
+  code: "test.no_database"
+}
+
+export model Note {
+  table: "notes"
+  key id: Int
+}
+
+try func beginDetached(database: Database) Tx {
+  let db = database.connect() or fail
+  return db.transaction() or fail
+}
+
+try func abandon(db: Db) Int {
+  let mut tx = db.transaction() or fail
+  discard Note.create(editable tx, id: 3) or fail
+  fail Stop()
+}
+
+try func beginAndRollback(db: Db) Int {
+  let tx = db.transaction() or fail
+  move tx.rollback()
+  return 0
+}
+
+try recovers func main(console: Console, environment: Environment, network: Network) {
+  let url = environment.get("APP__DATABASE_URL") or fail NoDatabase()
+  let database = Postgres.open(network, url) or fail
+  console.print("${database.reachable()}")
+  let mut db = database.connect() or fail
+  Note.createTable(editable db) or fail
+  let mut committed = beginDetached(database) or fail
+  discard Note.create(editable committed, id: 1) or fail
+  move committed.commit() or fail
+  console.print("committed")
+  let mut rolled = db.transaction() or fail
+  discard Note.create(editable rolled, id: 2) or fail
+  move rolled.rollback()
+  console.print("rolled back")
+  let live = db.transaction() or fail
+  let busy = beginAndRollback(db) catch e {
+    console.print(e.code)
+    recover 0
+  }
+  move live.rollback()
+  let stopped = abandon(db) or recover 0
+  let again = db.transaction() or fail
+  move again.commit() or fail
+  console.print("abandoned")
+  let stored = Note.where().count(db) or fail
+  console.print("${stored}")
+}

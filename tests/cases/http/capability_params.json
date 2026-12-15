@@ -1,0 +1,117 @@
+[
+ {
+  "name": "network_parameter",
+  "input": {
+   "source": "import fortis.host { Clock, Console, Environment, FileSystem, Network, Random }\nimport fortis.http.server { PublicApi, RequestContext, get, post }\nimport fortis.http.client { Client }\n\n@get(\"/reach\")\nexport PublicApi func reach(network: Network) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "clock_parameter_of_a_method",
+  "input": {
+   "source": "import fortis.host { Clock, Console, Environment, FileSystem, Network, Random }\nimport fortis.http.server { PublicApi, RequestContext, get, post }\nimport fortis.http.client { Client }\n\nexport class Desk {\n  open: Bool\n\n  @get(\"/now\")\n  export PublicApi func now(self, clock: Clock) Int => 1\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "optional_and_shared_capabilities",
+  "input": {
+   "source": "import fortis.host { Clock, Console, Environment, FileSystem, Network, Random }\nimport fortis.http.server { PublicApi, RequestContext, get, post }\nimport fortis.http.client { Client }\n\n@post(\"/files\")\nexport PublicApi func files(files: FileSystem?, random: Shared[Random]) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "console_and_environment",
+  "input": {
+   "source": "import fortis.host { Clock, Console, Environment, FileSystem, Network, Random }\nimport fortis.http.server { PublicApi, RequestContext, get, post }\nimport fortis.http.client { Client }\n\n@get(\"/env\")\nexport PublicApi func env(console: Console, environment: Environment) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "request_context_ok",
+  "input": {
+   "source": "import fortis.host { Clock, Console, Environment, FileSystem, Network, Random }\nimport fortis.http.server { PublicApi, RequestContext, get, post }\nimport fortis.http.client { Client }\n\n@get(\"/log\")\nexport PublicApi func log(request: RequestContext) Int {\n  request.log.info(\"seen\")\n  return 1\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "client_in_state_ok",
+  "input": {
+   "source": "import fortis.host { Clock, Console, Environment, FileSystem, Network, Random }\nimport fortis.http.server { PublicApi, RequestContext, get, post }\nimport fortis.http.client { Client }\n\nexport class Desk {\n  client: Client\n\n  @get(\"/reach\")\n  export PublicApi func reach(self) Int => 1\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "database_parameter",
+  "input": {
+   "source": "import fortis.host { Network }\nimport fortis.data { Database, Db, Tx }\nimport fortis.http.server { PublicApi, get, post }\n\n@get(\"/db\")\nexport PublicApi func db(database: Database) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "db_and_tx_parameters",
+  "input": {
+   "source": "import fortis.host { Network }\nimport fortis.data { Database, Db, Tx }\nimport fortis.http.server { PublicApi, get, post }\n\n@post(\"/tx\")\nexport PublicApi func tx(db: Db, tx: Tx?) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "capability_in_the_path",
+  "input": {
+   "source": "import fortis.host { Network }\nimport fortis.data { Database, Db, Tx }\nimport fortis.http.server { PublicApi, get, post }\n\n@get(\"/b/{network}\")\nexport PublicApi func b(network: Network) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "capability_through_a_newtype",
+  "input": {
+   "source": "import fortis.host { Network }\nimport fortis.data { Database, Db, Tx }\nimport fortis.http.server { PublicApi, get, post }\n\nexport type Net = Network\n\n@get(\"/n\")\nexport PublicApi func n(net: Net) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "programs_own_authority_unchanged",
+  "input": {
+   "source": "import fortis.host { Network }\nimport fortis.data { Database, Db, Tx }\nimport fortis.http.server { PublicApi, get, post }\n\nexport class Admin implements Authority {\n  export name: String\n}\n\n@get(\"/admin\")\nexport PublicApi func admin(admin: Admin) Int => 1\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ }
+]

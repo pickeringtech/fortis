@@ -78,7 +78,11 @@ pub fn call(name: &str, args: &[Value]) -> Option<R<Value>> {
             let copy = lines.borrow().clone();
             Ok(Value::List(shared(copy)))
         },
-        "Environment.get" => Ok(Value::Null),
+        // a variable the test command passed with `--env` (LR 14; P-Q4, X-1407), else absence (X-817)
+        "Environment.get" => Ok(match args.get(1).map(Value::deref) {
+            Some(Value::Str(name)) => fortis_runtime::test_capabilities::test_variable(&name[..]).map_or(Value::Null, |v| Value::Secret(Rc::new(Value::str(&v)))),
+            _ => Value::Null,
+        }),
         "Clock.sleep" => {
             let Some(Value::Dur(ns)) = args.get(1).map(Value::deref) else { return Some(dynamic("Clock.sleep needs a duration")); };
             Ok(Value::TestSleep(c, ns, Rc::new(Cell::new(false))))

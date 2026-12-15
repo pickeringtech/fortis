@@ -1,0 +1,31 @@
+// execute: [ok]|ccc 5
+// requires: runtime
+// covers: LANG-07-05
+// D-3068: a `let mut` view binding assigned views (a local's, a parameter's, a loop element's) is a loan of whatever it
+// was last given, on every backend: natively a `&str`, where it was an owned copy of its first value and an assigned
+// view did not fit (rustc E0308, E-INT-002).
+import fortis.host { Console }
+
+func pick(text: StringView, other: StringView) Int {
+  let mut here: StringView = ""
+  here = text
+  let n = here.byteCount()
+  here = other.trim()
+  return Int.wrappingAdd(n, here.byteCount())
+}
+
+func lastOf(words: List[String]) String {
+  let mut last: StringView = "none"
+  for w in words {
+    last = w.trim()
+  }
+  return String.from(last)
+}
+
+func main(console: Console) {
+  let local = String.from(" ok ")
+  let mut here: StringView = ""
+  here = local.trim()
+  console.print("[${here}]")
+  console.print("${lastOf(["a", "bb", "ccc"])} ${pick("ab", " cde ")}")
+}

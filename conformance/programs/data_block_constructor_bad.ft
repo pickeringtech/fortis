@@ -1,0 +1,17 @@
+// reject: E-NAM-004
+// Only a block's generated code may make a block's value (LR 16.3; X-1406).
+import fortis.data { Query, Change }
+import fortis.data.sqlite { Sqlite }
+
+export type AccountId = Int<1..>
+export type OrderId = Int<1..>
+
+export model Order {
+  table: "orders"
+  key id: OrderId
+  owner: AccountId
+  quantity: Int<1..20>
+  note: String?
+}
+
+pure func forged() Change => Change(statement: "DELETE FROM orders", params: List[String].of()) // reject: E-NAM-004

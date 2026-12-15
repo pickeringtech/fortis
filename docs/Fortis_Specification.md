@@ -1,6 +1,6 @@
 # Fortis — Specification Overview
 
-**Document:** FSPEC-0.2 • **Date:** 22 October 2026 • **Supersedes:** FSPEC-0.1 (`Fortis_Full_Specification.md`, now this file) • **Status:** normative baseline for Fortis Language 1.0 and the kits; not an implemented or formally proved language.
+**Document:** FSPEC-0.2 • **Date:** 10 December 2026, for Fortis 1.1.0 (first issued 22 October 2026) • **Supersedes:** FSPEC-0.1 (`Fortis_Full_Specification.md`, now this file) • **Status:** normative baseline for Fortis Language 1.0 (edition 1) and the kits, which Fortis 1.1.0 implements and its conformance suite checks; not a formally proved language.
 
 ## Contents
 
@@ -123,7 +123,7 @@ These conventions apply to all four documents and are not repeated in them.
 
 - **MUST / MUST NOT** are requirements of a conforming implementation or release. **SHOULD** needs a recorded justification for an exception. **MAY** is a permitted choice.
 - **Evidence states** are `proved`, `generated_checked`, `tested`, `measured`, `trusted`, `unknown` and `violated`. They are never collapsed into a score. `proved` means that the production checker and the definitional interpreter agree on the conformance corpus for the rule in question (Delivery Programme, section VM, parity and the definitional interpreter); it is never a claim about business correctness.
-- **No example has been compiled.** Every code block is illustrative until the conformance suite derived from the Language Reference runs it. Examples carry `// accept`, `// reject: E-…` or `// execute: …` markers stating what the suite must establish, or `// illustrative` when they are fragments or templates that are not fixtures. The `conformance/` directory holds the G0 corpus extracted from those markers and the syntax-layer runner that parses it against the grammar.
+- **Every marked example is checked.** Examples carry `// accept`, `// reject: E-…` or `// execute: …` markers stating what the conformance suite establishes, or `// illustrative` when they are fragments or templates that are not fixtures. The `conformance/` directory extracts the marked blocks of the specification documents into its corpus, and the gate parses each against the grammar, runs the core blocks through the production toolchain, runs each `// execute:` block on the definitional interpreter, and holds the interpreter, the VM and native code to the same results (Language Reference, section 0).
 - **Guarantees have scopes.** Every guarantee names its checker, its scope and its trust assumptions. The language does not guarantee correct requirements, termination, delivery over a network, absence of denial of service or optimal performance for every abstraction. Safe memory does not sandbox a process.
 - **A contradiction is a defect.** Where two documents disagree, the Language Reference wins on language semantics, the Platform Specification on kit behaviour and the Delivery Programme on process; the disagreement is recorded and fixed, never resolved silently by an implementer.
 - **Green agent summaries are not evidence.** Release evidence is executed, content-addressed and independently verified (Delivery Programme, evidence and anti-gaming rules).

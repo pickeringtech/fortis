@@ -1,0 +1,16 @@
+// One of the program's applications, each in a module of its own (D-2401): the one `main` starts serves its own
+// routes and files, never another's.
+import fortis.http.server { PublicApi, get, operations }
+
+export class Desk {
+  export staff: Int
+
+  @get("/staff")
+  export PublicApi func count(self) Int => self.staff
+}
+
+export application Admin {
+  state: Desk
+  routes: [Desk.count, operations]
+  files: "admin-files"
+}

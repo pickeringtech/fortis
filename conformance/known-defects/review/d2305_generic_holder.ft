@@ -1,0 +1,15 @@
+// D-2305's neighbour: a list of a generic class made over a closure (`List[Box[fn(Int) Int]]`).
+// Both checkers accept it and the interpreter and the VM run it; native code refuses it by name with E-INT-001 (it gave E-INT-002). The outside review's follow-up, 10 December 2026.
+// native-refusal: D-2305
+import fortis.host { Console }
+func inc(x: Int) Int => Int.wrappingAdd(x, 1)
+class Box[T] {
+  v: T
+}
+class Steps {
+  fs: List[Box[fn(Int) Int]]
+}
+func main(console: Console) {
+  let s = Steps(fs: List.of(Box[fn(Int) Int](v: move inc)))
+  console.print("${s.fs.count()}")
+}

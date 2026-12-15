@@ -1,0 +1,22 @@
+// accept
+// LR 10.3 (X-1364; D-2361): a code is unique in its package, and these errors' is not. `stock`'s second use of
+// `shop.closed` is the warning E-NAM-012, as is this module's own; the package checks and its tests pass as they did.
+export error Closed {
+  code: "shop.closed"
+}
+
+export error Shut {
+  code: "shop.closed"
+}
+
+export pure try func open(hour: Int) Int {
+  if hour < 9 { fail Closed() }
+  if hour > 17 { fail Shut() }
+  return hour
+}
+
+test "each error is still its own" {
+  expect open(10) == 10
+  expect open(8) fails Closed
+  expect open(20) fails Shut
+}

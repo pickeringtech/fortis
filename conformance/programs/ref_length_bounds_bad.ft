@@ -1,0 +1,25 @@
+// reject: E-REF-001, E-REF-002 (at the marked lines)
+// covers: LANG-06-02
+// R3 (6.3; X-1402): a length the prelude declares is in [0, Int.MAX], matched by its declaration. A count may be 0,
+// so `count() - 1` is not a non-negative value; it may be Int.MAX, so `count() + 1` may overflow; and a method of a
+// program's own type named `count` has only its declared type.
+class Tally {
+  export func count(self) Int => -5
+  export func byteCount(self) Int => -5
+}
+
+pure func last(xs: ListView[Int]) Int<0..> {
+  return xs.count() - 1                      // reject: E-REF-001 — the list may be empty
+}
+
+pure func next(xs: ListView[Int]) Int {
+  return xs.count() + 1                      // reject: E-REF-002 — a count may be Int.MAX
+}
+
+pure func fewer(t: Tally) Int {
+  return t.count() - 1                       // reject: E-REF-002 — not the prelude's `count`
+}
+
+pure func shorter(t: Tally) Int {
+  return t.byteCount() - 1                   // reject: E-REF-002 — not the prelude's `byteCount`
+}

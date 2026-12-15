@@ -63,6 +63,11 @@ impl fortis_mcp::Host for Batch {
         let (rows, records) = fortis_names::lock::reading_text(|| crate::lsp::with_source(path, None, || crate::effect_rows(path)));
         (rows.iter().map(|r| r.json()).collect(), records)
     }
+
+    /// The facts `fortis agents` writes its part from, in this process (X-1416): the package is checked first.
+    fn agents(&mut self, dir: &Path, application: Option<&str>) -> Result<fortis_agents::Facts, fortis_agents::gather::NotGathered> {
+        crate::agents_cmd::facts(dir, application)
+    }
 }
 
 /// `fortisc mcp [DIR]`; `args` are the arguments after the command's name. DIR is the package directory served
@@ -107,6 +112,16 @@ mod tests {
         for path in ["examples/01_hello.ft", "examples/showcase/v0.9.0-checkout/checkout/src/main.ft", "no/such/dir"] {
             assert_eq!(main(&[root.join(path).display().to_string()]), ExitCode::from(2), "{path}");
         }
+    }
+
+    /// X-1416: the host's facts are the command's: the part the server renders is `fortisc agents`'s.
+    #[test]
+    fn agents_are_the_commands_facts() {
+        let root = fortis_names::library::repo_root();
+        let web = root.join("reference/templates/web");
+        let facts = Batch.agents(&web, None).unwrap_or_else(|r| panic!("{r:?}"));
+        assert_eq!(fortis_agents::part(&facts), crate::agents_cmd::generate(&web, None).unwrap());
+        assert!(Batch.agents(&root.join("conformance/doc/drift"), None).is_ok());
     }
 
     #[test]

@@ -1,0 +1,45 @@
+// reject: E-TYP-070, E-OBL-003, E-TYP-040, E-TYP-160 (at the marked lines)
+// covers: LANG-06-06, LANG-10-02, LANG-06-11
+// X-1415: a map literal is judged as the `Map.of` it means, each record at the literal's tokens: a key the checker can
+// see written twice is E-TYP-070 at the second (a bare variant of the key type is one); at a linear value an entry
+// whose key it cannot see is E-OBL-003; a literal builds the standard `Map` only, so an expected `OrderedMap` or
+// `VariantMap` is E-TYP-040; and `[:]` with nothing to give its types is E-TYP-160.
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int {
+  fail Bad()
+}
+const usd = "USD"
+enum Side derive Hashable, Equatable, Comparable {
+  Buy
+  Sell
+}
+func twice() Map[String, Int] {
+  return [usd: 2, "JPY": 0, "USD": 8]  // reject: E-TYP-070
+}
+func twiceBare() Map[Side, Int] {
+  return [Buy: 1, Sell: 2, Side.Buy: 3]  // reject: E-TYP-070
+}
+func twiceAcrossLines() Map[String, Int] {
+  return [
+    "brian": 41,
+    "ada": 36,
+    "brian": 42,  // reject: E-TYP-070
+  ]
+}
+func computed(id: Int) Map[Int, Outcome[Int]] {
+  return [1: failer(), id: failer()]  // reject: E-OBL-003
+}
+func ordered() OrderedMap[Int, Int] {
+  return [1: 2]  // reject: E-TYP-040
+}
+func variants() VariantMap[Side, Int] {
+  return [Side.Buy: 1, Side.Sell: 2]  // reject: E-TYP-040
+}
+func untyped() Int {
+  let m = [:]  // reject: E-TYP-160
+  return 0
+}
+func main() {
+}

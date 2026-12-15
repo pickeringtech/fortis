@@ -1,0 +1,100 @@
+# Builds a release's downloads (install/README.md) and attaches them to its page, in the public repository only. It is started by
+# hand for a tag that is released, and never replaces a file that exists: a release's download does not change.
+#
+#   build     on each download's own host: install/archive.py builds the archive from the tag, and install/check.py runs it as
+#             someone who has just downloaded it would, with native builds. On Linux that is also in bare Debian, Alpine and
+#             Fedora, where install/check_installer.py then runs the website's install.sh against a release on loopback
+#   attach    once all three have passed, and alone with the right to write: the three archives and one SHA256SUMS, all or
+#             none (.github/scripts/attach_downloads.py). Its last line says what the release holds, by GitHub's own list
+#
+# The jobs that compile and run the release's code can only read. Actions are pinned to full commit SHAs, with the version they
+# were taken from in a comment.
+name: Downloads
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release's tag, such as v1.1.0"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: downloads
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'pickeringtech/fortis'
+    strategy:
+      matrix:
+        include:
+          - {host: linux-x86_64, runner: ubuntu-24.04}
+          - {host: linux-arm64, runner: ubuntu-24.04-arm}
+          - {host: macos-arm64, runner: macos-15}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag }}
+      HOST: ${{ matrix.host }}
+    steps:
+      - name: The input names a release's tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "$TAG is not a release's tag"; exit 1; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: The tag is a release without downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/attach_downloads.py "$TAG"
+      - run: rustc -V && cargo -V
+      - name: Build the archive
+        run: |
+          python3 -I install/archive.py --out "$RUNNER_TEMP/downloads"
+          test -f "$RUNNER_TEMP/downloads/fortis-${TAG#v}-$HOST.tar.gz"
+      - name: Check it as a newcomer meets it
+        run: |
+          containers=()
+          if [ "$RUNNER_OS" = Linux ]; then containers=(--distributions); fi
+          python3 -I install/check.py --native ${containers[@]+"${containers[@]}"} "$RUNNER_TEMP/downloads/fortis-${TAG#v}-$HOST.tar.gz"
+      - name: Check install.sh with it
+        if: runner.os == 'Linux'
+        run: python3 -I install/check_installer.py "$RUNNER_TEMP/downloads/fortis-${TAG#v}-$HOST.tar.gz"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: download-${{ matrix.host }}
+          path: ${{ runner.temp }}/downloads/fortis-*-${{ matrix.host }}.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  attach:
+    needs: [build]
+    if: github.repository == 'pickeringtech/fortis'
+    runs-on: ubuntu-24.04
+    # longer than its scripts' own limits together, so that the job is never ended while the release is half done
+    timeout-minutes: 70
+    permissions:
+      contents: write  # the release's files
+      actions: read  # this run's artifacts
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - name: Fetch the three archives
+        run: python3 -I .github/scripts/fetch_artifacts.py --into "$RUNNER_TEMP/downloads" download-linux-arm64 download-linux-x86_64 download-macos-arm64
+      - name: Attach them to the release, all or none
+        run: python3 -I .github/scripts/attach_downloads.py "$TAG" "$RUNNER_TEMP"/downloads/download-*/*

@@ -1,0 +1,278 @@
+[
+ {
+  "name": "plain_files",
+  "input": {
+   "names": [
+    "0001_a.sql",
+    "0002_b.sql"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": [
+   [
+    "0001_a.sql",
+    "0001_a.sql"
+   ],
+   [
+    "0002_b.sql",
+    "0002_b.sql"
+   ]
+  ]
+ },
+ {
+  "name": "plain_files_on_postgres",
+  "input": {
+   "names": [
+    "0001_a.sql",
+    "0002_b.sql"
+   ],
+   "engine": "postgres"
+  },
+  "expect": [
+   [
+    "0001_a.sql",
+    "0001_a.sql"
+   ],
+   [
+    "0002_b.sql",
+    "0002_b.sql"
+   ]
+  ]
+ },
+ {
+  "name": "twins_on_sqlite",
+  "input": {
+   "names": [
+    "0001_a.sql",
+    "0002_b.postgres.sql",
+    "0002_b.sqlite.sql"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": [
+   [
+    "0001_a.sql",
+    "0001_a.sql"
+   ],
+   [
+    "0002_b.sqlite.sql",
+    "0002_b.sql"
+   ]
+  ]
+ },
+ {
+  "name": "twins_on_postgres",
+  "input": {
+   "names": [
+    "0001_a.sql",
+    "0002_b.postgres.sql",
+    "0002_b.sqlite.sql"
+   ],
+   "engine": "postgres"
+  },
+  "expect": [
+   [
+    "0001_a.sql",
+    "0001_a.sql"
+   ],
+   [
+    "0002_b.postgres.sql",
+    "0002_b.sql"
+   ]
+  ]
+ },
+ {
+  "name": "one_engine_file",
+  "input": {
+   "names": [
+    "0001_a.postgres.sql"
+   ],
+   "engine": "postgres"
+  },
+  "expect": [
+   [
+    "0001_a.postgres.sql",
+    "0001_a.sql"
+   ]
+  ]
+ },
+ {
+  "name": "other_engine_alone_is_a_gap",
+  "input": {
+   "names": [
+    "0001_a.postgres.sql"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": "mismatch"
+ },
+ {
+  "name": "gap_in_the_middle",
+  "input": {
+   "names": [
+    "0001_a.sql",
+    "0002_b.postgres.sql",
+    "0003_c.sql"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": "mismatch"
+ },
+ {
+  "name": "plain_beside_engine_file",
+  "input": {
+   "names": [
+    "0001_a.sql",
+    "0001_a.postgres.sql"
+   ],
+   "engine": "postgres"
+  },
+  "expect": "mismatch"
+ },
+ {
+  "name": "plain_beside_engine_file_other_engine",
+  "input": {
+   "names": [
+    "0001_a.sql",
+    "0001_a.postgres.sql"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": "mismatch"
+ },
+ {
+  "name": "twins_with_two_names",
+  "input": {
+   "names": [
+    "0001_a.postgres.sql",
+    "0001_b.sqlite.sql"
+   ],
+   "engine": "postgres"
+  },
+  "expect": "mismatch"
+ },
+ {
+  "name": "two_plain_names",
+  "input": {
+   "names": [
+    "0001_a.sql",
+    "0001_b.sql"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": "mismatch"
+ },
+ {
+  "name": "two_files_for_one_engine",
+  "input": {
+   "names": [
+    "0001_a.postgres.sql",
+    "0001_b.postgres.sql"
+   ],
+   "engine": "postgres"
+  },
+  "expect": "mismatch"
+ },
+ {
+  "name": "not_from_one",
+  "input": {
+   "names": [
+    "0002_a.sql"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": "mismatch"
+ },
+ {
+  "name": "empty",
+  "input": {
+   "names": [],
+   "engine": "postgres"
+  },
+  "expect": []
+ },
+ {
+  "name": "other_files_skipped",
+  "input": {
+   "names": [
+    "README.md",
+    "0001_a.sql",
+    "notes.txt"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": [
+   [
+    "0001_a.sql",
+    "0001_a.sql"
+   ]
+  ]
+ },
+ {
+  "name": "upper_case_extension_skipped",
+  "input": {
+   "names": [
+    "0001_a.sql",
+    "0002_b.SQL"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": [
+   [
+    "0001_a.sql",
+    "0001_a.sql"
+   ]
+  ]
+ },
+ {
+  "name": "unknown_engine",
+  "input": {
+   "names": [
+    "0001_a.mysql.sql"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": "mismatch"
+ },
+ {
+  "name": "bad_name",
+  "input": {
+   "names": [
+    "0001-a.sql"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": "mismatch"
+ },
+ {
+  "name": "short_number",
+  "input": {
+   "names": [
+    "001_a.sql"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": "mismatch"
+ },
+ {
+  "name": "empty_name",
+  "input": {
+   "names": [
+    "0001_.sql"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": "mismatch"
+ },
+ {
+  "name": "engine_twin_names_must_match_case",
+  "input": {
+   "names": [
+    "0001_a.postgres.sql",
+    "0001_A.sqlite.sql"
+   ],
+   "engine": "sqlite"
+  },
+  "expect": "mismatch"
+ }
+]

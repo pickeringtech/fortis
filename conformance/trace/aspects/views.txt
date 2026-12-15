@@ -24,3 +24,8 @@ $ fortis view --why conformance/trace/aspects/src/main.ft:14
 conformance/trace/aspects/src/main.ft:15:15: method main.Box.again  func again(self) Int
   feature box  (conformance/trace/aspects/specs/box.md)
   implements BOX-03 Between  (conformance/trace/aspects/specs/box.md:16)
+
+$ fortis view --why conformance/trace/aspects/src/main.ft:19
+conformance/trace/aspects/src/main.ft:20:13: func main.top  func top() Int
+  feature box  (conformance/trace/aspects/specs/box.md)
+  implements BOX-04 Between at the top  (conformance/trace/aspects/specs/box.md:20)

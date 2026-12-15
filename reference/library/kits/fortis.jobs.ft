@@ -1,0 +1,57 @@
+// Kit module `fortis.jobs` (Platform 5.5; v1.1, X-1410). The validators (checker/jobs.py and fortis-types' jobs.rs) check
+// every application of `job` and `schedule`, and the head's validator (checker/heads.py, fortis-types' heads.rs) the
+// jobs an `application` head lists in `jobs:`; the host runs them. The job adapter mints `TaskContext` and `Queue` from
+// the `Clock` the application's `run` or `start` is given (Language Reference 11.6).
+import fortis.http.server { Logger, ServerContext }
+
+/// How a run that fails is run again: at most `attempts` attempts, the n-th failed one followed by a wait of
+/// `min(backoff × 2^(n − 1), maxBackoff)`. Written as a record, `retry: { attempts: 5, backoff: 2s }`.
+export class Retry derive Default {
+  export attempts: Int<1..100> = 1
+  export backoff: Duration = 1s
+  export maxBackoff: Duration = 10min
+}
+// A run's context, minted by the host for each run (LR 11.6): the run's ID, the job's module-qualified name, the attempt
+// from 1, and a logger whose records carry `job` and `run`.
+export class TaskContext implements Authority, ServerContext {
+  export id: String
+  export job: String
+  export attempt: Int<1..100>
+  export log: Logger
+}
+// The queue of the one job the head lists whose payload is T, minted for each request and run that takes it. A class
+// takes no `where` clause, so the head's validator, not a bound, holds T to a job's payload (E-APP-005; Platform 2.3).
+export class Queue[T] implements Authority, ServerContext {
+  /// Writes the payload's wire text into the job's queue; fails job.full or job.stopping.
+  export trusted try func enqueue(self, payload: owned T)
+}
+export error JobFull {
+  code: "job.full"
+}
+export error JobStopping {
+  code: "job.stopping"
+}
+// A job: run when a `Queue` of its payload enqueues one. `retry:` is a record the validator converts, as the HTTP kit
+// converts `limits:`; `concurrency:` bounds the runs at once, `queue:` the runs waiting.
+export aspect job(retry: Retry = Retry.default(), timeout: Duration? = null, concurrency: Int<1..64> = 1, queue: Int<1..100000> = 1000) {
+  metadata
+}
+// A schedule: run at each occurrence of exactly one of `every:` (whole seconds after the epoch) and `cron:` (five
+// fields), in UTC.
+export aspect schedule(every: Duration? = null, cron: StringView? = null, retry: Retry = Retry.default(), timeout: Duration? = null) {
+  metadata
+}
+export enum JobOutcome derive Equatable {
+  Succeeded
+  Retrying
+  Failed
+  Skipped
+}
+// What a test's `runJobs` and `advance` ran: the job's module-qualified name, the attempt, its outcome and the failure's
+// code (`failure` is a keyword).
+export class JobRun derive Equatable {
+  export job: String
+  export attempt: Int<1..100>
+  export outcome: JobOutcome
+  export code: String?
+}

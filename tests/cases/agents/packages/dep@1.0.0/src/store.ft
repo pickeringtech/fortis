@@ -1,0 +1,9 @@
+import fortis.host { FileSystem }
+import fortis.http.server { PublicApi, get }
+
+export class DepStore {
+  export fs: FileSystem
+
+  @get("/now")
+  export PublicApi func now(self) Int => 1
+}

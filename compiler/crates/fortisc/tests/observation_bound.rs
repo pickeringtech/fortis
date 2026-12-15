@@ -24,10 +24,10 @@ fn a_record_that_ends_the_run_is_never_dropped_past_the_bound() {
     let dir = std::env::temp_dir().join(format!("fortisc-observation-bound-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let overflow = "{\"bound\": 1000, \"dropped\": 201, \"kind\": \"buffer-overflow\", \"rule\": \"PROG-NFR-13\"}";
+    let overflow = "{\"bound\":1000,\"dropped\":201,\"kind\":\"buffer-overflow\",\"rule\":\"PROG-NFR-13\"}";
     for (name, source, status, kept) in [
-        ("defect", program("injectDefect(\"contract_violation\")", "func"), 3, "{\"class\": \"contract_violation\", \"kind\": \"defect\", \"rule\": \"LANG-10-06\", \"task\": \"main\"}"),
-        ("failure", program("fail Late()", "try func"), 1, "\"reported_by\": \"main\""),
+        ("defect", program("injectDefect(\"contract_violation\")", "func"), 3, "{\"class\":\"contract_violation\",\"kind\":\"defect\",\"rule\":\"LANG-10-06\",\"task\":\"main\"}"),
+        ("failure", program("fail Late()", "try func"), 1, "\"reported_by\":\"main\""),
     ] {
         let file = dir.join(format!("{name}.ft"));
         std::fs::write(&file, source).unwrap();

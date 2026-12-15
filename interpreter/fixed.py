@@ -52,7 +52,9 @@ def register(assoc, methods):
     assoc[('FixedMap', 'default')] = lambda it,p: create(it,p,None,True)
     for name in ('count', 'get', 'pop'):
         methods[('FixedList', name)] = methods[('List', name)]
-    methods[('FixedList', 'at')] = methods[('List', 'at')]
+    # `FixedList.at` lends the element (`alias T from self`), so it hands back the element itself, never `List.at`'s
+    # copy (D-2980 made that one copy; D-3060)
+    methods[('FixedList', 'at')] = lambda it,v,p: v.items[p[0]] if 0 <= p[0] < len(v.items) else fail('collection.index', index=p[0])
     methods[('FixedList', 'set')] = set_item
     methods[('FixedList', 'push')] = push
     methods[('FixedList', 'asView')] = lambda it,v,p: v

@@ -1,0 +1,427 @@
+// The wide fixture: a service of 45 routes with long names, whose briefing reaches every row cap and the ceiling.
+import fortis.host { Clock, Network }
+import fortis.http.server { PublicApi, get, operations, post }
+import fixture.wide.errors { NoSuchCustomerAccountInTheWideFixtureRegion01, NoSuchCustomerAccountInTheWideFixtureRegion02, NoSuchCustomerAccountInTheWideFixtureRegion03, NoSuchCustomerAccountInTheWideFixtureRegion04, NoSuchCustomerAccountInTheWideFixtureRegion05, NoSuchCustomerAccountInTheWideFixtureRegion06, NoSuchCustomerAccountInTheWideFixtureRegion07, NoSuchCustomerAccountInTheWideFixtureRegion08, NoSuchCustomerAccountInTheWideFixtureRegion09, NoSuchCustomerAccountInTheWideFixtureRegion10, NoSuchCustomerAccountInTheWideFixtureRegion11, NoSuchCustomerAccountInTheWideFixtureRegion12, NoSuchCustomerAccountInTheWideFixtureRegion13, NoSuchCustomerAccountInTheWideFixtureRegion14, NoSuchCustomerAccountInTheWideFixtureRegion15, NoSuchCustomerAccountInTheWideFixtureRegion16, NoSuchCustomerAccountInTheWideFixtureRegion17, NoSuchCustomerAccountInTheWideFixtureRegion18, NoSuchCustomerAccountInTheWideFixtureRegion19, NoSuchCustomerAccountInTheWideFixtureRegion20, NoSuchCustomerAccountInTheWideFixtureRegion21, NoSuchCustomerAccountInTheWideFixtureRegion22, NoSuchCustomerAccountInTheWideFixtureRegion23, NoSuchCustomerAccountInTheWideFixtureRegion24, NoSuchCustomerAccountInTheWideFixtureRegion25, NoSuchCustomerAccountInTheWideFixtureRegion26, NoSuchCustomerAccountInTheWideFixtureRegion27, NoSuchCustomerAccountInTheWideFixtureRegion28, NoSuchCustomerAccountInTheWideFixtureRegion29, NoSuchCustomerAccountInTheWideFixtureRegion30, NoSuchCustomerAccountInTheWideFixtureRegion31, NoSuchCustomerAccountInTheWideFixtureRegion32, NoSuchCustomerAccountInTheWideFixtureRegion33, NoSuchCustomerAccountInTheWideFixtureRegion34, NoSuchCustomerAccountInTheWideFixtureRegion35 }
+
+export class CustomerAccountInTheWideFixture derive Codec {
+  export customerIdentifier: Int<1..>
+  export regionName: String
+}
+
+export class ExceedinglyLongNamedStateOfTheWideFixtureService {
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-01", failures: { NoSuchCustomerAccountInTheWideFixtureRegion01: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber01(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion01(customerIdentifier: customerIdentifier, regionName: "r01")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r01")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-02", failures: { NoSuchCustomerAccountInTheWideFixtureRegion02: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber02(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion02(customerIdentifier: customerIdentifier, regionName: "r02")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r02")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-03", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion03: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber03(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion03(customerIdentifier: customerIdentifier, regionName: "r03")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r03")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-04", failures: { NoSuchCustomerAccountInTheWideFixtureRegion04: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber04(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion04(customerIdentifier: customerIdentifier, regionName: "r04")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r04")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-05", failures: { NoSuchCustomerAccountInTheWideFixtureRegion05: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber05(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion05(customerIdentifier: customerIdentifier, regionName: "r05")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r05")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-06", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion06: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber06(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion06(customerIdentifier: customerIdentifier, regionName: "r06")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r06")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-07", failures: { NoSuchCustomerAccountInTheWideFixtureRegion07: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber07(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion07(customerIdentifier: customerIdentifier, regionName: "r07")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r07")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-08", failures: { NoSuchCustomerAccountInTheWideFixtureRegion08: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber08(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion08(customerIdentifier: customerIdentifier, regionName: "r08")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r08")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-09", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion09: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber09(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion09(customerIdentifier: customerIdentifier, regionName: "r09")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r09")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-10", failures: { NoSuchCustomerAccountInTheWideFixtureRegion10: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber10(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion10(customerIdentifier: customerIdentifier, regionName: "r10")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r10")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-11", failures: { NoSuchCustomerAccountInTheWideFixtureRegion11: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber11(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion11(customerIdentifier: customerIdentifier, regionName: "r11")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r11")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-12", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion12: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber12(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion12(customerIdentifier: customerIdentifier, regionName: "r12")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r12")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-13", failures: { NoSuchCustomerAccountInTheWideFixtureRegion13: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber13(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion13(customerIdentifier: customerIdentifier, regionName: "r13")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r13")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-14", failures: { NoSuchCustomerAccountInTheWideFixtureRegion14: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber14(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion14(customerIdentifier: customerIdentifier, regionName: "r14")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r14")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-15", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion15: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber15(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion15(customerIdentifier: customerIdentifier, regionName: "r15")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r15")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-16", failures: { NoSuchCustomerAccountInTheWideFixtureRegion16: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber16(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion16(customerIdentifier: customerIdentifier, regionName: "r16")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r16")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-17", failures: { NoSuchCustomerAccountInTheWideFixtureRegion17: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber17(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion17(customerIdentifier: customerIdentifier, regionName: "r17")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r17")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-18", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion18: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber18(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion18(customerIdentifier: customerIdentifier, regionName: "r18")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r18")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-19", failures: { NoSuchCustomerAccountInTheWideFixtureRegion19: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber19(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion19(customerIdentifier: customerIdentifier, regionName: "r19")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r19")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-20", failures: { NoSuchCustomerAccountInTheWideFixtureRegion20: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber20(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion20(customerIdentifier: customerIdentifier, regionName: "r20")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r20")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-21", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion21: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber21(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion21(customerIdentifier: customerIdentifier, regionName: "r21")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r21")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-22", failures: { NoSuchCustomerAccountInTheWideFixtureRegion22: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber22(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion22(customerIdentifier: customerIdentifier, regionName: "r22")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r22")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-23", failures: { NoSuchCustomerAccountInTheWideFixtureRegion23: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber23(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion23(customerIdentifier: customerIdentifier, regionName: "r23")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r23")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-24", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion24: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber24(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion24(customerIdentifier: customerIdentifier, regionName: "r24")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r24")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-25", failures: { NoSuchCustomerAccountInTheWideFixtureRegion25: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber25(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion25(customerIdentifier: customerIdentifier, regionName: "r25")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r25")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-26", failures: { NoSuchCustomerAccountInTheWideFixtureRegion26: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber26(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion26(customerIdentifier: customerIdentifier, regionName: "r26")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r26")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-27", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion27: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber27(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion27(customerIdentifier: customerIdentifier, regionName: "r27")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r27")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-28", failures: { NoSuchCustomerAccountInTheWideFixtureRegion28: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber28(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion28(customerIdentifier: customerIdentifier, regionName: "r28")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r28")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-29", failures: { NoSuchCustomerAccountInTheWideFixtureRegion29: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber29(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion29(customerIdentifier: customerIdentifier, regionName: "r29")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r29")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-30", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion30: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber30(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion30(customerIdentifier: customerIdentifier, regionName: "r30")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r30")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-31", failures: { NoSuchCustomerAccountInTheWideFixtureRegion31: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber31(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion31(customerIdentifier: customerIdentifier, regionName: "r31")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r31")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-32", failures: { NoSuchCustomerAccountInTheWideFixtureRegion32: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber32(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion32(customerIdentifier: customerIdentifier, regionName: "r32")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r32")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-33", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion33: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber33(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion33(customerIdentifier: customerIdentifier, regionName: "r33")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r33")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-34", failures: { NoSuchCustomerAccountInTheWideFixtureRegion34: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber34(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion34(customerIdentifier: customerIdentifier, regionName: "r34")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r34")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-35", failures: { NoSuchCustomerAccountInTheWideFixtureRegion35: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber35(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion35(customerIdentifier: customerIdentifier, regionName: "r35")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r35")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-36", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion01: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber36(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion01(customerIdentifier: customerIdentifier, regionName: "r36")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r36")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-37", failures: { NoSuchCustomerAccountInTheWideFixtureRegion02: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber37(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion02(customerIdentifier: customerIdentifier, regionName: "r37")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r37")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-38", failures: { NoSuchCustomerAccountInTheWideFixtureRegion03: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber38(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion03(customerIdentifier: customerIdentifier, regionName: "r38")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r38")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-39", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion04: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber39(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion04(customerIdentifier: customerIdentifier, regionName: "r39")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r39")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-40", failures: { NoSuchCustomerAccountInTheWideFixtureRegion05: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber40(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion05(customerIdentifier: customerIdentifier, regionName: "r40")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r40")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-41", failures: { NoSuchCustomerAccountInTheWideFixtureRegion06: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber41(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion06(customerIdentifier: customerIdentifier, regionName: "r41")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r41")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-42", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion07: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber42(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion07(customerIdentifier: customerIdentifier, regionName: "r42")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r42")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-43", failures: { NoSuchCustomerAccountInTheWideFixtureRegion08: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber43(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion08(customerIdentifier: customerIdentifier, regionName: "r43")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r43")
+  }
+
+  @get("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-44", failures: { NoSuchCustomerAccountInTheWideFixtureRegion09: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber44(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion09(customerIdentifier: customerIdentifier, regionName: "r44")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r44")
+  }
+
+  @post("/customers/{customerIdentifier}/accounts-of-the-customer-in-the-wide-fixture-region-45", status: 201, failures: { NoSuchCustomerAccountInTheWideFixtureRegion10: 404 })
+  export PublicApi try func listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber45(self, customerIdentifier: Int<1..>) CustomerAccountInTheWideFixture {
+    if customerIdentifier > 1000 {
+      fail NoSuchCustomerAccountInTheWideFixtureRegion10(customerIdentifier: customerIdentifier, regionName: "r45")
+    }
+    return CustomerAccountInTheWideFixture(customerIdentifier: customerIdentifier, regionName: "r45")
+  }
+}
+
+export application WideFixtureService {
+  state: ExceedinglyLongNamedStateOfTheWideFixtureService
+  routes: [
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber01,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber02,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber03,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber04,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber05,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber06,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber07,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber08,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber09,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber10,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber11,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber12,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber13,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber14,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber15,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber16,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber17,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber18,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber19,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber20,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber21,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber22,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber23,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber24,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber25,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber26,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber27,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber28,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber29,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber30,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber31,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber32,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber33,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber34,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber35,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber36,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber37,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber38,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber39,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber40,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber41,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber42,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber43,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber44,
+    ExceedinglyLongNamedStateOfTheWideFixtureService.listEveryAccountOfTheCustomerInTheWideFixtureRegionNumber45,
+    operations,
+  ]
+}
+
+try func main(network: Network, clock: Clock) {
+  WideFixtureService.run(network, clock, port: 8080, state: ExceedinglyLongNamedStateOfTheWideFixtureService()) or fail
+}

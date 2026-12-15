@@ -1,0 +1,19 @@
+// reject: E-TYP-150 (at the marked lines)
+// covers: PLAT-04-01, PLAT-08-07
+// X-1417: `scopes:` lists the scopes a credential must hold as string literals, so the checkers, the 403's header and
+// the OpenAPI document all read them; a name, an interpolation or an empty list is refused at the argument.
+import fortis.http.server { PublicApi, get }
+import fortis.security { Identity }
+export class Caller implements Identity {
+  export account: Int
+}
+const reading: String = "orders:read"
+const both: List[String] = List.of("orders:read", "orders:write")
+@get("/a", scopes: [reading])   // reject: E-TYP-150: a name, not a literal
+export PublicApi func a(who: Caller) Int => who.account
+@get("/b", scopes: both)   // reject: E-TYP-150: a constant list, not a list literal
+export PublicApi func b(who: Caller) Int => who.account
+@get("/c", scopes: [])   // reject: E-TYP-150: no scope
+export PublicApi func c(who: Caller) Int => who.account
+@get("/d", scopes: ["orders:${reading}"])   // reject: E-TYP-150: an interpolation
+export PublicApi func d(who: Caller) Int => who.account

@@ -1,0 +1,28 @@
+// The entry. With no command it serves the web app; with one, such as `fortis run . hello Ada`, it runs that command.
+// `fortis new --upgrade` replaces this file as the package grows, so keep your own code in the other modules.
+import fortis.config { Config }
+import fortis.host { Clock, Console, Environment, FileSystem, Network, Secret }
+import starter.commands { run }
+import starter.service { Notes, NotesSite, cookieSessions, openSite }
+
+// APP__PORT, APP__ADDRESS and APP__DATABASE change these, and so do --port=8081 and the others. Only this machine
+// reaches 127.0.0.1. The key that signs the session cookies comes only from `.env` or APP__SESSION_KEY.
+export class Settings {
+  export port: Int<1..65535> = 8080
+  export address: String = "127.0.0.1"
+  export database: String<scalars: 1..200> = "notes.db"
+  export sessionKey: Secret[String]
+}
+
+try func main(console: Console, network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {
+  let first = args.get(0) ?? "-"
+  if !first.startsWith("-") {
+    run(console, args) or fail
+    return
+  }
+  let settings: Settings = Config.load(environment, files, args) or fail
+  let database = openSite(files, settings.database, "migrations") or fail
+  let sessions = cookieSessions(database, settings.sessionKey)
+
+  NotesSite.run(network, clock, port: settings.port, authenticate: move sessions, state: Notes.create(move database), address: settings.address) or fail
+}

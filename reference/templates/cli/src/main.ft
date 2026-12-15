@@ -1,0 +1,8 @@
+// The entry: it hands the command line to `run`. `fortis new --upgrade` replaces this file as the package grows, so
+// keep your own code in the other modules.
+import fortis.host { Console }
+import starter.commands { run }
+
+try func main(console: Console, args: List[String]) {
+  run(console, args) or fail
+}

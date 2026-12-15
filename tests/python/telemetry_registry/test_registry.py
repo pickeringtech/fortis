@@ -11,7 +11,9 @@ def check_metrics(test, data, expect):
 
 def check_records(test, data, expect):
     args = {k: v for k, v in data.items() if k not in ("record", "connection")}
-    rec = records.access(**args) if data["record"] == "access" else records.request_log(**args)
+    # a run's record and a run's log record (Platform 5.5; X-1410)
+    makers = {"access": records.access, "job": records.job, "job_log": records.job_log}
+    rec = makers.get(data["record"], records.request_log)(**args)
     if "connection" in data:
         # a served request's connection, as interpreter/server.py adds it before the record is written (X-1295)
         c = data["connection"]

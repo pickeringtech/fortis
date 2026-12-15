@@ -23,6 +23,8 @@ struct Endpoint {
     callers: Vec<(String, Type)>,
     /// each caller's type declaration (name, module, package), resolved where the endpoint is declared (D-1133)
     caller_decls: Vec<Option<(String, String, String)>>,
+    /// its parameters, (name, type), for the head's jobs rules (E-APP-005; X-1410)
+    params: Vec<(String, Type)>,
 }
 
 pub fn literal_text(e: Option<N>) -> Option<String> {
@@ -31,6 +33,53 @@ pub fn literal_text(e: Option<N>) -> Option<String> {
         return Some(ts[0].text[1..ts[0].text.len() - 1].to_string());
     }
     None
+}
+
+/// A scope token (RFC 6749 3.3): one or more of `!`, `#` to `[` and `]` to `~`; no space, quote or backslash
+/// (`checker/http.py` `is_scope`).
+pub fn is_scope(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| c == '!' || ('#'..='[').contains(&c) || (']'..='~').contains(&c))
+}
+
+/// The string literal tokens of a `scopes:` argument written `["a", "b"]` or `List.of("a", "b")`, a trailing comma
+/// allowed, or None for any other form (X-1417; `checker/http.py` `scope_items`). A list literal reaches the checker
+/// as `$prelude.List.of(...)` (X-1379).
+pub fn scope_items<'t>(ts: &[&'t Token]) -> Option<Vec<&'t Token>> {
+    let mut ts: Vec<&Token> = ts.iter().copied().filter(|t| t.kind != Kind::Nl && t.kind != Kind::Newline).collect();
+    if ts.len() >= 2 && ts[0].text == "$prelude" && ts[1].text == "." {
+        ts.drain(..2);
+    }
+    let texts: Vec<&str> = ts.iter().map(|t| t.text.as_str()).collect();
+    let inner = if ts.len() >= 2 && texts[0] == "[" && texts[ts.len() - 1] == "]" {
+        &ts[1..ts.len() - 1]
+    } else if ts.len() >= 5 && texts[..4] == ["List", ".", "of", "("] && texts[ts.len() - 1] == ")" {
+        &ts[4..ts.len() - 1]
+    } else {
+        return None;
+    };
+    let mut items = Vec::new();
+    for (i, t) in inner.iter().enumerate() {
+        if i % 2 == 0 {
+            if t.kind != Kind::Str || !t.text.starts_with('"') || t.text.contains("${") {
+                return None;
+            }
+            items.push(*t);
+        } else if t.text != "," {
+            return None;
+        }
+    }
+    Some(items)
+}
+
+/// The scopes a checked `scopes:` argument lists, in order, each its literal's source text without its quotes (the
+/// host's and the dispatcher's view; `checker/http.py` `scopes_of`): none without one, or with `null`.
+pub fn scopes_of(e: Option<N>) -> Vec<String> {
+    let Some(e) = e else { return Vec::new() };
+    let ts = e.tokens();
+    if ts.len() == 1 && ts[0].text == "null" {
+        return Vec::new();
+    }
+    scope_items(&ts).unwrap_or_default().iter().map(|t| t.text[1..t.text.len() - 1].to_string()).collect()
 }
 
 fn use_args<'a>(u: N<'a>) -> Vec<(Option<String>, Option<N<'a>>)> {
@@ -50,6 +99,19 @@ fn use_args<'a>(u: N<'a>) -> Vec<(Option<String>, Option<N<'a>>)> {
     out
 }
 
+/// A handler's parameters as a request supplies them: a coerced parameter by its accepted type, its coercion's
+/// parameter type, and every other by its own (Platform 4.1; LR 8.5, X-1413). The body, its hooks and `needs` see the
+/// written types instead. checker/http.py's `wire_params`.
+pub fn wire_params(sig: &Sig) -> Vec<(String, Type, String)> {
+    sig.params
+        .iter()
+        .map(|(pn, pt, pm)| match sig.coercion(pn).and_then(|c| c.target.as_deref()).and_then(|t| t.params.first()) {
+            Some((_, at, am)) => (pn.clone(), at.clone(), am.trim_start_matches('.').to_string()),
+            None => (pn.clone(), pt.clone(), pm.clone()),
+        })
+        .collect()
+}
+
 fn peel(t: &Type) -> &Type {
     let mut t = strip(t);
     while let Type::Optional(inner) = t {
@@ -63,6 +125,29 @@ pub fn is_routes_of(d: &DeclRef, m: &str) -> bool {
 }
 
 impl<'a> Typer<'a> {
+    /// Whether `t` is the kit's `Routes`, known by its declaration (D-3020): a route group (Platform 4.1; D-3116).
+    /// checker/http.py `is_route_group`.
+    pub fn is_route_group(&self, t: &Type) -> bool {
+        matches!(strip(t), Type::Named(n) if n.name == "Routes")
+            && self.decl_of(strip(t)).is_some_and(|d| d.kind == "class" && d.module == KIT && crate::decls::library_decl(&d))
+    }
+
+    /// E-TYP-040 for a route group read or built as a value outside a constant expression (Platform 4.1; D-3116): a
+    /// group is registered when the program is compiled, named in an application head's `routes:` or in another
+    /// group's `Routes.of`, and no backend holds one at run time, so a function that reads one stopped every backend.
+    /// Once per place. checker/typer.py `route_group_value`.
+    pub fn route_group_value(&mut self, t: &Type, tok: &Token, what: &str) {
+        if self.const_depth > 0 || !self.is_route_group(t) {
+            return;
+        }
+        if self.dc.records.iter().any(|r| r.code == "E-TYP-040" && r.line == tok.line && r.column == tok.col && r.message.contains("route group")) {
+            return;
+        }
+        let span = what.trim_matches('`').to_string();
+        self.typ("E-TYP-040", format!("{what} is a route group, which exists only where the program's routes are registered, when it is compiled: name it in an application head's `routes:` or in a constant's `Routes.of(…)`, never as a value (Platform 4.1)"),
+            tok, "a value", "a route group", &span, "PLAT-04-09");
+    }
+
     fn web_kit_type(&self, t: &Type, module: &str, names: &[&str]) -> bool {
         self.decl_of(t).is_some_and(|d| d.module == module && names.contains(&d.name.as_str()))
     }
@@ -92,10 +177,32 @@ impl<'a> Typer<'a> {
     fn web_form_field_supported(&self, t: &Type) -> bool {
         let t = if let Type::Optional(inner) = t { inner.as_ref() } else { t };
         if t.is_optional() { return false; }
+        if self.web_is_upload(t) { return true; }
         if self.web_kit_type(t, "fortis.host", &["Secret"]) {
             return matches!(t, Type::Named(n) if n.args.len() == 1 && (n.args[0] == string() || matches!(&n.args[0], Type::Refined { base, kind, .. } if Type::Named(base.clone()) == string() && kind == "scalars")));
         }
         self.http_domain(t).is_some()
+    }
+
+    /// The kit's `Upload`, by declaration identity through aliases (Platform 4.2, Uploads; X-1408).
+    fn web_is_upload(&self, t: &Type) -> bool { self.web_kit_type(t, "fortis.web.forms", &["Upload"]) }
+
+    /// A `Form[T]` whose class has an `Upload` or `Upload?` field: it binds a multipart body (X-1408).
+    fn web_upload_form(&self, pt: &Type) -> bool {
+        if !self.web_kit_type(pt, "fortis.web.forms", &["Form"]) { return false; }
+        let fields = if let Type::Named(n) = pt { if n.args.len() == 1 { self.web_form_fields(&n.args[0]) } else { None } } else { None };
+        fields.unwrap_or_default().iter().any(|(_, ft)| self.web_is_upload(if let Type::Optional(inner) = ft { inner.as_ref() } else { ft }))
+    }
+
+    /// `fileBytes` on an endpoint that binds no upload form is a limit that cannot apply (Platform 4.1; X-1408).
+    fn web_check_file_limit(&mut self, params: &[Type], e: N<'a>, label: &str, route: &str) {
+        if params.iter().any(|pt| self.web_upload_form(pt)) { return; }
+        let e = self.http_limit_value(e);
+        for (key, value) in limit_fields(e) {
+            if key == "fileBytes" && self.http_limit_value(value).tokens().iter().map(|t| t.text.as_str()).collect::<String>() != "null" {
+                self.http_rec("E-HTTP-005", format!("{label}: `fileBytes` bounds the files of an upload form, and this endpoint binds none; remove it (Platform 4.1, 4.2)"), value.tokens()[0], label, route, &key);
+            }
+        }
     }
 
     fn web_check_form(&mut self, pt: &Type, place: &str, method: &str, body_count: usize, nm: &Token, label: &str, route: &str, pn: &str) -> bool {
@@ -107,7 +214,7 @@ impl<'a> Typer<'a> {
         if let Some(fields) = fields {
             for (field, ft) in fields {
                 if !self.web_form_field_supported(&ft) {
-                    self.http_rec("E-HTTP-002", format!("{label}: form field `{field}: {}` is not an integer, String, Bool, payload-free enum, Secret[String] or one optional layer of those (Platform 4.1)", ft.show()), nm, label, route, &field);
+                    self.http_rec("E-HTTP-002", format!("{label}: form field `{field}: {}` is not an integer, String, Bool, payload-free enum, Secret[String], Upload or one optional layer of those (Platform 4.1)", ft.show()), nm, label, route, &field);
                 }
             }
         } else {
@@ -188,11 +295,16 @@ impl<'a> Typer<'a> {
     /// type's declaration implements directly.
     pub fn kit_iface(&self, t: &Type, names: &[&str]) -> Option<NamedT> {
         let d = self.decl_of(t)?;
-        for i in &d.implements {
+        // in its `implements` or in an `implement` block (Platform 4.1; D-3026)
+        let Type::Named(target) = crate::decls::named_of_decl(&d, vec![]) else { return None };
+        let blocks = self.dc.table.implement_blocks.iter()
+            .filter(|(_, tt, _, _)| tt.name == target.name && tt.origin == target.origin && tt.package == target.package)
+            .map(|(i, _, _, _)| i.clone());
+        for i in d.implements.iter().cloned().chain(blocks) {
             if names.contains(&i.name.as_str()) {
                 if let Some(idecl) = self.dc.resolve_type(&Type::Named(i.clone()), None) {
-                    if idecl.module == KIT || idecl.module == SECURITY || (i.name == "Authority" && idecl.module.starts_with("fortis")) {
-                        return Some(i.clone());
+                    if crate::decls::library_decl(&idecl) && (idecl.module == KIT || idecl.module == SECURITY || i.name == "Authority") {
+                        return Some(i);
                     }
                 }
             }
@@ -203,7 +315,7 @@ impl<'a> Typer<'a> {
     fn http_is_context(&self, t: &Type) -> bool {
         let mut t = peel(t);
         if let Type::Named(n) = t {
-            if n.name == "Shared" && !n.args.is_empty() {
+            if n.package.is_empty() && n.name == "Shared" && !n.args.is_empty() {
                 t = &n.args[0];
             }
         }
@@ -256,6 +368,15 @@ impl<'a> Typer<'a> {
             Some(x) => x,
             None => return,
         };
+        // a coerced parameter is judged by its accepted type, which the request carries (Platform 4.1; LR 8.5, X-1413)
+        let coerced: Vec<String> = sig.coerced.iter().filter(|c| c.target.is_some()).map(|c| c.param.clone()).collect();
+        let wire;
+        let sig = if coerced.is_empty() {
+            sig
+        } else {
+            wire = Sig { params: wire_params(sig), ..sig.clone() };
+            &wire
+        };
         let path = match literal_text(path_e) {
             Some(p) => p,
             None => {
@@ -280,6 +401,17 @@ impl<'a> Typer<'a> {
         };
         let has: Vec<String> = args.iter().filter_map(|(l, _)| l.clone()).collect();
         let identities: Vec<(String, Type)> = sig.params.iter().filter(|(_, pt, _)| self.kit_iface(peel(pt), &["Identity"]).is_some()).map(|(pn, pt, _)| (pn.clone(), pt.clone())).collect();
+        self.http_check_coerced_caller(sig, &coerced, &identities);
+        // `who` is written only with `auth:` or `scopes:` (X-1417)
+        let scopes_e = args.iter().find(|(l, _)| l.as_deref() == Some("scopes")).and_then(|(_, e)| *e);
+        let scoped = scopes_e.is_some_and(|e| e.tokens().iter().map(|t| t.text.as_str()).collect::<Vec<_>>() != ["null"]);
+        if let (Some(se), true) = (scopes_e, scoped) {
+            self.http_check_scopes(se, nm);
+            if self.web_page_result(&sig.ret) {
+                let t0 = se.tokens()[0].clone();
+                self.asp_err(format!("@{}: a page's caller comes from its session, which holds no scopes; `scopes:` is for API endpoints (Platform 4.1)", nm.text), &t0, "an API endpoint", "a page", "scopes");
+            }
+        }
         let auth_e = args.iter().find(|(l, _)| l.as_deref() == Some("auth")).and_then(|(_, e)| *e);
         let auth_null = auth_e.map_or(true, |e| e.tokens().iter().map(|t| t.text.as_str()).collect::<Vec<_>>() == ["null"]);
         if let (Some(ae), false) = (auth_e, auth_null) {
@@ -305,8 +437,13 @@ impl<'a> Typer<'a> {
                     self.asp_err(format!("@{}: `auth:` names a value of {}, which does not implement Authorisation[C] (Platform 4.1)", nm.text, rule_t.show()), &t0, "a rule implementing Authorisation[C]", &rule_t.show(), "auth");
                 }
             }
+        } else if !identities.is_empty() && scoped {
+            if identities.len() > 1 {
+                let names: Vec<&str> = identities.iter().map(|(pn, _)| pn.as_str()).collect();
+                self.asp_err(format!("@{}: {label} takes {} callers ({}); the caller is one parameter", nm.text, identities.len(), names.join(" and ")), nm, "one caller parameter", &names.join(", "), "who");
+            }
         } else if let Some((pn, pt)) = identities.first() {
-            self.asp_err(format!("@{}: `{pn}: {}` is the caller, which an endpoint takes only with `auth:` (Platform 4.1)", nm.text, pt.show()), nm, "an `auth:` rule", "absent", pn);
+            self.asp_err(format!("@{}: `{pn}: {}` is the caller, which an endpoint takes only with `auth:` or `scopes:` (Platform 4.1)", nm.text, pt.show()), nm, "an `auth:` rule or `scopes:`", "absent", pn);
         }
         if let Some(e) = args.iter().find(|(l, _)| l.as_deref() == Some("status")).and_then(|(_, e)| *e) {
             let ts = e.tokens();
@@ -321,7 +458,8 @@ impl<'a> Typer<'a> {
         if !has.iter().any(|h| h == "responses") {
             let ret = sig.ret.clone();
             let shown = ret.show();
-            if shown != "Void" && shown != "<unknown>" && !self.web_page_result(&ret) && !self.dc.implements(&ret, "Encodable") {
+            // a page, or the kit's `Download` (Platform 4.2, Downloads; X-1408), needs no codec
+            if shown != "Void" && shown != "<unknown>" && !self.web_page_result(&ret) && !self.web_kit_type(&ret, "fortis.http.server", &["Download"]) && !self.dc.proves_interface(&ret, "Encodable") {
                 self.http_rec("E-HTTP-002", format!("{label} returns {shown}, which is not Encodable, so it cannot be a response body (Platform 4.5)"), nm, label, &route, &shown);
             }
         }
@@ -335,19 +473,192 @@ impl<'a> Typer<'a> {
         let binding_method = if method == "HEAD" && self.web_page_result(&sig.ret) { "GET" } else { &method };
         let (places, problems) = bind(binding_method, &segments, &kinds);
         for (code, pn, msg) in problems {
+            if self.http_host_refused(sig, &coerced, &pn) {
+                continue; // its own record says why (D-2332)
+            }
             self.http_rec(code, format!("{label}: {msg} (Platform 4.1)"), &ptok, label, &route, &pn);
         }
         if let Some(le) = args.iter().find(|(l, _)| l.as_deref() == Some("lenient")).and_then(|(_, e)| *e) {
             self.http_check_lenient(le, nm, &places);
         }
+        if let Some(Some(e)) = args.iter().find(|(l, _)| l.as_deref() == Some("limits")).map(|(_, e)| *e) {
+            let params: Vec<Type> = sig.params.iter().map(|(_, pt, _)| pt.clone()).collect();
+            self.web_check_file_limit(&params, e, label, &route);
+        }
         for (pn, pt, _) in sig.params.clone() {
             let place = places.iter().find(|(n, _)| *n == pn).map(|(_, p)| *p).unwrap_or("");
-            if self.web_check_form(&pt, place, &method, places.iter().filter(|(_, p)| *p == "body").count(), nm, label, &route, &pn) { continue; }
-            if place == "path" && self.http_domain(&pt).is_none() {
-                self.http_rec("E-HTTP-003", format!("{label}: the path parameter `{pn}: {}` is outside the path-type domain (integers, Bool, enums without payloads, String and newtypes over them; Platform 4.1)", pt.show()), &ptok, label, &route, &pn);
-            } else if (place == "query" || place == "body") && !self.dc.implements(peel(&pt), "Decodable") {
-                self.http_rec("E-HTTP-002", format!("{label}: the {place} parameter `{pn}: {}` is not Decodable, so no request can supply it (Platform 4.5)", pt.show()), nm, label, &route, &pn);
+            if self.http_host_refused(sig, &coerced, &pn) {
+                continue; // its own record says why (D-2332)
             }
+            if coerced.contains(&pn) && self.kit_iface(peel(&pt), &["Identity"]).is_some() {
+                continue; // the caller's coercion is E-TYP-186 already (X-1417)
+            }
+            if coerced.contains(&pn) && self.http_is_context(&pt) {
+                self.http_rec("E-HTTP-002", format!("{label}: the coerced parameter `{pn}` takes {}, which no request supplies: a coerced parameter is bound from the path, the query or the body (Platform 4.1)", pt.show()), nm, label, &route, &pn);
+                continue;
+            }
+            if self.web_check_form(&pt, place, &method, places.iter().filter(|(_, p)| *p == "body").count(), nm, label, &route, &pn) { continue; }
+            // a coerced parameter's type is its coercion's parameter type, which the record names
+            let shown = match sig.coercion(&pn).filter(|_| coerced.contains(&pn)) {
+                Some(c) => format!("`{pn}`, coerced by `{}` from {},", c.name(), pt.show()),
+                None => format!("`{pn}: {}`", pt.show()),
+            };
+            if place == "path" && self.http_domain(&pt).is_none() {
+                self.http_rec("E-HTTP-003", format!("{label}: the path parameter {shown} is outside the path-type domain (integers, Bool, enums without payloads, String and newtypes over them; Platform 4.1)"), &ptok, label, &route, &pn);
+            } else if (place == "query" || place == "body") && !self.dc.implements(peel(&pt), "Decodable") {
+                self.http_rec("E-HTTP-002", format!("{label}: the {place} parameter {shown} is not Decodable, so no request can supply it (Platform 4.5)"), nm, label, &route, &pn);
+            }
+        }
+        self.http_check_model_params(sig, &places, &coerced, nm, label, &route);
+        self.http_check_capability_params(sig, &coerced, nm, label, &route);
+    }
+
+    /// A parameter's type through its optional layers, a `Shared` and its newtypes (LR 6.9), which bind and decode as
+    /// what they hold. checker/http.py's `unwrapped`.
+    fn http_unwrapped(&self, t: &Type) -> Type {
+        let mut t = peel(t).clone();
+        for _ in 0..8 {
+            if let Type::Named(n) = &t {
+                if n.name == "Shared" && !n.args.is_empty() {
+                    t = peel(&n.args[0]).clone();
+                    continue;
+                }
+            }
+            match self.decl_of(&t).filter(|d| d.kind == "type").and_then(|d| d.alias.clone()) {
+                Some(a) => t = peel(&a).clone(),
+                None => return t,
+            }
+        }
+        t
+    }
+
+    /// (name, whether it is a capability) for a standard library authority that the host gives no endpoint (D-2332): a
+    /// capability (LR 11.6), an `Authority` class of `fortis.host`, or another of the standard library's authorities that
+    /// is neither server context nor a caller, the data kit's `Database`, `Db` and `Tx` (Platform 4.1, 5.2). None for
+    /// anything else: a program's own authority class keeps its rule, that no request supplies one (D-2346).
+    /// checker/http.py's `authority_of`.
+    fn http_authority(&self, t: &Type) -> Option<(String, bool)> {
+        let t = self.http_unwrapped(t);
+        let d = self.decl_of(&t)?;
+        if !(d.module == "fortis" || d.module.starts_with("fortis.")) || self.kit_iface(&t, &["Authority"]).is_none() {
+            return None;
+        }
+        if self.kit_iface(&t, &["ServerContext", "Identity"]).is_some() {
+            return None;
+        }
+        Some((d.name.clone(), d.module == "fortis.host"))
+    }
+
+    /// Whether `http_check_capability_params` refuses the parameter `pn`, so the binding rules add no record of their own.
+    /// checker/http.py's `host_refused`.
+    fn http_host_refused(&self, sig: &Sig<'a>, coerced: &[String], pn: &str) -> bool {
+        !coerced.iter().any(|c| c == pn) && sig.params.iter().find(|(n, _, _)| n == pn).is_some_and(|(_, pt, _)| self.http_authority(pt).is_some())
+    }
+
+    /// A capability enters a program only through `main` (LR 11.6, PLAT-02-02), and a `Db` or `Tx` comes from a call on
+    /// the state's `Database` (Platform 5.2), so the host binds no endpoint parameter of a standard library authority that
+    /// is not server context (Platform 4.1, `E-HTTP-002`; D-2332): the application's state holds it, or what `main` makes
+    /// from it. A coerced parameter of one is refused already, as server context no request supplies.
+    /// checker/http.py's `check_capability_params`.
+    fn http_check_capability_params(&mut self, sig: &Sig<'a>, coerced: &[String], nm: &Token, label: &str, route: &str) {
+        for (pn, pt, _) in &sig.params {
+            if coerced.contains(pn) {
+                continue;
+            }
+            let Some((name, capability)) = self.http_authority(pt) else { continue };
+            let why = if capability {
+                format!("takes the capability {name}, which enters a program only through `main` (LR 11.6), so the host gives no endpoint one: hold it, or what `main` makes from it (a `Client` from the `Network`), in the application's state and reach it through `self` (Platform 4.1)")
+            } else {
+                format!("takes {name}, an authority the host gives no endpoint: hold the `Database` in the application's state and obtain a `Db` or `Tx` from it with a call in the handler (Platform 4.1, 5.2)")
+            };
+            self.http_rec("E-HTTP-002", format!("{label}: `{pn}: {}` {why}", pt.show()), nm, label, route, pn);
+        }
+    }
+
+    /// (the model, where it sits, or None for the type itself) for a `model` anywhere in the type a request binds: the
+    /// type through its optional layers and newtypes (`type ItemReq = Item` decodes as the model does), a type argument
+    /// (`List[Item]`), a tuple's or a record's element, a field of a class of the program, or a variant's payload; None
+    /// when the type holds none (Platform 4.1; D-2326, D-3001). A form is `web_check_form`'s to judge. `path` holds the
+    /// instances the walk is inside: one that holds itself at an ever larger argument (`Grow[T]` holding
+    /// `Grow[List[T]]`) stops at the instantiation budget, its parts its declaration's, searched at a smaller instance,
+    /// and its arguments, searched first (D-3110). checker/http.py's `request_model`.
+    fn http_request_model(&self, t: &Type, seen: &mut BTreeSet<String>, path: &mut Vec<Type>) -> Option<(String, Option<String>)> {
+        let t = self.http_unwrapped(t);
+        let parts: Option<Vec<Type>> = match &t {
+            Type::Tuple(items) => Some(items.clone()),
+            Type::Record(fields) => Some(fields.iter().map(|(_, ft)| ft.clone()).collect()),
+            _ => None,
+        };
+        if let Some(parts) = parts {
+            for part in &parts {
+                if let Some((model, at)) = self.http_request_model(part, seen, path) {
+                    return Some((model, at.or_else(|| Some(t.show()))));
+                }
+            }
+            return None;
+        }
+        let Type::Named(n) = &t else { return None };
+        if past_budget(&t, n, path) || !seen.insert(t.show()) {
+            return None;
+        }
+        path.push(t.clone());
+        let found = self.http_request_model_parts(&t, n, seen, path);
+        path.pop();
+        found
+    }
+
+    /// `http_request_model` of the instance `t` (`n`), entered: the model it is, or one its arguments, fields or
+    /// payloads hold.
+    fn http_request_model_parts(&self, t: &Type, n: &NamedT, seen: &mut BTreeSet<String>, path: &mut Vec<Type>) -> Option<(String, Option<String>)> {
+        let t = t.clone();
+        let d = self.decl_of(&t);
+        if d.as_ref().is_some_and(|d| d.kind == "class" && d.model_key.is_some()) {
+            return Some((t.show(), None));
+        }
+        if self.web_kit_type(&t, "fortis.web.forms", &["Form"]) {
+            return None;
+        }
+        for a in &n.args {
+            if let Some((model, at)) = self.http_request_model(a, seen, path) {
+                return Some((model, at.or_else(|| Some(t.show()))));
+            }
+        }
+        let d = d.filter(|d| !(d.module == "fortis" || d.module.starts_with("fortis.")))?;
+        let subst = self.recv_subst(&t, &d);
+        let places: Vec<(String, Type)> = match d.kind.as_str() {
+            "class" => d.fields.iter().map(|(f, (ft, _, _))| (format!("{}.{f}", d.name), ft.clone())).collect(),
+            "enum" => d.variants.iter().flat_map(|(v, payload)| payload.iter().map(move |(_, ft)| (v.clone(), ft.clone()))).map(|(v, ft)| (format!("{}.{v}", d.name), ft)).collect(),
+            _ => vec![],
+        };
+        for (at, ft) in places {
+            if let Some((model, inner)) = self.http_request_model(&self.subst(&ft, &subst), seen, path) {
+                return Some((model, inner.or(Some(at))));
+            }
+        }
+        None
+    }
+
+    /// A `model` is never a request parameter, nor anywhere in one (Platform 4.1, `E-HTTP-002`; D-2326, D-3001): a
+    /// request's shape is written out as classes of its own, so a caller never sends a column the handler did not mean to
+    /// take. `sig` holds the wire
+    /// types: a coerced parameter is judged by its coercion's parameter type, and its body type may be a model.
+    /// checker/http.py's `check_model_params`.
+    fn http_check_model_params(&mut self, sig: &Sig<'a>, places: &[(String, &'static str)], coerced: &[String], nm: &Token, label: &str, route: &str) {
+        for (pn, pt, _) in &sig.params {
+            let place = places.iter().find(|(n, _)| n == pn).map(|(_, p)| *p).unwrap_or("");
+            if place != "query" && place != "body" {
+                continue;
+            }
+            let Some((model, at)) = self.http_request_model(pt, &mut BTreeSet::new(), &mut Vec::new()) else { continue };
+            let what = match &at {
+                None => format!("is the model {model}"),
+                Some(at) => format!("holds the model {model} (in `{at}`)"),
+            };
+            let shown = match sig.coercion(pn).filter(|_| coerced.contains(pn)) {
+                Some(c) => format!("`{pn}`, coerced by `{}` from {},", c.name(), pt.show()),
+                None => format!("`{pn}: {}`", pt.show()),
+            };
+            self.http_rec("E-HTTP-002", format!("{label}: the {place} parameter {shown} {what}, which a request never supplies: take a class of the request's own fields, `derive Codec`, and make the {model} from it in the handler or with `coerced by` (Platform 4.1)"), nm, label, route, pn);
         }
     }
 
@@ -420,6 +731,47 @@ impl<'a> Typer<'a> {
                 let at = vts.first().map(|t| (*t).clone()).unwrap_or_else(|| k.clone());
                 self.asp_err(format!("@{}: the status of `{}` is `{shown}`; a response's status is an integer literal from 100 to 599 (Platform 4.1)", nm.text, k.text), &at, "100..599", &shown, "responses");
             }
+        }
+    }
+
+    /// `coerced by` on an endpoint's caller (`who`) is `E-TYP-186` at the coercion (LR 8.5; Platform 4.1; X-1417;
+    /// checker/http.py's `check_coerced_caller`): the authenticator's `identify:` makes the caller, before `scopes:` and
+    /// `auth:` judge it, and a coercion would run after them. A parameter is the caller when its accepted or its
+    /// written type implements `Identity`.
+    fn http_check_coerced_caller(&mut self, sig: &Sig<'a>, coerced: &[String], identities: &[(String, Type)]) {
+        for c in sig.coerced.iter().filter(|c| coerced.contains(&c.param)) {
+            if identities.iter().any(|(pn, _)| *pn == c.param) || self.kit_iface(peel(&c.body), &["Identity"]).is_some() {
+                let pn = c.param.clone();
+                self.rec("E-TYP-186", format!("parameter `{pn}` cannot be coerced: an endpoint's caller is made by the authenticator's `identify:`, before `scopes:` and `auth:` judge it (8.5; Platform 4.1)"),
+                    "LANG-08-05", c.tok, DeclChecker::typ_fields("a coerced parameter of a function or method", &pn, &pn));
+            }
+        }
+    }
+
+    /// `scopes: ["orders:write"]`: a list literal (or `List.of`) of at least one string literal, each a scope token,
+    /// none twice (Platform 4.1; X-1417; `checker/http.py` `check_scopes`).
+    fn http_check_scopes(&mut self, e: N<'a>, nm: &Token) {
+        let ts = e.tokens();
+        let Some(items) = scope_items(&ts) else {
+            let t0 = ts[0].clone();
+            self.asp_err(format!("@{}: `scopes:` lists the scopes as string literals, as in `[\"orders:read\"]` (Platform 4.1)", nm.text), &t0, "a list of string literals", "an expression", "scopes");
+            return;
+        };
+        if items.is_empty() {
+            let t0 = ts[0].clone();
+            self.asp_err(format!("@{}: `scopes:` lists at least one scope (Platform 4.1)", nm.text), &t0, "one or more scopes", "none", "scopes");
+            return;
+        }
+        let items: Vec<Token> = items.into_iter().cloned().collect();
+        let mut seen: Vec<&str> = Vec::new();
+        for t in &items {
+            let text = &t.text[1..t.text.len() - 1];
+            if !is_scope(text) {
+                self.asp_err(format!("@{}: {} is not a scope: one or more of the characters `!`, `#` to `[` and `]` to `~`, with no space (RFC 6749 3.3)", nm.text, t.text), t, "a scope", &t.text, "scopes");
+            } else if seen.contains(&text) {
+                self.asp_err(format!("@{}: `scopes:` lists {} twice", nm.text, t.text), t, "distinct scopes", &t.text, "scopes");
+            }
+            seen.push(text);
         }
     }
 
@@ -514,7 +866,8 @@ impl<'a> Typer<'a> {
                     .collect();
                 let callers: Vec<(String, Type)> = sig.params.iter().filter(|(_, pt, _)| self.kit_iface(peel(pt), &["Identity"]).is_some()).map(|(pn, pt, _)| (pn.clone(), pt.clone())).collect();
                 let caller_decls = callers.iter().map(|(_, pt)| self.decl_of(peel(pt)).map(|d| (d.name.clone(), d.module.clone(), d.package.clone()))).collect();
-                return Ok((Some(Endpoint { label, method, path, segments: segs, tok: ts[0].clone(), callers, caller_decls }), None));
+                let params = sig.params.iter().map(|(pn, pt, _)| (pn.clone(), pt.clone())).collect();
+                return Ok((Some(Endpoint { label, method, path, segments: segs, tok: ts[0].clone(), callers, caller_decls, params }), None));
             }
         }
         Err(())
@@ -582,6 +935,7 @@ impl<'a> Typer<'a> {
                 tok: at.clone(),
                 callers: vec![],
                 caller_decls: vec![],
+                params: vec![],
             })
             .collect()
     }
@@ -726,6 +1080,8 @@ impl<'a> Typer<'a> {
             }
         }
         self.http_head_callers(head, &routes);
+        let reached: Vec<(Token, String, Vec<(String, Type)>)> = routes.iter().map(|(_, at, ep)| (at.clone(), ep.label.clone(), ep.params.clone())).collect();
+        self.job_head_queues(head, &reached);
         for i in 0..routes.len() {
             for j in i + 1..routes.len() {
                 let ((ia, _, a), (ib, at, b)) = (&routes[i], &routes[j]);
@@ -740,6 +1096,11 @@ impl<'a> Typer<'a> {
             }
         }
     }
+}
+
+/// A string literal's text, its escapes read; a raw string's as written (the job kit's `cron:`, X-1410).
+pub fn decoded_literal(tok: &Token) -> Option<String> {
+    web_decoded_literal(tok)
 }
 
 fn web_decoded_literal(tok: &Token) -> Option<String> {
@@ -772,25 +1133,32 @@ pub fn limit_fields(e: N<'_>) -> Vec<(String, N<'_>)> {
 }
 
 impl<'a> Typer<'a> {
+    /// HTTP metadata's nested records initialise only the kit's visible limit classes (X-1050), and a job's `retry:`
+    /// record the job kit's `Retry` (Platform 5.5; X-1410).
     pub fn http_limit_record(&mut self, pt: &Type, e: N<'a>, env: &Env, aspect: &str) -> bool {
         let Some(d) = self.decl_of(peel(pt)) else { return false };
-        if d.module != KIT || !matches!(d.name.as_str(), "HttpLimits" | "Rate") || e.tokens()[0].text != "{" { return false }
+        let word = match (d.module.as_str(), d.name.as_str()) {
+            (KIT, "HttpLimits" | "Rate") => "limit",
+            (super::jobs::KIT, "Retry") => "retry",
+            _ => return false,
+        };
+        if e.tokens()[0].text != "{" { return false }
         let mut given = BTreeSet::new();
         for (key, value) in limit_fields(e) {
             if !given.insert(key.clone()) || !d.fields.contains(&key) {
-                self.asp_err(format!("@{aspect}: unknown or repeated limit field `{key}`"), value.tokens()[0], "a declared field once", &key, &key);
+                self.asp_err(format!("@{aspect}: unknown or repeated {word} field `{key}`"), value.tokens()[0], "a declared field once", &key, &key);
                 continue;
             }
             let ft = &d.fields.get(&key).unwrap().0;
             if !self.http_limit_record(ft, value, env, aspect) {
                 self.type_aspect_arg(&key, ft, Some(value), env, aspect, Some(key.as_str()));
                 let t = self.infer(Some(value), env, Some(ft));
-                self.expect(&t, ft, value.tokens()[0], &format!("limit `{key}`"));
+                self.expect(&t, ft, value.tokens()[0], &format!("{word} `{key}`"));
             }
         }
         for (key, (_, _, default)) in d.fields.iter() {
             if !default && !given.contains(key) {
-                self.asp_err(format!("@{aspect}: limit field `{key}` is required"), e.tokens()[0], key, "absent", key);
+                self.asp_err(format!("@{aspect}: {word} field `{key}` is required"), e.tokens()[0], key, "absent", key);
             }
         }
         true
@@ -886,6 +1254,8 @@ impl<'a> Typer<'a> {
             if key == "rate" {
                 self.http_check_limits(value, label, route);
             } else if matches!(key.as_str(), "bodyBytes" | "requests") && self.http_constant_int(value).is_none() {
+                self.http_rec("E-HTTP-005", format!("{label}: `{key}` must have an evaluable constant value (Platform 4.1)"), value.tokens()[0], label, route, &key);
+            } else if key == "fileBytes" && self.http_constant_int(value).is_none() && self.http_limit_value(value).tokens().iter().map(|t| t.text.as_str()).collect::<String>() != "null" {
                 self.http_rec("E-HTTP-005", format!("{label}: `{key}` must have an evaluable constant value (Platform 4.1)"), value.tokens()[0], label, route, &key);
             } else if matches!(key.as_str(), "timeout" | "per") {
                 if self.http_constant_duration(value,&[]).is_some_and(|n| n <= 0) || (self.http_constant_duration(value,&[]).is_none() && self.http_limit_value(value).tokens().iter().map(|t|t.text.as_str()).collect::<String>() != "null") {

@@ -1,0 +1,76 @@
+[
+ {
+  "name": "d3027_function_variadic",
+  "input": {
+   "source": "func count(...items: Int) Int => 0\n\nfunc main() {\n  discard count(1, 2, 3)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-187"
+   ]
+  }
+ },
+ {
+  "name": "d3027_method_variadic",
+  "input": {
+   "source": "class Bag {\n  n: Int\n\n  func of(...items: String) Bag => Bag(n: 1)\n}\n\nfunc main() {\n  discard Bag.of(\"a\")\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-187"
+   ]
+  }
+ },
+ {
+  "name": "d3027_owned_variadic",
+  "input": {
+   "source": "func keep(...items: owned String) Int => 0\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-187"
+   ]
+  }
+ },
+ {
+  "name": "d3027_list_parameter",
+  "input": {
+   "source": "func count(items: List[Int]) Int => items.count()\n\nfunc main() {\n  discard count([1, 2, 3])\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3027_library_variadic_call",
+  "input": {
+   "source": "func main() {\n  discard List.of(1, 2, 3)\n  discard Set.of(4, 5)\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3027_aspect_rest_is_not_variadic",
+  "input": {
+   "source": "func f(...rest) Int => 0\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ]
+  }
+ },
+ {
+  "name": "d3027_function_type_shown_whole",
+  "input": {
+   "source": "func f(...cb: pure fn(Int) Int) Int => 0\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-187"
+   ],
+   "message": "take `cb: List[pure fn(Int) Int]`"
+  }
+ }
+]

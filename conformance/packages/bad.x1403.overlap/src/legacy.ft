@@ -1,0 +1,5 @@
+import bad.x1403.overlap.ledger { AccountClass }
+
+extend AccountClass {
+  export pure func label(self) StringView from static => "assets"
+}

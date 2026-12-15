@@ -15,7 +15,8 @@ permissions:
 jobs:
   coverage:
     runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    # 24 minutes at 1.1.0-rc.2 on GitHub's runners, whose times over the same work differ by up to twice
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

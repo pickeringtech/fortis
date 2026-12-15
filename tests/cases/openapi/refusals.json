@@ -1,0 +1,77 @@
+[
+ {
+  "name": "parameter_names",
+  "comment": "GET and DELETE on one path whose parameter is named twice: name the parameters alike",
+  "source": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, delete, get }\n\nexport class Book {\n  limit: Int\n\n  @get(\"/orders/{id}\")\n  export PublicApi func getOrder(self, id: Int<1..>) Int => id\n\n  @delete(\"/orders/{orderId}\")\n  export PublicApi func cancel(self, orderId: Int<1..>) Int => orderId\n}\n\napplication Shop {\n  state: Book\n  routes: [Book.getOrder, Book.cancel]\n}\n\ntry func main(network: Network) {\n  Shop.run(network, state: Book(limit: 5)) or fail\n}\n",
+  "records": [
+   {
+    "line": 10,
+    "column": 3,
+    "endpoint": "Book.cancel",
+    "route": "DELETE /orders/{orderId}",
+    "subject": "GET /orders/{id}",
+    "says": "differ only in the parameters' names"
+   }
+  ]
+ },
+ {
+  "name": "disjoint_domains",
+  "comment": "one method on one path, the parameters' domains disjoint (X-900): add a literal segment",
+  "source": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, get }\n\nexport class Shelf {\n  size: Int\n\n  @get(\"/slots/{low}\")\n  export PublicApi func low(self, low: Int<1..9>) Int => low\n\n  @get(\"/slots/{high}\")\n  export PublicApi func high(self, high: Int<10..20>) Int => high\n}\n\napplication Store {\n  state: Shelf\n  routes: [Shelf.low, Shelf.high]\n}\n\ntry func main(network: Network) {\n  Store.run(network, state: Shelf(size: 1)) or fail\n}\n",
+  "records": [
+   {
+    "line": 10,
+    "column": 3,
+    "endpoint": "Shelf.high",
+    "route": "GET /slots/{high}",
+    "subject": "GET /slots/{low}",
+    "says": "one operation for a method and a path"
+   }
+  ]
+ },
+ {
+  "name": "one_template_twice",
+  "comment": "one method on one template, the domains disjoint",
+  "source": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, get }\n\nexport class Shelf {\n  size: Int\n\n  @get(\"/slots/{slot}\")\n  export PublicApi func low(self, slot: Int<1..9>) Int => slot\n\n  @get(\"/slots/{slot}\")\n  export PublicApi func high(self, slot: Int<10..20>) Int => slot\n}\n\napplication Store {\n  state: Shelf\n  routes: [Shelf.low, Shelf.high]\n}\n\ntry func main(network: Network) {\n  Store.run(network, state: Shelf(size: 1)) or fail\n}\n",
+  "records": [
+   {
+    "line": 10,
+    "column": 3,
+    "endpoint": "Shelf.high",
+    "route": "GET /slots/{slot}",
+    "subject": "GET /slots/{slot}",
+    "says": "one operation for a method and a path"
+   }
+  ]
+ },
+ {
+  "name": "header_not_constant",
+  "comment": "an ApiKeys.header whose header name is read at run time",
+  "source": "import fortis.host { Environment, Network, Secret }\nimport fortis.http.server { PublicApi, get }\nimport fortis.security { ApiKeys, Authorisation, Identity }\n\nexport error MissingKey {\n  code: \"keys.missing\"\n}\n\nexport class Caller implements Identity {\n  export account: Int<1..>\n}\n\nexport enum Access implements Authorisation[Caller] {\n  Any\n\n  export pure func grantedTo(self, who: Caller) Bool => true\n}\n\nexport class Book {\n  size: Int\n\n  @get(\"/size\", auth: Access.Any)\n  export PublicApi func shelf(self, who: Caller) Int => self.size\n}\n\napplication Shop {\n  state: Book\n  caller: Caller\n  routes: [Book.shelf]\n}\n\ntry func secret(environment: Environment) Secret[String] {\n  match environment.get(\"KEY\") {\n    present(key) => {\n      return move key\n    }\n    null => {\n    }\n  }\n  fail MissingKey()\n}\n\ntry func main(network: Network, environment: Environment, args: List[String]) {\n  let header = copy args.first() ?? \"X-Key\"\n  let keys = ApiKeys.header(header, key: secret(environment) or fail, caller: Caller(account: 1))\n  Shop.run(network, authenticate: move keys, state: Book(size: 5)) or fail\n}\n",
+  "records": [
+   {
+    "line": 45,
+    "column": 14,
+    "endpoint": "main",
+    "route": "",
+    "subject": "ApiKeys.header",
+    "says": "its name is not a constant"
+   }
+  ]
+ },
+ {
+  "name": "scoped_header_not_constant",
+  "comment": "an ApiKeys.scoped whose header name is read at run time, on a route with scopes: (X-1417)",
+  "source": "import fortis.host { Environment, Network, Secret }\nimport fortis.http.server { PublicApi, get }\nimport fortis.security { ApiKeys, Identity }\n\nexport error MissingKey {\n  code: \"keys.missing\"\n}\n\nexport class Caller implements Identity {\n  export account: Int<1..>\n}\n\nexport class Book {\n  size: Int\n\n  @get(\"/size\", scopes: [\"shelf:read\"])\n  export PublicApi func shelf(self, who: Caller) Int => self.size\n}\n\napplication Shop {\n  state: Book\n  caller: Caller\n  routes: [Book.shelf]\n}\n\ntry func secret(environment: Environment) Secret[String] {\n  match environment.get(\"KEY\") {\n    present(key) => {\n      return move key\n    }\n    null => {\n    }\n  }\n  fail MissingKey()\n}\n\ntry func main(network: Network, environment: Environment, args: List[String]) {\n  let header = copy args.first() ?? \"X-Key\"\n  let keys = ApiKeys.scoped(header, key: secret(environment) or fail, caller: Caller(account: 1), scopes: [\"shelf:read\"])\n  Shop.run(network, authenticate: move keys, state: Book(size: 5)) or fail\n}\n",
+  "records": [
+   {
+    "line": 39,
+    "column": 14,
+    "endpoint": "main",
+    "route": "",
+    "subject": "ApiKeys.scoped",
+    "says": "its name is not a constant"
+   }
+  ]
+ }
+]

@@ -1,0 +1,32 @@
+// execute: migration 0001: BEGIN is not allowed|1
+// requires: postgres
+// covers: PLAT-05-04
+// A migration file that controls the transaction is refused before anything of it runs (P-D11): many tools' files
+// begin with BEGIN and end with COMMIT, which would commit half a file. Nothing was applied, so the corrected file
+// is the first to run.
+import fortis.data { Unavailable }
+import fortis.data.postgres { Postgres }
+import fortis.host { Console, Environment, FileSystem, Network, Path }
+
+error NoDatabase {
+  code: "test.no_database"
+}
+
+try recovers func main(console: Console, environment: Environment, network: Network, files: FileSystem) {
+  let path = Path.parse("0001_things.sql") or fail
+  files.writeAll(path, "BEGIN;\nCREATE TABLE things (id bigint PRIMARY KEY);\nCOMMIT;\n") or fail
+  let url = environment.get("APP__DATABASE_URL") or fail NoDatabase()
+  let database = Postgres.open(network, url) or fail
+  let refused = database.migrate(files, ".") catch e {
+    recover match move e {
+      is Unavailable(message: detail) => {
+        console.print(detail)
+        give 0
+      }
+      otherwise(other) => fail move other
+    }
+  }
+  files.writeAll(path, "CREATE TABLE things (id bigint PRIMARY KEY);\n") or fail
+  let applied = database.migrate(files, ".") or fail
+  console.print("${applied}")
+}

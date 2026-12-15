@@ -45,7 +45,7 @@ fn every_row_on_the_vm_and_natively() {
         let path = written(&dir, &row.name, row.input.get("source").and_then(Json::as_str).unwrap());
         let vm = run(&["test".as_ref(), path.as_os_str()], Duration::from_secs(180), &format!("vm {}", row.name));
         let text = String::from_utf8_lossy(&vm.stdout).into_owned();
-        if !vm.status.success() || !text.contains("\"passed\": 1") || text.contains("panicked") {
+        if !vm.status.success() || !text.contains("\"passed\":1") || text.contains("panicked") {
             failed.push(format!("{} on the VM: {text}", row.name));
         }
         if row.input.get("native").and_then(Json::as_bool).unwrap_or(false) {
@@ -71,7 +71,7 @@ fn a_started_server_s_records_reach_the_program() {
     let path = written(&dir, "records", &source);
     let vm = run(&["test".as_ref(), path.as_os_str()], Duration::from_secs(180), "records");
     let text = String::from_utf8_lossy(&vm.stdout).into_owned();
-    assert!(vm.status.success() && text.contains("\"message\": \"counted\""), "{text}");
+    assert!(vm.status.success() && text.contains("\"message\":\"counted\""), "{text}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -101,6 +101,6 @@ test "the test locks the cell a timed-out handler was writing" (network: Network
     let path = written(&dir, "overlap", &source);
     let vm = run(&["test".as_ref(), path.as_os_str()], Duration::from_secs(300), "overlap");
     let text = String::from_utf8_lossy(&vm.stdout).into_owned();
-    assert!(vm.status.success() && !text.contains("panicked") && text.contains("\"passed\": 1"), "{text}");
+    assert!(vm.status.success() && !text.contains("panicked") && text.contains("\"passed\":1"), "{text}");
     std::fs::remove_dir_all(&dir).unwrap();
 }

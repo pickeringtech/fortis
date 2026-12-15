@@ -1,0 +1,57 @@
+showcase.quotes 0.7.0: application QuoteService (module service)
+  listens on 127.0.0.1, port main.Settings.port (default 8080), APP__PORT or --port; https never
+  serves /metrics (Prometheus text 0.0.4), /health, /ready
+
+Metrics on /metrics
+  http_requests_total: counter, always. Requests answered, by method, route template and status.
+    method         DELETE GET HEAD OPTIONS PATCH POST PUT other
+    route          /quotes/{kind} /requests /health /ready /metrics unmatched
+    status         200 400 404 405 408 411 413 414 422 431 500 503 (at most these)
+  http_request_duration_seconds: histogram, always. Time to answer a request, by method and route template.
+    le             0.005 0.01 0.025 0.05 0.1 0.25 0.5 1 2.5 5 10 +Inf; read it through _bucket, _sum, _count
+    method         DELETE GET HEAD OPTIONS PATCH POST PUT other
+    route          /quotes/{kind} /requests /health /ready /metrics unmatched
+  http_requests_in_flight: gauge, always. Requests being answered, by route template.
+    route          /quotes/{kind} /requests /health /ready /metrics unmatched
+  http_request_failures_total: counter, always. Requests that failed, by route template and failure code.
+    route          /quotes/{kind} /requests /health /ready /metrics unmatched
+    code           known: codec.invalid codec.unknown_field http.bad_body http.bad_path http.bad_query http.bad_request http.forbidden http.headers_too_large http.internal_error http.length_required http.method_not_allowed http.not_found http.not_ready http.rate_limited http.timeout http.too_large http.unauthorized http.uri_too_long; any matching [a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)+
+  http_client_request_duration_seconds: histogram, once it has a series. Time for an HTTP client request, by method, server address and status.
+    le             0.001 0.005 0.01 0.05 0.1 0.5 1 5 10 +Inf; read it through _bucket, _sum, _count
+    method         DELETE GET HEAD OPTIONS PATCH POST PUT other
+    server_address at most 64 values, then other
+    status         any matching [1-5][0-9][0-9]|error
+  http_client_open_connections: gauge, once it has a series. Connections the HTTP client holds open, by server address and state.
+    server_address at most 64 values, then other
+    state          active idle
+  http_client_connections_opened_total: counter, once it has a series. Connections the HTTP client opened, by server address.
+    server_address at most 64 values, then other
+  telemetry_spans_dropped_total: counter, when tracing is enabled. Spans dropped before export.
+  service_ready: gauge, always. 1 when the service is serving and every readiness check passes, else 0.
+  process_start_time_seconds: gauge, always. The time the process started, in seconds since the Unix epoch.
+
+Spans over OTLP/HTTP JSON to /v1/traces (scope fortis; OTLP 1.3.2, semantic conventions 1.37.0)
+  SERVER    {http.request.method} {http.route}: http.request.method, http.route, http.response.status_code, url.scheme, network.protocol.version, error.type; ERROR when http.response.status_code is 5xx
+  CLIENT    {http.request.method}: http.request.method, server.address, server.port, url.scheme, http.response.status_code
+  resource  service.name QuoteService (OTEL_SERVICE_NAME), service.version 0.7.0, service.instance.id, telemetry.sdk.name fortis, telemetry.sdk.version 1.1.0
+
+Records on standard error (JSON lines when it is not a terminal)
+  access              request, method, route, status, duration, failure, trace, client, scheme, timeout
+  log                 3 statements:
+    warn  "invalid forwarded hop; using peer address" in http, at host
+    warn  "handler finished after request deadline" (lateness_ns) in http, at host
+    error "request still running at the shutdown deadline" in host, at host
+  runtime-failure     reported by main
+  defect              class, task
+  buffer-overflow     bound, dropped
+
+Exit status
+  0  stopped after SIGTERM, every request drained
+  1  main failed, or a handler outlived shutdownDeadline (runtime.shutdown_deadline)
+  3  a defect
+
+To collect it
+  metrics      scrape /metrics: http://127.0.0.1:8080/metrics
+  traces       an OTLP/HTTP receiver that accepts JSON at /v1/traces, set OTEL_EXPORTER_OTLP_ENDPOINT
+  records      standard error, JSON lines when it is not a terminal
+  probes       /health for liveness, /ready for readiness

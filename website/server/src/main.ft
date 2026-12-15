@@ -1,0 +1,26 @@
+// The server of https://fortis.picktech.co.uk: the built site, website/dist, copied to `public` beside this package's
+// manifest, is part of the executable (Platform 4.2). website/README.md says how to build and start it.
+import fortis.config { Config }
+import fortis.host { Clock, Environment, FileSystem, Network }
+import fortis.http.server { operations }
+
+/// Where it listens: `APP__ADDRESS` and `APP__PORT`, or `--address=` and `--port=`.
+class Settings {
+  export address: String = "127.0.0.1"
+  export port: Int<1..65535> = 8080
+}
+
+/// The site has no state: every page is a file.
+export class Pages {}
+
+export application Website {
+  state: Pages
+  routes: [operations]
+  files: "public"
+  shutdownDeadline: 20s
+}
+
+try func main(network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {
+  let settings: Settings = Config.load(environment, files, args) or fail
+  Website.run(network, clock, port: settings.port, state: Pages(), address: settings.address) or fail
+}

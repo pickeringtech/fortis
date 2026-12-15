@@ -1,0 +1,26 @@
+// reject: E-HTTP-002 (at the marked line)
+// covers: PLAT-04-10
+// Platform 4.1, LR 11.6 (D-2332): a capability enters a program only through `main`, so the host gives no endpoint one,
+// and an endpoint parameter of a capability type is refused. Fortis 1.0 accepted this endpoint, which no backend could
+// serve: the interpreter stopped at the first request, the VM answered 422 and native code did not build it. The
+// correction holds what the endpoint needs in the application's state: a `Client` that `main` makes from its `Network`.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Desk {
+  open: Bool
+
+  @get("/reach")                  // reject: E-HTTP-002 — hold what it needs in the state, made in `main`
+  export PublicApi try func reach(self, network: Network) String {
+    return network.resolve("localhost") or fail
+  }
+}
+
+application Office {
+  state: Desk
+  routes: [Desk.reach, operations]
+}
+
+try func main(network: Network) {
+  Office.run(network, state: Desk(open: true)) or fail
+}

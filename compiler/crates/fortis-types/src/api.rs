@@ -65,12 +65,30 @@ fn warning(code: &str, message: String, rule: &str, file: &str, pos: (usize, usi
     r
 }
 
+/// The lines of the class that a module's `application` head generates (Platform 2.3): nobody can write a claim or a
+/// change there, since the code is not in the source, so no lint is reported on it (D-2411). checker/api.py's
+/// `generated_lines`.
+pub fn generated_lines(tree: fortis_syntax::view::N<'_>) -> BTreeSet<usize> {
+    let names: BTreeSet<String> = fortis_di::application::heads_of_tree(tree).into_iter().map(|(h, _)| h.name).collect();
+    let mut lines = BTreeSet::new();
+    if names.is_empty() { return lines; }
+    for d in fortis_syntax::view::declarations(tree) {
+        if d.kind == "class" && d.name.as_ref().is_some_and(|n| names.contains(n)) {
+            let ts = d.node.tokens();
+            if let (Some(first), Some(last)) = (ts.first(), ts.last()) { lines.extend(first.line..=last.line); }
+        }
+    }
+    lines
+}
+
 /// Optional diagnostics over the final summary and written bindings; never a typing rule.
 pub fn lints(ty: &crate::typer::Typer<'_>, tree: fortis_syntax::view::N<'_>, strict: bool, local: bool) -> Vec<Record> {
     let mut out = Vec::new();
+    let generated = if strict || local { generated_lines(tree) } else { BTreeSet::new() };
     if strict && !ty.dc.records.iter().any(|r| r.severity == "error") {
         let marked = crate::effect_report::observed(ty);
         for (name, sig, label) in signatures(ty) {
+            if generated.contains(&position(sig).0) { continue; }
             let Some(summary) = ty.summaries.get(&label).filter(|_| sig.body.is_some()) else { continue };
             let mods = ty.expanded_mods(sig);
             // the effect report's rule (R30): a dependent operation is not an unconditional proof for a new API
@@ -87,7 +105,7 @@ pub fn lints(ty: &crate::typer::Typer<'_>, tree: fortis_syntax::view::N<'_>, str
     if local {
         for node in tree.find_all("letStmt") {
             let ts = node.direct_tokens();
-            if ts.iter().any(|t| t.text == "mut") {
+            if ts.iter().any(|t| t.text == "mut") && ts.first().map_or(true, |t| !generated.contains(&t.line)) {
                 let tok = ts.iter().find(|t| t.text == "let").unwrap();
                 out.push(warning("E-EFF-080", "`let mut` warns under the no-local-mutation lint: bind a fresh name for each new value, or compute it with a fold (11.2; D-915)".into(),
                     "LANG-11-02", &ty.dc.file, (tok.line, tok.col), "no-local-mutation", "no-local-mutation", "let mut"));

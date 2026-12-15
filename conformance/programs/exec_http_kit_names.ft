@@ -1,0 +1,86 @@
+// execute: 403 true|the kit's|422 422 200 422|# HELP session_total Events recorded.|# TYPE session_total counter|session_total{ok="true"} 1|end
+// requires: runtime
+// covers: LANG-04-03, PLAT-04-01
+// Names the HTTP kit declares, in a program of one module. An endpoint's `failures:` and a `match` name the kit's own
+// `Forbidden`: the interpreter stopped at the first (D-2291).
+// An observation named as the kit's `Session` keeps its name in `/metrics` and in its records (D-2290).
+// A class of the program that implements the kit's `ServerContext` is made from no request: the interpreter read it from the
+// query, the VM passed the kit's own context in its place, and native code did not build (D-2355).
+import fortis.host { Console, Network }
+import fortis.http.server { Forbidden, PublicApi, ServerContext, get, operations, post }
+
+observation Session {
+  ok: Bool
+}
+
+export class Mine derive Codec implements ServerContext {
+  export name: String
+}
+
+export class Later derive Codec {
+  export name: String
+}
+
+implement ServerContext for Later {}
+
+export class Desk {
+  n: Int
+
+  @get("/kit", failures: { Forbidden: 403 })
+  export PublicApi try func kit(self) Int {
+    record Session(ok: true)
+    refuse(self.n) or fail
+    return 1
+  }
+
+  @get("/mine")
+  export PublicApi func mine(self, mine: Mine) String => "${mine.name}"
+
+  @post("/mine")
+  export PublicApi func change(self, mine: Mine, n: Int) String => "${mine.name} ${n}"
+
+  @get("/later")
+  export PublicApi func later(self, later: Later?) String => if later == null { give "none" } else { give "some" }
+}
+
+try func refuse(n: Int) {
+  if n > 0 {
+    fail Forbidden()
+  }
+}
+
+recovers func named(n: Int) String {
+  refuse(n) catch f {
+    return match move f {
+      is Forbidden => "the kit's"
+      otherwise => "another"
+    }
+  }
+  return "none"
+}
+
+application Office {
+  state: Desk
+  routes: [Desk.kit, Desk.mine, Desk.change, Desk.later, operations]
+  metrics: [Session]
+}
+
+try recovers func main(network: Network, console: Console) {
+  let server = Office.start(network, state: Desk(n: 3)) or fail
+  let client = server.client()
+  let refused = client.get("/kit") or fail
+  console.print("${refused.status} ${refused.body.contains("http.forbidden")}")
+  console.print(named(1))
+  let read = client.get("/mine?mine=%7B%22name%22%3A%22x%22%7D") or fail
+  let sent = client.post("/mine", "{\"mine\": {\"name\": \"x\"}, \"n\": 1}") or fail
+  let without = client.get("/later") or fail
+  let later = client.get("/later?later=%7B%22name%22%3A%22x%22%7D") or fail
+  console.print("${read.status} ${sent.status} ${without.status} ${later.status}")
+  let metrics = client.get("/metrics") or fail
+  for line in metrics.body.lines() {
+    if line.contains("session") || line.contains("@") {
+      console.print(line)
+    }
+  }
+  console.print("end")
+}

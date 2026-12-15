@@ -1,0 +1,15 @@
+// accept
+extend Int<1..9999> {
+  // Whether the year is a leap year.
+  export pure func isLeapYear(self) Bool {
+    if self % 400 == 0 {
+      return true
+    }
+    if self % 100 == 0 {
+      return false
+    }
+    return self % 4 == 0
+  }
+}
+
+pure func leap(year: Int<1..9999>) Bool => year.isLeapYear()

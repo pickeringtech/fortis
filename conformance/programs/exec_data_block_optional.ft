@@ -1,0 +1,48 @@
+// execute: 2|1|none|absent|kept|1|tea:green
+// requires: runtime
+import fortis.data { Change, Query }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export type NoteId = Int<1..>
+
+export model Note {
+  table: "notes"
+  key id: NoteId
+  title: String
+  tag: String?
+  rank: Int<0..9>?
+}
+
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "block_optional.db") or fail
+  let mut db = database.connect() or fail
+  Note.createTable(editable db) or fail
+  let none: String? = null
+  let green: String? = "green"
+  let add = ```sqlite INSERT INTO notes (title, tag, rank) VALUES ('tea', ${green}, ${1}), ('cake', ${none}, NULL)```
+  let added = add.run(editable db) or fail
+  console.print("${added}")
+  let missing: Query[Int<0..>] = ```sqlite SELECT COUNT(*) FROM notes WHERE tag IS ${none}```
+  let same = missing.first(db) or fail
+  console.print("${same ?? 0}")
+  let ranks: Query[Int<0..9>?] = ```sqlite SELECT rank FROM notes WHERE title = 'cake'```
+  let rank = ranks.first(db) or fail
+  match rank {
+    present(value) => console.print(if value == null { give "none" } else { give "some" })
+    null => console.print("no row")
+  }
+  let nobody: Query[Note] = ```sqlite SELECT * FROM notes WHERE title = ${"pie"}```
+  let found = nobody.first(db) or fail
+  console.print(if found == null { give "absent" } else { give "present" })
+  let clear: Change = ```sqlite UPDATE notes SET tag = ${none} WHERE tag IS NULL AND rank IS NOT NULL```
+  let cleared = clear.run(editable db) or fail
+  console.print(if cleared == 0 { give "kept" } else { give "cleared" })
+  let retag = ```sqlite UPDATE notes SET rank = ${2} WHERE tag IS NOT ${none}```
+  let retagged = retag.run(editable db) or fail
+  console.print("${retagged}")
+  let tagged: Query[Note] = ```sqlite SELECT * FROM notes WHERE tag IS NOT NULL ORDER BY id```
+  for n in tagged.all(db) or fail {
+    console.print("${n.title}:${n.tag ?? "-"}")
+  }
+}

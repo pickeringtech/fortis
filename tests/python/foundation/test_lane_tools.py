@@ -48,6 +48,53 @@ class Pilot(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(pilot_tests.main(["--full", "--shard", "1/2"]), 2)
 
+    def test_the_full_tier_builds_the_ledger_natively_and_compares_it_with_the_vm(self):
+        # F-09 (the outside review's triage row 15): the build, each command on native code and on the VM, the native tests
+        import tempfile
+        result = '{"kind": "test-result", "test": "t", "case": "", "status": "pass"}\n'.encode()
+
+        def run(cmd, env=None, vm_out=b"report\n", built=True):
+            if cmd[1:2] == ["build"]:
+                if built:
+                    Path(cmd[cmd.index("--out") + 1]).write_bytes(b"")
+                return done(0 if built else 1, b"", b"" if built else b"E-INT-002\n")
+            if cmd[1:3] == ["native", "--tests"]:
+                return done(0, b"=== examples/apps/ledger\nobserved: 1 passed, 0 failed\nrecord: " + result, b"")
+            self.assertEqual(env["FORTIS_DEV_ROOT"], "examples/apps/ledger/data")
+            code = 1 if cmd[-1:] == ["check"] else 0
+            return done(code, vm_out if cmd[1:2] == ["vm"] else b"report\n", b"")
+        with tempfile.TemporaryDirectory() as work:
+            ok, lines = pilot_tests.native(work, run)
+            self.assertTrue(ok, lines)
+            self.assertEqual(lines[0], "PASS native build: exit 0")
+            self.assertEqual(len(lines), 2 + len(pilot_tests.NATIVE_COMMANDS))
+            self.assertIn("PASS native and VM, check: exit 1, 1 lines, the same", lines)
+            self.assertEqual(lines[-1], "PASS native tests: exit 0, 1 test results, 0 not passing")
+            ok, lines = pilot_tests.native(work, lambda cmd, env=None: run(cmd, env, vm_out=b"other\n"))
+            self.assertFalse(ok)
+            self.assertIn("FAIL native and VM, balance: standard output differ (native exit 0, VM exit 0)", lines)
+            # both failing alike (a journal not found) is no pass: each command has its exit status and its report
+            # (the outside review's follow-up)
+            alike = lambda cmd, env=None: run(cmd, env) if cmd[1:2] == ["build"] or cmd[1:3] == ["native", "--tests"] else done(1, b"", b"err\n")
+            ok, lines = pilot_tests.native(work, alike)
+            self.assertFalse(ok)
+            self.assertIn("FAIL native and VM, balance: both exit 1 with 0 lines, where the command ends with exit 0 and prints its report", lines)
+            self.assertIn("FAIL native and VM, check: both exit 1 with 0 lines, where the command ends with exit 1 and prints its report", lines)
+        with tempfile.TemporaryDirectory() as work:
+            ok, lines = pilot_tests.native(work, lambda cmd, env=None: run(cmd, env, built=False))
+            self.assertEqual((ok, lines), (False, ["FAIL native build: exit 1", "    E-INT-002"]))
+            # a native test run that reports no test result has tested nothing
+            silent = lambda cmd, env=None: done(0, b"observed: 0 passed, 0 failed\n", b"") if cmd[1:3] == ["native", "--tests"] else run(cmd, env)
+            ok, lines = pilot_tests.native(work, silent)
+            self.assertEqual((ok, lines[-1]), (False, "FAIL native tests: no test result"))
+
+    def test_the_full_step_prints_the_native_part_after_the_runs_and_fails_with_it(self):
+        for full_code, native_ok, code in ((0, True, 0), (0, False, 1), (3, True, 3), (3, False, 3)):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                got = pilot_tests.full_with_native(lambda: full_code, lambda: (native_ok, ["native line"]))
+            self.assertEqual(got, code)
+            self.assertEqual(out.getvalue().splitlines(), ["native line", "pilot native: " + ("OK" if native_ok else "FAILED")])
+
     def test_parts_are_judged_as_one_run_of_every_module(self):
         one = '{"kind": "test-result", "test": "t%d", "case": "", "status": "pass"}\n'
         runs = [done(0, "", one % 1 + one % 2), done(0, "", one % 3)]

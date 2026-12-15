@@ -7,6 +7,7 @@
 //! question: anything it cannot resolve from the checker's tables is an error naming the construct.
 
 mod aspect;
+mod coerce;
 mod expr;
 pub use expr::{may_own_opaque, never_bottom, optional_depth, success_layers};
 mod fb;
@@ -37,7 +38,7 @@ pub struct LibIndex {
     pub qualify: crate::names::Qualify,
 }
 
-pub const LIBRARY_MODULES: &[&str] = &["prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security"];
+pub const LIBRARY_MODULES: &[&str] = &["prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security", "regex"];
 
 /// A module of a kit package (fortis.data, fortis.http, ...) rather than the core library.
 pub fn is_kit_module(m: &str) -> bool {
@@ -123,10 +124,14 @@ pub struct Builder<'t, 'a> {
     /// cycle, which the checkers reject (E-TYP-090; D-335, D-336), so the build stops with an error, not a stack overflow
     pub defaulting: Vec<((String, String), String)>,
     /// the declarations other modules see, by module key: a default written in another module is built in its scope
-    /// (D-859)
-    homes: HashMap<String, fortis_types::decls::DeclChecker<'a>>,
+    /// (D-859), by module and package: two versions of a package have modules of one name
+    homes: HashMap<(String, String), fortis_types::decls::DeclChecker<'a>>,
+    /// a declaration's constant expression is being built: a name in it is never a local (`default_value`)
+    pub no_locals: bool,
     /// Compiler-private kit constructors reached only from checked HTML elaboration/category widening.
     html_constructors: std::cell::RefCell<BTreeMap<String, Type>>,
+    /// the generated constructors of `sqlite` blocks' values: name -> (class, fields (name, type, boxed as), type)
+    data_constructors: std::cell::RefCell<BTreeMap<String, (String, Vec<(String, Type, Option<(Type, String, bool)>)>, Type)>>,
 }
 
 pub fn line_of(n: N) -> u32 {
@@ -144,7 +149,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         let source_modules = ty.dc.sess.libs.libs.iter().flat_map(|l| l.modules.iter()).map(|(key,m)| {
             (m.parsed.toks.as_ptr() as usize, std::sync::Arc::from(lib.qualify.module(key, &m.package)))
         }).collect();
-        Builder { source_modules, ty, types, module: module.to_string(), ir_module, lib, prog: Program::default(), fbs: vec![], consts: HashSet::new(), errors: vec![], consuming: false, mixin_scope: None, defaulting: vec![], homes: HashMap::new(), html_constructors: Default::default() }
+        Builder { source_modules, ty, types, module: module.to_string(), ir_module, lib, prog: Program::default(), fbs: vec![], consts: HashSet::new(), errors: vec![], consuming: false, mixin_scope: None, defaulting: vec![], homes: HashMap::new(), no_locals: false, html_constructors: Default::default(), data_constructors: Default::default() }
     }
 
     pub fn source_point(&self, n: N<'_>) -> SourcePoint {
@@ -163,20 +168,50 @@ impl<'t, 'a> Builder<'t, 'a> {
         (key != &self.ty.dc.module_name && self.ty.dc.library().modules.contains_key(key)).then(|| (key.clone(), m.package.clone()))
     }
 
-    /// Run `f` with the declarations of the module that wrote `n` in scope. A parameter's default and a field's
-    /// initialiser are written in the declaring module and name its declarations, wherever the call or construction
-    /// that takes them is built (D-859).
+    /// Run `f` with the declarations and the module aliases of the module that wrote `n` in scope. A parameter's default,
+    /// a field's initialiser and an aspect's arguments of its own are written in the declaring module and name its
+    /// declarations, wherever the call, construction or application that takes them is built (D-859, D-2359).
     pub fn in_home<T>(&mut self, n: N<'_>, f: impl FnOnce(&mut Self) -> T) -> T {
         let Some((module, package)) = self.home_module(n) else { return f(self) };
-        let home = match self.homes.remove(&module) {
+        let key = (module, package);
+        let home = match self.homes.remove(&key) {
             Some(h) => h,
-            None => self.ty.dc.module_context(&module, &package),
+            None => self.ty.dc.module_context(&key.0, &key.1),
         };
+        let aliases = std::mem::replace(&mut self.ty.aliases, Typer::body_aliases(&home));
         let saved = std::mem::replace(&mut self.ty.dc, home);
         let out = f(self);
         let home = std::mem::replace(&mut self.ty.dc, saved);
-        self.homes.insert(module, home);
+        self.ty.aliases = aliases;
+        self.homes.insert(key, home);
         out
+    }
+
+    /// A declaration's constant expression (a constant's value, or the default of a parameter, a field or an aspect's
+    /// parameter) of the declared type `want`, built as its module wrote it. It names no local: where a call takes a default,
+    /// a local of the caller may have the name of the constant it reads (D-2359). The checker typed it with its own module,
+    /// and again at each constant that reads it, so a bare variant (`door: Door = Closed`) may have no type here to say which
+    /// enum it is: it is then typed against the declared type (9.7; D-2366).
+    pub fn default_value(&mut self, ce: N<'a>, want: &Type, owned: bool) -> BResult<Expr> {
+        self.in_home(ce, |b| {
+            if known(want) && !b.types.get(&ce.id()).is_some_and(known) && b.names_variant(ce) {
+                let kept = b.ty.dc.records.len();
+                let outer = b.ty.node_types.replace(HashMap::new());
+                b.ty.infer(Some(ce), &fortis_types::typer::env_new(None), Some(want));
+                let found = std::mem::replace(&mut b.ty.node_types, outer).unwrap_or_default();
+                b.ty.dc.records.truncate(kept);
+                b.types.extend(found);
+            }
+            let outer = std::mem::replace(&mut b.no_locals, true);
+            let v = if owned { b.expr_moved(ce) } else { b.const_expr(ce) };
+            b.no_locals = outer;
+            v
+        })
+    }
+
+    /// Whether an upper-case name of `ce` is a variant of an enum its module sees.
+    fn names_variant(&self, ce: N<'a>) -> bool {
+        ce.tokens().iter().any(|t| t.kind == Kind::Upper && self.ty.dc.table.decls.values().any(|d| d.kind == "enum" && d.variants.contains(&t.text)))
     }
 
     /// The type the checker gave a node in its final pass.
@@ -205,6 +240,16 @@ impl<'t, 'a> Builder<'t, 'a> {
     /// The IR name of a type declared by the package with this identity (X-136).
     pub fn tname(&self, name: &str, package: &str) -> String {
         self.lib.qualify.type_name(name, package)
+    }
+
+    /// The IR name of the schema a head's `metrics:` entry names (`OrderPlaced`, or `events.OrderPlaced` through a
+    /// module alias), as a `record` statement names it, so a schema that shares a core type's name, `Duration@main`,
+    /// is counted (X-930; D-2370).
+    pub fn metric_schema(&self, parts: &[String]) -> String {
+        let last = parts[parts.len() - 1].clone();
+        let table = &self.ty.dc.table;
+        let d = table.get(&parts.join(".")).or_else(|| table.get(&last)).filter(|d| d.kind == "observation");
+        d.map(|d| self.tname(&d.name, &d.type_identity())).unwrap_or(last)
     }
 
     /// Core enums keep their core name; a shadowing program declaration has its own qualified name.
@@ -311,7 +356,23 @@ impl<'t, 'a> Builder<'t, 'a> {
         lib.or_else(|| d.sig.as_ref().and_then(|s| s.body).map(|_| self.qualified(&self.ir_mod(d), &label)))
     }
 
+    /// The function an extension method lowers to (9.9; X-1403): a function of its module, under a label no source can
+    /// write, whose first parameter is the receiver.
+    pub fn extension_label(block: usize, name: &str) -> String {
+        format!("extension {block} {name}")
+    }
+
     pub fn effects_of(&self, label: &str) -> Effects {
+        // a part of a woven or coerced function (`#body`, `#coerced`) has its function's summary
+        let label = label.split('#').next().unwrap_or(label);
+        // an extension method's summary is published under its target's label (`method Int<0..>.times`)
+        let label = match label.strip_prefix("extension ").and_then(|r| r.split_once(' ')) {
+            Some((block, name)) => self.ty.dc.table.extensions.iter()
+                .find(|e| e.module == self.module && e.via.is_none() && e.block.to_string() == block && e.sig.name == name)
+                .map_or_else(|| label.to_string(), |e| e.label()),
+            None => label.to_string(),
+        };
+        let label = label.as_str();
         let s: Option<&Summary> = self.ty.summaries.get(label);
         s.map(|s| Effects { effects: s.effects.clone(), footprint: s.footprint.iter().cloned().collect(), authorities: s.authorities.iter().cloned().collect() }).unwrap_or_default()
     }
@@ -350,6 +411,15 @@ impl<'t, 'a> Builder<'t, 'a> {
         for (iface, target, _, node) in blocks {
             if let Err(e) = self.implement_block(&iface, &target, node) {
                 self.errors.push(e);
+            }
+        }
+        // the module's extension methods (9.9; X-1403): each a function of the module whose first parameter is the
+        // receiver, which a call the checker resolved to it calls directly
+        let extensions: Vec<_> = self.ty.dc.table.extensions.iter().filter(|e| e.module == self.module && e.via.is_none()).cloned().collect();
+        for e in extensions {
+            let label = Self::extension_label(e.block, &e.sig.name);
+            if let Err(err) = self.function(&e.sig, &label, Some(e.target.clone()), vec![]) {
+                self.errors.push(err);
             }
         }
         crate::model::fold_impls(&mut self.prog);
@@ -460,6 +530,8 @@ impl<'t, 'a> Builder<'t, 'a> {
         let old_types = std::mem::replace(&mut self.types, facts.node_types);
         let old_moves = std::mem::replace(&mut self.ty.implicit_moves, facts.implicit_moves);
         let old_ops = std::mem::replace(&mut self.ty.checked_ops, facts.checked_ops);
+        let old_region_types = std::mem::replace(&mut self.ty.region_types, facts.region_types);
+        let old_refine_ops = std::mem::replace(&mut self.ty.refine_ops, facts.refine_ops);
         let old_fails = std::mem::replace(&mut self.ty.implied_fails, facts.implied_fails);
         let old_regions = std::mem::replace(&mut self.ty.implied_regions, facts.implied_regions);
         let old_closures = std::mem::replace(&mut self.ty.closure_info, facts.closure_info);
@@ -481,6 +553,8 @@ impl<'t, 'a> Builder<'t, 'a> {
         self.types = old_types;
         self.ty.implicit_moves = old_moves;
         self.ty.checked_ops = old_ops;
+        self.ty.region_types = old_region_types;
+        self.ty.refine_ops = old_refine_ops;
         self.ty.implied_fails = old_fails;
         self.ty.implied_regions = old_regions;
         self.ty.closure_info = old_closures;
@@ -499,7 +573,10 @@ impl<'t, 'a> Builder<'t, 'a> {
         };
         let declared = self.ty.inferred_const(&d.module, &d.name).filter(known).or_else(|| d.alias.clone().filter(known)).or_else(|| Some(self.node_ty(ce)).filter(known));
         self.fbs.push(Fb::new(&format!("const {}", d.name), &self.ir_module, void(), false));
-        let value = self.const_expr(ce);
+        let value = match &declared {
+            Some(t) => self.default_value(ce, t, false),
+            None => self.const_expr(ce),
+        };
         self.fbs.pop();
         let value = value?;
         let ty = declared.unwrap_or_else(|| fortis_types::literals::concrete(&value.ty));
@@ -519,7 +596,10 @@ impl<'t, 'a> Builder<'t, 'a> {
                 if let Some(ce) = cd.child_node("constExpr") {
                     let declared = d.constants.get(&cname).cloned().filter(known);
                     self.fbs.push(Fb::new(&format!("const {}.{cname}", d.name), &self.ir_module, declared.clone().unwrap_or_else(|| unknown("")), false));
-                    let v = self.const_expr(ce);
+                    let v = match &declared {
+                        Some(t) => self.default_value(ce, t, false),
+                        None => self.const_expr(ce),
+                    };
                     self.fbs.pop();
                     let v = v?;
                     let cty = declared.unwrap_or_else(|| fortis_types::literals::concrete(&v.ty));
@@ -566,7 +646,7 @@ impl<'t, 'a> Builder<'t, 'a> {
                     let default = match self.field_default(d, fname) {
                         Some(ce) => {
                             self.fbs.push(Fb::new(&format!("default {}.{fname}", d.name), &self.ir_module, ft.clone(), false));
-                            let v = self.const_expr(ce);
+                            let v = self.default_value(ce, ft, false);
                             self.fbs.pop();
                             Some(self.coerce(v?, ft))
                         }
@@ -641,7 +721,9 @@ impl<'t, 'a> Builder<'t, 'a> {
             bounds: self.ir_bounds(&d.where_),
             kind,
             trivial: d.trivial,
-            copyable: self.ty.dc.is_copyable(&self_t),
+            copyable: self.ty.dc.is_copyable_as_declared(&self_t),
+            // judged at a trivial argument for each type parameter: copyability only grows with its arguments' (6.11)
+            copyable_at_arguments: self.ty.dc.is_copyable(&named_of_decl(d, d.type_params.iter().map(|_| named("Int")).collect())),
             implements: d.implements.iter().map(|i| self.tname(&i.name, &i.package)).collect(),
             derives: d.derives.iter().map(|(n, _)| n.clone()).collect(),
             mixins: d.mixins.iter().map(|m| self.tname(&m.name, &m.package)).collect(),
@@ -798,6 +880,10 @@ impl<'t, 'a> Builder<'t, 'a> {
     /// A function, method or associated function with a body; with applied aspects (other than `@observe`), the
     /// woven function and its parts (aspect.rs).
     pub fn function(&mut self, sig: &Sig<'a>, label: &str, self_t: Option<Type>, aspects: Vec<N<'a>>) -> BResult<()> {
+        // coerced parameters are bound before the hooks and the body run (8.5, X-1413; coerce.rs)
+        if sig.body.is_some() && Self::has_coercions(sig) {
+            return self.coerced_function(sig, label, self_t, aspects);
+        }
         // the core aspects `@observe` and `@ignorable` have no hooks (11.8): `ignorable` is the checker's alone (5.5)
         let woven = aspects.iter().any(|a| a.direct_tokens().get(1).map_or(false, |t| !self.core_aspect(&t.text)));
         if woven && sig.body.is_some() {
@@ -824,7 +910,8 @@ impl<'t, 'a> Builder<'t, 'a> {
             fb.self_local = Some(sl);
             fb.params.push(Param { local: sl, name: "self".into(), mode, default: None });
         }
-        let defaults = self.param_defaults(sig);
+        // a coerced function's body takes its arguments from the coercing function, whose defaults they are (coerce.rs)
+        let defaults = if label.contains("#coerced") { vec![] } else { self.param_defaults(sig) };
         for (pn, pt, pm) in &sig.params {
             let mode = match pm.trim_start_matches("...") {
                 "editable" => Mode::Editable,
@@ -839,7 +926,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         let mut defs = Vec::new();
         for (pn, ce) in defaults {
             let pt = sig.params.iter().find(|p| p.0 == pn).map(|p| p.1.clone()).unwrap_or_else(|| unknown(""));
-            let v = self.const_expr(ce);
+            let v = self.default_value(ce, &pt, false);
             match v {
                 Ok(v) => defs.push((pn, self.coerce(v, &pt))),
                 Err(e) => {
@@ -905,6 +992,27 @@ impl<'t, 'a> Builder<'t, 'a> {
     pub fn core_aspect(&self, aname: &str) -> bool {
         (aname == "observe" || aname == "ignorable") && self.ty.dc.table.get(aname).map_or(true, |d| d.module == "fortis.prelude")
             || self.http_aspect(aname)
+            || self.job_aspect(aname)
+    }
+
+    /// The job kit's `job` and `schedule`, and an aspect that specialises one, are metadata as the HTTP kit's are: the
+    /// host reads them into the route table's jobs (`http_app`), so a job is built as a plain function (Platform 5.5;
+    /// X-1410).
+    pub fn job_aspect(&self, aname: &str) -> bool {
+        let mut d = self.ty.dc.table.get(aname).cloned();
+        let mut seen: Vec<String> = Vec::new();
+        while let Some(cur) = d.clone() {
+            if cur.kind != "aspect" || seen.contains(&cur.name) {
+                return false;
+            }
+            if cur.module == fortis_types::typer::jobs::KIT {
+                return true;
+            }
+            seen.push(cur.name.clone());
+            let Some((bname, _, _)) = cur.aspect.as_ref().and_then(|a| a.base.clone()) else { return false };
+            d = cur.aspect.as_ref().and_then(|a| a.base_decl.borrow().clone()).or_else(|| self.ty.dc.table.get(&bname).cloned());
+        }
+        false
     }
 
     /// The HTTP kit's `http` and its specialisations (`@get`, `@post`, ...) are metadata: they have no hooks, and the
@@ -966,12 +1074,23 @@ impl<'t, 'a> Builder<'t, 'a> {
 /// Runtime declarations of a kit whose executable operations remain intrinsics.
 pub fn build_error_module<'a>(ty: &mut Typer<'a>, module: &str, lib: &LibIndex) -> Result<Program, Vec<BuildError>> {
     let decls: Vec<_> = ty.dc.table.decls.values().filter(|d| d.module == module && d.kind == "error").cloned().collect();
+    // the values of `sqlite` blocks and their Fortis bodies (LR 16.3; X-1406): the kit's only executable code
+    let blocks: Vec<_> = ty.dc.table.decls.values()
+        .filter(|d| d.module == module && (d.kind == "class" && BLOCK_CLASSES.contains(&d.name.as_str()) || d.kind == "func" && BLOCK_FUNCTIONS.contains(&d.name.as_str())))
+        .cloned().collect();
     let mut b = Builder::new(ty, module, lib);
     for d in decls {
         if let Err(e) = b.type_def(&d) { b.errors.push(e); }
     }
+    for d in blocks {
+        if let Err(e) = b.declaration(&d) { b.errors.push(e); }
+    }
     if b.errors.is_empty() { Ok(b.prog) } else { Err(b.errors) }
 }
+
+/// The data kit's block classes and the private functions their bodies call (fortis.data, LR 16.3).
+pub const BLOCK_CLASSES: &[&str] = &["Query", "Change", "ChangeReturning", "RawQuery", "RawChange"];
+pub const BLOCK_FUNCTIONS: &[&str] = &["decodeRows", "decodeFirst", "counted"];
 
 /// Build the typed IR of one checked module. The typer must have run with `record_types` set.
 pub fn build_module<'a>(ty: &mut Typer<'a>, root: N<'a>, module: &str, lib: &LibIndex) -> Result<Program, Vec<BuildError>> {
@@ -987,22 +1106,34 @@ pub fn build_member_module<'a>(ty: &mut Typer<'a>, root: N<'a>, module: &str, li
 fn build_module_in<'a>(ty: &mut Typer<'a>, root: N<'a>, module: &str, lib: &LibIndex, package: bool) -> Result<Program, Vec<BuildError>> {
     let mut lib = lib.clone();
     lib.core_types.extend(ty.dc.prelude_decls.decls.values().map(|d| d.name.clone()));
+    let core = lib.core_types.clone();
     lib.core_types.extend(ty.dc.table.decls.values().filter(|d| fortis_types::decls::is_standard(&d.module)).map(|d| d.name.clone()));
     for d in ty.dc.table.decls.values() {
-        if !d.type_identity().is_empty() && lib.core_types.contains(&d.name) {
+        // an observation's name is its schema's and its metric's, and no kit's type is one, so it gives way only to a core
+        // type, as `build_package` and the interpreter's linker have it (D-2345, D-2290)
+        let library = if d.kind == "observation" { &core } else { &lib.core_types };
+        if !d.type_identity().is_empty() && library.contains(&d.name) {
             lib.qualify.types.insert(d.name.clone());
         }
     }
     let mut b = Builder::new(ty, module, &lib);
     b.module(root);
+    // the lines of an elaborated module's source, for its runtime records (D-1735)
+    let origins = fortis_di::origins(std::path::Path::new(&b.ty.dc.file));
+    if !origins.is_empty() {
+        b.prog.origins.insert(b.ir_module.clone(), origins.iter().map(|&o| o as u32).collect());
+    }
     let heads = fortis_di::application::heads_of_tree(root);
-    // a module without the head builds its own endpoints' routes, for the head's module to route to (D-1056)
-    if package && heads.is_empty() && b.errors.is_empty() {
+    // a module of a package builds its own endpoints' routes, for a head in another module to route to (D-1056), a
+    // module with a head of its own too, since a program may have several (D-2401)
+    if package && b.errors.is_empty() {
         b.prog.http_endpoints = b.http_endpoints();
+        b.prog.http_jobs = b.http_jobs();
     }
     // the schemas the module's `application` head lists in `metrics:` (X-930): the elaborated text keeps the head
     for (h, _) in heads {
-        b.prog.metrics.extend(h.metrics.iter().map(|r| r.parts[r.parts.len() - 1].clone()));
+        let listed: Vec<String> = h.metrics.iter().map(|r| b.metric_schema(&r.parts)).collect();
+        b.prog.metrics.extend(listed);
         // the route table the VM and native code serve (X-923); the module declares at most one head
         if b.prog.http.is_none() && b.errors.is_empty() {
             match b.http_app(&h) {
@@ -1012,6 +1143,7 @@ fn build_module_in<'a>(ty: &mut Typer<'a>, root: N<'a>, module: &str, lib: &LibI
         }
     }
     b.finish_html_constructors();
+    b.finish_data_constructors();
     // The v0.4 seed's refused calls still carry ordinary declared result/parameter types. Materialise only
     // the signature types this program reaches, so native refusal never becomes an undeclared Rust type.
     let mut seen = HashSet::new();
@@ -1024,7 +1156,17 @@ fn build_module_in<'a>(ty: &mut Typer<'a>, root: N<'a>, module: &str, lib: &LibI
             let Some(d) = b.decl_of_named(&n) else { continue };
             let seed = d.module == "fortis.web.forms"
                 || d.module == "fortis.web.ssr" && d.name != "SafeHtml"
-                || d.module == "fortis.http.server" && matches!(d.name.as_str(), "LocalPath" | "Session" | "CsrfToken" | "HttpLimits" | "Rate");
+                || d.module == "fortis.http.server" && matches!(d.name.as_str(), "LocalPath" | "Session" | "CsrfToken" | "HttpLimits" | "Rate")
+                // the jobs kit's values a test reads and builds (Platform 5.5; X-1410)
+                || d.module == "fortis.jobs" && matches!(d.name.as_str(), "JobRun" | "JobOutcome" | "Retry")
+                || d.module == "fortis.http.client" && d.name == "FormPart"
+                || d.module == "fortis.http.server" && d.name == "Download"
+                || d.module == "fortis.mail" && !matches!(d.name.as_str(), "Mailer" | "Outbox")
+                // an issuer's handle and a test issuer's claims, which native code builds as the kit declares them (X-1417)
+                || d.module == "fortis.security.issuers" && d.name == "Issuer"
+                || d.module == "fortis.security.testing" && d.name == "TestClaims"
+                // a sign-in's provider handle and its result, which native code builds as the kit declares them (X-1418)
+                || d.module == "fortis.security.openid" && matches!(d.name.as_str(), "OpenIdProvider" | "SignIn");
             if seed && !b.prog.types.iter().any(|t| t.name == b.tname(&d.name, &d.type_identity())) {
                 if let Err(e) = b.type_def(&d) { b.errors.push(e); }
             }

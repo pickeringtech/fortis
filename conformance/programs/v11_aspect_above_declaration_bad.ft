@@ -1,0 +1,36 @@
+// reject: E-TYP-150 (at the marked lines)
+// covers: LANG-11-09
+// D-3028: an aspect applies to a function or a method (11.8). Written above a class, an enum, a constant or another
+// declaration, it applied to nothing: both checkers accepted it, an unknown aspect's name included, and every backend
+// ignored it. Apply the aspect to the methods it is meant for.
+export error Denied {
+  code: "demo.denied"
+}
+
+export aspect guard(limit: Int) {
+  before {
+    if limit > 10 {
+      fail Denied()
+    }
+  }
+}
+
+@guard(limit: 20)                // reject: E-TYP-150 — above a class
+class Box {
+  n: Int
+
+  func size(self) Int => self.n
+}
+
+@guard(limit: 20)                // reject: E-TYP-150 — above a constant
+const answer = 42
+
+@nosuch                          // reject: E-TYP-150 — above an enum, and named nothing
+enum Colour {
+  Red
+}
+
+func main() {
+  discard Box(n: 3).size()
+  discard answer
+}

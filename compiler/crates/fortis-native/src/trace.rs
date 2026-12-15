@@ -108,6 +108,14 @@ pub fn owe_loans_end() {
     }
 }
 
+/// The `loans-end` that the block's exit owes, recorded now when nothing paid it before: the drop of an optional local
+/// that a closure edits, which the exit could not ask whether it holds a value (D-2304).
+pub fn pay_loans_end() {
+    if OWED.with(|o| o.replace(false)) {
+        event("loans-end");
+    }
+}
+
 /// The end of a block exit that owed its `loans-end` (D-889).
 pub fn settle_loans_end() {
     OWED.with(|o| o.set(false));
@@ -148,7 +156,7 @@ pub fn flush() {
         return;
     }
     let quoted: Vec<String> = events.iter().map(|e| format!("\"{}\"", e.replace('\\', "\\\\").replace('"', "\\\""))).collect();
-    fortis_runtime::output::line(fortis_runtime::output::Stream::Stderr, &format!("{{\"events\": [{}], \"kind\": \"executor-trace\"}}", quoted.join(", ")));
+    fortis_runtime::output::line(fortis_runtime::output::Stream::Stderr, &format!("{{\"events\":[{}],\"kind\":\"executor-trace\"}}", quoted.join(",")));
 }
 
 #[cfg(test)]

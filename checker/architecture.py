@@ -4,7 +4,7 @@ import tree
 from checker.types import Named, OptionalT, LoanT, Refined, TupleT, RecordT, FnT, DynamicT, TypeParam
 
 LAYERS = ('domain', 'application', 'adapters')
-CORE = ('collections', 'config', 'host', 'money', 'numeric', 'prelude', 'security', 'text', 'time')
+CORE = ('collections', 'config', 'host', 'money', 'numeric', 'prelude', 'regex', 'security', 'text', 'time')
 CORRECTIONS = {
     'E-ARC-001': 'Dependencies point inward: move this dependency into an adapter, and depend on a port the domain declares.',
     'E-ARC-002': 'Reach the database through a port, such as an interface the domain declares, and implement it in an adapter.',

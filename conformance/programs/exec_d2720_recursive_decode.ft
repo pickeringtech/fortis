@@ -1,0 +1,75 @@
+// execute: {"label":"a","children":[{"label":"b","children":[]}]}|x y 1|true 55|z 1 3 w|true|a b -|p q
+// requires: runtime
+// covers: LANG-06-10
+// 6.10 (D-2720): a Decodable class that reaches itself through a `List` or an optional is decoded on every
+// backend, as it is encoded: the interpreter and the VM describe the class again only where a value of it is read, and
+// native code holds one that reaches itself by value in a box, from the canonical text and from bytes, at every depth;
+// an enum alike, and two classes that reach each other.
+import fortis.host { Console }
+
+export class Tree derive Codec {
+  export label: String
+  export children: List[Tree]
+}
+
+export enum Shape derive Codec {
+  Dot
+  Group(parts: List[Shape])
+}
+
+export class Node derive Codec {
+  export label: String
+  export next: Node?
+}
+
+export class Left derive Codec {
+  export name: String
+  export right: Right?
+}
+
+export class Right derive Codec {
+  export name: String
+  export left: Left?
+}
+
+func depth(t: Tree) Int {
+  return match t.children.get(0) {
+    present(c) => Int.wrappingAdd(depth(c), 1)
+    null => 1
+  }
+}
+
+func deepest(t: Tree) String {
+  return match t.children.get(0) {
+    present(c) => deepest(c)
+    null => copy t.label
+  }
+}
+
+try func main(console: Console) {
+  let leaf = Tree(label: "b", children: List.default())
+  let tree = Tree(label: "a", children: List.of(move leaf))
+  console.print(tree.toText())
+  let back = Tree.fromText("{\"label\":\"x\",\"children\":[{\"label\":\"y\",\"children\":[]}]}") or fail
+  let first = back.children.get(0)?.label ?? "-"
+  console.print("${back.label} ${first} ${back.children.count()}")
+  let shape = Shape.Group(parts: List.of(Dot, Group(parts: List.of(Dot))))
+  let shown = shape.toText()
+  let read = Shape.fromText(shown) or fail
+  console.print("${shown == read.toText()} ${read.toText().byteCount()}")
+  let deep = Tree(label: "w", children: List.default())
+  let mid = Tree(label: "v", children: List.of(move deep))
+  let bytes = Tree(label: "z", children: List.of(move mid)).toBytes()
+  let again = Tree.fromBytes(bytes) or fail
+  console.print("${again.label} ${again.children.count()} ${depth(again)} ${deepest(again)}")
+  let shapeBytes = Shape.fromBytes(shape.toBytes()) or fail
+  console.print("${shapeBytes.toText() == shown}")
+  let chain = Node.fromText("{\"label\":\"a\",\"next\":{\"label\":\"b\",\"next\":null}}") or fail
+  let link = Node.fromBytes(chain.toBytes()) or fail
+  let second = link.next?.label ?? "-"
+  let third = link.next?.next?.label ?? "-"
+  console.print("${link.label} ${second} ${third}")
+  let pair = Left.fromText("{\"name\":\"p\",\"right\":{\"name\":\"q\",\"left\":null}}") or fail
+  let other = Left.fromBytes(pair.toBytes()) or fail
+  console.print("${other.name} ${other.right?.name ?? "-"}")
+}

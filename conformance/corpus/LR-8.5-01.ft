@@ -1,0 +1,16 @@
+// accept
+import fortis.text { Text }
+
+const maxArguments = 100_000
+
+// A width as the padding helpers take it.
+export coercion func clampWidth(n: Int) Int<0..1000> => Int.clamp(n, 0, 1000)
+
+// A position on the command line; a longer command line is refused.
+try coercion func argumentIndex(n: Int) Int<0..maxArguments> => n as Int<0..maxArguments> or fail
+
+pure func rule(width: Int<0..1000> coerced by clampWidth) String => "${width}"
+
+pure try func following(position: Int<0..maxArguments> coerced by argumentIndex) Int => position + 1   // proved
+
+pure func key(name: String coerced by Text.lower) Int => name.scalarCount()

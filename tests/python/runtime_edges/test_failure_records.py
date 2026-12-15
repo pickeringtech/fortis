@@ -35,6 +35,17 @@ class FailureOrigin(unittest.TestCase):
         self.assertEqual(r['code'], 'conversion.parse')
         self.assertEqual(r['origin'], {'file': 'origin.ft', 'function': 'read', 'line': 2, 'module': 'main'})
 
+    def test_a_checked_region_failure_is_placed_at_its_region(self):
+        # the checked operation's failure first appears as the region's value in `scaled`, where the VM and native
+        # code place it too, not at the call in `main` that receives it (10.3, 6.4; D-2515)
+        for kind, big in (("Int", "9000000000000000000"), ("Int32", "2000000000")):
+            with self.subTest(kind=kind):
+                [r] = failures(f'try func scaled(a: {kind}, b: {kind}) {kind} {{\n  return a * b or fail\n}}\n\n'
+                               f'recovers func main() {{\n  let v = scaled({big}, 3) catch e {{\n    report e\n    recover 0\n  }}\n'
+                               '  discard v\n}\n')
+                self.assertEqual(r['code'], 'numeric.overflow')
+                self.assertEqual(r['origin'], {'file': 'origin.ft', 'function': 'scaled', 'line': 2, 'module': 'main'})
+
     def test_a_placed_failure_keeps_its_place_through_annotate(self):
         [r] = failures('error Bad {\n  code: "o.bad"\n}\n\ntry func make() Int {\n  fail Bad()\n}\n\nfunc main() {\n'
                        '  let v = make() catch e {\n    report annotate(move e, "while making")\n    recover 0\n  }\n'

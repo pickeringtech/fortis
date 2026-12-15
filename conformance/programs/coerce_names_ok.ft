@@ -1,0 +1,24 @@
+// accept
+// covers: LANG-08-05, LANG-03-04
+// 8.5, Appendix A (X-1413): `coercion`, `coerced` and `by` are contextual words, never reserved: each stays an
+// ordinary name of a function, a parameter, a field and a binding.
+class Counter {
+  export count: Int
+  export coercion: Int
+
+  export func bump(editable self, by: Int) {
+    self.count = Int.saturatingAdd(self.count, by)
+  }
+}
+
+pure func coerced(by: Int) Int => by
+
+pure func coercion(coerced: Int) Int => coerced
+
+func use() Int {
+  let by = 2
+  let value = coercion(by)
+  let mut c = Counter(count: 0, coercion: value)
+  c.bump(by: coerced(value))
+  return c.count
+}

@@ -210,10 +210,24 @@ export error Name {
 
 The declaration gives a constructor, `Name(field: …)`, that produces a `Failure`, a pattern `is Name(…)` for
 matching, and a display template (LR 10.3). The `message` is a template, not an interpolated string: its `${…}`
-may name only payload fields, and it is rendered when the failure is displayed (LR 10.3). Codes are unique within a
-package and stable across versions, and payload fields are trivial values or length-bounded strings, so a failure
-is bounded and never carries a secret (LR 10.3). A failure raised with `fail` in a `pure` function reads no clock
+may name only payload fields, and it is rendered when the failure is displayed (LR 10.3). Payload fields are trivial
+values or length-bounded strings, so a failure is bounded and never carries a secret (LR 10.3). A failure raised with `fail` in a `pure` function reads no clock
 and allocates no identifier, so it is as deterministic as the function (LR 10.3).
+
+The `code` is required. It is the stable name that logs, HTTP answers and callers match on, so it stays the same from
+one version to the next, even when you rename the error (LR 10.3). A good one is the module's name and the error's, in
+snake case: `orders.too_many` for `TooMany` in the module `orders`. If you leave the code out, the checker says so and
+suggests that one, and an editor or an agent can accept it in one step. Codes are unique within a package: two errors
+with one code are a warning, [`E-NAM-012`](errors-names.md#e-nam-012-two-errors-have-the-same-code-lr-103), and so is
+an empty code, [`E-NAM-013`](errors-names.md#e-nam-013-an-errors-code-is-empty-lr-103) (LR 10.3).
+
+**Where a package keeps its errors.** A package keeps the errors it exports in one module, `src/errors.ft`, and a
+large package one `errors.ft` in each folder (`src/billing/errors.ft`): a reader finds every failure the package can
+give its callers in one place, and a module that fails with one imports it (`import shop.errors { TooMany }`). It is
+a convention, not a rule the checker enforces, and the packages `fortis new` starts follow it. In a module named
+`errors` the code the checker suggests starts with the package's name instead of the module's, `shop.too_many` for
+`TooMany` in `src/errors.ft` of the package `shop`, and in a folder's `errors.ft` with the folder's,
+`billing.too_many` (X-1401). `examples/apps/ledger/src/errors.ft` is a package's worked example.
 
 What a program can read from a failure is its `code` (`e.code`, a `StringView`) and, through an `is Name(field: x)`
 pattern, its payload (LR 10.3, LR 10.5). The message template is for display: LR 10.3 says it is rendered when
@@ -451,17 +465,130 @@ test "each closed failure is handled" {
 }
 ```
 
+`answer` is `recovers`, although its match names every failure that `reserve` can give. That is the rule, and it
+means one thing: a failure was discarded without a report, however completely it was matched (LR 10.5, LR 11.3;
+X-1430). A complete match is not a report: the failure's notes, its cause and where it began are gone without a
+record, and the effect reaches every caller, so a reviewer reading their heads sees that a failure stops here.
+When someone needs to know about the failure, report it, or keep it, as [Failures as
+data](#failures-as-data-one-report-each) shows.
+
 An open `Failure` parameter needs a catch-all. Guards do not establish coverage, and every path still consumes
 the failure. Error identities survive imports and callbacks; matching uses the declaration, even if another
 package has an error with the same public code (LR 10.3, LR 10.5, X-774, X-805).
 
-The library's own failures
-(`numeric.overflow`, `collection.index`, `text.index`, …) have no declared error a program can name in an `is`
-pattern yet; declared kinds for them come in v1.1 (D-58.10), so test their code instead: `if e.code == "numeric.overflow" { … }` inside a `catch e`
-block, or after `match f` (a read loan) and before the failure is consumed (LR 10.3, LR 10.5). Payload fields are bound by copy.
-For the same reason a `fails` list cannot name them. A conversion such as `text.trim() as Int<1..9> or fail` lets
-an open set of library failures escape, so `fails BadLine` on that function is `E-EFF-060`, whose message marks
-the open part `...`. Omit the `fails` list, or `catch e` the conversion, consume `e` and then `fail` with a declared
+The library's own failures have declared kinds, named from their codes (LR 10.3; D-58.10, X-1401):
+`NumericOverflow` is `numeric.overflow`, `CollectionIndex` is `collection.index`, `ConversionParse` is
+`conversion.parse`. The prelude's need no import; the host's (`FsNotFound`, `NetworkUnreachable`, …) are imported
+from `fortis.host` like its capabilities. Name one as you name your own error: `is NumericOverflow` in a `match`,
+`expect total(a, b) fails NumericOverflow` in a test, `failures: { CollectionIndex: 404 }` on an endpoint. A kind
+binds the payload fields that every operation raising it gives, `is CollectionIndex(index: i)`, and none where they
+differ, as `numeric.overflow`'s do; `e.code` still names any failure. Payload fields are bound by copy.
+
+```fortis
+// accept
+import fortis.host { Console }
+
+pure try func total(a: Int, b: Int) Int {
+  return a + b or fail
+}
+
+recovers func main(console: Console) {
+  let sum = total(9223372036854775807, 1) catch f {
+    recover match move f {
+      is NumericOverflow => {
+        console.print("too large")
+        give 0
+      }
+    }
+  }
+  discard sum
+}
+```
+
+```output
+too large
+```
+
+The library's operations list the kinds they raise, so their failure sets are closed (LR 8.1; X-1401): `Int.div`
+fails `NumericDivideByZero` or `NumericOverflow`, and `files.readText(path)` one of `FsOutsideRoot`, `FsNotFound`,
+`FsNotAFile` and `FsInvalidText`; `fortis view` shows each operation's list. A function that calls one can state
+what it lets through, and its callers read that in its signature. Here a missing file falls back to empty
+settings, and the bound says that every other failure still leaves:
+
+```fortis
+// accept
+import fortis.host { Console, FileSystem, FsInvalidText, FsNotAFile, FsNotFound, FsOutsideRoot, Path }
+
+try func settingsText(files: FileSystem, path: Path) String fails FsOutsideRoot, FsNotAFile, FsInvalidText {
+  return files.readText(path) catch e {
+    recover match move e {
+      is FsNotFound as missing => {
+        report missing
+        give "" as String
+      }
+      otherwise(other) => fail move other
+    }
+  }
+}
+
+try func main(console: Console, files: FileSystem) {
+  let path = Path.parse("settings.txt") or fail
+  let text = settingsText(files, path) or fail
+  console.print("settings: [${text}]")
+}
+```
+
+```output
+settings: []
+```
+
+The `otherwise` arm keeps the kinds the `is` arm did not take, so the checker proves the bound, and a caller of
+`settingsText` can name those three without a catch-all; leave `FsInvalidText` out of the bound and it is
+`E-EFF-060`, naming it (LR 8.1, LR 10.5). The code is no shorter than testing `e.code == "fs.not_found"`: the gain is
+the checked names and the stated set.
+
+A checked operator fails as its checked operation does, and a conversion with its row's kinds (LR 6.4, LR 6.13):
+`a / b or fail` with `NumericDivideByZero` or `NumericOverflow`, `text as Int or fail` with `ConversionParse` or
+`ConversionOutOfRange`. A parser can therefore hand the library's own kinds to its caller, and the caller's `match`
+is proved complete:
+
+```fortis
+// accept
+import fortis.host { Console }
+
+try func parsePercent(text: StringView) Int<0..100> fails ConversionParse, ConversionOutOfRange, RefinementOutOfRange {
+  let n = text as Int or fail
+  return n as Int<0..100> or fail
+}
+
+recovers func percentOrZero(text: StringView) Int<0..100> {
+  return parsePercent(text) catch f {
+    recover match move f {
+      is ConversionParse => 0
+      is ConversionOutOfRange | is RefinementOutOfRange => 100
+    }
+  }
+}
+
+recovers func main(console: Console) {
+  console.print("${percentOrZero("42")}")
+  console.print("${percentOrZero("forty")}")
+  console.print("${percentOrZero("250")}")
+}
+```
+
+```output
+42
+0
+100
+```
+
+It is as long as testing `f.code`; what it gains is a signature that says what `parsePercent` lets through, and a
+`match` the checker proves complete, so a kind added to the bound makes the caller `E-MAT-001` instead of quietly
+answering 100. A decoder (`fromJson`), a method that runs a `try` callback (`tryMap`), `Outcome.collect`, a kit's
+operation and a conversion a type declares stay open. A function whose contract is its own error still wraps the
+library's: a conversion such as `text.trim() as Int<1..9> or fail` lets `ConversionParse`, `ConversionOutOfRange` and
+`RefinementOutOfRange` escape, so `fails BadLine` on that function is `E-EFF-060`, whose message names them. Name them in the `fails` list, or `catch e` the conversion, consume `e` and then `fail` with a declared
 error: `report e` first, or, in a `pure` function, which cannot `report`, `match move e { otherwise => fail BadLine(...) }`
 in a function declared `recovers`, since the arm discharges `e` (LR 8.1, LR 10.1, LR 10.4; D-915, D-926, D-979).
 An `is` arm without `as` discharges the failure when it matches, which adds `recovers`, and so do `failure(_)`, a
@@ -684,8 +811,8 @@ found 2
 ## Failures as data: one report each
 
 A parser or a validator often has to try every input, keep going past the bad ones, and report each problem once.
-Recovering each failure would add `recovers` to every caller up to `main` (LR 11.3). The alternative keeps every
-failure: a `pure` function collects them, annotated with where they came from, into a `List[Failure]` it is lent
+Recovering each failure would add `recovers` to every caller up to `main` (LR 11.3). The idiom for this keeps every
+failure (X-1431): a `pure` function collects them, annotated with where they came from, into a `List[Failure]` it is lent
 `editable`, and the caller reports each one (LR 10.6, LR 10.7):
 
 ```fortis
@@ -741,6 +868,12 @@ func main(console: Console) {
 its footprint, not `mutate` (LR 11.3). No failure is discarded, so nothing is `recovers`; `annotate` keeps each
 failure's code and payload and adds the note (LR 10.6). The two reports go to standard error, one record each, with
 the code (`parse.not_a_digit`, and `text.index` for the empty input) and the note (LR 10.6).
+
+This sink of failures is the one idiom for a pure function's failures, and the one to reach for: it costs one
+parameter and loses nothing, since each failure's code, payload, origin and notes reach its report (LR 10.6;
+X-1431). Turning the failures into plain data instead, an enum of problems say, discards each one, so the function
+and every caller become `recovers`, and the report has only what the data kept. Choose that only where no caller
+will ever need the failure itself.
 
 ## Linear containers
 
@@ -808,12 +941,75 @@ func main() {
 }
 ```
 
-Linear values live in a `List`, filled with `push` and emptied with `pop` or a consuming loop. A `Map`, an
-`OrderedMap`, a `Set` or a fixed collection of linear values can be declared, lent and consumed, but not filled:
-`set` on any collection, `remove` on a map or a set and `Set.add` are `E-OBL-003` at a linear element, key or value,
-because replacing or removing one would drop it silently (LR 10.7). Handle a failure where it is produced
-(`await t or fail`), or map it to a domain value before you store it. This is the owner's decision for 1.0, revisited
-in v1.1 (X-1160).
+Linear values live in a `List`, filled with `push` and emptied with `pop` or a consuming loop. A `Map` or an
+`OrderedMap` of them is built from known entries with `of`, `Map.of((1, first), (2, second))`, whose keys the checker
+must be able to see (literals, constants or enum variants; `E-OBL-003` otherwise), so that no entry displaces another.
+An entry under a key that must be new goes in with `add`, a `try` method: a key already present fails
+`collection.duplicate_key` and leaves the map unchanged, and the value it was given is abandoned when it is a `Task`
+or another `Abandonable` type, or, when it is an outcome that holds a failure, handed on as the cause of
+`collection.duplicate_key`, so no failure is lost (a type with no such rule is `E-OBL-003` at the call). It is filled with `replace`,
+which puts the value in and hands back the one it displaced, null when the key had none, and is emptied with
+`remove` or a consuming loop (LR 6.7, 10.7). `set` would drop the value it
+replaces, so it stays `E-OBL-003` at a linear value, as do `remove` on a set, `Set.add`, `set` on any other
+collection and every insertion or removal at a linear key, because each would drop a value silently. When a value
+really can be displaced, `replace` makes you handle it, here by reporting a superseded result's failure:
+
+```fortis
+// accept
+import fortis.host { Console }
+
+export error Late {
+  code: "jobs.late"
+  payload { job: Int }
+}
+
+try func measure(job: Int, ok: Bool) Int {
+  if !ok {
+    fail Late(job: job)
+  }
+  return job
+}
+
+func latest(results: editable Map[Int, Outcome[Int]], job: Int, result: owned Outcome[Int]) {
+  match results.replace(job, move result) {
+    present(superseded) => {
+      match move superseded {
+        success(_) => {}
+        failure(f) => {
+          report f
+        }
+      }
+    }
+    null => {}
+  }
+}
+
+recovers func main(console: Console) {
+  let mut results: Map[Int, Outcome[Int]] = Map.default()
+  latest(editable results, 1, measure(1, false))
+  latest(editable results, 2, measure(2, true))
+  latest(editable results, 1, measure(1, true))
+  for entry in move results {
+    let (job, result) = move entry
+    let n = result or recover -1
+    console.print("job ${job}: ${n}")
+  }
+}
+```
+
+```output
+job 1: 1
+job 2: 2
+```
+
+The first result of job 1 failed and was superseded, so `latest` reported it, on standard error. A null test also
+consumes the absent case of a linear optional, since a null holds nothing to consume: after
+`let older = running.replace(job, task)`, the line `if older != null { move older.abandon() }` handles `older` on both
+paths, as does `if item == null { break }` after a `pop()` (LR 6.12).
+
+A `Set` of linear values is filled with `replace`, which hands back the equal member it displaces, where `add` would
+drop it, and is emptied with `take(x)`, which hands back the member equal to `x`, or a consuming loop. A fixed collection or an `Array` of linear values can be declared, lent and consumed, but not filled
+(X-1160, D-2580).
 
 A generic function may hold values of a type parameter in linear positions only if it declares
 `T: linear`, and must then consume them (LR 10.7, LR 6.12). A user generic class or enum follows the same

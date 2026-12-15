@@ -1,0 +1,22 @@
+// reject: E-EFF-010 (at the marked lines)
+// covers: LANG-11-07
+// D-3140: starting or ending a session writes the session's storage, its database: I/O, which a function reaches
+// through the request's context, the authority the server mints for each request (11.6). A function that holds the
+// session alone names no authority.
+import fortis.http.server { RequestContext, Session, health }
+import fortis.security { Identity }
+class User derive Codec implements Identity {}
+class State {}
+application Shop {
+  state: State
+  caller: User
+  routes: [health]
+}
+
+try func signIn(session: Session) { session.start(User()) or fail }   // reject: E-EFF-010
+
+try func signOut(session: Session) { session.end() or fail }   // reject: E-EFF-010
+
+try func signInThrough(request: RequestContext) { request.session.start(User()) or fail }
+
+try func signOutThrough(request: RequestContext) { request.session.end() or fail }

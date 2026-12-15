@@ -26,12 +26,15 @@
 //!    since a caller in another module sees no written bound as open (8.4, X-805);
 //! 4. `architecture`: a module's layer, an interface that is a port and a class that is an adapter (4.7);
 //! 5. `claims`: the contracts and modifiers a head writes (11.2, 11.5);
-//! 6. `refinements`: the range of each parameter, result and field, and of each type nested in one (a type argument,
+//! 6. `coercions`: each coerced parameter with the coercion it names (8.5; D-3002), compared by the coercion's
+//!    declaration, so one added, removed or named anew is a change of what the function computes from the same
+//!    argument; the accepted type it gives the parameter is the head's, and a change to it is an `api` change;
+//! 7. `refinements`: the range of each parameter, result and field, and of each type nested in one (a type argument,
 //!    a tuple element, a record field, a function type's parameter or result; D-1925), one record per position;
-//! 7. `visibility`: `export` written or not (4.4);
-//! 8. `api`: a declaration added or removed, or its head changed (modifiers, failure clause and every refinement of
-//!    a function's or a field's types are left to their own groups; a parameter's or a field's default is part of
-//!    the head).
+//! 8. `visibility`: `export` written or not (4.4);
+//! 9. `api`: a declaration added or removed, or its head changed (modifiers, failure clause, coercions and every
+//!    refinement of a function's or a field's types are left to their own groups; a parameter's or a field's default
+//!    is part of the head).
 //!
 //! **Places.** A record places a declaration at its name, where `fortis view` places it (D-1929); a method a mixin
 //! contributes is placed in the mixin, in the mixin's file.
@@ -67,9 +70,9 @@ use crate::typer::Typer;
 use crate::types::{Int, Type};
 
 /// The groups, in the order the records are written (R3).
-pub const GROUPS: [&str; 8] = ["authority", "effects", "failures", "architecture", "claims", "refinements", "visibility", "api"];
+pub const GROUPS: [&str; 9] = ["authority", "effects", "failures", "architecture", "claims", "coercions", "refinements", "visibility", "api"];
 /// The groups whose facts are a set of texts.
-const SETS: [&str; 5] = ["authority", "effects", "failures", "architecture", "claims"];
+const SETS: [&str; 6] = ["authority", "effects", "failures", "architecture", "claims", "coercions"];
 /// The claims a head may gain without breaking any use of it (LR 4.4's list, X-1291): a caller, a bound or a contract
 /// may rely on a written `pure` or `noalloc` (11.2), and a function type takes a stronger callable (8.4).
 const CLAIMS: [&str; 2] = ["pure", "noalloc"];
@@ -293,6 +296,12 @@ pub fn only_defaults_given(old: &Item, new: &Item) -> bool {
         && old.defaults.iter().all(|(k, v)| new.defaults.get(k) == Some(v))
 }
 
+/// Whether a newtype's changed head only gains `derive Arithmetic` (LR 4.4's list; 6.9, X-1404): the derivation adds
+/// operators and takes nothing a use of the old version had. Removing it is breaking.
+pub fn only_arithmetic_gained(old: &Item, new: &Item) -> bool {
+    old.kind == "type" && new.kind == "type" && matches!((&old.head_key, &new.head_key), (Some(o), Some(n)) if n.strip_suffix(" derive Arithmetic") == Some(o.as_str()))
+}
+
 fn keys(facts: &[Fact]) -> Vec<String> {
     facts.iter().map(|f| f.key.clone()).collect()
 }
@@ -380,7 +389,7 @@ fn compare_item(old: Option<&Item>, new: Option<&Item>, named_before: bool, out:
             let (oh, nh) = if o.head == n.head { (o.head_labelled.clone(), n.head_labelled.clone()) } else { (o.head.clone(), n.head.clone()) };
             let (b, a) = (oh.into_iter().collect(), nh.clone().into_iter().collect());
             let why = format!("the head is now `{}`", nh.unwrap_or_default());
-            let listed = !users_implement && only_defaults_given(o, n);
+            let listed = !users_implement && (only_defaults_given(o, n) || only_arithmetic_gained(o, n));
             out.push(make("api", "changed", b, a, listed, false, vec![(n.site.clone(), why)]));
         }
     } else {
@@ -694,6 +703,19 @@ impl<'r, 'a> Reader<'r, 'a> {
             }
         }
         out.extend(self.implemented());
+        out.extend(self.extended());
+        out
+    }
+
+    /// The module's extension methods (LR 4.4, 9.9; X-1403): each a declaration of the module's surface, compared as a
+    /// method and named by its target, so a member added is compatible and one removed, renamed or retargeted breaking.
+    fn extended(&self) -> Vec<Item> {
+        let ty = self.ty;
+        let mut out = Vec::new();
+        for e in ty.dc.table.extensions.iter().filter(|e| e.module == ty.module && e.via.is_none()) {
+            let summary = ty.summaries.get(&e.label());
+            out.push(self.function(format!("{}.{}.{}", self.module, e.target.show(), e.sig.name), "method", &e.sig, summary, e.sig.exported));
+        }
         out
     }
 
@@ -784,12 +806,15 @@ impl<'r, 'a> Reader<'r, 'a> {
         // two (D-1924's sweep); it shows its name
         let contracts: Vec<(String, String)> = mods.iter().enumerate().filter(|(_, t)| t.text.starts_with(|c: char| c.is_uppercase()))
             .map(|(i, t)| (self.package_decl(&mods, i).map_or(t.text.clone(), |(d, _)| identity_of(&d)), t.text.clone())).collect();
-        let modifiers = ORDER.iter().filter(|o| mods.iter().any(|w| w.text == **o)).map(|o| o.to_string());
+        // `coercion` is a claim too (8.5): a parameter elsewhere may name the function only while the head writes it, and
+        // it implies `pure` (D-3002; the outside review's Antigravity finding of 10 December)
+        let modifiers = ORDER.iter().chain(std::iter::once(&"coercion")).filter(|o| mods.iter().any(|w| w.text == **o)).map(|o| o.to_string());
         let named_claims = contracts.iter().map(|(key, w)| self.keyed(key.clone(), w.clone(), site.clone(), format!("the head says `{w}`")));
         let claims = named_claims.chain(modifiers.map(|w| self.fact(w.clone(), site.clone(), format!("the head says `{w}`")))).collect();
         item.facts.insert("claims", claims);
         item.contracts = contracts.into_iter().map(|(key, _)| key).collect();
         item.expanded = ty.expanded_mods(sig);
+        item.facts.insert("coercions", self.coercions(sig, &param_node, &site));
         // refinements: each parameter's and the result's outer range
         for (pname, t, _) in &sig.params {
             let at = param_node(pname).and_then(first_token).map(|t| self.site(t)).unwrap_or(site.clone());
@@ -814,6 +839,37 @@ impl<'r, 'a> Reader<'r, 'a> {
         item.core_key = Some(signature_with(sig, &|t| qualified(t, true).show(), &BTreeMap::new()));
         item.defaults = keyed;
         item
+    }
+
+    /// The `coercions` facts of a head (8.5; D-3002): each coerced parameter with the coercion it names, shown as written
+    /// (`n coerced by half`) and compared by the coercion's declaration, the module that declares it included, so two
+    /// coercions of one name in two modules are two.
+    fn coercions(&self, sig: &Sig<'a>, param_node: &dyn Fn(&str) -> Option<N<'a>>, site: &Site) -> Vec<Fact> {
+        sig.coerced.iter().map(|c| {
+            let written = c.name();
+            let (at, text) = match param_node(&c.param) {
+                Some(p) => (first_token(p).map(|t| self.site(t)).unwrap_or(site.clone()), render(&p.tokens())),
+                None => (site.clone(), format!("{} coerced by {written}", c.param)),
+            };
+            let key = format!("{} coerced by {}", c.param, self.coercion_identity(&written));
+            self.keyed(key, format!("{} coerced by {written}", c.param), at, format!("the parameter `{text}`"))
+        }).collect()
+    }
+
+    /// The declaration a `coerced by` names, as this module resolves it: `module.name` for a function of the module, of
+    /// an import or of a module imported whole (`widths.clamp`), and `module.Type.name` for an associated function
+    /// (`Text.lower`); the name as written when it resolves to nothing the table holds.
+    fn coercion_identity(&self, written: &str) -> String {
+        let table = &self.ty.dc.table;
+        if let Some(d) = table.get(written).filter(|d| d.kind == "func") {
+            return format!("{}.{}", d.module, d.name);
+        }
+        if let Some((owner, member)) = written.rsplit_once('.') {
+            if let Some(d) = table.get(owner).filter(|d| d.kind != "func") {
+                return format!("{}.{}.{member}", d.module, d.name);
+            }
+        }
+        written.to_string()
     }
 
     /// A class's, enum's or interface's own item: its head, and the authorities it reaches.
@@ -1522,6 +1578,42 @@ mod tests {
         (g.into(), c.into(), d.into(), k.into())
     }
 
+    /// D-3002: a coercion written on a parameter, removed from one or named anew is a `coercions` change of its own,
+    /// with the coercion's names before and after: breaking for an exported function or method, since the same argument
+    /// then gives the body another value, and `none` for a private one. A new accepted type is a new head as before.
+    #[test]
+    fn a_coercion_is_a_guarantee_of_its_own() {
+        let co = "export coercion func half(n: Int) Int => n / 2\nexport coercion func quarter(n: Int) Int => n / 4\nexport coercion func count(t: String) Int => t.scalarCount()\n";
+        let f = |c: &str| format!("{co}export pure func shown(n: Int{c}) String => \"${{n}}\"\n");
+        let coerced = |c: &str, before: &[&str], after: &[&str], k: &str| ("coercions".to_string(), c.to_string(), "t.shown".to_string(), v(before), v(after), k.to_string());
+        assert_eq!(changes(&f(""), &f(" coerced by half")), vec![coerced("added", &[], &["n coerced by half"], "breaking")]);
+        assert_eq!(changes(&f(" coerced by half"), &f("")), vec![coerced("removed", &["n coerced by half"], &[], "breaking")]);
+        assert_eq!(changes(&f(" coerced by half"), &f(" coerced by quarter")), vec![coerced("changed", &["n coerced by half"], &["n coerced by quarter"], "breaking")]);
+        // a new accepted type changes the call too: the head shows it, and the `api` change stays breaking
+        let both = changes(&f(" coerced by half"), &f(" coerced by count"));
+        assert_eq!(both.iter().map(|c| (c.0.as_str(), c.1.as_str(), c.5.as_str())).collect::<Vec<_>>(), vec![("coercions", "changed", "breaking"), ("api", "changed", "breaking")], "{both:?}");
+        assert_eq!(both[1].3, v(&["func shown(n: Int) String"]));
+        assert_eq!(both[1].4, v(&["func shown(n: String) String"]));
+        // an exported type's exported method; a private function's change is no one else's
+        let m = |c: &str| format!("{co}export class Box {{\n  n: Int\n  export pure func show(self, n: Int{c}) String => \"${{n}}\"\n}}\n");
+        assert_eq!(judged(&m(""), &m(" coerced by half")), vec![row("coercions", "added", "t.Box.show", "breaking")]);
+        let private = |c: &str| format!("{co}pure func hidden(n: Int{c}) String => \"${{n}}\"\n");
+        assert_eq!(judged(&private(""), &private(" coerced by half")), vec![row("coercions", "added", "t.hidden", "none")]);
+    }
+
+    /// `coercion` is a claim (8.5): written or removed is a breaking `claims` change, since a parameter elsewhere may name
+    /// the function only while its head writes it (the outside review's Antigravity finding of 10 December).
+    #[test]
+    fn the_coercion_modifier_is_a_claim() {
+        let f = |m: &str| format!("export {m}func half(n: Int) Int => n / 2\n");
+        let got = changes(&f("coercion "), &f(""));
+        assert_eq!(got, vec![("claims".into(), "removed".into(), "t.half".into(), v(&["coercion"]), v(&[]), "breaking".into())]);
+        let got = changes(&f(""), &f("coercion "));
+        assert_eq!(got.iter().map(|c| (c.0.as_str(), c.1.as_str(), c.5.as_str())).collect::<Vec<_>>(), vec![("claims", "added", "breaking")], "{got:?}");
+        let got = changes(&f("coercion "), &f("pure "));
+        assert_eq!(got.iter().map(|c| (c.0.as_str(), c.3.clone(), c.4.clone())).collect::<Vec<_>>(), vec![("claims", v(&["coercion"]), v(&["pure"]))], "{got:?}");
+    }
+
     /// X-1291: LR 4.4's list, entry by entry. Each change here is one no use of the old version can observe.
     #[test]
     fn the_listed_changes_are_compatible() {
@@ -1545,6 +1637,9 @@ mod tests {
         // a default given where there was none
         assert_eq!(judged("export func f(x: Int) Int => x\n", "export func f(x: Int = 1) Int => x\n"), vec![row("api", "changed", "t.f", "compatible")]);
         assert_eq!(judged("export class Box {\n  export n: Int\n}\n", "export class Box {\n  export n: Int = 1\n}\n"), vec![row("api", "changed", "t.Box.n", "compatible")]);
+        // `derive Arithmetic` written on a newtype (6.9, X-1404); removed, it is breaking
+        assert_eq!(judged("export type Pence = Int<0..>\n", "export type Pence = Int<0..> derive Arithmetic\n"), vec![row("api", "changed", "t.Pence", "compatible")]);
+        assert_eq!(judged("export type Pence = Int<0..> derive Arithmetic\n", "export type Pence = Int<0..>\n"), vec![row("api", "changed", "t.Pence", "breaking")]);
     }
 
     /// X-1291: every change that is on no list entry is breaking: the round-3 findings and their variants.

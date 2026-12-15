@@ -1,0 +1,28 @@
+// execute: tea-42 numbered|cake plain|pie-7 numbered
+// requires: runtime
+// a regex block and sqlite blocks in one module: each binding elaborates its own blocks (LR 16.2, 16.3)
+import fortis.data { Query }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+import fortis.regex { Regex }
+
+export type TagId = Int<1..>
+
+export model Tag {
+  table: "tags"
+  key id: TagId
+  name: String
+}
+
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "block_regex_sqlite.db") or fail
+  let mut db = database.connect() or fail
+  Tag.createTable(editable db) or fail
+  let add = ```sqlite INSERT INTO tags (name) VALUES ('tea-42'), ('cake'), ('pie-7')```
+  discard add.run(editable db) or fail
+  let numbered = ```regex [a-z]+-\d+```
+  let names: Query[String] = ```sqlite SELECT name FROM tags ORDER BY id```
+  for n in names.all(db) or fail {
+    console.print(if numbered.matches(n) { give "${n} numbered" } else { give "${n} plain" })
+  }
+}

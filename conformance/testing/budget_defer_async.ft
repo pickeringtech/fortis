@@ -1,0 +1,18 @@
+// An `async` function's deferred block runs when the case's budget runs out at a pass of the function's own loop,
+// on every runner (LR 13.3, 14.3; D-3061). Natively the guard of D-2981 left async code out. Steps: the loop's
+// passes. tests/cases/testing/step_budget.json runs it on all three runners.
+async func spin() Int {
+  defer {
+    log.info("async defer ran")
+  }
+  let mut i = 0
+  while i >= 0 {
+    i = Int.wrappingAdd(i, 1)
+  }
+  return i
+}
+
+test "an async function's own loop runs out" {
+  let v = await spin()
+  expect v == 0
+}

@@ -1,8 +1,9 @@
 //! The server: the documents an editor has open, one workspace per package they are modules of, and what each
 //! check last published.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc;
@@ -23,8 +24,32 @@ pub trait Host {
     /// outside a package is checked by the batch path on its buffer's text).
     fn check_file(&mut self, path: &Path, text: &str) -> Vec<Record>;
     /// What `fortisc fmt FILE` prints for `path` with `text` as its source; Err with the reason when `fmt` refuses
-    /// (a text that does not parse, or a result that would not be the same program).
-    fn format(&mut self, path: &Path, text: &str) -> Result<String, String>;
+    /// (a text that does not parse, or a result that would not be the same program). `ws` is the workspace of the
+    /// module's package, checked for the texts the editor has, which can answer what formatting reads of the package's
+    /// check without checking it again (`Workspace::formatting`; D-2422).
+    fn format(&mut self, path: &Path, text: &str, ws: Option<&Workspace>) -> Result<String, String>;
+    /// The coerced parameter at (line, column), both 1-based, of the module at `path` whose text is `text`: what the
+    /// hover shows and where its coercion is declared (Language Reference 8.5, X-1413); None where there is none.
+    fn coercion_at(&mut self, _path: &Path, _text: &str, _line: usize, _column: usize) -> Option<CoercionAt> {
+        None
+    }
+    /// The documentation model of the package that holds the module at `path`, or of the file when it is in no
+    /// package, with `text` read as the module's source and every declaration an entry, and the module's name in it
+    /// (`fortisc doc --model --private`; X-1411): what hover shows. None when the host has none, or the package does
+    /// not check.
+    fn doc_model(&mut self, _path: &Path, _text: &str) -> Option<(fortis_view::model::Model, String)> {
+        None
+    }
+}
+
+/// A coerced parameter under the cursor (8.5): the hover's Markdown, what it covers, and the coercion's declaration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoercionAt {
+    pub hover: String,
+    /// (line, first column, the column after the last), 1-based
+    pub span: (usize, usize, usize),
+    /// (file, line, column), 1-based; the file as the checker names it
+    pub definition: Option<(String, usize, usize)>,
 }
 
 /// What a check covers: a package's workspace, or one standalone module (by the URI it is open as).
@@ -89,6 +114,19 @@ fn normal(p: &Path) -> PathBuf {
     out
 }
 
+/// What is checked for a document: its text, after the byte-order mark that its file on disk begins with. An editor keeps
+/// the mark to itself: it sends the text without it and writes it again when it saves, so `fortisc check` refuses the file
+/// (LR 3.1) while the text alone has no fault (D-2421).
+fn as_saved<'t>(path: &Path, text: &'t str) -> Cow<'t, str> {
+    let mut start = [0; 3];
+    let marked = !text.starts_with('\u{feff}') && std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut start)).is_ok() && start == *"\u{feff}".as_bytes();
+    if marked {
+        Cow::Owned(format!("\u{feff}{text}"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 /// One file's identity, however it is named: its real path when it exists, else its normal path.
 fn identity(p: &Path) -> PathBuf {
     canonical(&p).unwrap_or_else(|_| normal(p))
@@ -122,11 +160,16 @@ pub struct Server<'h, W: Write> {
     published: BTreeMap<Source, BTreeMap<String, Vec<Diag>>>,
     /// the sources whose inputs changed since their last check
     dirty: BTreeSet<Source>,
+    /// the document's version that each URI's diagnostics were last sent with
+    sent: BTreeMap<String, Option<i64>>,
+    /// the documentation model hover last read for a document, with the text it was read for; any change to a
+    /// document or a file on disk drops them all
+    models: BTreeMap<PathBuf, (String, Option<(fortis_view::model::Model, String)>)>,
 }
 
 impl<'h, W: Write> Server<'h, W> {
     pub fn new(host: &'h mut dyn Host, out: W) -> Server<'h, W> {
-        Server { host, out, enc: Encoding::Utf16, phase: Phase::Uninitialised, docs: BTreeMap::new(), packages: BTreeMap::new(), published: BTreeMap::new(), dirty: BTreeSet::new() }
+        Server { host, out, enc: Encoding::Utf16, phase: Phase::Uninitialised, docs: BTreeMap::new(), packages: BTreeMap::new(), published: BTreeMap::new(), dirty: BTreeSet::new(), sent: BTreeMap::new(), models: BTreeMap::new() }
     }
 
     fn send(&mut self, message: Json) {
@@ -199,7 +242,9 @@ impl<'h, W: Write> Server<'h, W> {
                 let doc = self.doc_of(params)?;
                 Ok(outline::symbols(&doc.text, self.enc))
             }
-            _ => Err((rpc::METHOD_NOT_FOUND, format!("{method} is not served (v0.9: diagnostics, quick fixes, formatting and the outline)"))),
+            "textDocument/hover" => self.hover(params),
+            "textDocument/definition" => self.definition(params),
+            _ => Err((rpc::METHOD_NOT_FOUND, format!("{method} is not served (diagnostics, quick fixes, formatting, the outline, hover, and the definition of a coerced parameter)"))),
         }
     }
 
@@ -219,6 +264,8 @@ impl<'h, W: Write> Server<'h, W> {
             ("codeActionProvider", Json::obj([("codeActionKinds", Json::strs(["quickfix"]))])),
             ("documentFormattingProvider", Json::Bool(true)),
             ("documentSymbolProvider", Json::Bool(true)),
+            ("hoverProvider", Json::Bool(true)),
+            ("definitionProvider", Json::Bool(true)),
         ]);
         Json::obj([
             ("capabilities", capabilities),
@@ -234,6 +281,10 @@ impl<'h, W: Write> Server<'h, W> {
         if self.phase == Phase::Uninitialised {
             return None;
         }
+        // a document's text or a file changed: hover reads the package again
+        if matches!(method, "textDocument/didOpen" | "textDocument/didChange" | "textDocument/didClose" | "textDocument/didSave" | "workspace/didChangeWatchedFiles") {
+            self.models.clear();
+        }
         let done = catch_unwind(AssertUnwindSafe(|| match method {
             "textDocument/didOpen" => self.did_open(params),
             "textDocument/didChange" => self.did_change(params),
@@ -242,6 +293,11 @@ impl<'h, W: Write> Server<'h, W> {
             "textDocument/didSave" | "workspace/didChangeWatchedFiles" => {
                 let all: Vec<Source> = self.packages.keys().cloned().map(Source::Package).collect();
                 self.dirty.extend(all);
+                // and an open document's file may have gained or lost its byte-order mark (`as_saved`)
+                self.dirty.extend(self.docs.values().filter_map(|d| d.source.clone()));
+                for uri in self.docs.keys().cloned().collect::<Vec<_>>() {
+                    self.hold(&uri);
+                }
             }
             _ => {}
         }));
@@ -284,7 +340,7 @@ impl<'h, W: Write> Server<'h, W> {
         let mut changed = Vec::new();
         for (uri, doc) in self.docs.iter_mut() {
             if let Some(p) = &doc.path {
-                let taken = ws.set_text(p, &doc.text);
+                let taken = ws.set_text(p, &as_saved(p, &doc.text));
                 if taken.is_ok() {
                     doc.held.insert(dir.to_path_buf());
                 }
@@ -314,7 +370,8 @@ impl<'h, W: Write> Server<'h, W> {
     /// it lets the file on disk show through.
     fn hold(&mut self, uri: &str) {
         let Some(doc) = self.docs.get(uri) else { return };
-        let (Some(path), text) = (doc.path.clone(), doc.text.clone()) else { return };
+        let Some(path) = doc.path.clone() else { return };
+        let text = as_saved(&path, &doc.text).into_owned();
         let own = doc.source.clone();
         let mut held = BTreeSet::new();
         let mut refused = None;
@@ -446,6 +503,12 @@ impl<'h, W: Write> Server<'h, W> {
             }
             self.check_dirty();
         }
+        // an editor (Helix) drops diagnostics that came for an older version than it has by then: a document changed since its
+        // own were sent has them sent again, though they are the same (D-2420)
+        let late: Vec<String> = self.docs.iter().filter(|(uri, d)| self.sent.get(*uri).is_some_and(|v| *v != d.version)).map(|(uri, _)| uri.clone()).collect();
+        for uri in late {
+            self.publish(&uri);
+        }
     }
 
     fn check_dirty(&mut self) {
@@ -465,8 +528,10 @@ impl<'h, W: Write> Server<'h, W> {
                     let package = catch_unwind(AssertUnwindSafe(|| ws.records()));
                     let mut modules = Vec::new();
                     let mut defects = Vec::new();
+                    // each read from the package's records where the database can give it, with no check of its own (D-2422)
+                    let held = package.as_ref().ok().map(Vec::as_slice);
                     for (uri, path) in open {
-                        match catch_unwind(AssertUnwindSafe(|| ws.module_records(&path, &shown(&path)))) {
+                        match catch_unwind(AssertUnwindSafe(|| ws.module_records_with(held, &path, &shown(&path)))) {
                             Ok(Ok(records)) => modules.push((uri, records)),
                             Ok(Err(_)) => {}
                             Err(p) => defects.push(format!("fortis lsp: the check of {} stopped on an internal defect: {}", shown(&path), panic_text(p))),
@@ -477,7 +542,8 @@ impl<'h, W: Write> Server<'h, W> {
                     }
                     match package {
                         Ok(package) => {
-                            let grouped = self.group_package(package, modules);
+                            let mut grouped = self.group_package(package, modules);
+                            self.documentation(&source, &mut grouped);
                             self.replace(source, grouped);
                         }
                         Err(p) => self.log(format!("fortis lsp: the check of {source:?} stopped on an internal defect: {}", panic_text(p))),
@@ -486,17 +552,46 @@ impl<'h, W: Write> Server<'h, W> {
                 }
                 Source::File(uri) => {
                     let Some(doc) = self.docs.get(uri) else { continue };
-                    let (Some(path), text) = (doc.path.clone(), doc.text.clone()) else { continue };
+                    let Some(path) = doc.path.clone() else { continue };
+                    let text = as_saved(&path, &doc.text).into_owned();
                     let host = &mut *self.host;
                     catch_unwind(AssertUnwindSafe(|| host.check_file(&path, &text)))
                 }
             };
             match records {
                 Ok(records) => {
-                    let grouped = self.group(records);
+                    let mut grouped = self.group(records);
+                    self.documentation(&source, &mut grouped);
                     self.replace(source, grouped);
                 }
                 Err(p) => self.log(format!("fortis lsp: the check of {source:?} stopped on an internal defect: {}", panic_text(p))),
+            }
+        }
+    }
+
+    /// The `E-DOC` records of the open documents of `source`, beside its check's (LR 3.7, the owner's decision of 9
+    /// December): each document's from the documentation model of its package with the editor's text, every
+    /// declaration documented (`fortisc doc --model --private`), those that name the document's own file. A document
+    /// whose check has an error has none, as `fortis doc` documents only a package that checks.
+    fn documentation(&mut self, source: &Source, grouped: &mut BTreeMap<String, Vec<Diag>>) {
+        let open: Vec<(String, PathBuf, String)> = self.docs.iter().filter(|(_, d)| d.source.as_ref() == Some(source) && d.refused.is_none())
+            .filter_map(|(u, d)| d.path.clone().map(|p| (u.clone(), p, d.text.clone()))).collect();
+        if grouped.values().flatten().any(|d| d.record.severity == "error") {
+            return;
+        }
+        for (uri, path, text) in open {
+            if !self.models.get(&path).is_some_and(|(t, _)| *t == text) {
+                let host = &mut *self.host;
+                let model = catch_unwind(AssertUnwindSafe(|| host.doc_model(&path, &text))).ok().flatten();
+                self.models.insert(path.clone(), (text.clone(), model));
+            }
+            let Some((model, module)) = self.models.get(&path).and_then(|(_, m)| m.as_ref()) else { continue };
+            let Some(file) = model.modules.iter().find(|m| m.module == *module).map(|m| m.file.clone()) else { continue };
+            let tokens = fortis_syntax::lexer::lex(&text).ok();
+            let diags: Vec<Diag> = model.records.iter().filter(|r| r.file == file).cloned()
+                .map(|record| Diag { range: record_range(&text, tokens.as_deref(), record.line, record.column, self.enc), record }).collect();
+            if !diags.is_empty() {
+                grouped.entry(uri).or_default().extend(diags);
             }
         }
     }
@@ -606,9 +701,11 @@ impl<'h, W: Write> Server<'h, W> {
         }
         diagnostics.extend(self.shown(uri).into_iter().map(Diag::json));
         let mut params = vec![("uri", Json::str(uri)), ("diagnostics", Json::Arr(diagnostics))];
-        if let Some(v) = self.docs.get(uri).and_then(|d| d.version) {
+        let version = self.docs.get(uri).and_then(|d| d.version);
+        if let Some(v) = version {
             params.push(("version", Json::Int(v)));
         }
+        self.sent.insert(uri.to_string(), version);
         self.send(rpc::notification("textDocument/publishDiagnostics", Json::obj(params)));
     }
 
@@ -652,13 +749,73 @@ impl<'h, W: Write> Server<'h, W> {
         Ok(Json::Arr(actions))
     }
 
+    /// The coerced parameter at a request's position, in its document's text (8.5, X-1413).
+    fn coercion_of(&mut self, params: &Json) -> Result<Option<(CoercionAt, String)>, Failure> {
+        let doc = self.doc_of(params)?;
+        let Some(path) = doc.path.clone() else { return Ok(None) };
+        let text = doc.text.clone();
+        let pos = params.get("position").and_then(text::Pos::from_json).ok_or((rpc::INVALID_PARAMS, "no position".to_string()))?;
+        // the 1-based line and column of the position: the characters before it on its line
+        let at = text::offset(&text, pos, self.enc);
+        let before = &text[..at];
+        let line = before.matches('\n').count() + 1;
+        let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
+        Ok(self.host.coercion_at(&path, &text, line, column).map(|c| (c, text)))
+    }
+
+    /// "Go to definition" on a coerced parameter or its coercion's name: the coercion's declaration (8.5, X-1413).
+    fn definition(&mut self, params: &Json) -> Result<Json, Failure> {
+        let Some((c, _)) = self.coercion_of(params)? else { return Ok(Json::Null) };
+        let Some((file, line, column)) = c.definition else { return Ok(Json::Null) };
+        let path = record_path(&file);
+        let keys = self.open_keys();
+        let target = self.text_of(&path, &keys).unwrap_or_default();
+        let at = lsp_pos(&target, line, column, self.enc);
+        Ok(Json::obj([("uri", Json::str(Self::uri_for(&path, &keys))), ("range", Range { start: at, end: at }.json())]))
+    }
+
+    /// Hover. On a coerced parameter: the type its body sees, its coercion's head, what callers pass and how the
+    /// coercion fails (8.5, X-1413). Elsewhere (X-1411): over a declaration's name, a type name, a name in call
+    /// position or a qualified path, the declaration's head, its summary card and its documentation's first paragraph,
+    /// as Markdown; null anywhere else. The card is read from one check of the document's package with the editor's
+    /// text (`Host::doc_model`), kept until a document or a file changes.
+    fn hover(&mut self, params: &Json) -> Result<Json, Failure> {
+        if let Some((c, text)) = self.coercion_of(params)? {
+            let (line, first, after) = c.span;
+            let range = Range { start: lsp_pos(&text, line, first, self.enc), end: lsp_pos(&text, line, after, self.enc) };
+            return Ok(Json::obj([("contents", Json::obj([("kind", Json::str("markdown")), ("value", Json::str(c.hover))])), ("range", range.json())]));
+        }
+        let (path, text) = {
+            let doc = self.doc_of(params)?;
+            (doc.path.clone(), doc.text.clone())
+        };
+        let pos = params.get("position").and_then(text::Pos::from_json).ok_or((rpc::INVALID_PARAMS, "no position".to_string()))?;
+        let Some(path) = path else { return Ok(Json::Null) };
+        let at = text::offset(&text, pos, self.enc);
+        let before = &text[..at];
+        let line = before.matches('\n').count() + 1;
+        let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
+        if !self.models.get(&path).is_some_and(|(t, _)| *t == text) {
+            let model = self.host.doc_model(&path, &text);
+            self.models.insert(path.clone(), (text.clone(), model));
+        }
+        let Some((model, module)) = self.models.get(&path).and_then(|(_, m)| m.as_ref()) else { return Ok(Json::Null) };
+        let Some(entry) = fortis_view::model::hover(model, module, &text, line, column) else { return Ok(Json::Null) };
+        Ok(Json::obj([("contents", Json::obj([("kind", Json::str("markdown")), ("value", Json::str(fortis_view::model::hover_markdown(entry)))]))]))
+    }
+
     /// Whole-document formatting: what `fortis fmt` prints for the document's text, as one edit, or none when the
     /// text is already laid out; refused as `fmt` refuses.
     fn formatting(&mut self, params: &Json) -> Result<Json, Failure> {
         let doc = self.doc_of(params)?;
         let Some(path) = doc.path.clone() else { return Err((rpc::REQUEST_FAILED, "only a file is formatted".into())) };
         let text = doc.text.clone();
-        let formatted = self.host.format(&path, &text).map_err(|e| (rpc::REQUEST_FAILED, e))?;
+        // the workspace of its own package, which every change before this request has been checked in (`request`)
+        let ws = match (&doc.source, &doc.refused) {
+            (Some(Source::Package(dir)), None) => self.packages.get(dir),
+            _ => None,
+        };
+        let formatted = self.host.format(&path, &text, ws).map_err(|e| (rpc::REQUEST_FAILED, e))?;
         if formatted == text {
             return Ok(Json::Arr(vec![]));
         }
@@ -723,6 +880,11 @@ mod tests {
         checks: Vec<(PathBuf, String)>,
         records: Vec<Record>,
         formatted: Option<Result<String, String>>,
+        /// the coerced parameter at (line, column): what `coercion_at` answers there
+        coercion: Option<((usize, usize), CoercionAt)>,
+        /// whether it reads documentation models (a file in no package, as `fortisc doc --model --private` does)
+        models: Vec<PathBuf>,
+        documented: bool,
     }
 
     impl Host for Fake {
@@ -730,8 +892,19 @@ mod tests {
             self.checks.push((path.to_path_buf(), text.to_string()));
             self.records.clone()
         }
-        fn format(&mut self, _: &Path, text: &str) -> Result<String, String> {
+        fn format(&mut self, _: &Path, text: &str, _: Option<&Workspace>) -> Result<String, String> {
             self.formatted.clone().unwrap_or_else(|| Ok(text.to_string()))
+        }
+        fn coercion_at(&mut self, _: &Path, _: &str, line: usize, column: usize) -> Option<CoercionAt> {
+            self.coercion.clone().filter(|((l, c), _)| *l == line && *c == column).map(|(_, at)| at)
+        }
+        fn doc_model(&mut self, path: &Path, text: &str) -> Option<(fortis_view::model::Model, String)> {
+            if !self.documented { return None; }
+            self.models.push(path.to_path_buf());
+            let options = fortis_view::model::Options { private: true, strict: false };
+            let model = fortis_view::model::file(path, "t.ft", text, fortis_types::check::Unit::Alone("t.ft"), options).ok()?;
+            let module = model.modules.first()?.module.clone();
+            Some((model, module))
         }
     }
 
@@ -828,22 +1001,23 @@ mod tests {
     }
 
     fn data(diags: &[Json]) -> Vec<String> {
-        diags.iter().map(|d| d.get("data").unwrap().to_line()).collect()
+        diags.iter().map(|d| d.get("data").unwrap().to_record_line()).collect()
     }
 
     #[test]
     fn the_lifecycle_and_its_refusals() {
         let mut host = Fake::default();
         let early = request(1, "textDocument/documentSymbol", doc("file:///x.ft"));
-        let (out, status) = session(&[early, initialize(), request(2, "initialize", Json::Null), request(3, "textDocument/hover", Json::Null), request(4, "shutdown", Json::Null), request(5, "shutdown", Json::Null), note("exit", Json::Null)], &mut host);
+        let (out, status) = session(&[early, initialize(), request(2, "initialize", Json::Null), request(3, "textDocument/references", Json::Null), request(4, "shutdown", Json::Null), request(5, "shutdown", Json::Null), note("exit", Json::Null)], &mut host);
         assert_eq!(status, 0);
         let code = |id| answer(&out, id).get("error").and_then(|e| e.get("code")).and_then(Json::as_i64);
         assert_eq!(code(1), Some(rpc::SERVER_NOT_INITIALIZED));
         let caps = answer(&out, 0).get("result").and_then(|r| r.get("capabilities")).unwrap();
         assert_eq!(caps.get("positionEncoding").and_then(Json::as_str), Some("utf-16"));
         assert_eq!(caps.get("textDocumentSync").and_then(|s| s.get("change")), Some(&Json::Int(1)));
-        for absent in ["hoverProvider", "definitionProvider"] {
-            assert!(caps.get(absent).is_none(), "{absent}");
+        // the hover and definition of a coerced parameter (8.5, X-1413); nothing else of either is served
+        for served in ["hoverProvider", "definitionProvider"] {
+            assert_eq!(caps.get(served), Some(&Json::Bool(true)), "{served}");
         }
         assert_eq!(code(2), Some(rpc::INVALID_REQUEST));
         assert_eq!(code(3), Some(rpc::METHOD_NOT_FOUND));
@@ -852,6 +1026,56 @@ mod tests {
         // without `shutdown`, `exit` and the input's end are both status 1
         assert_eq!(session(&[initialize(), note("exit", Json::Null)], &mut host).1, 1);
         assert_eq!(session(&[initialize()], &mut host).1, 1);
+    }
+
+    /// LR 8.5 (X-1413): the hover on a coerced parameter shows what the host says of it, over the span it names, and
+    /// "go to definition" opens the coercion's declaration; anywhere else, both answer null.
+    #[test]
+    fn a_coerced_parameter_has_a_hover_and_a_definition() {
+        let text = "coercion func half(n: Int) Int => n / 2\npure func f(n: Int coerced by half) Int => n\n";
+        let s = Scratch::new("coerced", &[("t.ft", text)]);
+        let uri = s.uri("t.ft");
+        let file = s.0.join("t.ft").to_string_lossy().to_string();
+        let at = CoercionAt { hover: "```fortis\nn: Int\n```".into(), span: (2, 13, 35), definition: Some((file, 1, 1)) };
+        let mut host = Fake { coercion: Some(((2, 13), at)), ..Fake::default() };
+        let pos = |line: i64, character: i64| Json::obj([("textDocument", Json::obj([("uri", Json::str(&uri))])), ("position", Json::obj([("line", Json::Int(line)), ("character", Json::Int(character))]))]);
+        let (out, _) = session(&[initialize(), open(&uri, text), request(1, "textDocument/hover", pos(1, 12)), request(2, "textDocument/definition", pos(1, 12)), request(3, "textDocument/hover", pos(0, 0)), request(4, "textDocument/definition", pos(0, 0)), request(5, "shutdown", Json::Null), note("exit", Json::Null)], &mut host);
+        let hover = answer(&out, 1).get("result").unwrap();
+        assert_eq!(hover.get("contents").and_then(|c| c.get("value")).and_then(Json::as_str), Some("```fortis\nn: Int\n```"));
+        assert_eq!(hover.get("range"), Some(&Range { start: text::Pos { line: 1, character: 12 }, end: text::Pos { line: 1, character: 34 } }.json()));
+        let def = answer(&out, 2).get("result").unwrap();
+        assert_eq!(def.get("uri").and_then(Json::as_str), Some(uri.as_str()));
+        assert_eq!(def.get("range"), Some(&Range { start: text::Pos { line: 0, character: 0 }, end: text::Pos { line: 0, character: 0 } }.json()));
+        assert_eq!(answer(&out, 3).get("result"), Some(&Json::Null));
+        assert_eq!(answer(&out, 4).get("result"), Some(&Json::Null));
+    }
+
+    /// X-1411: hover shows a declaration's head, card and first paragraph over its name, a type name, a call and a
+    /// qualified path, and nothing over a local binding; the model is read once until the document changes.
+    #[test]
+    fn hover_shows_the_card_of_a_name() {
+        const T: &str = "import fortis.host { Console }\n\n// A shop's till; see `Till.open`.\nclass Till {\n  // Rings `pence` up.\n  func ring(self, pence: Int) Int => pence\n\n  // A new till.\n  func make() Till => Till()\n\n  // A till by name.\n  func from(name: String) Till => Till()\n}\n\n// Greets on the `console`.\n//\n// Second paragraph.\nfunc greet(console: Console) {\n  let till = Till.make()\n  discard till.ring(2)\n  console.print(\"hi\")\n}\n\nfunc main(console: Console) {\n  greet(console)\n}\n";
+        let s = Scratch::new("hover", &[("t.ft", T)]);
+        let uri = s.uri("t.ft");
+        let at = |id, line: i64, character: i64| request(id, "textDocument/hover", Json::obj([("textDocument", Json::obj([("uri", Json::str(&uri))])), ("position", Json::obj([("line", Json::Int(line)), ("character", Json::Int(character))]))]));
+        let mut host = Fake { documented: true, ..Fake::default() };
+        let (out, _) = session(&[initialize(), open(&uri, T), at(1, 17, 6), at(2, 24, 3), at(3, 3, 7), at(4, 18, 7), at(5, 18, 18), at(6, 19, 16), change(&uri, 2, T), at(7, 24, 3), at(8, 11, 7)], &mut host);
+        let value = |id| answer(&out, id).get("result").and_then(|r| r.get("contents")).and_then(|c| c.get("value")).and_then(Json::as_str).map(str::to_string);
+        let greet = value(1).unwrap_or_default();
+        assert!(greet.starts_with("```fortis\nfunc greet(console: Console)"), "{greet}");
+        assert!(greet.contains("**authority** Console (console)") && greet.contains("Greets on the `console`.") && !greet.contains("Second"), "{greet}");
+        assert_eq!(value(2), value(1), "a call names the function");
+        assert!(value(3).unwrap_or_default().contains("class Till"), "a type's own name");
+        assert_eq!(answer(&out, 4).get("result"), Some(&Json::Null), "a local binding");
+        assert!(value(5).unwrap_or_default().contains("func make() Till"), "a qualified path: {:?}", value(5));
+        assert_eq!(answer(&out, 6).get("result"), Some(&Json::Null), "a method called on a value");
+        assert!(value(7).is_some());
+        assert!(value(8).unwrap_or_default().contains("func from(name: String) Till"), "a member named by a keyword: {:?}", value(8));
+        // the documentation's records are published beside the check's
+        let published = shown(&out);
+        let codes: Vec<&str> = published.get(&uri).map(|ds| ds.iter().filter_map(|d| d.get("code").and_then(Json::as_str)).collect()).unwrap_or_default();
+        assert_eq!(codes, vec!["E-DOC-001"], "{published:?}");
+        assert_eq!(host.models.len(), 2, "one model for each text the document had: hover reads the check's");
     }
 
     #[test]
@@ -1146,6 +1370,68 @@ mod tests {
         server.flush();
         drop(server);
         assert_eq!(host.checks, vec![(s.0.join("alone.ft"), "func main() {}\n// 5\n".to_string())]);
+    }
+
+    /// D-2420: Helix drops diagnostics that name an older version than the document has by then, so each version that
+    /// is checked has its diagnostics sent, the same or not. A document that never had any is not sent an empty list.
+    #[test]
+    fn a_changed_document_has_its_diagnostics_sent_with_its_version() {
+        let s = shop("versions");
+        let (main, prices) = (s.uri("src/main.ft"), s.uri("src/prices.ft"));
+        let broken = "import shop.prices { price }\n\nfunc main() {\n  let total = missing(2)\n}\n";
+        let mut host = Fake::default();
+        let mut out = Vec::new();
+        let mut server = Server::new(&mut host, &mut out);
+        server.handle(Ok(initialize()));
+        for m in [open(&main, broken), open(&prices, PRICES), change(&main, 2, &format!("{broken}// a\n")), change(&prices, 2, &format!("{PRICES}// a\n")), change(&main, 3, MAIN), change(&main, 4, &format!("{MAIN}// b\n"))] {
+            server.handle(Ok(m));
+            server.flush();
+        }
+        // a request with nothing changed sends nothing more
+        server.handle(Ok(request(1, "textDocument/documentSymbol", doc(&main))));
+        drop(server);
+        let sent: Vec<(String, Option<i64>, usize)> = rpc_messages(&out)
+            .iter()
+            .filter(|m| m.get("method").and_then(Json::as_str) == Some("textDocument/publishDiagnostics"))
+            .filter_map(|m| m.get("params"))
+            .map(|p| (p.get("uri").and_then(Json::as_str).unwrap().to_string(), p.get("version").and_then(Json::as_i64), p.get("diagnostics").and_then(Json::as_arr).unwrap().len()))
+            .collect();
+        assert_eq!(sent, [(main.clone(), Some(1), 1), (main.clone(), Some(2), 1), (main.clone(), Some(3), 0), (main, Some(4), 0)]);
+    }
+
+    /// D-2421: an editor sends a file's text without its byte-order mark, and saves it with the mark: the document is checked
+    /// as `fortisc check` reads the file, in a package and alone, until it is saved without one.
+    #[test]
+    fn a_file_with_a_byte_order_mark_is_checked_with_it() {
+        let s = shop("mark");
+        let (main, alone) = (s.uri("src/main.ft"), s.uri("alone.ft"));
+        let marked = |name: &str, text: &str| std::fs::write(s.0.join(name), format!("\u{feff}{text}")).unwrap();
+        marked("src/main.ft", MAIN);
+        marked("alone.ft", "func main() {}\n");
+        let mut host = Fake::default();
+        let mut out = Vec::new();
+        let mut server = Server::new(&mut host, &mut out);
+        server.handle(Ok(initialize()));
+        server.handle(Ok(open(&main, MAIN)));
+        server.handle(Ok(open(&alone, "func main() {}\n")));
+        server.flush();
+        let shown: Vec<(String, usize, usize, String)> = server.shown(&main).iter().map(|d| (d.record.code.clone(), d.record.line, d.record.column, d.record.message.clone())).collect();
+        assert_eq!(shown, [("E-SYN-000".to_string(), 1, 1, "byte-order mark".to_string())]);
+        // an edit keeps it, and the first token is where it is shown
+        server.handle(Ok(change(&main, 2, &format!("{MAIN}// a\n"))));
+        server.flush();
+        assert_eq!(server.shown(&main).iter().map(|d| d.range.end.character).collect::<Vec<_>>(), ["import".len()]);
+        // saved without the mark, by the editor that has it open and by another program
+        std::fs::write(s.0.join("src/main.ft"), format!("{MAIN}// a\n")).unwrap();
+        server.handle(Ok(note("textDocument/didSave", doc(&main))));
+        server.flush();
+        assert!(server.shown(&main).is_empty());
+        std::fs::write(s.0.join("alone.ft"), "func main() {}\n").unwrap();
+        server.handle(Ok(note("workspace/didChangeWatchedFiles", Json::Null)));
+        server.flush();
+        drop(server);
+        let texts: Vec<String> = host.checks.into_iter().map(|(_, t)| t).collect();
+        assert_eq!((texts.first().map(String::as_str), texts.last().map(String::as_str)), (Some("\u{feff}func main() {}\n"), Some("func main() {}\n")));
     }
 
     #[test]

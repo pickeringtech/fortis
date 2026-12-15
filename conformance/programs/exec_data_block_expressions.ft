@@ -1,0 +1,73 @@
+// execute: high a 4|low b 1|none c 0|TEA|3|2.5|1|none|b|0x|true 4|true 0
+// requires: runtime
+import fortis.data { Query }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export model Reading {
+  table: "readings"
+  key name: String<scalars: 1..20>
+  level: Int<0..100>
+  value: Float
+  valid: Bool = true
+  note: String?
+}
+
+export class Banded derive Codec {
+  export band: String
+  export name: String
+  export level: Int<0..100>
+}
+
+export class Flagged derive Codec {
+  export valid: Bool
+  export level: Int<0..100>
+}
+
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "block_expressions.db") or fail
+  let mut db = database.connect() or fail
+  Reading.createTable(editable db) or fail
+  discard Reading.create(editable db, name: "a", level: 4, value: 1.5, valid: true, note: "tea") or fail
+  discard Reading.create(editable db, name: "b", level: 1, value: 2.5, valid: false, note: null) or fail
+  discard Reading.create(editable db, name: "c", level: 0, value: 0.5, valid: true, note: "x") or fail
+  let banded: Query[Banded] = ```sqlite
+  SELECT CASE WHEN level >= ${3} THEN 'high' WHEN level > 0 THEN 'low' ELSE 'none' END AS band, name, level
+  FROM readings ORDER BY name
+  ```
+  for b in banded.all(db) or fail {
+    console.print("${b.band} ${b.name} ${b.level}")
+  }
+  let upper: Query[String] = ```sqlite SELECT UPPER(TRIM(COALESCE(note, 'none'))) FROM readings WHERE name = ${"a"}```
+  let tea = upper.first(db) or fail
+  console.print(tea ?? "missing")
+  let length: Query[Int<0..>] = ```sqlite SELECT COALESCE(LENGTH(note), 0) AS n FROM readings WHERE name = 'a'```
+  let size = length.first(db) or fail
+  console.print("${size ?? 0}")
+  let maximum: Query[Float?] = ```sqlite SELECT MAX(value) FROM readings```
+  let top = maximum.first(db) or fail
+  match top {
+    present(value) => console.print("${value ?? 0.0}")
+    null => console.print("none")
+  }
+  let ratio: Query[Int?] = ```sqlite SELECT level / ${4} FROM readings WHERE name = 'a'```
+  let quarter = ratio.first(db) or fail
+  match quarter {
+    present(value) => console.print("${value}")
+    null => console.print("none")
+  }
+  let byZero: Query[Int?] = ```sqlite SELECT level / ${0} FROM readings WHERE name = 'a'```
+  let zeros = byZero.all(db) or fail
+  let nothing = zeros.at(0) or fail
+  console.print(if nothing == null { give "none" } else { give "present" })
+  let missing: Query[String] = ```sqlite SELECT name FROM readings WHERE note IS NULL```
+  let name = missing.first(db) or fail
+  console.print(name ?? "none")
+  let cast: Query[String] = ```sqlite SELECT CAST(level AS TEXT) || COALESCE(note, ${""}) AS text FROM readings WHERE name = 'c'```
+  let text = cast.first(db) or fail
+  console.print(text ?? "none")
+  let flags: Query[Flagged] = ```sqlite SELECT valid, level FROM readings WHERE valid = ${true} OR level BETWEEN 2 AND 3 ORDER BY level DESC LIMIT 2```
+  for f in flags.all(db) or fail {
+    console.print("${f.valid} ${f.level}")
+  }
+}

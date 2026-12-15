@@ -6,11 +6,18 @@ each host's passing report satisfies X-1348: Linux ARM64's of the quick tier, an
 Cargo test. The run is the tag's own, or one by hand on every host in its release mode at the same commit, whose
 reports are the same evidence (X-1346). `--existing` says whether such a run exists already, for tier1.yml's plan: a
 candidate's tag then starts no host.
+
+GitHub sometimes refuses the question itself: its artifact storage answers "HTTP 503: Egress is over the account limit", for
+about 15 minutes on 30 October 2026 and again at v1.0.1's release (D-2297). That says nothing of the hosts, so it is asked
+again, for PATIENCE seconds at most. No test runs twice for it, and a run that failed, or whose reports do not verify, is still
+judged once.
 """
 import argparse
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -20,6 +27,14 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # each host, and the mode of tier1.py that verifies it (X-1348); both are ARM64
 HOSTS = {"linux": "quick", "macos": "build"}
+# how long GitHub may go on refusing to answer before the release fails
+PATIENCE = 1800
+# `gh`'s words for a refusal by the service or a lost connection, as opposed to an answer ("no valid artifacts found", 404)
+REFUSED = re.compile(r"HTTP (?:429|5\d\d)\b|timeout|timed out|connection (?:reset|refused)|unexpected EOF|no such host|error connecting to", re.I)
+
+
+class Unanswered(Exception):
+    """GitHub gave no answer: neither that the evidence is there, nor that it is not."""
 
 
 def verify(folder, commit):
@@ -50,7 +65,15 @@ def verify(folder, commit):
 
 
 def gh(*args):
-    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, timeout=60, encoding="utf-8").stdout
+    """`gh`'s output. It raises Unanswered where the service refused, and CalledProcessError for any other failure."""
+    try:
+        return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, timeout=60, encoding="utf-8").stdout
+    except subprocess.TimeoutExpired:
+        raise Unanswered(f"gh {' '.join(args[:2])} passed its 60 s deadline") from None
+    except subprocess.CalledProcessError as error:
+        if REFUSED.search(error.stderr or ""):
+            raise Unanswered(" ".join(error.stderr.split())[:200]) from None
+        raise
 
 
 def runs_at(repo, commit):
@@ -62,7 +85,8 @@ def runs_at(repo, commit):
 def evidence(repo, commit, row):
     """The verification errors of a completed successful run's host reports (an empty list: they hold)."""
     folder = ROOT / "build/tier1-release" / str(row["databaseId"])
-    folder.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(folder, ignore_errors=True)  # `gh run download` writes over no file that a refused attempt left
+    folder.mkdir(parents=True)
     try:
         gh("run", "download", str(row["databaseId"]), "--repo", repo, "--pattern", "tier1-*", "--dir", str(folder))
     except subprocess.CalledProcessError as error:
@@ -79,26 +103,52 @@ def main(argv=None):
     commit, repo = os.environ["GITHUB_SHA"], os.environ["GITHUB_REPOSITORY"]
     judged = {}
 
-    def holding(rows):
-        """The first completed successful run whose reports verify, judging each run once."""
+    def ask():
+        """tier1.yml's runs at this commit, the first completed successful one whose reports verify (or None), and why GitHub gave
+        no answer ("" when it did). Each run is judged once, when its reports have arrived."""
+        rows, refusal = [], ""
+        try:
+            rows = runs_at(repo, commit)
+        except Unanswered as error:
+            refusal = str(error)
         for row in rows:
             if row["status"] == "completed" and row["conclusion"] == "success":
                 if row["databaseId"] not in judged:
-                    judged[row["databaseId"]] = evidence(repo, commit, row)
+                    try:
+                        judged[row["databaseId"]] = evidence(repo, commit, row)
+                    except Unanswered as error:
+                        refusal = f"run {row['databaseId']}: {error}"
+                        continue
                 if not judged[row["databaseId"]]:
-                    return row
-        return None
+                    return rows, row, ""
+        return rows, None, refusal
 
     if args.existing:
-        row = holding(runs_at(repo, commit))
+        # tier1.yml's plan has five minutes: three questions at most
+        for wait in (10, 30, 0):
+            _, row, refusal = ask()
+            if not refusal:
+                break
+            print(f"tier1 release: GitHub gave no answer: {refusal}", flush=True)
+            time.sleep(wait)
         print(f"tier1 release: run {row['databaseId']} ({row['event']}) holds every tier-1 host's passing report at this commit"
               if row else "tier1 release: no run at this commit holds the evidence yet")
         return 0 if row else 1
     deadline = time.monotonic() + args.seconds
     last = "no tier1.yml run at this commit"
+    refused = None  # since when GitHub has given no answer
     while time.monotonic() < deadline:
-        rows = runs_at(repo, commit)
-        row = holding(rows)
+        rows, row, refusal = ask()
+        if refusal:
+            now = time.monotonic()
+            refused = now if refused is None else refused
+            if now - refused >= PATIENCE:
+                print(f"tier1 release: FAIL: GitHub gave no answer for {PATIENCE // 60} minutes, so the evidence is unread: {refusal}")
+                return 1
+            last = f"GitHub gave no answer, asking again: {refusal}"
+            rows = []
+        else:
+            refused = None
         if row:
             print(f"tier1 release: PASS (run {row['databaseId']}, {row['event']}: every tier-1 host's report at this commit)")
             return 0

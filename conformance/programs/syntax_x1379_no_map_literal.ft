@@ -1,0 +1,8 @@
+// accept
+// covers: LANG-03-03
+// X-1379 had no map literals, and a `key: value` element was a syntax error at its `:`. X-1415 makes `[k: v]` the map
+// literal `Map.of((k, v))`, so the same code, annotated as a text-keyed map is, is accepted.
+func ages() Int {
+  let m: Map[String, Int] = ["ada": 36]
+  return m.count()
+}

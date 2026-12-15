@@ -1,0 +1,34 @@
+// parallel: together
+// at-once: 2
+// result: mixed -8181334356514757631 89796170682512386
+// Two `launchParallel` tasks, each mixing its own data for long enough that it is still running when the other starts:
+// natively they run on the CPU worker pool at the same time, which the runtime's count of pooled work running at once
+// shows (`FORTIS_POOL_REPORT`), with no clock read (LR 12.5; D-1810). They share no value that changes, so the result is
+// the interpreter's whatever the pool's size; the interpreter and the VM run meet_parallel_in_turn.ft, the same work
+// made shorter.
+import fortis.host { Console }
+
+// The value after `rounds` steps of a 64-bit linear congruential generator from `seed`: work the optimiser cannot
+// shorten, so a task doing it is still running when its sibling starts. 400,000,000 steps take about 40 ms natively;
+// 20,000,000 took 3 ms, one slice of the operating system's scheduler, too short on two loaded hardware threads.
+func mix(seed: Int, rounds: Int) Int {
+  let mut x = seed
+  let mut i = 0
+  while i < rounds {
+    x = Int.wrappingAdd(Int.wrappingMul(x, 6364136223846793005), 1442695040888963407)
+    i = Int.wrappingAdd(i, 1)
+  }
+  return x
+}
+
+async func mixed(seed: Int, rounds: Int) Int => mix(seed, rounds)
+
+async func main(console: Console) {
+  scope tasks {
+    let first = tasks.launchParallel(mixed(1, 400000000))
+    let second = tasks.launchParallel(mixed(2, 400000000))
+    let a = await first
+    let b = await second
+    console.print("mixed ${a} ${b}")
+  }
+}

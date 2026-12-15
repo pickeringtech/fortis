@@ -4,7 +4,7 @@
 // D-2102: a `let` that binds an element of a list of functions (`let f = fs[i]`) is a loan of the element natively, as
 // `fs[i](x)` and `for f in fs` lend it: a boxed `dynamic fn` has no copy, and a concrete one behind a parameter has none
 // either. It is called, lent on, captured, bound again in a `let mut`, and read out of a list of optionals, tuples or
-// lists.
+// lists; a tuple or a list that holds functions is an ownership-bearing element, bound with `alias` (D-2369).
 import fortis.host { Console }
 
 func first(fs: List[dynamic fn(Int) Int], x: Int) Int {
@@ -86,7 +86,7 @@ func maybe(fs: List[(dynamic fn(Int) Int)?], x: Int) Int {
 
 func named(fs: List[(String, dynamic fn(Int) Int)], x: Int) String {
   if 0 < fs.count() {
-    let p = fs[0]
+    let p = alias fs[0]
     return "${p.0} ${(p.1)(x)}"
   }
   return ""
@@ -95,7 +95,7 @@ func named(fs: List[(String, dynamic fn(Int) Int)], x: Int) String {
 func row(rows: List[List[dynamic fn(Int) Int]]) Int {
   let mut sum = 0
   if 0 < rows.count() {
-    let fs = rows[0]
+    let fs = alias rows[0]
     for f in fs {
       sum = Int.wrappingAdd(sum, f(1))
     }

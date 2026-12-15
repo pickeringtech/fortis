@@ -1,0 +1,40 @@
+// reject: E-OWN-020 (at the marked lines)
+// covers: LANG-07-04, LANG-05-03
+// D-3072: a place moved on a path that leaves a loop is moved after it. A `while let` over `move slot` leaves at its
+// `null` arm, where the scrutinee was moved and the body's `slot = null` did not run, so a read of `slot` after the
+// loop is a use after the move, as it is after the `loop` and `match` that `while let` means (LR 5.3, 7.4).
+func written() Int {
+  let mut slot: String? = "hi"
+  let mut n = 0
+  while let present(w) = move slot {
+    n = w.scalarCount()
+    slot = null
+  }
+  if let present(w) = slot {    // reject: E-OWN-020
+    return w.scalarCount()
+  }
+  return n
+}
+
+func meant() Int {
+  let mut slot: String? = "hi"
+  let mut n = 0
+  loop {
+    match move slot {
+      present(w) => {
+        n = w.scalarCount()
+        slot = null
+      }
+      null => {
+        break
+      }
+    }
+  }
+  if slot != null {    // reject: E-OWN-020
+    return 1
+  }
+  return n
+}
+
+func main() {
+}

@@ -1,10 +1,13 @@
 """The interpreter's HTTP client on Python's standard library (`fortis.http.client`; Platform 4.6, 8.3; v0.3 R6, R13;
 X-932, X-940).
 
-One request is one HTTP/1.1 exchange on a connection of its own (`Connection: close`), over TLS for `https`, and the
-call waits for the whole response. fortis-runtime's client.rs is the same algorithm for the VM and native code: both
-write the same bytes and read a response by the same rules, which tests/cases/http/client.json checks in both
-languages against one scripted server (tests/python/http_kit/scripted_server.py).
+One request is one HTTP/1.1 exchange, over TLS for `https`, and the call waits for the whole response. The VM and
+native code keep a connection for later requests to the same origin (fortis-runtime's pool.rs; Platform 4.6.1,
+X-1420); the interpreter writes the same request bytes, with no `Connection` header unless the client keeps no idle
+connection (`withIdleTimeout` zero or less: `Connection: close`), and closes each connection after its response, so it
+agrees with them in results, not in reuse. fortis-runtime's client.rs is the same algorithm for the VM and native
+code: both write the same bytes and read a response by the same rules, which tests/cases/http/client.json checks in
+both languages against one scripted server (tests/python/http_kit/scripted_server.py).
 
 The order of checks, so that every backend names the same failure:
 1. the request as written: a method that is an HTTP token, a target of visible ASCII that is an absolute `http` or
@@ -14,13 +17,18 @@ The order of checks, so that every backend names the same failure:
    sent; a response's header values are read as ISO-8859-1, byte for character;
 2. the host, before any lookup, for a redirect's host too: one outside the list of a `Network` narrowed by
    `allowHosts` is `network.not_allowed` (egress.py, X-1359); a test's `Network` reaches loopback only (`localhost`,
-   127.0.0.0/8, `::1`), so any other host is `network.unreachable`;
+   names ending in `.localhost`, 127.0.0.0/8, `::1`), so any other host is `network.unreachable`;
 3. the exchange, within one deadline for the whole call, redirects included (`http.timeout` when it passes): a
-   connection (`network.unreachable` when none can be made), TLS for `https` with the certificate verified for the
+   connection (connect.py: the lookup on a helper thread within the deadline, the `Network`'s rules on the addresses,
+   `network.not_allowed` when they leave none, and happy eyeballs; `network.unreachable` when no address answers or
+   the host has none; X-1420), TLS for `https` with the certificate verified for the
    host against the system's authorities and the client's own (`http.untrusted_certificate`; any other failure to
    agree a secure connection is `http.tls`), the request, then the response: a status line and at most 100 header
    lines within 64 KiB (`http.bad_response` otherwise), interim 1xx responses skipped, and a body by
-   `Content-Length`, chunked, or to the end of the connection, of at most the client's limit (`http.too_large`);
+   `Content-Length`, chunked, or to the end of the connection, of at most the client's limit (`http.too_large`); a
+   connection that is reset, or whose TLS fails (a record that does not authenticate, an alert), is
+   `http.bad_response` wherever it happens, and so is a body read to the end of a TLS connection that ends without
+   the server's `close_notify`, which an attacker could have cut short (D-3130);
 4. a redirect (301, 302, 303, 307 or 308 with a `Location`) is followed while the client's limit allows, which with
    a limit of 0 means never (the redirect is the response) and past a positive one is `http.too_many_redirects`;
    303, and 301 or 302 after a POST, continue as GET without a body; an `https` request redirected to `http` is
@@ -37,7 +45,7 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import List, Optional, Tuple
 
-from interpreter import egress
+from interpreter import connect, egress
 
 BAD_REQUEST = "http.bad_request"
 UNREACHABLE = "network.unreachable"
@@ -58,6 +66,9 @@ TOKEN = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")       # RFC 9110 5.6.2
 DEFAULT_TIMEOUT_NS = 30 * 10**9
 DEFAULT_MAX_BODY = 8 * 1024 * 1024
 DEFAULT_MAX_REDIRECTS = 5
+# the connections a client keeps (Platform 4.6.1; X-1420): at most this many open to an origin, idle for at most this long
+DEFAULT_MAX_CONNECTIONS = 64
+DEFAULT_IDLE_TIMEOUT_NS = 30 * 10**9
 MAX_HEAD = 64 * 1024          # a response's status line and header lines, in bytes
 MAX_HEADERS = 100             # a response's header lines
 REDIRECTS = (301, 302, 303, 307, 308)
@@ -75,8 +86,8 @@ class Refused(Exception):
 @dataclass(frozen=True)
 class Settings:
     """A client: where a path goes (`base`, a running server's client), whether its `Network` reaches loopback only,
-    its limits, the authorities it trusts beside the system's (PEM text), and the hosts its `Network` was narrowed to
-    (`allowHosts`; None for one that was not)."""
+    its limits, the authorities it trusts beside the system's (PEM text), the hosts its `Network` was narrowed to
+    (`allowHosts`; None for one that was not), and the connections it keeps (X-1420)."""
     base: Optional[str] = None
     loopback: bool = False
     timeout_ns: int = DEFAULT_TIMEOUT_NS
@@ -84,6 +95,8 @@ class Settings:
     max_redirects: int = DEFAULT_MAX_REDIRECTS
     trust: Tuple[str, ...] = field(default_factory=tuple)
     hosts: egress.Hosts = None
+    max_connections: int = DEFAULT_MAX_CONNECTIONS
+    idle_timeout_ns: int = DEFAULT_IDLE_TIMEOUT_NS
 
 
 @dataclass(frozen=True)
@@ -211,10 +224,13 @@ def header(headers: List[Tuple[str, str]], name: str) -> Optional[str]:
 
 
 def loopback_host(host: str) -> bool:
-    """`localhost`, 127.0.0.0/8 or `::1`. An IPv4-mapped IPv6 address is the IPv4 address it maps, whatever this
-    Python's `ipaddress` makes of it, as in fortis-runtime's `loopback_host` (D-1166;
+    """`localhost` or a name ending in `.localhost` (X-1420), in any case and with or without the dot that may end a
+    name, as connect.py's `localhost` reads one; 127.0.0.0/8 or `::1`. An IPv4-mapped IPv6 address is the IPv4 address
+    it maps, whatever this Python's `ipaddress` makes of it, as in fortis-runtime's `loopback_host` (D-1166;
     tests/cases/http/loopback_hosts.json)."""
-    if host == "localhost":
+    name = host.lower()
+    name = name[:-1] if name.endswith(".") else name
+    if name == "localhost" or (name.endswith(".localhost") and HOST.fullmatch(name) is not None and ".." not in name):
         return True
     try:
         a = ipaddress.ip_address(host)
@@ -225,16 +241,18 @@ def loopback_host(host: str) -> bool:
     return a.is_loopback
 
 
-def request_bytes(method: str, url: Url, headers, body: bytes) -> bytes:
+def request_bytes(method: str, url: Url, headers, body: bytes, keep: bool = True) -> bytes:
     """The request as sent: the request line, `Host`, the caller's headers in order, `Content-Length` when there is a
-    body or the method is not GET, HEAD or DELETE, and `Connection: close`."""
+    body or the method is not GET, HEAD or DELETE, and `Connection: close` when the client keeps no idle connection
+    (`keep` false; Platform 4.6.1, X-1420)."""
     head = f"{method} {url.target} HTTP/1.1\r\nHost: {url.authority()}\r\n"
     for k, v in headers:
         head += f"{k}: {v}\r\n"
     if body or method not in ("GET", "HEAD", "DELETE"):
         head += f"Content-Length: {len(body)}\r\n"
-    head += "Connection: close\r\n\r\n"
-    return head.encode("latin-1") + body
+    if not keep:
+        head += "Connection: close\r\n"
+    return (head + "\r\n").encode("latin-1") + body
 
 
 class _Deadline:
@@ -260,8 +278,12 @@ class _Reader:
         self.sock.settimeout(self.deadline.left())
         try:
             chunk = self.sock.recv(65536)
-        except ssl.SSLError:
-            chunk = b""                  # a TLS close without close_notify ends the body, as it does natively
+        except socket.timeout:
+            raise
+        except OSError:
+            # a reset, a TLS record or alert that fails, or a TLS connection that ends without the server's
+            # `close_notify` (`ssl.SSLEOFError`): never the end of a body, which could be cut short (D-3130)
+            raise _Bad()
         if not chunk:
             self.eof = True
             return False
@@ -375,24 +397,16 @@ def _check_host(url: Url, settings: Settings) -> None:
 
 
 def _connect(url: Url, settings: Settings, deadline: _Deadline):
+    """A connection to the URL's host within the deadline and the `Network`'s rules (connect.py, X-1420)."""
     _check_host(url, settings)
     try:
-        infos = socket.getaddrinfo(url.host, url.port, type=socket.SOCK_STREAM)
-    except (OSError, UnicodeError):
+        return connect.connect(url.host, url.port, deadline.at, settings.hosts, settings.loopback)
+    except connect.Late:
+        raise socket.timeout()
+    except connect.NotAllowed:
+        raise Refused(egress.NOT_ALLOWED, host=url.authority())
+    except connect.Unreachable:
         raise Refused(UNREACHABLE, host=url.authority())
-    for family, kind, proto, _, addr in infos:
-        s = None
-        try:
-            s = socket.socket(family, kind, proto)
-            s.settimeout(deadline.left())
-            s.connect(addr)
-            return s
-        except socket.timeout:
-            if s is not None: s.close()
-            raise
-        except OSError:
-            if s is not None: s.close()
-    raise Refused(UNREACHABLE, host=url.authority())
 
 
 def _tls(sock, url: Url, settings: Settings, deadline: _Deadline):
@@ -403,7 +417,8 @@ def _tls(sock, url: Url, settings: Settings, deadline: _Deadline):
         ctx.load_verify_locations(cadata=pem)
     sock.settimeout(deadline.left())
     try:
-        return ctx.wrap_socket(sock, server_hostname=url.host)
+        # a TLS connection that ends without its `close_notify` is an error, not an end (D-3130)
+        return ctx.wrap_socket(sock, server_hostname=egress.tls_name(url.host), suppress_ragged_eofs=False)
     except ssl.SSLCertVerificationError:
         sock.close()
         raise Refused(UNTRUSTED, host=url.authority())
@@ -448,13 +463,21 @@ def _exchange_once(settings: Settings, method: str, url: Url, headers, body: byt
 
 
 def _exchange_untraced(settings: Settings, method: str, url: Url, headers, body: bytes, deadline: _Deadline):
+    """One exchange on a connection of its own, closed after the response: the interpreter keeps no connection, and
+    counts each as opened and then closed (Platform 6.6's connection figures; X-1420). The tracing exporter's
+    requests (suppressed) are not counted and write `Connection: close`, as before."""
+    from interpreter import metrics, tracing
+    counted = not tracing.suppressed()
+    keep = counted and settings.idle_timeout_ns > 0
     sock = _connect(url, settings, deadline)
+    if counted:
+        metrics.REGISTRY.connection(url.host, "opened")
     try:
         if url.scheme == "https":
             sock = _tls(sock, url, settings, deadline)
         sock.settimeout(deadline.left())
         try:
-            sock.sendall(request_bytes(method, url, headers, body))
+            sock.sendall(request_bytes(method, url, headers, body, keep))
         except socket.timeout:
             raise
         except OSError:
@@ -470,6 +493,8 @@ def _exchange_untraced(settings: Settings, method: str, url: Url, headers, body:
         return status, got, data
     finally:
         sock.close()
+        if counted:
+            metrics.REGISTRY.connection(url.host, "closed")
 
 
 def request(settings: Settings, method: str, target: str, headers: List[Tuple[str, str]], body: str):
@@ -485,7 +510,7 @@ def request(settings: Settings, method: str, target: str, headers: List[Tuple[st
         raise Refused(BAD_REQUEST, method=method, target=failure_origin(target, base))
     if not valid_headers(headers) or any(k.lower() in OWN_HEADERS for k, _ in headers):
         raise Refused(BAD_REQUEST, method=method, target=failure_origin(target, base))
-    data = body.encode("utf-8")
+    data = body if isinstance(body, bytes) else body.encode("utf-8")
     from interpreter import request_limits as rl
     left = rl.remaining_ns()
     if left == 0: raise Refused(TIMEOUT, host=url.authority())
@@ -522,6 +547,17 @@ def request(settings: Settings, method: str, target: str, headers: List[Tuple[st
     except UnicodeDecodeError:
         raise Refused(BAD_BODY, host=url.authority())
     return status, got, text
+
+
+def post_form(settings: Settings, target: str, parts):
+    """`postForm`: POST with the multipart form body of `parts`, each (name, file name or None, media type, bytes)
+    (X-1408). A file's media type is a header's value, and is refused as one is, before anything is sent."""
+    from interpreter import multipart
+    if not valid_headers([("Content-Type", kind) for _, file_name, kind, _ in parts if file_name is not None]):
+        base = parse_url(settings.base) if settings.base else None
+        raise Refused(BAD_REQUEST, method="POST", target=failure_origin(target, base))
+    kind, body = multipart.encode(parts)
+    return request(settings, "POST", target, [("Content-Type", kind)], body)
 
 
 def exchange(port: int, method: str, path: str, headers: List[Tuple[str, str]], body: str,

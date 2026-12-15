@@ -1,0 +1,75 @@
+#!/bin/sh
+# The `fortis` and `fortisc` commands of a downloaded Fortis (install/README.md), which bin/ of the archive holds under both
+# names. It finds the toolchain from its own place, through any symbolic links, and runs it: `fortisc` is an executable, and
+# `fortis` is Python. Where this user cannot write to the toolchain, because it was installed for everyone, what it keeps
+# from one run to the next goes into the user's own cache folder instead.
+
+self=$0
+while [ -L "$self" ]; do
+  to=$(readlink "$self") || exit 3
+  case $to in
+    /*) self=$to ;;
+    *) self=$(dirname "$self")/$to ;;
+  esac
+done
+name=$(basename "$self")
+# -P: `..` is the folder above the real bin, also when bin itself is reached through a link
+root=$(CDPATH='' cd -P "$(dirname "$self")/../lib/fortis" 2>/dev/null && pwd -P) || {
+  echo "$name: the toolchain is not beside $self (../lib/fortis): keep the folders of the download together" >&2
+  exit 3
+}
+
+# safe own|above FOLDER: whether it is this user's or root's, and nobody else can write there. Python runs what the cache holds, so
+# one that another user could have filled is not used. Above the cache, a folder may also be sticky, as /tmp is, where nobody can
+# take another's folder away, or open to the group that is the user's own.
+safe() (
+  set -f
+  kind=$1
+  # the mode, the number of links, the owner and the group
+  set -- $(ls -ldn "$2/." 2>/dev/null)
+  case ${3:-} in
+    0 | "$(id -u)") ;;
+    *) exit 1 ;;
+  esac
+  case $1 in
+    d????-??-*) exit 0 ;;
+    d????????[tT]*) [ "$kind" = above ] ;;
+    d????w??-*) [ "$kind" = above ] && [ "$4" = "$(id -u)" ] ;;
+    *) exit 1 ;;
+  esac
+)
+
+pycache=
+if [ ! -w "$root" ] && [ -n "${HOME:-}" ]; then
+  caches=${XDG_CACHE_HOME:-$HOME/.cache}
+  # one folder for each place and release, so that a release put in another's place takes nothing over from it
+  cache=$caches/fortis/$({ printf '%s\n' "$root"; cat "$root/release.json"; } | cksum | cut -d ' ' -f 1)
+  if { [ ! -e "$caches/fortis" ] || safe own "$caches/fortis"; } && (umask 077 && mkdir -p "$cache/root/build") 2>/dev/null &&
+    safe above "$caches" && safe own "$caches/fortis" && safe own "$cache"; then
+    # a root of this user's own: the toolchain's files as links, and a build folder that can be written to
+    if [ -z "${FORTIS_ROOT:-}" ]; then
+      for entry in "$root"/* "$root"/.cargo; do
+        to=$cache/root/${entry##*/}
+        [ "${entry##*/}" = build ] || [ -L "$to" ] || ln -s "$entry" "$to" 2>/dev/null
+      done
+      FORTIS_ROOT=$cache/root
+      export FORTIS_ROOT
+    fi
+    FORTIS_PARSE_CACHE=${FORTIS_PARSE_CACHE:-$cache/parse}
+    export FORTIS_PARSE_CACHE
+    pycache=$cache/python
+  fi
+fi
+
+if [ "$name" = fortisc ]; then
+  exec "$root/compiler/target/release/fortisc" "$@"
+fi
+
+for python in python3 python3.15 python3.14 python3.13 python3.12; do
+  if "$python" -I -S -c 'import sys; sys.exit(sys.version_info < (3, 12))' >/dev/null 2>&1; then
+    exec "$python" -I ${pycache:+-X "pycache_prefix=$pycache"} "$root/bin/fortis" "$@"
+  fi
+done
+echo "fortis: needs Python 3.12 or later, and there is none on your PATH: https://www.python.org/downloads/" >&2
+echo "fortisc, beside it, needs no Python: try fortisc check, fortisc test or fortisc vm" >&2
+exit 3

@@ -1,0 +1,29 @@
+// execute: [x ] [ x]|[x ] [ x]|[x] 1
+// requires: runtime
+// covers: LANG-07-06
+// D-2978: the corrections of a result that would carry a loan with no origin agree on every backend: owned text in
+// place of the views, one view per function, each `from` its parameter, and a tuple whose loan-carrying part names
+// its origin.
+import fortis.host { Console }
+
+pure func ends(line: StringView) (String, String) {
+  return (String.from(line.trimStart()), String.from(line.trimEnd()))
+}
+
+pure func head(line: StringView) StringView from line => line.trimStart()
+
+pure func tail(line: StringView) StringView from line => line.trimEnd()
+
+pure func measured(line: StringView) (StringView from line, Int) {
+  let t = line.trim()
+  return (t, t.byteCount())
+}
+
+func main(console: Console) {
+  let text = " x "
+  let pair = ends(text)
+  console.print("[${pair.0}] [${pair.1}]")
+  console.print("[${head(alias text)}] [${tail(alias text)}]")
+  let m = measured(alias text)
+  console.print("[${m.0}] ${m.1}")
+}

@@ -1,0 +1,34 @@
+// execute: posting assets:bank 12.50 GBP|posting expenses:food -3 EUR|posting none|posting none|marked true
+// requires: runtime
+// covers: LANG-16-02
+// X-1405: a multi-line block, whose margin moves with the code when it is formatted and whose one line of text is the
+// pattern (R16); a `$$` mark makes `$${…}` the hole and leaves `${` as pattern text.
+import fortis.host { Console }
+import fortis.regex { Regex }
+
+export class Posting {
+  export account: String
+  export amount: String
+  export commodity: String
+}
+
+export pure func postingParts(line: StringView) Posting? {
+  let posting: Regex[Posting] = ```regex
+  [ \t]\s*(?<account>[a-z][a-z0-9_-]*(:[a-z][a-z0-9_-]*)*)\s+(?<amount>\S+)\s+(?<commodity>[A-Z]{1,10})\s*
+  ```
+  return posting.groups(line)
+}
+
+func main(console: Console) {
+  for line in List[String].of("  assets:bank 12.50 GBP", "\texpenses:food -3 EUR ", "assets:bank 1 GBP", "  a::b 1 GBP") {
+    let p = postingParts(line)
+    if p == null {
+      console.print("posting none")
+    } else {
+      console.print("posting ${p.account} ${p.amount} ${p.commodity}")
+    }
+  }
+  let unit = "kg"
+  let marked = ```regex$$ \$\{$${unit}\}```
+  console.print("marked ${marked.matches("\${kg}")}")
+}

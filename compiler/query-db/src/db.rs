@@ -652,6 +652,21 @@ mod tests {
     }
 
     #[test]
+    fn an_application_head_s_schema_records_follow_each_edit() {
+        // the head's schema records are the kit's, read by the package's report: an edit from one fault of the head to
+        // another changes no module's own records, and the package's records still follow it (D-2404)
+        let s = Scratch::copy("heads", &["exec.kitmetrics"]);
+        let dir = s.pkg("exec.kitmetrics");
+        let (app, events) = (text(&dir, "src/app.ft"), text(&dir, "src/events.ft"));
+        let end = app.find("application ").map(|i| i + app[i..].find("\n}").unwrap()).unwrap();
+        let head = |entry: &str| format!("{}\n  {entry}{}", &app[..end], &app[end..]);
+        let (zero, unknown, own) = (head("shutdownDeadline: 0s"), head("nonsense: 1"), head("files: \"src\""));
+        let moved = format!("// a line above the head\n{unknown}");
+        let edited = format!("{events}\n// an edit of another module\n");
+        agrees(&dir, "incremental", &[("src/app.ft", &zero), ("src/app.ft", &unknown), ("src/events.ft", &edited), ("src/app.ft", &own), ("src/app.ft", &moved), ("src/app.ft", &app), ("src/app.ft", &zero), ("src/events.ft", &events), ("src/app.ft", &app)]);
+    }
+
+    #[test]
     fn module_memos_go_when_a_resolver_error_stops_the_check() {
         let s = Scratch::copy("resolver", &["bad.t3.private"]);
         let dir = s.pkg("bad.t3.private");

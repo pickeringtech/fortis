@@ -1,0 +1,56 @@
+// Stale documentation after small renames, as an agent's change leaves it: every module here checks today.
+import fortis.host { Console }
+
+// A line of a cart: a unit price in pence, and a quantity.
+export class Line {
+  export pence: Int<0..100000>
+  export quantity: Int<1..100>
+}
+
+// The amount due on a total after a discount of `percent` percent, rounded down to a whole penny.
+export pure try func discounted(total: Int, rate: Int<0..100>) Int {
+  return total * (100 - rate) / 100 or fail
+}
+
+// The total of a cart's lines, in pence; see `Line.price` for one line.
+export pure try func total(lines: List[Line]) Int {
+  if lines.count() == 0 {
+    fail EmptyCart()
+  }
+  let mut sum = 0
+  for line in lines {
+    sum = sum + linePrice(line) or fail
+  }
+  return sum
+}
+
+// A line's price, in pence; fails `EmptyCart` when the quantity is zero.
+export pure func linePrice(line: Line) Int => line.pence * line.quantity
+
+// A cart with no lines.
+export error EmptyCart {
+  code: "checkout.empty-cart"
+}
+
+// The cheapest line; fails `NoLines` for an empty cart.
+//
+// ```fortis
+// let best = cheapestLine(lines) or fail
+// console.print("${best.pence} pence")
+// … the rest of the receipt
+// ```
+export pure try func cheapestLine(lines: ListView[Line]) Line {
+  let first = lines.get(0) ?? fail EmptyCart()
+  let mut best = copy first
+  for line in lines {
+    if line.pence < best.pence {
+      best = copy line
+    }
+  }
+  return best
+}
+
+// Prints the receipt through `out`.
+export func receipt(console: Console, due: Int) {
+  console.print("receipt: ${due} pence due")
+}

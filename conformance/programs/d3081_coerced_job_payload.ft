@@ -1,0 +1,57 @@
+// execute: 201|1 d3081.bad_id
+// requires: runtime
+// covers: PLAT-05-06
+// D-3081 (Platform 5.5, LR 8.5): a job whose payload parameter is coerced is enqueued by a queue of the coercion's
+// parameter type, and its run coerces the payload, failing with the coercion's code, on every backend (the interpreter
+// stopped the enqueuing request with `runtime.defect`).
+import fortis.host { Clock, Console, Network }
+import fortis.http.server { PublicApi, post }
+import fortis.jobs { JobRun, Queue, TaskContext, job }
+
+export error BadId {
+  code: "d3081.bad_id"
+}
+
+export class Raw derive Codec {
+  export id: Int
+}
+
+export class Clean derive Codec {
+  export id: Int<1..>
+}
+
+export try coercion func clean(raw: Raw) Clean {
+  if raw.id < 1 {
+    fail BadId()
+  }
+  return Clean(id: raw.id)
+}
+
+export class Svc {
+  @post("/send", status: 201)
+  export PublicApi try func send(self, q: Queue[Raw], id: Int) Int {
+    q.enqueue(Raw(id: id)) or fail
+    return id
+  }
+
+  @job
+  export try func handle(self, msg: Clean coerced by clean, run: TaskContext) {
+    run.log.info("handled", id: msg.id)
+  }
+}
+
+application App {
+  state: Svc
+  routes: [Svc.send]
+  jobs: [Svc.handle]
+}
+
+try func main(network: Network, clock: Clock, console: Console) {
+  let server = App.start(network, clock, state: Svc()) or fail
+  let r = server.client().post("/send", "{\"id\":0}") or fail
+  console.print("${r.status}")
+  let ran: List[JobRun] = server.runJobs() or fail
+  for x in ran {
+    console.print("${x.attempt} ${(copy x.code) ?? "-"}")
+  }
+}

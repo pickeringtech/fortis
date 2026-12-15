@@ -1,0 +1,42 @@
+// accept
+// covers: PLAT-04-01, LANG-10-03
+// A core kind is a `failures:` key (X-1401; D-58.10): `CollectionIndex` answers 404 where the library's list fails
+// `collection.index`, on every backend, and `ConcurrencyPoisoned` answers 503 for a lock whose holder stopped on a
+// defect, on the interpreter and the VM (natively the defect ends the process, 10.8). tests/cases/http/serve.json
+// sends it requests on a loopback port.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Shelf {
+  items: List[String]
+  cell: Mutex[Int]
+
+  @get("/items/{index}", failures: { CollectionIndex: 404 })
+  export PublicApi try func item(self, index: Int<0..100>) String {
+    return copy self.items.at(index) or fail
+  }
+
+  @get("/value", failures: { ConcurrencyPoisoned: 503 })
+  export PublicApi try func value(self) Int {
+    let g = self.cell.lockBlocking() or fail
+    return g.get()
+  }
+
+  @get("/snap")
+  export PublicApi try func snap(self) Int {
+    let g = self.cell.lockBlocking() or fail
+    g.set(1)
+    injectDefect("contract_violation")
+  }
+}
+
+application Kinds {
+  state: Shelf
+  routes: [Shelf.item, Shelf.value, Shelf.snap, operations]
+}
+
+func fresh() Shelf => Shelf(items: ["tea", "milk"], cell: Mutex.create(0))
+
+try func main(network: Network) {
+  Kinds.run(network, state: fresh()) or fail
+}

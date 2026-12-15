@@ -84,6 +84,25 @@ Builds, then commits `website/dist` to the orphan branch `website` (index.html a
 git worktree and pushes. Idempotent: when the built site is unchanged it makes no commit. Never force-pushes,
 except that the first push creates the branch.
 
+## Serve it with Fortis
+
+`server/` is a Fortis program that serves the site from one executable, with `/health`, `/ready` and `/metrics` beside
+it (X-1366). Nothing deploys it yet. Build the site, copy it into the package and build the program:
+
+    python3 -I website/build.py
+    rm -rf website/server/public && cp -R website/dist website/server/public
+    bin/fortis test website/server
+    bin/fortis build website/server --out build/bin/website
+
+The folder is copied because the build refuses a link. The executable holds the whole site, about 28 MB, and needs no
+other file: copy it to a machine and start it. Publishing a change is building and starting a new one.
+
+    APP__ADDRESS=127.0.0.1 APP__PORT=8080 build/bin/website
+
+It listens on `127.0.0.1:8080` unless it is told otherwise (`APP__ADDRESS`, `APP__PORT`, or `--address=` and `--port=`),
+speaks plain HTTP, and stops on SIGTERM once the answers in flight are sent. In front of it, the proxy that has the
+certificate should compress, which the program does not, and keep `/metrics` to itself.
+
 ## Sources
 
 - `src/site.css`, `src/site.js`: what every page has, the documentation's too: colours, typefaces, header, menu, footer,

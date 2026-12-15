@@ -1457,6 +1457,50 @@
   }
  },
  {
+  "name": "unsent",
+  "input": {
+   "program": "conformance/programs/http_unsent_served.ft",
+   "run": "Large.run(network, state: Store(doublings: 21))",
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/large",
+     "headers": {
+      "X-Request-Id": "u01"
+     },
+     "hold": true,
+     "until": "access"
+    }
+   ]
+  },
+  "expect": {
+   "responses": [],
+   "access": [
+    [
+     "u01",
+     "/large",
+     200
+    ]
+   ],
+   "logs": [
+    [
+     "answering",
+     "u01",
+     "/large",
+     {}
+    ],
+    [
+     "request still running at the shutdown deadline",
+     "u01",
+     "/large",
+     {}
+    ]
+   ],
+   "exit": 1,
+   "exits_at_deadline": "2s"
+  }
+ },
+ {
   "name": "tally_tls",
   "input": {
    "program": "conformance/programs/http_serve_ok.ft",
@@ -5102,6 +5146,159 @@
     "work#1",
     "bump#1"
    ]
+  }
+ },
+ {
+  "name": "kinds",
+  "input": {
+   "program": "conformance/programs/http_x1401_kind_failures_served.ft",
+   "run": "Kinds.run(network, state: fresh())",
+   "backends": [
+    "interpreter",
+    "vm",
+    "native"
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/items/1",
+     "headers": {
+      "X-Request-Id": "k01"
+     }
+    },
+    {
+     "method": "GET",
+     "target": "/items/5",
+     "headers": {
+      "X-Request-Id": "k02"
+     }
+    }
+   ]
+  },
+  "expect": {
+   "responses": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "x-request-id": "k01",
+      "allow": null,
+      "www-authenticate": null
+     },
+     "body": "\"milk\""
+    },
+    {
+     "status": 404,
+     "headers": {
+      "content-type": "application/problem+json",
+      "x-request-id": "k02",
+      "allow": null,
+      "www-authenticate": null
+     },
+     "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"code\":\"collection.index\",\"requestId\":\"k02\"}"
+    }
+   ],
+   "access": [
+    [
+     "k01",
+     "/items/{index}",
+     200
+    ],
+    [
+     "k02",
+     "/items/{index}",
+     404
+    ]
+   ],
+   "logs": [],
+   "exit": 0
+  }
+ },
+ {
+  "name": "kinds_poisoned",
+  "input": {
+   "program": "conformance/programs/http_x1401_kind_failures_served.ft",
+   "run": "Kinds.run(network, state: fresh())",
+   "backends": [
+    "interpreter",
+    "vm"
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/value",
+     "headers": {
+      "X-Request-Id": "k11"
+     }
+    },
+    {
+     "method": "GET",
+     "target": "/snap",
+     "headers": {
+      "X-Request-Id": "k12"
+     }
+    },
+    {
+     "method": "GET",
+     "target": "/value",
+     "headers": {
+      "X-Request-Id": "k13"
+     }
+    }
+   ]
+  },
+  "expect": {
+   "responses": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "x-request-id": "k11",
+      "allow": null,
+      "www-authenticate": null
+     },
+     "body": "0"
+    },
+    {
+     "status": 500,
+     "headers": {
+      "content-type": "application/problem+json",
+      "x-request-id": "k12",
+      "allow": null,
+      "www-authenticate": null
+     },
+     "body": "{\"type\":\"about:blank\",\"title\":\"Internal Server Error\",\"status\":500,\"code\":\"runtime.defect\",\"requestId\":\"k12\"}"
+    },
+    {
+     "status": 503,
+     "headers": {
+      "content-type": "application/problem+json",
+      "x-request-id": "k13",
+      "allow": null,
+      "www-authenticate": null
+     },
+     "body": "{\"type\":\"about:blank\",\"title\":\"Service Unavailable\",\"status\":503,\"code\":\"concurrency.poisoned\",\"requestId\":\"k13\"}"
+    }
+   ],
+   "access": [
+    [
+     "k11",
+     "/value",
+     200
+    ],
+    [
+     "k12",
+     "/snap",
+     500
+    ],
+    [
+     "k13",
+     "/value",
+     503
+    ]
+   ],
+   "logs": [],
+   "exit": 0
   }
  }
 ]

@@ -1,0 +1,15 @@
+// reject: E-TYP-080 (at the marked lines)
+// covers: LANG-08-05, LANG-09-05
+// 8.5, 9.5 (X-1413): an implementation matches its interface's parameter by the accepted type, the coercion's
+// parameter type, not by the type its body sees.
+coercion func fromText(text: StringView) Int => text.scalarCount()
+
+interface Report {
+  pure func render(self, width: Int) Int
+}
+
+class Banner implements Report {                                           // reject: E-TYP-080 — render takes a StringView
+  export title: String
+
+  export pure func render(self, width: Int coerced by fromText) Int => width
+}

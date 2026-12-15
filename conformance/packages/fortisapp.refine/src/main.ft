@@ -1,0 +1,12 @@
+// reject: E-TYP-020 (at the marked line)
+// LANG-06-02 (D-3020): a package whose name only begins with `fortis` is a program's. Its own class named `Int` is not
+// the built-in integer, so it has no range refinement. The checkers tested the module name's prefix, `fortis`, and took
+// the class for the library's.
+class Int {
+  n: String
+}
+
+func show(x: Int<0..5>) String => copy x.n    // reject: E-TYP-020 — Int is the program's class
+
+func main() {
+}

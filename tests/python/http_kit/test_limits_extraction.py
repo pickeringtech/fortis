@@ -13,7 +13,7 @@ def check(test, source, expect):
     test.assertEqual(check_source(LIB, source, "limits_extraction.ft"), [])
     route = ProgramHost(Interpreter(source, 'limits_extraction.ft')).routes[0]
     limits = route.limits
-    test.assertEqual([limits.body_bytes, limits.timeout_ns,
-                      [limits.rate.requests, limits.rate.per_ns] if limits.rate is not None else None], expect)
+    got = [limits.body_bytes, limits.timeout_ns, [limits.rate.requests, limits.rate.per_ns] if limits.rate is not None else None]
+    test.assertEqual(got + [limits.file_bytes] if len(expect) > 3 else got, expect)    # fileBytes (X-1408)
 
 table_tests(LimitsExtraction, 'http/limits_extraction.json', check)

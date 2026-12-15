@@ -271,7 +271,7 @@ fn round_three_walk_rejects_special_files_and_read_failures() {
             let permission_bypassed = (kind == "file" && std::fs::File::open(&entry).is_ok())
                 || (kind == "directory" && std::fs::read_dir(&entry).is_ok());
             if !permission_bypassed {
-                let expected = format!("{}/project.yaml: cannot read package entry", owner.display());
+                let expected = format!("{}/project.yaml: cannot read package entry bad", owner.display());
                 assert!(matches!(package_files(owner), Err(e) if e.0 == expected), "{kind}, dependency={dependency}");
                 assert!(matches!(fortis_names::resolve::load_graph(&root, &base), Err(e) if e.0 == expected), "{kind}");
                 assert!(matches!(Lock::compute(&root, &base), Err(e) if e == expected), "{kind}");
@@ -304,5 +304,31 @@ fn round_three_lock_is_regular_before_reading() {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].code, "E-NAM-020");
     assert!(records[0].message.contains("cannot read fortis.lock"));
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+/// The second review of X-1366: what the walk took for a file may be a pipe by the time it is opened, and an open that waited for
+/// the pipe's other end hung `fortisc build`. tests/python/diagnostic_records/test_package_walk.py is the same for Python.
+#[cfg(unix)]
+#[test]
+fn a_pipe_in_a_files_place_is_refused_and_never_waited_for() {
+    use fortis_names::project::open_regular;
+    use std::io::Read;
+    let base = std::env::temp_dir().join(format!("fortis-open-regular-{}", std::process::id()));
+    std::fs::create_dir_all(&base).unwrap();
+    let (pipe, file, link) = (base.join("pipe"), base.join("file"), base.join("link"));
+    assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    std::fs::write(&file, "text").unwrap();
+    std::os::unix::fs::symlink("file", &link).unwrap();
+    let (tell, told) = std::sync::mpsc::channel();
+    let waiting = pipe.clone();
+    std::thread::spawn(move || tell.send(open_regular(&waiting).is_err()));
+    assert_eq!(told.recv_timeout(std::time::Duration::from_secs(20)), Ok(true), "the open waited for a writer");
+    assert!(open_regular(std::path::Path::new("/dev/null")).is_err() && open_regular(&base).is_err());
+    for path in [&file, &link] {
+        let mut text = String::new();
+        open_regular(path).unwrap().read_to_string(&mut text).unwrap();
+        assert_eq!(text, "text");
+    }
     std::fs::remove_dir_all(base).unwrap();
 }

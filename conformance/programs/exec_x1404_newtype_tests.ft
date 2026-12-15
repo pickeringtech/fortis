@@ -1,0 +1,42 @@
+// accept
+// requires: runtime
+// execute: 3 passed, 0 failed
+// tests: run
+// covers: LANG-06-17
+// 6.9, 14 (X-1404): in a `test` body an arithmetic newtype's arithmetic is a checked region with an implied
+// `or fail`, as `Int`'s is: an unproved operator is the checked operation and an unproved construction the checked
+// `x as N`, a compound assignment's included.
+export type Pence = Int<0..> derive Arithmetic
+
+pure func total(prices: List[Pence]) Pence {
+  let mut sum = Pence(0)
+  for price in prices {
+    if sum < 1000000 && price < 1000000 {
+      sum = sum + price
+    }
+  }
+  return sum
+}
+
+test "a sum in a test body" {
+  let a = Pence(250)
+  let b = Pence(1999)
+  expect a + b == 2249
+}
+
+test "a compound assignment" {
+  let mut sum = Pence(0)
+  for p in [Pence(1), Pence(2), Pence(3)] {
+    sum += p
+  }
+  expect sum == 6
+  expect total([Pence(5), Pence(6)]) == 11
+}
+
+test "a difference proved in range" {
+  let budget = Pence(500)
+  let spent = Pence(200)
+  let left = budget - spent
+  expect left / Pence(100) == 3
+  expect left % 7 == 6
+}

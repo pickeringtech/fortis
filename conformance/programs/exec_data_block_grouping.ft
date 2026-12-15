@@ -1,0 +1,57 @@
+// execute: 5|north 60 2|south 45 2|22.5|7.5|south|north|25
+// requires: runtime
+import fortis.data { Query }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export type SaleId = Int<1..>
+
+export model Sale {
+  table: "sales"
+  key id: SaleId
+  region: String
+  amount: Int<0..>
+  discount: Float?
+}
+
+export class RegionTotal derive Codec {
+  export region: String
+  export total: Int?
+  export sales: Int<0..>
+}
+
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "block_grouping.db") or fail
+  let mut db = database.connect() or fail
+  Sale.createTable(editable db) or fail
+  let fill = ```sqlite
+  INSERT INTO sales (region, amount, discount) VALUES
+    ('north', 25, ${2.5}), ('north', 35, NULL), ('south', 20, ${5.0}), ('south', 25, NULL), ('west', ${5}, NULL)
+  ```
+  let added = fill.run(editable db) or fail
+  console.print("${added}")
+  let floor = 10
+  let totals: Query[RegionTotal] = ```sqlite
+  SELECT region, SUM(amount) AS total, COUNT(*) AS sales FROM sales
+  GROUP BY region HAVING SUM(amount) > ${floor} ORDER BY total DESC
+  ```
+  for t in totals.all(db) or fail {
+    console.print("${t.region} ${t.total ?? 0} ${t.sales}")
+  }
+  let mean: Query[Float?] = ```sqlite SELECT AVG(amount) FROM sales WHERE region = ${"south"}```
+  let average = mean.first(db) or fail
+  match average {
+    present(value) => console.print("${value ?? 0.0}")
+    null => console.print("none")
+  }
+  let saved: Query[Float] = ```sqlite SELECT TOTAL(discount) FROM sales```
+  let total = saved.first(db) or fail
+  console.print("${total ?? 0.0}")
+  let page: Query[String] = ```sqlite SELECT region FROM sales ORDER BY amount ASC, id LIMIT ${2} OFFSET ${1}```
+  for r in page.all(db) or fail {
+    console.print(r)
+  }
+  let gap: Query[Int] = ```sqlite SELECT ABS(amount - ${50}) FROM sales WHERE region = 'north' AND discount IS NOT NULL```
+  let distance = gap.first(db) or fail
+  console.print("${distance ?? -1}")
+}

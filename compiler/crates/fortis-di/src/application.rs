@@ -14,7 +14,7 @@ use fortis_diag::{Json, Record};
 use fortis_syntax::view::{declarations, N};
 use fortis_syntax::{lex, parse_module, Kind, Parsed, Token};
 
-pub const KEYS: [&str; 6] = ["state", "caller", "routes", "readiness", "shutdownDeadline", "metrics"];
+pub const KEYS: [&str; 8] = ["state", "caller", "routes", "readiness", "shutdownDeadline", "metrics", "files", "jobs"];
 pub const HOST_ALIAS: &str = "fortisApplicationHost";
 pub const RUNTIME_ALIAS: &str = "fortisApplicationRuntime";
 pub const SECURITY_ALIAS: &str = "fortisApplicationSecurity";
@@ -55,6 +55,10 @@ pub struct Head {
     /// the counted observation schemas (X-930)
     pub metrics: Vec<Ref>,
     pub deadline: String,
+    /// the folder whose files the application serves (X-1366)
+    pub files: Option<String>,
+    /// the jobs and schedules it runs (Platform 5.5; X-1410)
+    pub jobs: Vec<Ref>,
     /// key -> (line, column) of the key, in the order written
     pub entries: Vec<(String, usize, usize)>,
 }
@@ -140,6 +144,25 @@ fn schema_reference(ts: &[&Token]) -> Option<Ref> {
     None
 }
 
+/// What a package keeps in folders of these names (LR 4.1, 4.2; Platform 10.1), which `files:` never publishes: its source,
+/// its tests, its configuration, and what a build writes, which a lockfile leaves out of a package's digest.
+const OWN_FOLDERS: [&str; 5] = ["src", "tests", "config", "build", "target"];
+
+/// The folder a `files:` value names (Platform 2.3; X-1366): one plain string literal of names joined by `/`, each of
+/// ASCII letters, digits, `-`, `_` and `.` that neither starts nor ends with `.`. An escape or an interpolation is not a
+/// name's character, so the text between the quotes is the folder's path as it is. The first name is none of the package's
+/// own (`OWN_FOLDERS`), in any letter case, since a host may not tell `Src` from `src`.
+fn folder_name(ts: &[&Token]) -> Option<String> {
+    let [t] = ts else { return None };
+    if t.kind != Kind::Str {
+        return None;
+    }
+    let path = t.text.strip_prefix('"')?.strip_suffix('"')?;
+    let plain = path.split('/').all(|n| !n.is_empty() && !n.starts_with('.') && !n.ends_with('.') && n.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)));
+    let own = OWN_FOLDERS.contains(&path.split('/').next()?.to_ascii_lowercase().as_str());
+    (plain && !own).then(|| path.to_string())
+}
+
 /// One head, read from its parse tree by the schema of Platform 2.3.
 pub fn head_of_node(node: N, exported: bool) -> (Head, Vec<Problem>) {
     let direct = node.direct_tokens();
@@ -157,6 +180,8 @@ pub fn head_of_node(node: N, exported: bool) -> (Head, Vec<Problem>) {
         readiness: vec![],
         metrics: vec![],
         deadline: DEFAULT_DEADLINE.to_string(),
+        files: None,
+        jobs: vec![],
         entries: vec![],
     };
     let mut probs: Vec<Problem> = Vec::new();
@@ -234,10 +259,23 @@ pub fn head_of_node(node: N, exported: bool) -> (Head, Vec<Problem>) {
                     bad(&mut probs, "`shutdownDeadline:` is a positive duration literal: `shutdownDeadline: 20s` (Platform 2.3)".to_string(), first, "shutdownDeadline", vec![]);
                 }
             }
+            "files" => {
+                head.files = folder_name(&ts);
+                if head.files.is_none() {
+                    bad(&mut probs, "`files:` names a folder beside project.yaml, or beside the file of a one-file program, as a string literal: names of letters, digits, `-`, `_` and `.` joined by `/`, none starting or ending with `.`, and not inside the package's own `src`, `tests`, `config`, `build` or `target`: `files: \"public\"` (Platform 2.3; X-1366)".to_string(), first, "files", vec![]);
+                }
+            }
             _ => {
-                let example = if key.text == "routes" { "[OrderBook.getOrder, operations]" } else { "[OrderBook.loaded]" };
-                let message =
-                    format!("`{}:` is a list of declarations, each a function, a method of the state's type (`Type.method`) or a group, in brackets: `{}: {example}` (Platform 2.3)", key.text, key.text);
+                let example = match key.text.as_str() {
+                    "routes" => "[OrderBook.getOrder, operations]",
+                    "jobs" => "[OrderBook.sendReceipt, OrderBook.purge]",
+                    _ => "[OrderBook.loaded]",
+                };
+                let message = if key.text == "jobs" {
+                    format!("`jobs:` is a list of the jobs and schedules the application runs, each a function or a method of the state's type (`Type.method`) carrying `@job` or `@schedule`, in brackets: `jobs: {example}` (Platform 2.3, 5.5)")
+                } else {
+                    format!("`{}:` is a list of declarations, each a function, a method of the state's type (`Type.method`) or a group, in brackets: `{}: {example}` (Platform 2.3)", key.text, key.text)
+                };
                 if !listed {
                     bad(&mut probs, message, first, &key.text, vec![]);
                     continue;
@@ -268,6 +306,11 @@ pub fn head_of_node(node: N, exported: bool) -> (Head, Vec<Problem>) {
                         bad(&mut probs, format!("the application {name} lists no route (Platform 2.3)"), key, "routes", vec![]);
                     }
                     head.routes = refs;
+                } else if key.text == "jobs" {
+                    if refs.is_empty() {
+                        bad(&mut probs, format!("the application {name} lists no job: leave `jobs:` out when it runs none (Platform 2.3, 5.5)"), key, "jobs", vec![]);
+                    }
+                    head.jobs = refs;
                 } else {
                     head.readiness = refs;
                 }
@@ -307,6 +350,12 @@ fn parsed(text: &str) -> Option<Parsed> {
         return None;
     }
     parse_module(text).ok()
+}
+
+/// The first name of the folder a module's `files:` names (X-1366), beside project.yaml or the file.
+pub fn served_folder(text: &str) -> Option<String> {
+    let p = parsed(text).filter(|_| text.contains("files"))?;
+    heads_of_tree(N::new(&p.root, &p.toks)).into_iter().find_map(|(h, _)| h.files).and_then(|f| f.split('/').next().map(str::to_string))
 }
 
 /// Whether a module that parses declares an `application` head.
@@ -424,12 +473,14 @@ fn elaborate_application(text: &str) -> Elaborated {
 
 /// The class the head declares (Platform 2.3): `run` serves until shutdown completes; `start` returns a running
 /// server that stops when it is destroyed. The host's own settings are the calls' arguments (X-889). `authenticate:`
-/// takes an authenticator of the head's `caller:` type, or of `Anonymous` when it names none (R19, AQ1; X-929).
+/// takes an authenticator of the head's `caller:` type, or of `Anonymous` when it names none (R19, AQ1; X-929). A head
+/// that lists `jobs:` takes the clock without a default, since it decides when every run falls due (Platform 5.5;
+/// X-1410).
 pub fn generated_class(h: &Head) -> Vec<String> {
     let state = h.state.as_ref().map(|s| s.text()).unwrap_or_default();
     let (host, rt, sec) = (HOST_ALIAS, RUNTIME_ALIAS, SECURITY_ALIAS);
     let caller = h.caller.as_ref().map(|c| c.text()).unwrap_or_else(|| format!("{sec}.Anonymous"));
-    let common = format!("network: {host}.Network, clock: {host}.Clock? = null");
+    let common = format!("network: {host}.Network, clock: {host}.Clock{}", if h.jobs.is_empty() { "? = null" } else { "" });
     let auth = format!("authenticate: owned {sec}.Authenticator[{caller}]? = null, state: owned {state}");
     // the HTTPS listener's certificate and key (X-942)
     let tls = format!("tls: owned {rt}.Tls? = null");

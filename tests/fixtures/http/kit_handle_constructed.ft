@@ -1,0 +1,18 @@
+// D-2330: `Client()`, a client made from no `Network` at all, is E-NAM-004 since 1.1 (LR 9.2), as is any handle a kit
+// makes (`Tls()`, `RunningServer()`); no backend runs the program, so nothing is ever connected to. Before 1.1 both
+// checkers accepted it, the interpreter stopped at the construction, and the compiled backends refused the program.
+import fortis.host { Console }
+import fortis.http.client { Client }
+
+func constructed() Client => Client()
+
+recovers func main(console: Console) {
+  console.print("before")
+  let client = constructed()
+  console.print("constructed")
+  let status = client.get("http://localhost:1/") catch e {
+    console.print(e.code)
+    return
+  }
+  console.print("${status.status}")
+}

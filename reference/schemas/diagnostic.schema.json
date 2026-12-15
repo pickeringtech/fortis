@@ -39,9 +39,11 @@
         "HTTP",
         "Data",
         "Runtime host",
+        "Jobs",
         "Embedded languages",
         "Architecture",
-        "Tracing"
+        "Tracing",
+        "Documentation"
       ]
     },
     "code": {
@@ -70,14 +72,16 @@
       "enum": [
         "error",
         "warning"
-      ]
+      ],
+      "default": "error"
     },
     "status": {
       "enum": [
         "unknown",
         "unproved",
         "violated"
-      ]
+      ],
+      "default": "violated"
     },
     "fields": {
       "type": "object"
@@ -146,7 +150,12 @@
               "expected_type",
               "actual_type",
               "primary_span"
-            ]
+            ],
+            "properties": {
+              "expected_type": {
+                "default": ""
+              }
+            }
           }
         }
       }
@@ -167,7 +176,12 @@
               "conflict",
               "spans",
               "loan_region"
-            ]
+            ],
+            "properties": {
+              "loan_region": {
+                "default": ""
+              }
+            }
           }
         }
       }
@@ -226,7 +240,15 @@
               "required_range",
               "proved_interval",
               "widening_point"
-            ]
+            ],
+            "properties": {
+              "proved_interval": {
+                "default": ""
+              },
+              "widening_point": {
+                "default": ""
+              }
+            }
           }
         }
       }
@@ -300,7 +322,15 @@
             "required": [
               "expected_tokens",
               "found_token"
-            ]
+            ],
+            "properties": {
+              "expected_tokens": {
+                "default": []
+              },
+              "found_token": {
+                "default": ""
+              }
+            }
           }
         }
       }
@@ -319,7 +349,15 @@
             "required": [
               "name",
               "candidates"
-            ]
+            ],
+            "properties": {
+              "name": {
+                "default": ""
+              },
+              "candidates": {
+                "default": []
+              }
+            }
           }
         }
       }
@@ -338,7 +376,12 @@
             "required": [
               "missing_variants",
               "arm_set"
-            ]
+            ],
+            "properties": {
+              "missing_variants": {
+                "default": []
+              }
+            }
           }
         }
       }
@@ -463,7 +506,12 @@
             "required": [
               "type",
               "reason"
-            ]
+            ],
+            "properties": {
+              "type": {
+                "default": ""
+              }
+            }
           }
         }
       }
@@ -499,7 +547,18 @@
               "consumer",
               "slot",
               "candidates"
-            ]
+            ],
+            "properties": {
+              "consumer": {
+                "default": ""
+              },
+              "slot": {
+                "default": ""
+              },
+              "candidates": {
+                "default": []
+              }
+            }
           }
         }
       }
@@ -559,6 +618,35 @@
               "application",
               "entry",
               "candidates"
+            ],
+            "properties": {
+              "entry": {
+                "default": ""
+              },
+              "candidates": {
+                "default": []
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "class": {
+            "const": "Jobs",
+            "description": "The job kit's aspects and signatures (E-JOB-001, E-JOB-002; Platform 5.5, X-1410): `job` is the job's function, `property` the aspect's property or the part of the signature at fault, `subject` the value or parameter."
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "fields": {
+            "required": [
+              "job",
+              "property",
+              "subject"
             ]
           }
         }
@@ -580,7 +668,12 @@
               "model",
               "entry",
               "candidates"
-            ]
+            ],
+            "properties": {
+              "candidates": {
+                "default": []
+              }
+            }
           }
         }
       }
@@ -640,6 +733,26 @@
               "item",
               "subject",
               "features"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "class": {
+            "const": "Documentation"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "fields": {
+            "required": [
+              "reference",
+              "subject",
+              "candidates"
             ]
           }
         }
@@ -772,6 +885,12 @@
       ],
       "correction": null
     },
+    "Jobs": {
+      "prefixes": [
+        "E-JOB"
+      ],
+      "correction": null
+    },
     "Embedded languages": {
       "prefixes": [
         "E-EMB"
@@ -789,6 +908,12 @@
         "E-TRC"
       ],
       "correction": null
+    },
+    "Documentation": {
+      "prefixes": [
+        "E-DOC"
+      ],
+      "correction": "fix (the reference's name, or the block's tag)"
     }
   }
 }

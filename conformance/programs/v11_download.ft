@@ -1,0 +1,55 @@
+// accept
+// covers: PLAT-04-06, PLAT-08-04
+// v1.1 downloads (Platform 4.2, Downloads; X-1408): a handler answers a file, and every backend sends it as an
+// attachment with the same headers: a type the files table knows or application/octet-stream, the name made safe, and
+// a policy under which no browser runs it as a page of the site.
+import fortis.host { Network }
+import fortis.http.server { Download, PublicApi, get }
+
+export class Files {
+  @get("/report")
+  export PublicApi func report(self) Download {
+    let bytes = "Ann,ann@example.com" as Bytes
+    return Download.of(move bytes, mediaType: "TEXT/PLAIN; charset=latin1", name: "../contacts \"all\".txt")
+  }
+
+  @get("/note/{id}", status: 201)
+  export PublicApi func note(self, id: Int<1..9>) Download {
+    let text: String = "note ${id}"
+    return Download.of(text as Bytes, mediaType: "text/markdown", name: "東京 ${id}.md")
+  }
+
+  @get("/raw")
+  export PublicApi func raw(self) Download => Download.of("%PDF-1.7" as Bytes, mediaType: "application/x-unknown")
+}
+
+application Shop {
+  state: Files
+  routes: [Files.report, Files.raw, Files.note]
+}
+
+test "a download is an attachment" (network: Network) {
+  let server = Shop.start(network, state: Files())
+  let client = server.client()
+  let sheet = client.get("/report")
+  expect sheet.status == 200
+  expect sheet.body == "Ann,ann@example.com"
+  expect sheet.header("Content-Type") == "text/plain; charset=utf-8"
+  expect sheet.header("Content-Disposition") == "attachment; filename=\"contacts _all_.txt\"; filename*=UTF-8''contacts%20%22all%22.txt"
+  expect sheet.header("X-Content-Type-Options") == "nosniff"
+  expect sheet.header("Content-Security-Policy") == "sandbox; default-src 'none'"
+  expect sheet.header("Cache-Control") == "private, no-cache"
+  let raw = client.get("/raw")
+  expect raw.header("Content-Type") == "application/octet-stream"
+  expect raw.header("Content-Disposition") == "attachment"
+  expect raw.body == "%PDF-1.7"
+}
+
+test "a download keeps its status and writes a name in UTF-8" (network: Network) {
+  let server = Shop.start(network, state: Files())
+  let answer = server.client().get("/note/3")
+  expect answer.status == 201
+  expect answer.body == "note 3"
+  expect answer.header("Content-Type") == "text/markdown; charset=utf-8"
+  expect answer.header("Content-Disposition") == "attachment; filename=\"__ 3.md\"; filename*=UTF-8''%E6%9D%B1%E4%BA%AC%203.md"
+}

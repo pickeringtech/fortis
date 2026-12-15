@@ -1,0 +1,3 @@
+import dep_port.ports { Repo }
+
+export func count(repo: dynamic Repo) Int => repo.size()

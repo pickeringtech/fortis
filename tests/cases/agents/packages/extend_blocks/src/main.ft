@@ -1,0 +1,7 @@
+// A program whose helper module declares an `extend` block that takes the file system.
+import fortis.host { Console, FileSystem }
+import fixture.ext.helper { readStuff }
+
+func main(console: Console, fs: FileSystem) {
+  console.print("${(1).readStuff(fs)}")
+}

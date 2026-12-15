@@ -1,0 +1,6 @@
+// A program that keeps its errors in three places: src/errors.ft, src/billing/errors.ft, and beside its code.
+import fortis.host { Console }
+
+func main(console: Console) {
+  console.print("elsewhere")
+}

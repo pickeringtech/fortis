@@ -429,6 +429,64 @@ class Portability(unittest.TestCase):
                 self.assertEqual(tier1_release.main(argv), 1)
                 self.assertNotIn("PASS", output.getvalue())
 
+    def released(self, argv, downloads, listed=None):
+        """main(ARGV) against a `gh` whose downloads answer DOWNLOADS in turn (text: a failure's words; None: the reports) and which
+        writes over no file, as the real one; its status, its output, the downloads asked for and the seconds it waited."""
+        run = dict(databaseId=7, status="completed", conclusion="success", event="push")
+        downloads, listed, asked, clock = list(downloads), list(listed or []), [], [0]
+
+        def command(args, **_):
+            words = None
+            if args[1:3] == ["run", "list"]:
+                words = listed.pop(0) if listed else None
+                out = json.dumps([run])
+            else:
+                asked.append(args)
+                folder, out = Path(args[args.index("--dir") + 1]), ""
+                words = "openat gate.json: file exists" if list(folder.iterdir()) else downloads.pop(0) if len(downloads) > 1 else downloads[0]
+                (self.reports(folder) if words is None else (folder / "tier1-macos").mkdir(exist_ok=True))
+            if words is not None:
+                raise subprocess.CalledProcessError(1, args, stderr=words)
+            return subprocess.CompletedProcess(args, 0, out, "")
+
+        with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory, patch.object(tier1_release, "ROOT", Path(directory)), \
+                patch.dict("os.environ", GITHUB_SHA="abc", GITHUB_REPOSITORY="owner/repo"), \
+                patch.object(tier1_release.subprocess, "run", side_effect=command), \
+                patch.object(tier1_release.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(tier1_release.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
+                redirect_stdout(io.StringIO()) as output:
+            status = tier1_release.main(argv)
+        return status, output.getvalue(), len(asked), clock[0]
+
+    THROTTLED = "error downloading tier1-linux: HTTP 503: 503 Egress is over the account limit. (https://example.invalid/x)"
+
+    def test_a_refusal_by_githubs_storage_is_asked_again_and_is_no_verdict(self):
+        # D-2297: at v1.0.1's release one 503 on a 20 KB report ended the job, and no release page was made
+        status, output, asked, waited = self.released(["--seconds", "9000"], [self.THROTTLED] * 30 + [None])
+        self.assertEqual((status, asked, waited), (0, 31, 900), output)     # 15 minutes of it, as on 30 October 2026
+        self.assertIn("GitHub gave no answer, asking again: run 7: error downloading tier1-linux: HTTP 503", output)
+        # and where the list of runs is what fails
+        status, output, asked, _ = self.released(["--seconds", "9000"], [None], ["HTTP 502: Bad Gateway", "connection reset by peer"])
+        self.assertEqual((status, asked), (0, 1), output)
+
+    def test_a_refusal_without_end_fails_and_says_that_the_evidence_is_unread(self):
+        status, output, _, waited = self.released(["--seconds", "9000"], [self.THROTTLED])
+        self.assertEqual((status, waited), (1, tier1_release.PATIENCE), output)
+        self.assertIn("FAIL: GitHub gave no answer for 30 minutes, so the evidence is unread", output)
+
+    def test_an_answer_is_judged_once_and_never_asked_again(self):
+        for words in ("no valid artifacts found to download", "HTTP 404: Not Found", "HTTP 403: Resource not accessible by integration"):
+            with self.subTest(words=words):
+                status, output, asked, waited = self.released(["--seconds", "9000"], [words, None])
+                self.assertEqual((status, asked, waited), (1, 1, 0), output)
+                self.assertIn(words, output)
+
+    def test_the_plan_asks_three_times_at_most(self):
+        status, output, asked, _ = self.released(["--existing"], [self.THROTTLED, None])
+        self.assertEqual((status, asked), (0, 2), output)
+        status, output, asked, waited = self.released(["--existing"], [self.THROTTLED])
+        self.assertEqual((status, asked, waited), (1, 3, 40), output)
+
     def test_release_wait_expires_and_never_dispatches(self):
         with patch.dict("os.environ", GITHUB_SHA="abc", GITHUB_REPOSITORY="owner/repo"), \
                 patch.object(tier1_release.time, "monotonic", side_effect=[0, 0, 1, 2]), \

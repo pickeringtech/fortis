@@ -1,0 +1,67 @@
+// execute: 1 200 1 200|5 1 1 203 402|2 200 2 200
+// requires: runtime
+// covers: LANG-06-02
+// 3.5, 6.3, 6.8 (Appendix B; D-2570, D-3052): branches that give optionals or records with an optional part join
+// their integer parts by the hull, a number and a present one join to an optional, and a `let mut` binding or a list
+// of optional literals takes any later present value, as do the map and list literals that build the same
+// aggregates (`[1: { n: 1 }]`, `[present(1)]`): every backend gives the same results.
+import fortis.host { Console }
+
+func a(c: Bool) Int {
+  let t = if c { give present(1) } else { give present(200) }
+  return t ?? 1
+}
+
+func b(c: Bool, x: Int?) Int {
+  let r = if c { give { n: 1, m: x } } else { give { n: 200, m: null } }
+  let k: Int<1..200> = r.n
+  return k
+}
+
+func e(c: Bool) Int {
+  let t = if c { give 5 } else { give present(1) }
+  return t ?? 1
+}
+
+func f(c: Bool, x: Int?) Int {
+  let r = if c { give (1, x) } else { give (1, null) }
+  let k: Int<1..1> = r.0
+  return k
+}
+
+func g(c: Bool) Int {
+  let mut x = present(1)
+  x = present(200)
+  let mut p = present((1, 2))
+  p = present((200, 3))
+  let mut rs = List.of(present({ n: 1 }))
+  rs.push(present({ n: 200 }))
+  let q = if c { give present({ n: 1 }) } else { give present({ n: 200 }) }
+  let v = match q {
+    present(r) => r.n
+    null => 0
+  }
+  return Int.wrappingAdd(Int.wrappingAdd(x ?? 0, rs.count()), v)
+}
+
+func literals() String {
+  let mut m = [1: { n: 1 }]
+  m.set(2, { n: 200 })
+  let second = match m.get(2) {
+    present(r) => r.n
+    null => 0
+  }
+  let mut xs = [present(1)]
+  xs.push(present(200))
+  let last = match xs.get(1) {
+    present(o) => o ?? 0
+    null => 0
+  }
+  return "${m.count()} ${second} ${xs.count()} ${last}"
+}
+
+func main(console: Console) {
+  console.print("${a(true)} ${a(false)} ${b(true, null)} ${b(false, null)}")
+  console.print("${e(true)} ${e(false)} ${f(false, null)} ${g(true)} ${g(false)}")
+  console.print(literals())
+}

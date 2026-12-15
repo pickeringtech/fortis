@@ -19,6 +19,7 @@ fn check(input: &Json, expect: &Json) {
 
 fortis_testkit::case_tests!("obligations/generic_holders.json", check;
 clear_at_linear,
+map_clear_at_linear,
 discarded_pop_at_linear,
 index_overwrite_at_linear,
 nested_list_set_at_linear,

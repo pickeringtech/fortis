@@ -1,0 +1,41 @@
+// A route whose form a coercion turns into another type.
+import fortis.host { Clock, Network }
+import fortis.http.server { PublicApi, post }
+import fortis.web.forms { Form }
+
+export error Bad {
+  code: "fixture.bad"
+}
+
+export class Raw derive Codec {
+  export name: String
+}
+
+export class Clean {
+  export name: String
+}
+
+export try coercion func toClean(f: Form[Raw]) Clean {
+  match f {
+    Valid(value) => {
+      return Clean(name: copy value.name)
+    }
+    Invalid(shown) => {
+      fail Bad()
+    }
+  }
+}
+
+export class Svc {
+  @post("/f")
+  export PublicApi try func f(self, c: Clean coerced by toClean) Int => 1
+}
+
+application App {
+  state: Svc
+  routes: [Svc.f]
+}
+
+try func main(network: Network, clock: Clock) {
+  App.run(network, clock, state: Svc()) or fail
+}

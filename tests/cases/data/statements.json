@@ -16,6 +16,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" bigint NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -36,6 +46,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" bigint DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int?\"],\"columns\":[\"Int\",\"Int?\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -56,6 +76,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" smallint NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -76,6 +106,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" smallint DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int?\"],\"columns\":[\"Int\",\"Int?\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -96,6 +136,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" smallint NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -116,6 +166,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" smallint DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int?\"],\"columns\":[\"Int\",\"Int?\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -136,6 +196,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" integer NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -156,6 +226,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" integer DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int?\"],\"columns\":[\"Int\",\"Int?\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -176,6 +256,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" bigint NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -196,6 +286,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" bigint DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int?\"],\"columns\":[\"Int\",\"Int?\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -216,6 +316,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" smallint NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -236,6 +346,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" smallint DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int?\"],\"columns\":[\"Int\",\"Int?\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -256,6 +376,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" integer NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -276,6 +406,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" integer DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int?\"],\"columns\":[\"Int\",\"Int?\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -296,6 +436,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" bigint NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -316,6 +466,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" bigint DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int?\"],\"columns\":[\"Int\",\"Int?\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -336,6 +496,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" bigint NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -356,6 +526,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" bigint DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int?\"],\"columns\":[\"Int\",\"Int?\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Int?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -376,6 +556,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" double precision NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Float\"],\"columns\":[\"Int\",\"Float\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Float\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -396,6 +586,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Float?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Float?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" double precision DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Float?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Float?\"],\"columns\":[\"Int\",\"Float?\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Float?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Float?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Float?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -416,6 +616,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" boolean NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Bool\"],\"columns\":[\"Int\",\"Bool\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Bool\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -436,6 +646,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Bool?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Bool?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" boolean DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Bool?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Bool?\"],\"columns\":[\"Int\",\"Bool?\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"Bool?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Bool?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Bool?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -456,6 +676,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" text COLLATE \"C\" NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"String\"],\"columns\":[\"Int\",\"String\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"String\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -476,6 +706,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"String?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"value\" text COLLATE \"C\" DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"String?\"],\"columns\":[\"Int\",\"String?\"]}*/ INSERT INTO \"items\" (\"id\", \"value\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"value\" AS \"value\"",
+        "save": "/*fortis.data {\"params\":[\"String?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"value\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"String?\"]}*/ SELECT \"id\" AS \"id\", \"value\" AS \"value\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -496,6 +736,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"stock\" AS \"stock\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"stock\" AS \"stock\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"display_name\" text COLLATE \"C\" NOT NULL, \"stock\" bigint NOT NULL DEFAULT 0)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"stock\" AS \"stock\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"String\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Int\"]}*/ INSERT INTO \"items\" (\"display_name\", \"stock\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"stock\" AS \"stock\"",
+        "save": "/*fortis.data {\"params\":[\"String\",\"Int\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"display_name\" = $1, \"stock\" = $2 WHERE \"id\" = $3",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"stock\" AS \"stock\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"stock\" AS \"stock\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -516,6 +766,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT \"id\" AS \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\"]}*/ SELECT \"id\" AS \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT \"id\" AS \"id\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[],\"columns\":[\"Int\"]}*/ INSERT INTO \"items\" DEFAULT VALUES RETURNING \"id\" AS \"id\"",
+        "save": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"id\" = \"id\" WHERE \"id\" = $1",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT \"id\" AS \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\"]}*/ SELECT \"id\" AS \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -536,6 +796,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"String\",\"Bool\"]}*/ SELECT \"code\" AS \"code\", \"active\" AS \"active\" FROM \"items\" ORDER BY \"code\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"String\",\"Bool\"]}*/ SELECT \"code\" AS \"code\", \"active\" AS \"active\" FROM \"items\" ORDER BY \"code\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"code\" FROM \"items\" ORDER BY \"code\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"code\" text COLLATE \"C\" NOT NULL PRIMARY KEY, \"active\" boolean NOT NULL DEFAULT TRUE)",
+        "find": "/*fortis.data {\"params\":[\"String\"],\"columns\":[\"String\",\"Bool\"]}*/ SELECT \"code\" AS \"code\", \"active\" AS \"active\" FROM \"items\" WHERE \"code\" = $1 ORDER BY \"code\" COLLATE \"C\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"String\",\"Bool\"],\"columns\":[\"String\",\"Bool\"]}*/ INSERT INTO \"items\" (\"code\", \"active\") VALUES ($1, $2) RETURNING \"code\" AS \"code\", \"active\" AS \"active\"",
+        "save": "/*fortis.data {\"params\":[\"Bool\",\"String\"],\"columns\":[]}*/ UPDATE \"items\" SET \"active\" = $1 WHERE \"code\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"String\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"code\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"String\",\"Bool\"]}*/ SELECT \"code\" AS \"code\", \"active\" AS \"active\" FROM \"items\" ORDER BY \"code\" COLLATE \"C\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"String\",\"Bool\"]}*/ SELECT \"code\" AS \"code\", \"active\" AS \"active\" FROM \"items\" ORDER BY \"code\" COLLATE \"C\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"code\" FROM \"items\" ORDER BY \"code\" COLLATE \"C\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -556,6 +826,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"stock\" AS \"stock\", \"label\" AS \"label\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"stock\" AS \"stock\", \"label\" AS \"label\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"stock\" bigint NOT NULL DEFAULT 3, \"label\" text COLLATE \"C\" NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"stock\" AS \"stock\", \"label\" AS \"label\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\",\"String\"],\"columns\":[\"Int\",\"Int\",\"String\"]}*/ INSERT INTO \"items\" (\"id\", \"stock\", \"label\") VALUES ($1, $2, $3) RETURNING \"id\" AS \"id\", \"stock\" AS \"stock\", \"label\" AS \"label\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"String\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"stock\" = $1, \"label\" = $2 WHERE \"id\" = $3",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"stock\" AS \"stock\", \"label\" AS \"label\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"stock\" AS \"stock\", \"label\" AS \"label\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -576,6 +856,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\",\"String?\"]}*/ SELECT \"id\" AS \"id\", \"state\" AS \"state\", \"previous\" AS \"previous\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\",\"String?\"]}*/ SELECT \"id\" AS \"id\", \"state\" AS \"state\", \"previous\" AS \"previous\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"state\" text COLLATE \"C\" NOT NULL CHECK (\"state\" IN ('Draft', 'Ready', 'Done')) DEFAULT 'Draft', \"previous\" text COLLATE \"C\" CHECK (\"previous\" IN ('Draft', 'Ready', 'Done')) DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\",\"String?\"]}*/ SELECT \"id\" AS \"id\", \"state\" AS \"state\", \"previous\" AS \"previous\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"String\",\"String?\"],\"columns\":[\"Int\",\"String\",\"String?\"]}*/ INSERT INTO \"items\" (\"id\", \"state\", \"previous\") VALUES ($1, $2, $3) RETURNING \"id\" AS \"id\", \"state\" AS \"state\", \"previous\" AS \"previous\"",
+        "save": "/*fortis.data {\"params\":[\"String\",\"String?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"state\" = $1, \"previous\" = $2 WHERE \"id\" = $3",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\",\"String?\"]}*/ SELECT \"id\" AS \"id\", \"state\" AS \"state\", \"previous\" AS \"previous\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\",\"String?\"]}*/ SELECT \"id\" AS \"id\", \"state\" AS \"state\", \"previous\" AS \"previous\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -596,6 +886,16 @@
         "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Bool\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"stock\" AS \"stock\", \"label\" AS \"label\", \"active\" AS \"active\", \"weight\" AS \"weight\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Bool\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"stock\" AS \"stock\", \"label\" AS \"label\", \"active\" AS \"active\", \"weight\" AS \"weight\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"stock\" bigint NOT NULL DEFAULT 6, \"label\" text COLLATE \"C\" NOT NULL DEFAULT 'O''Brien', \"active\" boolean NOT NULL DEFAULT FALSE, \"weight\" double precision NOT NULL DEFAULT 1.25)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Bool\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"stock\" AS \"stock\", \"label\" AS \"label\", \"active\" AS \"active\", \"weight\" AS \"weight\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\",\"String\",\"Bool\",\"Float\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Bool\",\"Float\"]}*/ INSERT INTO \"items\" (\"id\", \"stock\", \"label\", \"active\", \"weight\") VALUES ($1, $2, $3, $4, $5) RETURNING \"id\" AS \"id\", \"stock\" AS \"stock\", \"label\" AS \"label\", \"active\" AS \"active\", \"weight\" AS \"weight\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"String\",\"Bool\",\"Float\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"stock\" = $1, \"label\" = $2, \"active\" = $3, \"weight\" = $4 WHERE \"id\" = $5",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Bool\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"stock\" AS \"stock\", \"label\" AS \"label\", \"active\" AS \"active\", \"weight\" AS \"weight\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\",\"String\",\"Bool\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"stock\" AS \"stock\", \"label\" AS \"label\", \"active\" AS \"active\", \"weight\" AS \"weight\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
       }
     }
   },
@@ -618,6 +918,16 @@
         "all": "/*fortis.data {\"params\":[\"String\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"display_name\" = ? ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"String\",\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"display_name\" = ? ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"String\",\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" WHERE \"display_name\" = ? ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"display_name\" text COLLATE \"C\" NOT NULL, \"active\" boolean NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"String\",\"Bool\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ INSERT INTO \"items\" (\"id\", \"display_name\", \"active\") VALUES ($1, $2, $3) RETURNING \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\"",
+        "save": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"display_name\" = $1, \"active\" = $2 WHERE \"id\" = $3",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"String\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"display_name\" = $1 ORDER BY \"id\" LIMIT CASE WHEN $2 < 0 THEN NULL ELSE $2 END",
+        "first": "/*fortis.data {\"params\":[\"String\",\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"display_name\" = $1 ORDER BY \"id\" LIMIT CASE WHEN $2 < 0 THEN 1 ELSE LEAST($3, 1) END",
+        "count": "/*fortis.data {\"params\":[\"String\",\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" WHERE \"display_name\" = $1 ORDER BY \"id\" LIMIT CASE WHEN $2 < 0 THEN NULL ELSE $2 END) AS \"rows\""
       }
     }
   },
@@ -641,6 +951,16 @@
         "all": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"display_name\" = ? AND \"active\" = ? ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"display_name\" = ? AND \"active\" = ? ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" WHERE \"display_name\" = ? AND \"active\" = ? ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"display_name\" text COLLATE \"C\" NOT NULL, \"active\" boolean NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"String\",\"Bool\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ INSERT INTO \"items\" (\"id\", \"display_name\", \"active\") VALUES ($1, $2, $3) RETURNING \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\"",
+        "save": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"display_name\" = $1, \"active\" = $2 WHERE \"id\" = $3",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"display_name\" = $1 AND \"active\" = $2 ORDER BY \"id\" LIMIT CASE WHEN $3 < 0 THEN NULL ELSE $3 END",
+        "first": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"display_name\" = $1 AND \"active\" = $2 ORDER BY \"id\" LIMIT CASE WHEN $3 < 0 THEN 1 ELSE LEAST($4, 1) END",
+        "count": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" WHERE \"display_name\" = $1 AND \"active\" = $2 ORDER BY \"id\" LIMIT CASE WHEN $3 < 0 THEN NULL ELSE $3 END) AS \"rows\""
       }
     }
   },
@@ -664,6 +984,168 @@
         "all": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"display_name\" = ? AND \"active\" = ? ORDER BY \"id\" LIMIT ?",
         "first": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"display_name\" = ? AND \"active\" = ? ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
         "count": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" WHERE \"display_name\" = ? AND \"active\" = ? ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"display_name\" text COLLATE \"C\" NOT NULL, \"active\" boolean NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"String\",\"Bool\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ INSERT INTO \"items\" (\"id\", \"display_name\", \"active\") VALUES ($1, $2, $3) RETURNING \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\"",
+        "save": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"display_name\" = $1, \"active\" = $2 WHERE \"id\" = $3",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"display_name\" = $1 AND \"active\" = $2 ORDER BY \"id\" LIMIT CASE WHEN $3 < 0 THEN NULL ELSE $3 END",
+        "first": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\",\"Bool\"]}*/ SELECT \"id\" AS \"id\", \"display_name\" AS \"displayName\", \"active\" AS \"active\" FROM \"items\" WHERE \"display_name\" = $1 AND \"active\" = $2 ORDER BY \"id\" LIMIT CASE WHEN $3 < 0 THEN 1 ELSE LEAST($4, 1) END",
+        "count": "/*fortis.data {\"params\":[\"String\",\"Bool\",\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" WHERE \"display_name\" = $1 AND \"active\" = $2 ORDER BY \"id\" LIMIT CASE WHEN $3 < 0 THEN NULL ELSE $3 END) AS \"rows\""
+      }
+    }
+  },
+  {
+    "name": "postgres_integer_types",
+    "input": {
+      "source": "import fortis.data\n\nmodel Item {\n  table: \"items\"\n  key id: Int32\n  small: UInt16\n  tiny: Int8<0..10>\n  wide: UInt32? = null\n}\n",
+      "where": []
+    },
+    "expect": {
+      "codes": [],
+      "statements": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" INTEGER NOT NULL PRIMARY KEY, \"small\" INTEGER NOT NULL, \"tiny\" INTEGER NOT NULL, \"wide\" INTEGER DEFAULT NULL) STRICT",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"small\" AS \"small\", \"tiny\" AS \"tiny\", \"wide\" AS \"wide\" FROM \"items\" WHERE \"id\" = ? ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\",\"Int\",\"Int?\"],\"columns\":[\"Int\",\"Int\",\"Int\",\"Int?\"]}*/ INSERT INTO \"items\" (\"id\", \"small\", \"tiny\", \"wide\") VALUES (?, ?, ?, ?) RETURNING \"id\" AS \"id\", \"small\" AS \"small\", \"tiny\" AS \"tiny\", \"wide\" AS \"wide\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"Int\",\"Int?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"small\" = ?, \"tiny\" = ?, \"wide\" = ? WHERE \"id\" = ?",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = ?",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"small\" AS \"small\", \"tiny\" AS \"tiny\", \"wide\" AS \"wide\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\",\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"small\" AS \"small\", \"tiny\" AS \"tiny\", \"wide\" AS \"wide\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" integer NOT NULL PRIMARY KEY, \"small\" integer NOT NULL, \"tiny\" smallint NOT NULL, \"wide\" bigint DEFAULT NULL)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"small\" AS \"small\", \"tiny\" AS \"tiny\", \"wide\" AS \"wide\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\",\"Int\",\"Int?\"],\"columns\":[\"Int\",\"Int\",\"Int\",\"Int?\"]}*/ INSERT INTO \"items\" (\"id\", \"small\", \"tiny\", \"wide\") VALUES ($1, $2, $3, $4) RETURNING \"id\" AS \"id\", \"small\" AS \"small\", \"tiny\" AS \"tiny\", \"wide\" AS \"wide\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"Int\",\"Int?\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"small\" = $1, \"tiny\" = $2, \"wide\" = $3 WHERE \"id\" = $4",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\",\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"small\" AS \"small\", \"tiny\" AS \"tiny\", \"wide\" AS \"wide\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\",\"Int\",\"Int?\"]}*/ SELECT \"id\" AS \"id\", \"small\" AS \"small\", \"tiny\" AS \"tiny\", \"wide\" AS \"wide\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
+      }
+    }
+  },
+  {
+    "name": "negative_zero_default",
+    "input": {
+      "source": "import fortis.data\n\nmodel Item {\n  table: \"items\"\n  key id: Int\n  zero: Float = -0.0\n}\n",
+      "where": []
+    },
+    "expect": {
+      "codes": [],
+      "statements": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" INTEGER NOT NULL PRIMARY KEY, \"zero\" REAL NOT NULL DEFAULT -0.0) STRICT",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"zero\" AS \"zero\" FROM \"items\" WHERE \"id\" = ? ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Float\"],\"columns\":[\"Int\",\"Float\"]}*/ INSERT INTO \"items\" (\"id\", \"zero\") VALUES (?, ?) RETURNING \"id\" AS \"id\", \"zero\" AS \"zero\"",
+        "save": "/*fortis.data {\"params\":[\"Float\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"zero\" = ? WHERE \"id\" = ?",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = ?",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"zero\" AS \"zero\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"zero\" AS \"zero\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"zero\" double precision NOT NULL DEFAULT -0.0)",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"zero\" AS \"zero\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Float\"],\"columns\":[\"Int\",\"Float\"]}*/ INSERT INTO \"items\" (\"id\", \"zero\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"zero\" AS \"zero\"",
+        "save": "/*fortis.data {\"params\":[\"Float\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"zero\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"zero\" AS \"zero\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Float\"]}*/ SELECT \"id\" AS \"id\", \"zero\" AS \"zero\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
+      }
+    }
+  },
+  {
+    "name": "nul_string_default",
+    "input": {
+      "source": "import fortis.data\n\nmodel Item {\n  table: \"items\"\n  key id: Int\n  note: String = \"a\\0b'c\\\\\"\n}\n",
+      "where": []
+    },
+    "expect": {
+      "codes": [],
+      "statements": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" INTEGER NOT NULL PRIMARY KEY, \"note\" TEXT NOT NULL DEFAULT (CAST(X'61006227635C' AS TEXT))) STRICT",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"note\" AS \"note\" FROM \"items\" WHERE \"id\" = ? ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"String\"],\"columns\":[\"Int\",\"String\"]}*/ INSERT INTO \"items\" (\"id\", \"note\") VALUES (?, ?) RETURNING \"id\" AS \"id\", \"note\" AS \"note\"",
+        "save": "/*fortis.data {\"params\":[\"String\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"note\" = ? WHERE \"id\" = ?",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = ?",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"note\" AS \"note\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"note\" AS \"note\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" bigint NOT NULL PRIMARY KEY, \"note\" text COLLATE \"C\" NOT NULL DEFAULT E'a\\x00b\\'c\\\\')",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"note\" AS \"note\" FROM \"items\" WHERE \"id\" = $1 ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"String\"],\"columns\":[\"Int\",\"String\"]}*/ INSERT INTO \"items\" (\"id\", \"note\") VALUES ($1, $2) RETURNING \"id\" AS \"id\", \"note\" AS \"note\"",
+        "save": "/*fortis.data {\"params\":[\"String\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"note\" = $1 WHERE \"id\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"note\" AS \"note\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"String\"]}*/ SELECT \"id\" AS \"id\", \"note\" AS \"note\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN 1 ELSE LEAST($2, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN $1 < 0 THEN NULL ELSE $1 END) AS \"rows\""
+      }
+    }
+  },
+  {
+    "name": "long_name_postgres",
+    "input": {
+      "source": "import fortis.data\n\nmodel Item {\n  table: \"items\"\n  key id: Int\n  aVeryLongColumnNameThatPostgresWouldTruncateBecauseItIsLongerThanSixtyThree: Int\n}\n",
+      "where": []
+    },
+    "expect": {
+      "codes": [],
+      "statements": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"id\" INTEGER NOT NULL PRIMARY KEY, \"a_very_long_column_name_that_postgres_would_truncate_because_it_is_longer_than_sixty_three\" INTEGER NOT NULL) STRICT",
+        "find": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"a_very_long_column_name_that_postgres_would_truncate_because_it_is_longer_than_sixty_three\" AS \"aVeryLongColumnNameThatPostgresWouldTruncateBecauseItIsLongerThanSixtyThree\" FROM \"items\" WHERE \"id\" = ? ORDER BY \"id\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ INSERT INTO \"items\" (\"id\", \"a_very_long_column_name_that_postgres_would_truncate_because_it_is_longer_than_sixty_three\") VALUES (?, ?) RETURNING \"id\" AS \"id\", \"a_very_long_column_name_that_postgres_would_truncate_because_it_is_longer_than_sixty_three\" AS \"aVeryLongColumnNameThatPostgresWouldTruncateBecauseItIsLongerThanSixtyThree\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[]}*/ UPDATE \"items\" SET \"a_very_long_column_name_that_postgres_would_truncate_because_it_is_longer_than_sixty_three\" = ? WHERE \"id\" = ?",
+        "delete": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"id\" = ?",
+        "all": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"a_very_long_column_name_that_postgres_would_truncate_because_it_is_longer_than_sixty_three\" AS \"aVeryLongColumnNameThatPostgresWouldTruncateBecauseItIsLongerThanSixtyThree\" FROM \"items\" ORDER BY \"id\" LIMIT ?",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\",\"Int\"]}*/ SELECT \"id\" AS \"id\", \"a_very_long_column_name_that_postgres_would_truncate_because_it_is_longer_than_sixty_three\" AS \"aVeryLongColumnNameThatPostgresWouldTruncateBecauseItIsLongerThanSixtyThree\" FROM \"items\" ORDER BY \"id\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"id\" FROM \"items\" ORDER BY \"id\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "",
+        "find": "",
+        "create": "",
+        "save": "",
+        "delete": "",
+        "all": "",
+        "first": "",
+        "count": ""
+      }
+    }
+  },
+  {
+    "name": "string_key_where",
+    "input": {
+      "source": "import fortis.data\n\nmodel Item {\n  table: \"items\"\n  key code: String\n  owner: Int\n}\n",
+      "where": [
+        "owner"
+      ]
+    },
+    "expect": {
+      "codes": [],
+      "statements": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"code\" TEXT NOT NULL PRIMARY KEY, \"owner\" INTEGER NOT NULL) STRICT",
+        "find": "/*fortis.data {\"params\":[\"String\"],\"columns\":[\"String\",\"Int\"]}*/ SELECT \"code\" AS \"code\", \"owner\" AS \"owner\" FROM \"items\" WHERE \"code\" = ? ORDER BY \"code\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"String\",\"Int\"],\"columns\":[\"String\",\"Int\"]}*/ INSERT INTO \"items\" (\"code\", \"owner\") VALUES (?, ?) RETURNING \"code\" AS \"code\", \"owner\" AS \"owner\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"String\"],\"columns\":[]}*/ UPDATE \"items\" SET \"owner\" = ? WHERE \"code\" = ?",
+        "delete": "/*fortis.data {\"params\":[\"String\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"code\" = ?",
+        "all": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"String\",\"Int\"]}*/ SELECT \"code\" AS \"code\", \"owner\" AS \"owner\" FROM \"items\" WHERE \"owner\" = ? ORDER BY \"code\" LIMIT ?",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\",\"Int\"],\"columns\":[\"String\",\"Int\"]}*/ SELECT \"code\" AS \"code\", \"owner\" AS \"owner\" FROM \"items\" WHERE \"owner\" = ? ORDER BY \"code\" LIMIT CASE WHEN ? < 0 THEN 1 ELSE min(?, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"code\" FROM \"items\" WHERE \"owner\" = ? ORDER BY \"code\" LIMIT ?)"
+      },
+      "postgres": {
+        "createTable": "/*fortis.data {\"params\":[],\"columns\":[]}*/ CREATE TABLE IF NOT EXISTS \"items\" (\"code\" text COLLATE \"C\" NOT NULL PRIMARY KEY, \"owner\" bigint NOT NULL)",
+        "find": "/*fortis.data {\"params\":[\"String\"],\"columns\":[\"String\",\"Int\"]}*/ SELECT \"code\" AS \"code\", \"owner\" AS \"owner\" FROM \"items\" WHERE \"code\" = $1 ORDER BY \"code\" COLLATE \"C\" LIMIT 1",
+        "create": "/*fortis.data {\"params\":[\"String\",\"Int\"],\"columns\":[\"String\",\"Int\"]}*/ INSERT INTO \"items\" (\"code\", \"owner\") VALUES ($1, $2) RETURNING \"code\" AS \"code\", \"owner\" AS \"owner\"",
+        "save": "/*fortis.data {\"params\":[\"Int\",\"String\"],\"columns\":[]}*/ UPDATE \"items\" SET \"owner\" = $1 WHERE \"code\" = $2",
+        "delete": "/*fortis.data {\"params\":[\"String\"],\"columns\":[]}*/ DELETE FROM \"items\" WHERE \"code\" = $1",
+        "all": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"String\",\"Int\"]}*/ SELECT \"code\" AS \"code\", \"owner\" AS \"owner\" FROM \"items\" WHERE \"owner\" = $1 ORDER BY \"code\" COLLATE \"C\" LIMIT CASE WHEN $2 < 0 THEN NULL ELSE $2 END",
+        "first": "/*fortis.data {\"params\":[\"Int\",\"Int\",\"Int\"],\"columns\":[\"String\",\"Int\"]}*/ SELECT \"code\" AS \"code\", \"owner\" AS \"owner\" FROM \"items\" WHERE \"owner\" = $1 ORDER BY \"code\" COLLATE \"C\" LIMIT CASE WHEN $2 < 0 THEN 1 ELSE LEAST($3, 1) END",
+        "count": "/*fortis.data {\"params\":[\"Int\",\"Int\"],\"columns\":[\"Int\"]}*/ SELECT COUNT(*) AS \"count\" FROM (SELECT \"code\" FROM \"items\" WHERE \"owner\" = $1 ORDER BY \"code\" COLLATE \"C\" LIMIT CASE WHEN $2 < 0 THEN NULL ELSE $2 END) AS \"rows\""
       }
     }
   }

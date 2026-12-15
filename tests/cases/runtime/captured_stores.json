@@ -1,0 +1,422 @@
+[
+ {
+  "name": "async_closure",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nasync func main(out: Console) {\n  let console = Shared.create(move out)\n  let mut t = token(console, \"a1\")\n  if true {\n    let mut g = async fn mut[editable t, alias console]() { t = token(console, \"a2\") }\n    await g()\n    console.print(\"first\")\n    await g()\n  }\n  console.print(\"after\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "first",
+   "drop a2",
+   "after",
+   "end",
+   "drop a2"
+  ]
+ },
+ {
+  "name": "by_value",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let t = token(console, \"a1\")\n  let c2 = console.retain()\n  let mut g = fn mut[move t, move c2]() { t = token(c2, \"a2\") }\n  g()\n  console.print(\"first\")\n  g()\n  console.print(\"second\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "first",
+   "drop a2",
+   "second",
+   "end",
+   "drop a2"
+  ]
+ },
+ {
+  "name": "element",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut ts = List.of(token(console, \"a1\"), token(console, \"a2\"))\n  let mut g = fn mut[editable ts, alias console]() {\n    if 1 < ts.count() {\n      ts[1] = token(console, \"a3\")\n    }\n  }\n  g()\n  console.print(\"after\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a2",
+   "after",
+   "end",
+   "drop a1",
+   "drop a3"
+  ]
+ },
+ {
+  "name": "field",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut b = Box(inner: token(console, \"a1\"), n: 1)\n  if true {\n    let mut g = fn mut[editable b, alias console]() {\n      b.inner = token(console, \"a2\")\n      b.inner = null\n      b.n = 2\n    }\n    g()\n  }\n  console.print(\"after ${b.n}\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "drop a2",
+   "after 2",
+   "end"
+  ]
+ },
+ {
+  "name": "functions",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc make(console: Shared[Console], k: Int) fn(Int) Int {\n  let t = token(console, \"f${k}\")\n  return fn[move t, copy k](n: Int) Int => if t.label == \"\" { give n } else { give Int.wrappingAdd(n, k) }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let k = 5\n  let gs: List[fn(Int) Int] = List.of(make(console, 1), make(console, 2))\n  let mut f = make(console, 3)\n  let mut g = fn mut[editable f, alias gs]() {\n    if 0 < gs.count() {\n      f = gs[0]\n    }\n  }\n  g()\n  console.print(\"once\")\n  g()\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop f3",
+   "once",
+   "end",
+   "drop f1",
+   "drop f2"
+  ]
+ },
+ {
+  "name": "in_field",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nclass Button {\n  press: dynamic fn mut() Void\n\n  func go(editable self) {\n    (self.press)()\n  }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let t = token(console, \"a1\")\n  let c2 = console.retain()\n  let mut b = Button(press: fn mut[move t, move c2]() { t = token(c2, \"a2\") })\n  b.go()\n  console.print(\"first\")\n  b.go()\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "first",
+   "drop a2",
+   "end",
+   "drop a2"
+  ]
+ },
+ {
+  "name": "in_list",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let t = token(console, \"a1\")\n  let c2 = console.retain()\n  let mut gs: List[fn mut() Void] = List.of(fn mut[move t, move c2]() { t = token(c2, \"a2\") })\n  if 0 < gs.count() {\n    gs[0]()\n    console.print(\"first\")\n    gs[0]()\n  }\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "first",
+   "drop a2",
+   "end",
+   "drop a2"
+  ]
+ },
+ {
+  "name": "loan_replaced",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let ts = List.of(token(console, \"a1\"))\n  let mut t = ts.get(0)\n  let mut g = fn mut[editable t]() { t = null }\n  g()\n  g()\n  console.print(\"after\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "after",
+   "end",
+   "drop a1"
+  ]
+ },
+ {
+  "name": "loan_to_loan",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let ts = List.of(token(console, \"a1\"), token(console, \"a2\"))\n  let mut t = ts.get(0)\n  let mut g = fn mut[editable t, alias ts]() { t = ts.get(1) }\n  g()\n  console.print(\"after\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "after",
+   "end",
+   "drop a1",
+   "drop a2"
+  ]
+ },
+ {
+  "name": "local",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut t = token(console, \"a1\")\n  let mut g = fn mut[editable t, alias console]() { t = token(console, \"a2\") }\n  g()\n  console.print(\"after\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "after",
+   "end",
+   "drop a2"
+  ]
+ },
+ {
+  "name": "loop_inside",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut t = token(console, \"a0\")\n  let mut n = 0\n  let mut g = fn mut[editable t, editable n, alias console]() {\n    for i in 0..<3 {\n      n = Int.wrappingAdd(n, 1)\n      t = token(console, \"i${n}\")\n    }\n  }\n  g()\n  console.print(\"after\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a0",
+   "drop i1",
+   "drop i2",
+   "after",
+   "end",
+   "drop i3"
+  ]
+ },
+ {
+  "name": "loop_outside",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  for i in 0..<2 {\n    let mut t = token(console, \"a${i}\")\n    let mut g = fn mut[editable t, alias console, copy i]() { t = token(console, \"b${i}\") }\n    g()\n    g()\n    console.print(\"pass\")\n  }\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a0",
+   "drop b0",
+   "pass",
+   "drop b0",
+   "drop a1",
+   "drop b1",
+   "pass",
+   "drop b1",
+   "end"
+  ]
+ },
+ {
+  "name": "moved_before",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc eat(t: owned Token) {\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut t = token(console, \"a1\")\n  eat(move t)\n  t = token(console, \"a2\")\n  let mut g = fn mut[editable t, alias console]() { t = token(console, \"a3\") }\n  g()\n  console.print(\"after\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "drop a2",
+   "after",
+   "end",
+   "drop a3"
+  ]
+ },
+ {
+  "name": "nested",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut t = token(console, \"a1\")\n  let mut g = fn mut[editable t, alias console]() {\n    t = token(console, \"a2\")\n    let mut h = fn mut[editable t, alias console]() { t = token(console, \"a3\") }\n    h()\n    h()\n    console.print(\"inner\")\n  }\n  g()\n  console.print(\"after\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "drop a2",
+   "drop a3",
+   "inner",
+   "after",
+   "end",
+   "drop a3"
+  ]
+ },
+ {
+  "name": "once",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut t = token(console, \"a1\")\n  let g = fn once[editable t, alias console]() { t = token(console, \"a2\") }\n  move g()\n  console.print(\"after\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "after",
+   "end",
+   "drop a2"
+  ]
+ },
+ {
+  "name": "optional",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut t: Token? = token(console, \"a1\")\n  let mut g = fn mut[editable t]() { t = null }\n  g()\n  console.print(\"first\")\n  g()\n  console.print(\"second\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "first",
+   "second",
+   "end"
+  ]
+ },
+ {
+  "name": "optional_fill",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut t: Token? = null\n  let mut g = fn mut[editable t, alias console]() { t = token(console, \"a1\") }\n  g()\n  console.print(\"first\")\n  g()\n  console.print(\"second\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "first",
+   "drop a1",
+   "second",
+   "end",
+   "drop a1"
+  ]
+ },
+ {
+  "name": "passed",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc twice(f: editable fn mut() Void) {\n  f()\n  f()\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut t: Token? = token(console, \"a1\")\n  let mut g = fn mut[editable t, alias console]() { t = if t == null { give token(console, \"a2\") } else { give null } }\n  twice(editable g)\n  console.print(\"after\")\n  twice(editable g)\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "after",
+   "drop a2",
+   "end",
+   "drop a2"
+  ]
+ },
+ {
+  "name": "then_moved",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc eat(t: owned Token) {\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut t = token(console, \"a1\")\n  if true {\n    let mut g = fn mut[editable t, alias console]() { t = token(console, \"a2\") }\n    g()\n  }\n  eat(move t)\n  console.print(\"after\")\n  t = token(console, \"a3\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "drop a2",
+   "after",
+   "end",
+   "drop a3"
+  ]
+ },
+ {
+  "name": "twice",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut t = token(console, \"a1\")\n  let mut g = fn mut[editable t, alias console]() {\n    t = token(console, \"a2\")\n    t = token(console, \"a3\")\n  }\n  g()\n  console.print(\"first\")\n  g()\n  console.print(\"second\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "drop a2",
+   "first",
+   "drop a3",
+   "drop a2",
+   "second",
+   "end",
+   "drop a3"
+  ]
+ },
+ {
+  "name": "whole_list",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut ts = List.of(token(console, \"a1\"), token(console, \"a2\"))\n  let mut g = fn mut[editable ts, alias console]() { ts = List.of(token(console, \"a3\")) }\n  g()\n  console.print(\"after\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "drop a2",
+   "after",
+   "end",
+   "drop a3"
+  ]
+ },
+ {
+  "name": "early_return",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc run(console: Shared[Console], n: Int) Int {\n  let mut t = token(console, \"a1\")\n  let mut g = fn mut[editable t, alias console]() { t = token(console, \"a2\") }\n  g()\n  if n > 0 {\n    return n\n  }\n  g()\n  return 0\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  console.print(\"${run(console, 1)}\")\n  console.print(\"${run(console, 0)}\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "drop a2",
+   "1",
+   "drop a1",
+   "drop a2",
+   "drop a2",
+   "0",
+   "end"
+  ]
+ },
+ {
+  "name": "fails",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\ntry func made(console: Shared[Console], n: Int) Token {\n  let part = token(console, \"part\")\n  if n > 0 {\n    fail Broken()\n  }\n  return token(console, \"a2\")\n}\n\nfunc attempt(g: editable try fn mut(Int) Void, n: Int) Bool {\n  g(n) catch e {\n    report e\n    return false\n  }\n  return true\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut t = token(console, \"a1\")\n  let mut g = try fn mut[editable t, alias console](n: Int) Void { t = made(console, n) or fail }\n  console.print(\"${attempt(editable g, 1)}\")\n  console.print(\"${attempt(editable g, 0)}\")\n  console.print(\"${attempt(editable g, 1)}\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop part",
+   "false",
+   "drop part",
+   "drop a1",
+   "true",
+   "drop part",
+   "false",
+   "end",
+   "drop a2"
+  ]
+ },
+ {
+  "name": "functions_back",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc make(console: Shared[Console], k: Int) fn(Int) Int {\n  let t = token(console, \"f${k}\")\n  return fn[move t, copy k](n: Int) Int => if t.label == \"\" { give n } else { give Int.wrappingAdd(n, k) }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let gs: List[fn(Int) Int] = List.of(make(console, 1))\n  if 0 < gs.count() {\n    let mut f = gs[0]\n    let mut g = fn mut[editable f, alias console]() { f = make(console, 3) }\n    g()\n    console.print(\"first\")\n    g()\n    console.print(\"second\")\n  }\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "first",
+   "drop f3",
+   "second",
+   "drop f3",
+   "end",
+   "drop f1"
+  ]
+ },
+ {
+  "name": "functions_both",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc make(console: Shared[Console], k: Int) fn(Int) Int {\n  let t = token(console, \"f${k}\")\n  return fn[move t, copy k](n: Int) Int => if t.label == \"\" { give n } else { give Int.wrappingAdd(n, k) }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let gs: List[fn(Int) Int] = List.of(make(console, 1))\n  let mut f = make(console, 2)\n  let mut g = fn mut[editable f, alias gs, alias console](own: Bool) {\n    if own {\n      f = make(console, 3)\n    } else if 0 < gs.count() {\n      f = gs[0]\n    }\n  }\n  g(false)\n  console.print(\"lent\")\n  g(true)\n  console.print(\"own\")\n  g(false)\n  console.print(\"lent\")\n  g(true)\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop f2",
+   "lent",
+   "own",
+   "drop f3",
+   "lent",
+   "end",
+   "drop f3",
+   "drop f1"
+  ]
+ },
+ {
+  "name": "in_method",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nclass Desk {\n  seat: Token?\n\n  func swap(editable self, console: Shared[Console]) {\n    let mut g = fn mut[editable self, alias console]() { self.seat = token(console, \"s2\") }\n    g()\n    console.print(\"in\")\n  }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut d = Desk(seat: token(console, \"s1\"))\n  d.swap(console)\n  d.swap(console)\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop s1",
+   "in",
+   "drop s2",
+   "in",
+   "end",
+   "drop s2"
+  ]
+ },
+ {
+  "name": "moved_loan",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let ts = List.of(token(console, \"a1\"))\n  let t = ts.get(0)\n  let mut g = fn mut[move t]() { t = null }\n  g()\n  g()\n  console.print(\"after\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "after",
+   "end",
+   "drop a1"
+  ]
+ },
+ {
+  "name": "record",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut r = { a: token(console, \"a1\"), n: 1 }\n  let mut g = fn mut[editable r, alias console]() { r.a = token(console, \"a2\") }\n  g()\n  g()\n  console.print(\"after\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "drop a2",
+   "after",
+   "end",
+   "drop a2"
+  ]
+ },
+ {
+  "name": "returned",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc maker(console: Shared[Console]) dynamic fn mut() Int {\n  let t = token(console, \"m0\")\n  let c2 = console.retain()\n  let n = 0\n  return fn mut[move t, move c2, move n]() Int {\n    n = Int.wrappingAdd(n, 1)\n    t = token(c2, \"m${n}\")\n    return n\n  }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut g = maker(console)\n  console.print(\"${g()}\")\n  console.print(\"${g()}\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop m0",
+   "1",
+   "drop m1",
+   "2",
+   "end",
+   "drop m2"
+  ]
+ },
+ {
+  "name": "task",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nasync func main(out: Console) {\n  let console = Shared.create(move out)\n  let mut t = token(console, \"a1\")\n  scope work {\n    let g = async fn once[editable t, alias console]() { t = token(console, \"a2\") }\n    let job = work.launch(move g())\n    await job\n  }\n  console.print(\"after\")\n  t = token(console, \"a3\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "after",
+   "drop a2",
+   "end",
+   "drop a3"
+  ]
+ },
+ {
+  "name": "tuple_whole",
+  "input": {
+   "source": "import fortis.host { Console }\n\nerror Broken {\n  code: \"broken\"\n}\n\nclass Token {\n  label: String\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.label}\")\n  }\n}\n\nfunc token(console: Shared[Console], label: StringView) Token => Token(label: \"${label}\", console: console.retain())\n\nclass Box {\n  inner: Token?\n  n: Int\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let mut r = (token(console, \"a1\"), token(console, \"b1\"))\n  let mut g = fn mut[editable r, alias console]() { r = (token(console, \"a2\"), token(console, \"b2\")) }\n  g()\n  console.print(\"after\")\n  console.print(\"end\")\n}\n"
+  },
+  "expect": [
+   "drop a1",
+   "drop b1",
+   "after",
+   "end",
+   "drop a2",
+   "drop b2"
+  ]
+ }
+]

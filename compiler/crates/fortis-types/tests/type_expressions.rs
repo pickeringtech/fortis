@@ -30,7 +30,8 @@ fn check(input: &Json, expect: &Json) {
     if input.get("op").unwrap().as_str() == Some("narrow") {
         let (yes,no,_) = ty.narrow(expr, &env);
         let got = Json::Arr([yes,no].iter().map(|f| {
-            let (a,b) = f.ints.get("x").copied().unwrap_or((0,9));
+            // the interval each branch proves with: v1.0's facts and the first cut's over them (X-1402)
+            let (a,b) = f.fine_at("x").unwrap_or((0,9));
             Json::Arr(vec![Json::Int(a as i64),Json::Int(b as i64)])
         }).collect());
         assert_eq!(&got, expect);

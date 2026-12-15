@@ -53,8 +53,13 @@ impl Kind {
 
 #[derive(Clone, Debug)]
 pub struct Token {
-    /// In-memory provenance set only on the checked HTML elaborator's generated tokens.
-    pub html_generated: bool,
+    /// In-memory provenance: on a token of the code an installed binding generated, that binding's tag (LR 3.8;
+    /// `blocks::BINDINGS`); None on source
+    pub generated: Option<&'static str>,
+    /// On the `match` that the parse layer reads an `if let` or a `while let` as (`iflets`; LR 5.2, 5.3, X-1414), the
+    /// form written: "if let" or "while let"; on a map literal's key written as a name (`lists`; X-1415), "map key"; empty on
+    /// every other token.
+    pub rewritten: &'static str,
     pub kind: Kind,
     pub text: String,
     pub line: usize,
@@ -92,7 +97,7 @@ impl std::fmt::Debug for Holes {
 
 impl Token {
     pub fn new(kind: Kind, text: &str, line: usize, col: usize) -> Token {
-        Token { html_generated: false, kind, text: text.to_string(), line, col, interps: Vec::new(), closes_type_args: false, holes: Holes::default() }
+        Token { generated: None, rewritten: "", kind, text: text.to_string(), line, col, interps: Vec::new(), closes_type_args: false, holes: Holes::default() }
     }
     pub fn is(&self, kind: Kind, text: &str) -> bool {
         self.kind == kind && self.text == text

@@ -1,0 +1,42 @@
+// parallel: in-turn
+// records: log a closed
+// result: mixed -785878792658960726 -2474187345088925878
+// meet_blocking_cleanup.ft, shorter, on every backend, each step passing `checkpoint()`, where a backend that runs one
+// task at a time lets the other run (LR 12.4, 12.7). The results and the cleanup's one run are fixed; when each task
+// runs is not.
+import fortis.host { Console }
+
+class Note {
+  export label: String
+  cleanup(editable self) {
+    log.info("${self.label} closed")
+  }
+}
+
+// The value after `rounds` steps of a 64-bit linear congruential generator from `seed`: work the optimiser cannot
+// shorten, so a task doing it is still running when its sibling starts.
+func mix(seed: Int, rounds: Int) Int {
+  let mut x = seed
+  let mut i = 0
+  while i < rounds {
+    x = Int.wrappingAdd(Int.wrappingMul(x, 6364136223846793005), 1442695040888963407)
+    i = Int.wrappingAdd(i, 1)
+    checkpoint()
+  }
+  return x
+}
+
+func hold(note: owned Note, seed: Int, rounds: Int) Int {
+  return Int.wrappingAdd(note.label.scalarCount(), mix(seed, rounds))
+}
+
+async func main(console: Console) {
+  let note = Note(label: "a")
+  scope tasks {
+    let first = tasks.launchBlocking(fn once[move note]() Int => hold(move note, 1, 1000))
+    let second = tasks.launchBlocking(fn once() Int => mix(2, 1000))
+    let a = await first
+    let b = await second
+    console.print("mixed ${a} ${b}")
+  }
+}

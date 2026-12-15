@@ -1,0 +1,37 @@
+// execute: receipt 7|purged 3
+// covers: PLAT-05-06
+// A job is an ordinary function (Platform 5.5; X-1410): `@job` and `@schedule` are the kit's metadata, read by the host
+// and woven into nothing, so a program or a test may call one that takes no TaskContext or Queue, alike on every
+// backend, a method or a function.
+import fortis.host { Console }
+import fortis.jobs { job, schedule }
+
+export class Receipt derive Codec {
+  export order: Int
+}
+
+export class Desk {
+  console: Console
+  kept: Int
+
+  @job(retry: { attempts: 3, backoff: 2s })
+  export func sendReceipt(self, receipt: Receipt) {
+    self.console.print("receipt ${receipt.order}")
+  }
+
+  @schedule(cron: "0 3 * * *")
+  export func purge(self) {
+    self.console.print("purged ${self.kept}")
+  }
+}
+
+@schedule(every: 1h)
+func tick() {
+}
+
+func main(console: Console) {
+  let desk = Desk(console: move console, kept: 3)
+  desk.sendReceipt(Receipt(order: 7))
+  tick()
+  desk.purge()
+}

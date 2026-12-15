@@ -96,7 +96,8 @@ class Reference:
             records = self.check.check_source(self.lib, src, fixture["path"])
         except Exception as e:  # noqa: BLE001
             records = [{"code": "E-INT-000", "line": 1, "message": repr(e)}]
-        mine = sorted({(r["code"], r["line"]) for r in records if r["code"] in judged or r["code"].startswith("E-INT")})
+        # an internal warning (E-INT-004; X-1451) does not make a program rejected
+        mine = sorted({(r["code"], r["line"]) for r in records if r["code"] in judged or (r["code"].startswith("E-INT") and r.get("severity", "error") == "error")})
         obs = {"verdict": "reject" if mine else "accept", "codes": [f"{c}@{ln}" for c, ln in mine], "output": None, "trace": None}
         if fixture["verdict"] == "execute":
             observed, it = self.exec.run_fixture(os.path.join(ROOT, fixture["path"]))

@@ -1,0 +1,761 @@
+[
+ {
+  "name": "checked_add_is_closed",
+  "input": {
+   "source": "pure try func f(a: Int, b: Int) Int => Int.add(a, b) or fail\n",
+   "why": "`Int.add` lists `fails NumericOverflow` (8.1; X-1401): a caller's inferred set is closed"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericOverflow"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "checked_div_lists_two_kinds",
+  "input": {
+   "source": "pure try func f(a: Int, b: Int) Int => Int.div(a, b) or fail\n",
+   "why": "`Int.div` fails by zero and for MIN / -1"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericDivideByZero",
+      "NumericOverflow"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "checked_rem_never_overflows",
+  "input": {
+   "source": "pure try func f(a: Int, b: Int) Int => Int.rem(a, b) or fail\n",
+   "why": "`Int.rem(MIN, -1)` is 0: `rem` fails only by zero"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericDivideByZero"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "unsigned_div_never_overflows",
+  "input": {
+   "source": "pure try func f(a: UInt8, b: UInt8) UInt8 => UInt8.div(a, b) or fail\n",
+   "why": "an unsigned division fails only by zero"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericDivideByZero"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "sized_shift_lists_range_and_overflow",
+  "input": {
+   "source": "pure try func f(a: Int32, b: Int32) Int32 => Int32.shiftLeft(a, b) or fail\n",
+   "why": "a sized family's checked operations list the kinds `Int`'s do"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericOverflow",
+      "NumericShiftRange"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "integer_functions_are_closed",
+  "input": {
+   "source": "pure try func f(a: Int16) Int16 {\n  let b = Int16.abs(a) or fail\n  return Int16.pow(b, 2) or fail\n}\n",
+   "why": "`abs` and `pow` fail with overflow alone"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericOverflow"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "decimal_round_is_closed",
+  "input": {
+   "source": "pure try func f(d: Decimal) Decimal => Decimal.round(d, 2, RoundingMode.HalfEven) or fail\n",
+   "why": "`Decimal.round` lists `fails NumericOverflow`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericOverflow"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "decimal_rem_lists_zero",
+  "input": {
+   "source": "pure try func f(a: Decimal, b: Decimal) Decimal => Decimal.rem(a, b) or fail\n",
+   "why": "`Decimal.rem` fails only by zero"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericDivideByZero"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "text_scalar_is_closed",
+  "input": {
+   "source": "pure try func f(s: StringView) Scalar => s.scalarAt(3) or fail\n",
+   "why": "`StringView.scalarAt` lists `fails TextIndex`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "TextIndex"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "list_at_is_closed",
+  "input": {
+   "source": "pure try func f(xs: List[Int]) Int => xs.at(3) or fail\n",
+   "why": "`List.at` lists `fails CollectionIndex`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "CollectionIndex"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "fixed_push_is_closed",
+  "input": {
+   "source": "try func f() {\n  let mut xs: FixedList[Int, 1] = FixedList.default()\n  xs.push(1) or fail\n}\n",
+   "why": "`FixedList.push` lists `fails CollectionFull`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "CollectionFull"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "duration_add_is_closed",
+  "input": {
+   "source": "pure try func f(a: Duration, b: Duration) Duration => Duration.add(a, b) or fail\n",
+   "why": "`Duration.add` lists `fails NumericOverflow`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericOverflow"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "sum_of_is_closed",
+  "input": {
+   "source": "pure try func f(xs: List[Int]) Int => xs.sumOf(fn(n) => n) or fail\n",
+   "why": "`sumOf` adds with `Int.add`, so its written bound is `NumericOverflow`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericOverflow"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "host_read_text_lists_its_adapter_kinds",
+  "input": {
+   "source": "import fortis.host { FileSystem, Path }\ntry func f(files: FileSystem, path: Path) String => files.readText(path) or fail\n",
+   "why": "a capability's operation lists the kinds of its adapter's manifest"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "FsInvalidText",
+      "FsNotAFile",
+      "FsNotFound",
+      "FsOutsideRoot"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "host_elapsed_lists_a_prelude_kind",
+  "input": {
+   "source": "import fortis.host { Clock }\ntry func f(clock: Clock) Duration => clock.elapsedSince(Timestamp.epoch()) or fail\n",
+   "why": "`Clock.elapsedSince` fails `clock.future`, or the prelude's `numeric.overflow`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "ClockFuture",
+      "NumericOverflow"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "money_add_lists_mismatch_and_overflow",
+  "input": {
+   "source": "import fortis.money { Money }\npure try func f(a: Money, b: Money) Money => Money.add(a, b) or fail\n",
+   "why": "a standard function with a body writes its bound too, since another module sees a written bound only"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "CurrencyMismatch",
+      "NumericOverflow"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "a_bound_states_the_set",
+  "input": {
+   "source": "pure try func f(a: Int, b: Int) Int fails NumericDivideByZero, NumericOverflow => Int.div(a, b) or fail\n",
+   "why": "a bound that covers the closed set is accepted where the open set was E-EFF-060"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_larger_bound_is_permitted",
+  "input": {
+   "source": "pure try func f(a: Int, b: Int) Int fails NumericDivideByZero, NumericOverflow => Int.add(a, b) or fail\n",
+   "why": "the bound is an upper bound (8.1); naming a kind the set no longer lists stays accepted (4.8)"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_bound_missing_a_kind_names_it",
+  "input": {
+   "source": "pure try func f(a: Int, b: Int) Int fails NumericOverflow => Int.div(a, b) or fail\n",
+   "why": "E-EFF-060 names the kind the bound leaves out, where it said `...`"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-060"
+   ],
+   "message": "NumericDivideByZero"
+  }
+ },
+ {
+  "name": "a_match_names_every_kind",
+  "input": {
+   "source": "recovers func f(a: Int, b: Int) Int {\n  return match Int.div(a, b) {\n    success(n) => n\n    failure(e) => match move e {\n      is NumericDivideByZero => 0\n      is NumericOverflow => 1\n    }\n  }\n}\n",
+   "why": "a match over a closed set names every kind without a catch-all (10.5)"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_match_missing_a_kind_names_it",
+  "input": {
+   "source": "recovers func f(a: Int, b: Int) Int {\n  return match Int.div(a, b) {\n    success(n) => n\n    failure(e) => match move e {\n      is NumericDivideByZero => 0\n    }\n  }\n}\n",
+   "why": "E-MAT-001 names the missing kind as `is NumericOverflow`"
+  },
+  "expect": {
+   "codes": [
+    "E-MAT-001"
+   ],
+   "message": "NumericOverflow"
+  }
+ },
+ {
+  "name": "a_catch_all_over_a_closed_set_stays",
+  "input": {
+   "source": "recovers func f(a: Int, b: Int) Int {\n  return Int.div(a, b) catch e {\n    recover match move e {\n      is NumericDivideByZero => 0\n      is NumericOverflow => 1\n      otherwise(other) => {\n        report other\n        give 2\n      }\n    }\n  }\n}\n",
+   "why": "a catch-all stays accepted over a closed set (10.5), so existing handlers stay valid"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "an_arm_outside_the_set_stays",
+  "input": {
+   "source": "recovers func f(a: Int, b: Int) Int {\n  return match Int.rem(a, b) {\n    success(n) => n\n    failure(e) => match move e {\n      is NumericOverflow => 1\n      is NumericDivideByZero => 0\n    }\n  }\n}\n",
+   "why": "an `is` arm naming a kind the set does not list stays accepted and never matches (4.8)"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_mutable_function_value_keeps_the_open_rest",
+  "input": {
+   "source": "error Other {\n  code: \"t.other\"\n}\npure try func other(a: Int, b: Int) Int {\n  fail Other()\n}\nrecovers func pick(flag: Bool) Int {\n  let mut f = Int.add\n  if flag {\n    let g = other\n    f = move g\n  }\n  return f(1, 2) or recover 0\n}\n",
+   "why": "a binding inferred from a narrowed operation and written later keeps the open rest (4.4)"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_decoder_stays_open",
+  "input": {
+   "source": "export class Entry derive Codec {\n  export name: String\n}\ntry func f(text: StringView) Entry fails CodecInvalid, CodecUnknownField => Entry.fromText(text) or fail\n",
+   "why": "a decoder runs the type's own `validate` and a hand-written `decode`, so its set stays open (8.1)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-060"
+   ]
+  }
+ },
+ {
+  "name": "a_try_callback_method_stays_open",
+  "input": {
+   "source": "pure try func f(xs: List[Int]) List[Int] fails NumericOverflow => xs.tryMap(fn(n) => Int.add(n, 1)) or fail\n",
+   "why": "a method that runs a `try` callback has its callback's set, which no signature states (8.1)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-060"
+   ]
+  }
+ },
+ {
+  "name": "outcome_collect_stays_open",
+  "input": {
+   "source": "pure try func f(xs: owned List[Outcome[Int]]) List[Int] fails NumericOverflow => Outcome.collect(move xs) or fail\n",
+   "why": "`Outcome.collect` has its elements' set (8.1)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-060"
+   ]
+  }
+ },
+ {
+  "name": "map_add_is_closed",
+  "input": {
+   "source": "try func track(counts: editable Map[String, Int], name: owned String, n: Int) {\n  counts.add(move name, n) or fail\n}\n",
+   "why": "a map's `add` lists `fails CollectionDuplicateKey` (X-1160)"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function track": {
+     "identities": [
+      "CollectionDuplicateKey"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "an_operator_is_its_checked_operation",
+  "input": {
+   "source": "pure try func f(a: Int, b: Int) Int => a / b or fail\n",
+   "why": "a checked operator fails as its checked operation, `Int.div` (6.4; X-1401)"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericDivideByZero",
+      "NumericOverflow"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "an_unsigned_operator_never_overflows_dividing",
+  "input": {
+   "source": "pure try func f(a: UInt8, b: UInt8) UInt8 => a / b or fail\n",
+   "why": "`/` on a UInt8 is `UInt8.div`, which fails only by zero"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericDivideByZero"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "a_region_joins_its_operators",
+  "input": {
+   "source": "pure try func f(a: Int, b: Int, c: Int) Int => a * b % c or fail\n",
+   "why": "a region fails with the union of its checked operators' kinds"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericDivideByZero",
+      "NumericOverflow"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "a_shift_operator_lists_range_and_overflow",
+  "input": {
+   "source": "pure try func f(a: Int32, b: Int32) Int32 => a << b or fail\n",
+   "why": "`<<` on an Int32 is `Int32.shiftLeft`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericOverflow",
+      "NumericShiftRange"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "a_decimal_operator_is_closed",
+  "input": {
+   "source": "pure try func f(a: Decimal, b: Decimal) Decimal => a * b or fail\n",
+   "why": "`*` on two Decimals is `Decimal.mul`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "NumericOverflow"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "an_operator_bound_states_the_set",
+  "input": {
+   "source": "pure try func writtenSum(amounts: ListView[Int]) Int fails NumericOverflow {\n  let mut sum = 0\n  for minor in amounts {\n    sum = sum + minor or fail\n  }\n  return sum\n}\n",
+   "why": "the design's R3.10: a domain sum states its failure, E-EFF-060 before"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_catch_over_an_operator_names_every_kind",
+  "input": {
+   "source": "recovers func f(a: Int, b: Int) Int {\n  return a / b catch e {\n    recover match move e {\n      is NumericDivideByZero => 0\n      is NumericOverflow => 1\n    }\n  }\n}\n",
+   "why": "a `catch` binds the region's closed set, so its match needs no catch-all (10.5)"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_text_conversion_is_closed",
+  "input": {
+   "source": "try func f(text: StringView) Int => text as Int or fail\n",
+   "why": "text to an integer fails `ConversionParse` or `ConversionOutOfRange` (6.13)"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "ConversionOutOfRange",
+      "ConversionParse"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "a_refined_text_conversion_adds_the_refinement",
+  "input": {
+   "source": "try func f(text: StringView) Int<1..9> => text as Int<1..9> or fail\n",
+   "why": "text to a refined integer adds `RefinementOutOfRange`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "ConversionOutOfRange",
+      "ConversionParse",
+      "RefinementOutOfRange"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "a_narrowing_is_closed",
+  "input": {
+   "source": "pure try func f(n: Int) Int8 => n as Int8 or fail\n",
+   "why": "an integer into a narrower one fails `ConversionOutOfRange`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "ConversionOutOfRange"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "a_decimal_to_an_integer_is_closed",
+  "input": {
+   "source": "pure try func f(d: Decimal) Int => d as Int or fail\n",
+   "why": "a Decimal into an integer fails `ConversionNotIntegral` or `ConversionOutOfRange`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "ConversionNotIntegral",
+      "ConversionOutOfRange"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "an_inexact_float_is_closed",
+  "input": {
+   "source": "pure try func f(n: Int) Float => n as Float or fail\n",
+   "why": "`Int` to `Float` fails `ConversionNotExact`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "ConversionNotExact"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "a_refinement_is_closed",
+  "input": {
+   "source": "pure try func f(n: Int) Int<0..100> => n as Int<0..100> or fail\n",
+   "why": "a base type into its refinement fails `RefinementOutOfRange`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "RefinementOutOfRange"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "validate_spells_the_refinement",
+  "input": {
+   "source": "pure try func f(n: Int) Int<0..100> => Int<0..100>.validate(n) or fail\n",
+   "why": "`T.validate(x)` is the conversion's spelling (6.3, 6.13)"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "RefinementOutOfRange"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "a_newtype_is_closed",
+  "input": {
+   "source": "type Pence = Int<0..>\npure try func f(n: Int) Pence => n as Pence or fail\n",
+   "why": "a base type into a newtype of it fails `RefinementOutOfRange`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "RefinementOutOfRange"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "a_derived_enum_from_text_is_closed",
+  "input": {
+   "source": "enum Colour derive convert from String {\n  Red\n  Green\n}\ntry func f(text: String) Colour => text as Colour or fail\n",
+   "why": "text to an enum that derives `convert from String` fails `ConversionParse`"
+  },
+  "expect": {
+   "codes": [],
+   "failures": {
+    "function f": {
+     "identities": [
+      "ConversionParse"
+     ],
+     "open": false
+    }
+   }
+  }
+ },
+ {
+  "name": "a_parser_states_the_library_kinds",
+  "input": {
+   "source": "try func parsePercent(text: StringView) Int<0..100> fails ConversionParse, ConversionOutOfRange, RefinementOutOfRange {\n  let n = text as Int or fail\n  return n as Int<0..100> or fail\n}\n\nrecovers func percentOrZero(text: StringView) Int<0..100> {\n  return parsePercent(text) catch f {\n    recover match move f {\n      is ConversionParse => 0\n      is ConversionOutOfRange | is RefinementOutOfRange => 100\n    }\n  }\n}\n",
+   "why": "the design's R3.7: the bound and the caller's complete match, E-NAM-001, E-TYP-040, E-EFF-060 and E-MAT-001 before"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_declared_conversion_stays_open",
+  "input": {
+   "source": "error Bad {\n  code: \"t.bad\"\n}\nclass Score {\n  points: Int\n\n  export try convert to Int8 {\n    return self.points as Int8 or fail\n  }\n}\ntry func f(s: Score) Int8 fails ConversionOutOfRange => s as Int8 or fail\n",
+   "why": "a conversion a type declares keeps an open set (6.13)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-060"
+   ]
+  }
+ },
+ {
+  "name": "an_aggregate_is_its_kind",
+  "input": {
+   "source": "try func f(problems: owned List[Failure]) fails FailureAggregate {\n  fail Failures.aggregate(move problems)\n}\n",
+   "why": "the failure `Failures.aggregate` returns is a `FailureAggregate` (10.6)"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "a_conversion_bound_missing_a_kind_names_it",
+  "input": {
+   "source": "try func f(text: StringView) Int fails ConversionParse => text as Int or fail\n",
+   "why": "E-EFF-060 names the conversion's kind the bound leaves out"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-060"
+   ],
+   "message": "ConversionOutOfRange"
+  }
+ }
+]

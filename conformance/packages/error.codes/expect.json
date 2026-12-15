@@ -1,0 +1,8 @@
+{
+  "verdict": "accept",
+  "warnings": [
+    "E-NAM-012",
+    "E-NAM-012",
+    "E-NAM-013"
+  ]
+}

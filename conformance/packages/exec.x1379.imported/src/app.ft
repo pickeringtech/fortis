@@ -1,0 +1,11 @@
+// X-1379, the owner's decision of 9 December 2026: a module that imports a type named `List` names it with `List`
+// and `List.of(...)`, and a list literal there is still the standard list, on every backend.
+import fortis.host { Console }
+import exec.x1379.imported.shapes { List }
+
+func main(console: Console) {
+  let mine = List.of(5)
+  let xs = [1, 2, 3]
+  let many = [List.of(1), List.of(2)]
+  console.print("${mine.size} ${xs.count()} ${many.count()} ${many.get(1)?.size ?? 0}")
+}

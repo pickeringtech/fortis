@@ -1,0 +1,3 @@
+// reject: E-EMB-001
+// A block whose binding is not installed: the record's correction imports fortis.web.ssr (LR 3.8; X-1405).
+func broken() { discard ```html <p>x</p>``` } // reject: E-EMB-001

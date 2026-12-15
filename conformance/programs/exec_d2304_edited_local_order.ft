@@ -1,0 +1,227 @@
+// execute: drop a1|a1|z y|drop y|drop a4|drop z|drop a1|a1|z y|drop y|drop a4|drop z|drop b1|b1|drop z|z|drop b2|drop z|drop c0|c0|drop c2|c2|drop c3|c3|c4 z|drop c4|drop z|drop d1|d1|drop d4|d4|after z|drop d6|drop z|drop d1|d1|drop d4|d4|after z|drop z|drop e1|e1|drop z|0|drop e1|e1|drop e3|drop z|1|drop e1|e1|drop e3|z|drop z|2|1 y z|drop y|drop f1|drop f2|drop z|1 y z|drop y|drop f1|drop f3|drop z|1 z|drop g1|drop g2|drop g3|drop z|1 z|drop g1|drop g3|drop z|true y z|drop y|drop h1|drop h3|drop z|true y z|drop y|drop h1|drop z|drop i2|drop z|drop j2|end
+// execute-trace: drop Token|loans-end|drop Token|drop Token|drop Token|drop Token|loans-end|drop Token|drop Token|drop Token|drop Token|loans-end|drop Token|loans-end|drop Token|drop Token|drop Token|drop Token|drop Token|loans-end|drop Token|drop Token|drop Token|drop Token|loans-end|drop Token|drop Token|drop Token|drop Token|loans-end|drop Token|drop Token|loans-end|drop Token|drop Token|loans-end|drop Token|drop Token|drop Token|drop Token|loans-end|drop Token|loans-end|drop Token|drop Token|loans-end|drop Token|drop Token|loans-end|drop Token|loans-end|drop Token|loans-end|drop Token|drop Token|drop Token|drop Token|loans-end|drop Token|drop Token|drop Token|loans-end|drop Token|drop Token|loans-end|drop Token
+// requires: runtime
+// covers: LANG-07-07, LANG-08-04
+// D-2304: a local with a cleanup that is moved, given another value in a branch or a loop, and edited by a closure is
+// destroyed in its turn, in reverse order of initialisation, on every backend. Native code destroyed it after the block's
+// other locals, and did not build one moved on a path that returns and edited by a closure after it (rustc E0502).
+import fortis.host { Console }
+
+class Token {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) {
+    self.console.print("drop ${self.label}")
+  }
+  func show(self) String => copy self.label
+}
+
+class Pair {
+  export a: Token
+  export b: Int
+}
+
+func token(console: Shared[Console], s: StringView) Token => Token(label: String.from(s), console: console.retain())
+
+func eat(t: owned Token) String => t.show()
+
+func branch(console: Shared[Console], flag: Bool) {
+  let z = token(console, "z")
+  let mut t = token(console, "a1")
+  console.print(eat(move t))
+  if flag {
+    t = token(console, "a2")
+  } else {
+    t = token(console, "a3")
+  }
+  let mut g = fn mut[editable t]() {
+    t.label = "a4"
+  }
+  g()
+  let y = token(console, "y")
+  console.print("${z.show()} ${y.show()}")
+}
+
+func returned(console: Shared[Console], flag: Bool) {
+  let z = token(console, "z")
+  let mut t = token(console, "b1")
+  if flag {
+    console.print(eat(move t))
+    return
+  }
+  let g = fn mut[editable t]() {
+    t.label = "b2"
+  }
+  let mut h = move g
+  h()
+  console.print(z.show())
+}
+
+func looped(console: Shared[Console]) {
+  let z = token(console, "z")
+  let mut t = token(console, "c0")
+  console.print(eat(move t))
+  t = token(console, "c1")
+  for i in 0..2 {
+    {
+      let mut g = fn mut[editable t, copy i]() {
+        t.label = "c${Int.wrappingAdd(i, 2)}"
+      }
+      g()
+      if i == 2 {
+        break
+      }
+    }
+    console.print(eat(move t))
+    t = token(console, "c9")
+  }
+  console.print("${t.show()} ${z.show()}")
+}
+
+func twice(console: Shared[Console], flag: Bool) {
+  let z = token(console, "z")
+  let mut t = token(console, "d1")
+  console.print(eat(move t))
+  if flag {
+    t = token(console, "d2")
+  } else {
+    t = token(console, "d3")
+  }
+  {
+    let mut g = fn mut[editable t]() {
+      t.label = "d4"
+    }
+    g()
+  }
+  console.print(eat(move t))
+  if flag {
+    t = token(console, "d5")
+    let mut h = fn mut[editable t]() {
+      t.label = "d6"
+    }
+    h()
+  }
+  console.print("after ${z.show()}")
+}
+
+func early(console: Shared[Console], n: Int) Int {
+  let z = token(console, "z")
+  let mut t = token(console, "e1")
+  console.print(eat(move t))
+  if n == 0 {
+    return 0
+  }
+  {
+    t = token(console, "e2")
+  }
+  {
+    let mut g = fn mut[editable t]() {
+      t.label = "e3"
+    }
+    g()
+    if n == 1 {
+      return 1
+    }
+    g()
+  }
+  discard move t
+  console.print(z.show())
+  return 2
+}
+
+func holder(console: Shared[Console], flag: Bool) {
+  let z = token(console, "z")
+  let mut p = Pair(a: token(console, "f1"), b: 1)
+  let first = move p
+  if flag {
+    p = Pair(a: token(console, "f2"), b: 2)
+  } else {
+    p = Pair(a: token(console, "f3"), b: 3)
+  }
+  let mut g = fn mut[editable p]() {
+    p.b = 4
+  }
+  g()
+  let y = token(console, "y")
+  console.print("${first.b} ${y.show()} ${z.show()}")
+}
+
+func listed(console: Shared[Console], flag: Bool) {
+  let z = token(console, "z")
+  let mut ts = List.of(token(console, "g1"))
+  let first = move ts
+  if flag {
+    ts = List.of(token(console, "g2"))
+  } else {
+    ts = List.default()
+  }
+  let mut g = fn mut[editable ts, alias console]() {
+    ts.push(token(console, "g3"))
+  }
+  g()
+  console.print("${first.count()} ${z.show()}")
+}
+
+// the closure renames it and may not empty it: assigning `null` through a capture is D-2378 on the VM
+func maybe(console: Shared[Console], flag: Bool) {
+  let z = token(console, "z")
+  let mut t: Token? = token(console, "h1")
+  let first = move t
+  if flag {
+    t = token(console, "h2")
+  } else {
+    t = null
+  }
+  let mut g = fn mut[editable t]() {
+    if t != null {
+      t.label = "h3"
+    }
+  }
+  g()
+  let y = token(console, "y")
+  console.print("${first != null} ${y.show()} ${z.show()}")
+}
+
+func kept(console: Shared[Console]) {
+  let z = token(console, "z")
+  let mut t: Token? = token(console, "i1")
+  let mut g = fn mut[editable t]() {
+    if t != null {
+      t.label = "i2"
+    }
+  }
+  g()
+}
+
+func alone(console: Shared[Console]) {
+  let mut t: Token? = token(console, "j1")
+  let mut g = fn mut[editable t]() {
+    if t != null {
+      t.label = "j2"
+    }
+  }
+  g()
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  branch(console, true)
+  branch(console, false)
+  returned(console, true)
+  returned(console, false)
+  looped(console)
+  twice(console, true)
+  twice(console, false)
+  console.print("${early(console, 0)}")
+  console.print("${early(console, 1)}")
+  console.print("${early(console, 2)}")
+  holder(console, true)
+  holder(console, false)
+  listed(console, true)
+  listed(console, false)
+  maybe(console, true)
+  maybe(console, false)
+  kept(console)
+  alone(console)
+  console.print("end")
+}

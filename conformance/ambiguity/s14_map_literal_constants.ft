@@ -1,0 +1,25 @@
+// accept — S14: in a constant, a field's default or a parameter's default, `[k: v]` is a constant map literal and
+// `(a, b)` a tuple of constants, where `(a)` stays a parenthesised constant; an `application` entry's `[` is still the
+// head's own list (P3, X-1379) (X-1415)
+const scales: Map[String, Int] = ["GBP": 2, "JPY": (0)]
+const origin: (Int, Int) = (1, (2))
+const none: Map[Int, Int] = [:]
+
+class Limits {
+  perRoute: Map[String, Int] = [:]
+  floor: (Int, Int) = (0, 0)
+}
+
+export class OrderBook {
+  count: Int
+
+  export func getOrder(self) Int => self.count
+}
+
+application Orders {
+  state: OrderBook
+  routes: [OrderBook.getOrder]
+  readiness: []
+}
+
+func sized(m: Map[Int, Int] = [1: 2]) Int => m.count()

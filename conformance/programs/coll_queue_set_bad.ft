@@ -54,8 +54,8 @@ try func plainCallback(d: Deque[String]) Deque[Int] {
   return d.tryMap(fn(s) => s.byteCount()) or fail   // reject: E-TYP-040: the callback returns an Int, not the Outcome[U] tryMap needs
 }
 
-func copiesAQueue(d: Deque[Int]) Deque[Int] {
-  return copy d   // reject: E-OWN-002: a generic class is not Copyable in v0.1, so neither is a queue (D-548)
+func copiesAQueue(d: Deque[Handle]) Deque[Handle] {
+  return copy d   // reject: E-OWN-002: a queue is copyable exactly when its items are, and a Handle holds a Mutex (6.11; X-1381)
 }
 
 func unhandled(d: Deque[String]) Deque[Int] {

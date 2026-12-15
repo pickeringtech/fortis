@@ -1,0 +1,22 @@
+// A module that declares a `model` and the endpoints that read it, whose routes the `application` head of main.ft
+// lists (D-2557): fortisc refused the model's generated queries with E-NAM-004 ("fortis.data does not export
+// `execute`"), and the reference checker accepted the package.
+import fortis.data { BadRow, Busy, Database, Unavailable }
+import fortis.http.server { PublicApi, get }
+
+export model Order {
+  table: "orders"
+  key id: Int<1..>
+  item: String
+}
+
+export class Shop {
+  export database: Database
+
+  @get("/orders/{id}", failures: { Busy: 503, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func order(self, id: Int<1..>) String {
+    let db = self.database.connect() or fail
+    let found = Order.find(db, id) or fail
+    return found?.item ?? "none"
+  }
+}

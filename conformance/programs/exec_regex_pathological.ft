@@ -1,0 +1,27 @@
+// execute: nested true|either true|plus true|counted 0 16384
+// requires: runtime
+// covers: LANG-16-02
+// X-1405: patterns on which a backtracking matcher takes time exponential in the text, matched against 16 KiB of
+// `a`: each finishes, because matching never backtracks (LR 16.2). The engines' own tests time 4 KiB against 64 KiB.
+import fortis.host { Console }
+import fortis.text { Builder }
+import fortis.regex { Regex }
+
+func main(console: Console) {
+  let mut b = Builder.create()
+  for i in 0..<16384 {
+    b.append("a")
+  }
+  let text = b.finish()
+  let nested = ```regex (a*)*b```
+  let either = ```regex (a|a)*b```
+  let plus = ```regex (a+)+$```
+  let counted = ```regex (.*a){12}```
+  console.print("nested ${nested.find(text) == null}")
+  console.print("either ${either.find(text) == null}")
+  console.print("plus ${plus.matches(text)}")
+  let found = counted.find(text)
+  if found != null {
+    console.print("counted ${found.start} ${found.end}")
+  }
+}

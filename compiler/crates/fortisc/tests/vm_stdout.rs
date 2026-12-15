@@ -38,7 +38,7 @@ try func main(console: Console) {
     );
     let stderr = String::from_utf8(raw.stderr).unwrap();
     assert!(stderr.contains("trace: "), "{stderr}");
-    assert!(stderr.contains("\"code\": \"test.stop\""), "{stderr}");
+    assert!(stderr.contains("\"code\":\"test.stop\""), "{stderr}");
     assert_eq!(envelope.status.code(), Some(1));
     assert!(String::from_utf8(envelope.stdout)
         .unwrap()

@@ -8,9 +8,11 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-pub use fortis_runtime::dispatch::{Arg, Body, Domain, Handlers, Kind, Param, Place, Route, Scalar, Segment};
+pub use fortis_runtime::files::Table as FileTable;
+pub use fortis_runtime::dispatch::{Arg, Body, Domain, Download, Failed, Handlers, Kind, Param, Place, Route, Scalar, Segment};
 pub use fortis_runtime::json::Invalid;
 pub use fortis_runtime::request_limits::{Limits, Rate};
+pub use fortis_runtime::multipart::FormBody;
 
 use fortis_runtime::lifecycle::{DEADLINE, PORT_UNAVAILABLE};
 use fortis_runtime::relay;
@@ -52,11 +54,20 @@ impl Codec for PublicProblem {
     }
 }
 
-/// A request's logger (R11, MM-RID): every record written through it carries the request's ID and route.
+/// A request's logger (R11, MM-RID): every record written through it carries the request's ID and route; a run's
+/// (Platform 5.5; X-1410) carries the job's name and the run's ID (`job`, with the run's ID in `request`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Logger {
     pub request: String,
     pub route: String,
+    pub job: Option<String>,
+}
+
+impl Logger {
+    /// A run's logger: its records carry `job` and `run`.
+    pub fn of_run(job: &str, run: &str) -> Logger {
+        Logger { request: run.to_string(), route: String::new(), job: Some(job.to_string()) }
+    }
 }
 
 /// A request's context (LR 11.6), which the host mints for each request: the kit's `RequestContext`, whose `log` is
@@ -76,7 +87,7 @@ impl RequestContext {
         let (handle, value) = fortis_runtime::sessions::context();
         #[cfg(not(feature = "data"))]
         let (handle, value) = (String::new(), String::new());
-        RequestContext { session: Session { handle: handle.clone() }, csrf: CsrfToken { value }, id: request_id.to_string(), route: template.to_string(), log: Logger { request: request_id.to_string(), route: template.to_string() } }
+        RequestContext { session: Session { handle: handle.clone() }, csrf: CsrfToken { value }, id: request_id.to_string(), route: template.to_string(), log: Logger { request: request_id.to_string(), route: template.to_string(), job: None } }
     }
 }
 
@@ -98,6 +109,8 @@ impl Show for RequestContext {
 trait Pump {
     /// Answers every question already asked; whether there was one.
     fn pump(&mut self) -> bool;
+    /// A test's `runJobs()` (`by` None) or `advance(by:)` on the server's runner, with its handlers (X-1410).
+    fn drive(&mut self, runner: &fortis_runtime::jobs::Runner, by: Option<i128>) -> Result<Vec<fortis_runtime::jobs::Report>, &'static str>;
 }
 
 struct Started<H: Handlers> {
@@ -114,6 +127,11 @@ impl<H: Handlers> Pump for Started<H> {
             relay::answer(&mut self.h, &mut self.callers, c);
         }
         any
+    }
+
+    fn drive(&mut self, runner: &fortis_runtime::jobs::Runner, by: Option<i128>) -> Result<Vec<fortis_runtime::jobs::Report>, &'static str> {
+        let record = |json: &str, text: &str| fortis_runtime::records::write(json, text);
+        fortis_runtime::jobs::drive(runner, &mut self.h, by, fortis_runtime::metrics::registry(), &record)
     }
 }
 
@@ -193,6 +211,8 @@ pub struct RunningServer {
     hosts: Option<fortis_runtime::egress::Hosts>,
     server: Option<fortis_runtime::server::Running>,
     pump: Option<Pumped>,
+    /// the runner of the head's jobs, which its test runs (`runJobs()`, `advance(by:)`; X-1410)
+    jobs: Option<Arc<fortis_runtime::jobs::Runner>>,
 }
 
 impl std::fmt::Debug for RunningServer {
@@ -210,6 +230,27 @@ impl PartialEq for RunningServer {
 impl RunningServer {
     pub fn port(&self) -> i64 {
         self.port
+    }
+
+    /// `runJobs()` (Platform 5.5; X-1410): every run due at the server's job time, those they enqueue included, one at
+    /// a time on this thread, the program's; what ran, or `job.unfinished` past 10,000 runs.
+    pub fn run_jobs(&self, origin: &'static str) -> Outcome<Vec<fortis_runtime::jobs::Report>> {
+        self.drive(None, origin)
+    }
+
+    /// `advance(by:)` (X-1410): job time moves forward by `by`, and what falls due on the way runs, in time order.
+    pub fn advance(&self, by: Duration, origin: &'static str) -> Outcome<Vec<fortis_runtime::jobs::Report>> {
+        self.drive(Some(by.0 as i128), origin)
+    }
+
+    fn drive(&self, by: Option<i128>, origin: &'static str) -> Outcome<Vec<fortis_runtime::jobs::Report>> {
+        let (Some(runner), Some(pump)) = (&self.jobs, &self.pump) else { return Ok(vec![]) };
+        // the program's thread runs them: no question of the server is answered meanwhile, as in a handler of its own
+        let ran = match pump.try_borrow_mut() {
+            Ok(mut p) => p.drive(runner, by),
+            Err(_) => return crate::dynamic_t("runJobs inside a handler of the same server"),
+        };
+        ran.map_err(|code| Failure::new(code, origin))
     }
 
     /// A client that sends its requests to this server over loopback (R13, X-932).
@@ -243,6 +284,13 @@ impl Drop for RunningServer {
     }
 }
 
+/// The files an executable holds (the head's `files:`; Platform 4.2; X-1366), each (path, SHA-256, start, length).
+pub fn files(content: &'static [u8], table: &[(&str, &str, usize, usize)]) -> Result<Arc<FileTable>, String> {
+    use fortis_runtime::files::{Content, File};
+    let file = |&(path, digest, start, length): &(&str, &str, usize, usize)| File { path: path.into(), digest: digest.into(), start, length };
+    FileTable::new(table.iter().map(file), Content::Static(content)).map(Arc::new)
+}
+
 /// What a host takes from its `Network`.
 pub struct Listen {
     /// where it listens, or None when the call names no IP literal (`runtime.port_unavailable`)
@@ -260,7 +308,7 @@ pub fn bind_address(network: &crate::host::Network, address: &str) -> Listen {
 /// `fortis.runtime`'s `start` (R13): serves the routes on `address` and `port` (0: the system chooses) and returns
 /// at once; `runtime.port_unavailable` when the address or the port cannot be bound.
 #[allow(clippy::too_many_arguments)]
-pub fn start<H: Handlers + 'static>(h: H, routes: Vec<Route>, listen: Listen, port: i64, tls: Option<Tls>, authenticator: bool, deadline: Duration, limits: Limits, proxies: &[String], origin: &'static str) -> Outcome<RunningServer> {
+pub fn start<H: Handlers + 'static>(h: H, routes: Vec<Route>, listen: Listen, port: i64, tls: Option<Tls>, authenticator: bool, deadline: Duration, limits: Limits, proxies: &[String], jobs: Option<Arc<fortis_runtime::jobs::Runner>>, origin: &'static str) -> Outcome<RunningServer> {
     crate::records::flush();
     let Some(address) = listen.address else {
         return Err(Failure::new(PORT_UNAVAILABLE, origin).with("port", Dyn::Int(port as i128)));
@@ -271,10 +319,13 @@ pub fn start<H: Handlers + 'static>(h: H, routes: Vec<Route>, listen: Listen, po
     settings.trusted_proxies = proxies.iter().map(|s| fortis_runtime::request_limits::Cidr::parse(s)).collect::<Option<Vec<_>>>().ok_or_else(|| Failure::new("runtime.bad_proxy", origin))?;
     fortis_runtime::tracing::configure(h.service_name()).map_err(|code| Failure::new(code, origin))?;
     settings.authenticator = authenticator;
+    // a table that does not fit its content is found here, before the port is bound, and never by a request (X-1366)
+    settings.files = h.files().map_err(|why| Failure::new("runtime.defect", origin).with("reason", Dyn::Str(why)))?;
     let secure = tls.is_some();
     settings.tls = tls.map(|t| t.0);
     settings.address = address;
     settings.signals = false;
+    settings.jobs = jobs.clone();
     let metrics: Metrics = Arc::new(fortis_runtime::metrics::registry());
     let (server, calls) = match relay::start_relay(routes, metrics, settings, relay::stderr_recorder()) {
         Ok(x) => x,
@@ -285,7 +336,7 @@ pub fn start<H: Handlers + 'static>(h: H, routes: Vec<Route>, listen: Listen, po
     };
     let pump: Pumped = Rc::new(RefCell::new(Started { h, calls, callers: relay::Callers::default() }));
     STARTED.with(|s| s.borrow_mut().push(Rc::downgrade(&pump)));
-    Ok(RunningServer { port: server.port() as i64, tls: secure, hosts: listen.hosts, server: Some(server), pump: Some(pump) })
+    Ok(RunningServer { port: server.port() as i64, tls: secure, hosts: listen.hosts, server: Some(server), pump: Some(pump), jobs })
 }
 
 use fortis_runtime::client;
@@ -382,7 +433,7 @@ impl Show for Client {
     }
 }
 
-fn refused(r: client::Refused) -> Failure {
+pub(crate) fn refused(r: client::Refused) -> Failure {
     let mut f = Failure::new(r.code, "");
     for (k, v) in r.payload {
         f = f.with(k, Dyn::Str(v));
@@ -391,6 +442,11 @@ fn refused(r: client::Refused) -> Failure {
 }
 
 impl Client {
+    /// The client's settings, as an issuer's exchanges use them (X-1417).
+    pub(crate) fn settings(&self) -> &client::Settings {
+        &self.settings
+    }
+
     /// `Client.create(network)`: Platform 8.3's limits; a test's `Network` reaches loopback only, and one `allowHosts`
     /// narrowed its hosts only (X-1359).
     pub fn create(network: &crate::host::Network) -> Client {
@@ -407,6 +463,16 @@ impl Client {
 
     pub fn with_max_redirects(&self, count: i64) -> Client {
         Client { settings: client::Settings { max_redirects: count.clamp(0, u32::MAX as i64) as u32, ..self.settings.clone() } }
+    }
+
+    /// `withIdleTimeout(timeout)`: an idle connection kept for at most `timeout`; zero or less keeps none (X-1420).
+    pub fn with_idle_timeout(&self, timeout: Duration) -> Client {
+        Client { settings: client::Settings { idle_timeout_ns: timeout.0 as i128, ..self.settings.clone() } }
+    }
+
+    /// `withMaxConnections(count)`: at most `count` connections open to one origin at once (X-1420).
+    pub fn with_max_connections(&self, count: i64) -> Client {
+        Client { settings: client::Settings { max_connections: count.clamp(1, u32::MAX as i64) as u32, ..self.settings.clone() } }
     }
 
     /// This client, also trusting the authorities in `pem`; `http.bad_certificate` when it holds none or one that
@@ -432,6 +498,19 @@ impl Client {
         }
     }
 
+    /// `postForm(target, parts)`: POST with a multipart form body of the parts, each its name, file name (None for a
+    /// text field), media type and content, the same bytes on every backend (Platform 4.6; X-1408).
+    pub fn post_form(&self, target: &str, parts: Vec<(String, Option<String>, String, Vec<u8>)>) -> Outcome<Response> {
+        let parts: Vec<_> = parts.into_iter().map(|(name, file_name, media_type, data)| fortis_runtime::multipart::Outgoing { name, file_name, media_type, data }).collect();
+        let (settings, target) = (self.settings.clone(), target.to_string());
+        let trace = fortis_runtime::tracing::capture();
+        let r = waiting(move || {
+            let _trace = fortis_runtime::tracing::activate(trace);
+            client::post_form(&settings, &target, &parts)
+        }).map_err(refused)?;
+        Ok(Response { status: r.status as i64, headers: r.headers.into_iter().map(|(name, value)| Header { name, value }).collect(), body: r.body })
+    }
+
     /// The exchange, while the program's thread answers its started servers (X-941).
     fn exchange(&self, method: &str, target: &str, headers: &[(String, String)], body: &str) -> Outcome<Response> {
         let (settings, method, target, headers, body) = (self.settings.clone(), method.to_string(), target.to_string(), headers.to_vec(), body.to_string());
@@ -449,8 +528,11 @@ impl Client {
 /// statement's is (Q8).
 pub fn log<T: AsRef<str> + ?Sized>(logger: &Logger, level: &str, message: &T, function: &str, fields: Vec<(&str, String)>) {
     let refs: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let (json, _) = fortis_runtime::records::request_log(level, message.as_ref(), function, &refs, &logger.request, &logger.route);
-    fortis_runtime::output::line(fortis_runtime::output::Stream::Stderr, &json);
+    let (json, text) = match &logger.job {
+        Some(job) => fortis_runtime::records::job_log(level, message.as_ref(), function, &refs, job, Some(&logger.request)),
+        None => fortis_runtime::records::request_log(level, message.as_ref(), function, &refs, &logger.request, &logger.route),
+    };
+    fortis_runtime::records::write(&json, &text);
 }
 
 /// A parameter's value from its JSON wire text (Platform 4.5), `lenient` ignoring object keys its type does not
@@ -525,7 +607,7 @@ pub fn now_ns() -> i128 {
 /// that follows, while this thread, the program's, answers the handlers' questions. A request still running at the
 /// deadline fails it with `runtime.shutdown_deadline`; a port it cannot bind, with `runtime.port_unavailable`.
 #[allow(clippy::too_many_arguments)]
-pub fn serve<H: Handlers>(h: &mut H, routes: Vec<Route>, listen: Listen, port: i64, tls: Option<Tls>, authenticator: bool, deadline: Duration, limits: Limits, proxies: &[String], origin: &'static str) -> Outcome<()> {
+pub fn serve<H: Handlers>(h: &mut H, routes: Vec<Route>, listen: Listen, port: i64, tls: Option<Tls>, authenticator: bool, deadline: Duration, limits: Limits, proxies: &[String], jobs: Option<Arc<fortis_runtime::jobs::Runner>>, origin: &'static str) -> Outcome<()> {
     crate::records::flush();
     let Some(address) = listen.address else {
         return Err(Failure::new(PORT_UNAVAILABLE, origin).with("port", Dyn::Int(port as i128)));
@@ -537,7 +619,10 @@ pub fn serve<H: Handlers>(h: &mut H, routes: Vec<Route>, listen: Listen, port: i
     settings.trusted_proxies = proxies.iter().map(|s| fortis_runtime::request_limits::Cidr::parse(s)).collect::<Option<Vec<_>>>().ok_or_else(|| Failure::new("runtime.bad_proxy", origin))?;
     fortis_runtime::tracing::configure(h.service_name()).map_err(|code| Failure::new(code, origin))?;
     settings.authenticator = authenticator;
+    // a table that does not fit its content is found here, before the port is bound, and never by a request (X-1366)
+    settings.files = h.files().map_err(|why| Failure::new("runtime.defect", origin).with("reason", Dyn::Str(why)))?;
     settings.tls = tls.map(|t| t.0);
+    settings.jobs = jobs;
     let metrics: Metrics = Arc::new(fortis_runtime::metrics::registry());
     match relay::serve_here(h, routes, metrics, settings, relay::stderr_recorder()) {
         Ok(Stopped::Clean) => Ok(()),
@@ -557,7 +642,7 @@ mod tests {
     fn a_requests_context_carries_its_id_and_route_to_its_logger() {
         let c = RequestContext::new("r-1", "/orders/{id}");
         assert_eq!((c.id.as_str(), c.route.as_str()), ("r-1", "/orders/{id}"));
-        assert_eq!(c.log, Logger { request: "r-1".into(), route: "/orders/{id}".into() });
+        assert_eq!(c.log, Logger { request: "r-1".into(), route: "/orders/{id}".into(), job: None });
     }
 
     #[test]
@@ -650,7 +735,9 @@ mod async_handler_tests {
 
     #[test]
     fn deadline_cancels_a_sleep_and_runs_the_continuation() {
-        let deadline = Instant::now() + Duration::from_millis(2);
+        // the handler must start before the deadline for its continuation to run: on a loaded host 2 ms passed first, now
+        // and then, and the handler then rightly never ran (D-2437); the sleep is a minute, so half a second still cuts it
+        let deadline = Instant::now() + Duration::from_millis(500);
         let _deadline = fortis_runtime::request_limits::activate(Some(deadline));
         let cleaned = std::cell::Cell::new(false);
         let result: Result<(), String> = run_handler(async {
@@ -673,7 +760,7 @@ mod async_handler_tests {
         data::execute(&db, "CREATE TABLE items (id TEXT) STRICT", &[]).unwrap();
         let tx = db.transaction().unwrap();
         data::execute(&tx, "INSERT INTO items VALUES ('pending')", &[]).unwrap();
-        let _deadline = fortis_runtime::request_limits::activate(Some(Instant::now() + Duration::from_millis(2)));
+        let _deadline = fortis_runtime::request_limits::activate(Some(Instant::now() + Duration::from_millis(500)));
         let result: Result<(), String> = run_handler(async move {
             let result = crate::task::sleep(60_000_000_000).await;
             tx.abandon();

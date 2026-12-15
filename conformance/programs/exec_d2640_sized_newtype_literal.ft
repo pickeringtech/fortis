@@ -1,0 +1,17 @@
+// execute: 15 -3 200
+// requires: runtime
+// covers: LANG-06-01
+// D-2640 (LR 6.9): `Name(literal)` for a newtype over a sized integer builds the representation's value, so the
+// literal is an `Int32` here and an `Int8` there on every backend: native code once built it as an `Int`, and its
+// Rust build failed.
+import fortis.host { Console }
+
+type Small = Int32<0..100>
+type Offset = Int8
+type Level = UInt8
+
+func shown(a: Small, b: Offset, c: Level) String => "${a} ${b} ${c}"
+
+func main(console: Console) {
+  console.print(shown(Small(15), Offset(-3), Level(200)))
+}

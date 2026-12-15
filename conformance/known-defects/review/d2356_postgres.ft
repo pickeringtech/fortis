@@ -1,0 +1,18 @@
+// D-2356's neighbour: `class Database` beside `Postgres.open`.
+// Both checkers accept it and the interpreter and the VM run it; native code refuses it by name with E-INT-001 (it gave E-INT-002). The outside review's follow-up, 10 December 2026.
+// native-refusal: D-2356
+import fortis.data.postgres { Postgres }
+import fortis.host { Console, Network, Environment }
+class Database {
+  export name: String
+}
+try func main(console: Console, network: Network, env: Environment) {
+  let d = Database(name: "x")
+  match env.get("DATABASE_URL") {
+    present(url) => {
+      let db = Postgres.open(network, move url) or fail
+      console.print("${d.name} ${db.reachable()}")
+    }
+    null => console.print("${d.name} none")
+  }
+}

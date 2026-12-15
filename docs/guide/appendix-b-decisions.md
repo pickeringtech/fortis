@@ -27,8 +27,9 @@ effects or timing (LR 1.1).
 | Defaults are pure constant expressions, re-evaluated per call; no user variadics (pass a `ListView[T]`) | A default never hides an effect or shared state; `List.of(…)` is the one variadic form. | LR 5.8, LR 6.2 |
 | Constructors are named `create`, `of` or `from`; there is no `new` | Construction is an ordinary associated function, named for what it does. | LR 1.1, LR 9.2 |
 | No transparent type aliases: `type` is always nominal | A reader never has to ask whether two type names are the same type. | LR 6.9 |
-| No operator overloading (`Money.add(a, b)`, not `a + b`) | An operator always means the same thing; behaviour is named. | LR 6.10 |
-| Range patterns are in v0.1 (`0..9`, `..<10`, one-sided `5..`) | The range forms the language already had in `for` headers and refinements match integers too; over a refined scrutinee the arms' intervals count for exhaustiveness and narrow the arm. | LR 9.8 |
+| No operator overloading (`Money.add(a, b)`, not `a + b`); a newtype over a number may derive its representation's operators (`derive Arithmetic`) | An operator always means the same thing; behaviour is named. | LR 6.9, LR 6.10 |
+| `if let present(x) = e` and `while let` test optionals only (X-1414, for review) | Each means the `match` it abbreviates, so every rule of `match` holds; a variant, an outcome and a failure keep `match`, whose arms name every case. | LR 5.2, LR 5.3 |
+| Range patterns are in v0.1 (`0..9`, `..<10`, one-sided `5..`) | The range forms the language already had in `for` headers and refinements match integers too, and arithmetic newtypes over them; over a refined scrutinee the arms' intervals count for exhaustiveness and narrow the arm. | LR 9.8 |
 | Generic lambdas, const generics over `N`, associated types and explicit type arguments at calls are not in v1 | Each was left out of Language 1.0; the LR states the workaround (annotate the binding; take a generic parameter). | LR 6.2, LR 6.10, LR 8.2, LR 9.5 |
 | The standard package is `fortis` (`fortis.prelude`, `fortis.text`, …) | One name for the standard library. | LR 4.3 |
 
@@ -52,7 +53,7 @@ func main() {
 | `alias p` or `editable p` for an argument the result borrows `from` | A loan that outlives the statement is visible where it is taken. | LR 7.6 |
 | Loans are lexical; no non-lexical lifetimes | A loan ends at the end of its block, which a reader can see; to end one early, close a block. | LR 7.3 |
 | No stored loans: no lifetime parameters on user types, `E-OWN-053` | A reader never follows a region through a value's type; adding stored loans later breaks nothing. | LR 7.7 |
-| Stored and returned loans both say `from`; `within` is removed | One word for "this loan comes from there". | LR 7.6, LR 7.7 |
+| A returned loan says `from`, and a loan is never stored in a field; `within` is removed | One word for "this loan comes from there". | LR 7.6, LR 7.7 |
 | Two-phase borrows: reserve at argument evaluation, activate at call entry | Ordinary calls such as `sum = Money.add(sum, x) or fail` are legal without special cases. | LR 5.7 |
 | A loan from two origins is rejected | Every returned loan has one origin a reader can name. | LR 7.6 |
 | No partial moves | A value is either owned or moved, never half of each. | LR 7.2 |
@@ -115,7 +116,7 @@ to standard error rather than standard output.
 | Interfaces are nominal; `requires` for sub-interfaces; bundles are satisfied automatically; no method bodies | Having methods with the right names is not an implementation; default behaviour is a mixin. | LR 9.5 |
 | `derive Codec` (= `Encodable` + `Decodable`); canonical `toBytes`/`toText`; formats are packages with `…Serialised` mixins; hand-written `encode` and `derive` cannot coexist | One description of a value's shape serves every format. | LR 6.10 |
 | Projection by constructor spread `...copy p` / `...move p`; `derive convert from S`; explicit `x as T` conversions | Narrowing one type into another is written once, with its ownership visible. | LR 6.10, LR 6.13, LR 9.2 |
-| Constants include record and variant-map literals, declaration names and the `Type.of(…)` constructors | Tables and route lists can be constants. | LR 5.1 |
+| Constants include record and variant-map literals, list and map literals, tuples of constants, declaration names and the `Type.of(…)` constructors | Tables and route lists can be constants. | LR 5.1 |
 | `VariantMap[E, V]` is written `{ Variant: value }`; an optional callable is written `(fn(…) R)?` | One entry per variant, checked for completeness; the parentheses say which part is optional. | LR 6.9 |
 
 ## The reading release (v0.0.2)

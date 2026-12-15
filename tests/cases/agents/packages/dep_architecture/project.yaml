@@ -1,0 +1,14 @@
+schema: fortis.project/v1
+name: fixture.deparch
+version: 1.0.0
+entry: main
+exports: []
+dependencies:
+  fortis: "1.0"
+  dep_port: "1.0.0"
+  dep_ad: "1.0.0"
+architecture:
+  style: hexagonal
+  domain: [fixture.deparch.domain, dep_port]
+  application: [fixture.deparch.application]
+  adapters: [fixture.deparch.adapters, dep_ad]

@@ -1,0 +1,6 @@
+// accept
+export pure func total(pence: Int<0..10000>, quantity: Int<1..100>) Int => pence * quantity
+
+test "price multiplies quantity" {
+  expect total(350, 2) == 700
+}

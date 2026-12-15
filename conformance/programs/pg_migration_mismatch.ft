@@ -1,0 +1,25 @@
+// execute: 1|data.migration_mismatch
+// requires: postgres
+// covers: PLAT-05-04
+// An applied file is immutable: its checksum is in the ledger, and a changed file fails MigrationMismatch before any
+// pending file runs, on PostgreSQL as on SQLite.
+import fortis.data.postgres { Postgres }
+import fortis.host { Console, Environment, FileSystem, Network, Path }
+
+error NoDatabase {
+  code: "test.no_database"
+}
+
+try recovers func main(console: Console, environment: Environment, network: Network, files: FileSystem) {
+  let path = Path.parse("0001_things.sql") or fail
+  files.writeAll(path, "CREATE TABLE things (id bigint PRIMARY KEY);\n") or fail
+  let url = environment.get("APP__DATABASE_URL") or fail NoDatabase()
+  let database = Postgres.open(network, url) or fail
+  let applied = database.migrate(files, ".") or fail
+  console.print("${applied}")
+  files.writeAll(path, "CREATE TABLE things (id bigint PRIMARY KEY, name text);\n") or fail
+  let again = database.migrate(files, ".") catch e {
+    console.print(e.code)
+    recover 0
+  }
+}

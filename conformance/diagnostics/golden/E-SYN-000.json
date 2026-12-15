@@ -9,13 +9,13 @@
       "'Self'",
       "'alias'",
       "'async'",
+      "'coercion'",
       "'dynamic'",
       "'editable'",
       "'examples'",
       "'fails'",
       "'fn'",
-      "'noalloc'",
-      "'pure'"
+      "'noalloc'"
     ],
     "found_token": ":"
   },

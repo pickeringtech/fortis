@@ -1,0 +1,48 @@
+// reject: E-OWN-011, E-OWN-050, E-OWN-051 (at the marked lines)
+// covers: LANG-07-05
+// D-3070: a `let mut` view that held no loan, assigned a view, holds that view's loan for the rest of its own block.
+// Both checkers accepted each of these, and the interpreter and the VM printed text whose owner had ended or moved:
+// a loan of a block's local kept past the block, returned as a loan of the parameter, of a local returned, of a
+// local moved while the view held it, and of a second parameter returned `from` the first.
+import fortis.host { Console }
+
+func outlives(a: String) StringView from a {
+  let mut outer: StringView = ""
+  if a.byteCount() > 0 {
+    let local = String.from(" secret ${1}")
+    outer = local.trim()                                   // reject: E-OWN-011
+  }
+  return outer                                             // reject: E-OWN-051
+}
+
+func returned(a: String) StringView from a {
+  let local = String.from(" secret ${2}")
+  let mut outer: StringView = ""
+  outer = local.trim()
+  return outer                                             // reject: E-OWN-051
+}
+
+func moved(console: Console) {
+  let local = String.from(" secret ${3}")
+  let mut outer: StringView = ""
+  outer = local.trim()
+  let taken = move local                                   // reject: E-OWN-011
+  console.print("[${outer}] ${taken}")
+}
+
+func second(a: String, b: String) StringView from a {
+  let mut outer: StringView = ""
+  if a.byteCount() > 2 {
+    outer = a.trim()
+  } else {
+    outer = b.trim()
+  }
+  return outer                                             // reject: E-OWN-050
+}
+
+func main(console: Console) {
+  let a = String.from(" hi ")
+  let b = String.from(" yo ")
+  console.print("[${outlives(alias a)}] [${returned(alias a)}] [${second(alias a, alias b)}]")
+  moved(console)
+}

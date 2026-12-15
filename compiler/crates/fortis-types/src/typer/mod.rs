@@ -4,8 +4,11 @@
 
 mod aspects;
 pub mod http;
+/// The job kit's validator (Platform 5.5; X-1410).
+pub mod jobs;
 pub mod expr;
 mod patterns;
+pub mod pool_placement;
 mod reading;
 mod stmts;
 mod storage;
@@ -38,6 +41,7 @@ use crate::intervals::{self as iv, Facts, Interval};
 use crate::literals::{is_interp, is_strlit};
 use crate::owners::{loan_eq, overlaps, root_of, Loan, LoanData, Owners};
 use crate::types::*;
+pub use crate::types::{past_budget, type_size};
 
 #[derive(Clone, Debug)]
 pub struct Binding {
@@ -123,7 +127,7 @@ pub fn ctok<'a>(c: C<'a>) -> &'a Token {
     }
 }
 pub fn synth(text: &str, line: usize, col: usize) -> Token {
-    Token { html_generated: false, kind: Kind::Punct, text: text.into(), line, col, interps: vec![], closes_type_args: false, holes: Default::default() }
+    Token { generated: None, rewritten: "", kind: Kind::Punct, text: text.into(), line, col, interps: vec![], closes_type_args: false, holes: Default::default() }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -140,6 +144,8 @@ pub struct ClosureInfo {
 pub enum Unit {
     Decl(String),
     Implement(usize, String),
+    /// an extension method of the module: its index in the table's extensions and its label (9.9)
+    Extend(usize, String),
     Test(usize, String),
 }
 
@@ -149,6 +155,7 @@ impl Unit {
         match self {
             Unit::Decl(n) => format!("decl {n}"),
             Unit::Implement(_, s) => format!("implement {s}"),
+            Unit::Extend(_, s) => format!("extend {s}"),
             Unit::Test(_, s) => s.clone(),
         }
     }
@@ -176,6 +183,8 @@ pub struct MixinBodyFacts {
     pub closure_info: HashMap<usize, ClosureInfo>,
     pub implicit_moves: BTreeSet<usize>,
     pub checked_ops: BTreeSet<(usize, usize)>,
+    pub region_types: BTreeMap<(usize, usize), String>,
+    pub refine_ops: BTreeMap<(usize, usize), (Option<Int>, Option<Int>, String)>,
     pub implied_fails: BTreeSet<(usize, usize)>,
     pub implied_regions: BTreeSet<(usize, usize)>,
 }
@@ -202,6 +211,17 @@ pub struct Typer<'a> {
     pub coll_path: Option<String>,
     /// `a.count()` of an `Array[T, N]`, by its name token: N (D-1891)
     pub array_counts: BTreeMap<(usize, usize), Int>,
+    /// the `[` of each index read of a `List`, `Array` or `FixedList`, by line and column: its element, at a literal
+    /// index, is a place (7.2; D-2369)
+    pub element_indexes: std::collections::HashSet<(usize, usize)>,
+    /// the receiver's path while a chain's method call is typed, when the receiver is a list's element (7.2; D-2369)
+    pub coll_element: Option<String>,
+    /// ... as written, for an element at a variable index (D-2545)
+    pub coll_element_text: Option<String>,
+    /// `declared_type`: a place's type only, its index judged where it is read (D-2545)
+    pub declaring: bool,
+    /// the index of a marked place, a binding, whose facts `index_proof` reads (D-2545)
+    pub index_path: Option<String>,
     pub own: Owners,
     pub depth: i64,
     pub arg_mode: Option<String>,
@@ -231,6 +251,16 @@ pub struct Typer<'a> {
     pub linear_futures: BTreeSet<(usize, usize)>,
     /// each call's callee token: whether the call is async (12.3; D-987)
     pub call_sites: BTreeMap<(usize, usize), bool>,
+    /// pool work native code keeps on the scheduler's thread, named at check time (12.5; X-1451): each call's callee and
+    /// argument types, each body's awaits and scopes, and the pool launches (pool_placement.rs)
+    pub pool_calls: BTreeMap<(usize, usize), pool_placement::PoolCall<'a>>,
+    pub pool_facts: BTreeMap<String, pool_placement::PoolFacts>,
+    pub pool_launches: Vec<pool_placement::PoolLaunch<'a>>,
+    /// each method call's receiver type, at its name token, and the depth of lambda bodies being typed
+    pub pool_receivers: BTreeMap<(usize, usize), Type>,
+    pub pool_lambda_depth: usize,
+    /// typing a mixin of another module in a class's view (pool_placement.rs `pool_active`)
+    pub pool_foreign_view: bool,
     /// a pattern that owns what it matches (an owning `match`, a destructuring `let`), and the arm pattern whose own
     /// catch-all E-MAT-002 already reports: a `_` or `otherwise` there drops a linear value (9.8; D-976)
     pub pattern_owner: (bool, Option<usize>),
@@ -247,6 +277,9 @@ pub struct Typer<'a> {
     pub chain_fresh: HashMap<usize, bool>,
     /// Deferred cleanup charges of the function being typed (R5, X-822).
     pub drops: Option<Drops>,
+    /// (declaration, what was done to a value of it) for each analysis that passed DROP_BUDGET, for a record where a
+    /// token is (D-2562, D-3051)
+    pub drop_overflows: RefCell<Vec<(String, String)>>,
     pub last_closure: Option<ClosureInfo>,
     /// Typing an aspect's argument (a `responses:` map, X-1173).
     /// typing the HTTP kit's own argument of this name (its `responses:` and `failures:` maps; X-1173, X-1182)
@@ -267,6 +300,12 @@ pub struct Typer<'a> {
     pub storage_failed: bool,
     pub storage_expected: Option<Box<Type>>,
     pub web_session_heads: Vec<(DeclChecker<'a>, fortis_di::application::Head)>,
+    /// where each call of an issuer's `verifier` (`fortis.security.issuers`) is, (line, column) of its method name,
+    /// which `Authenticators.of`'s proof accepts as an API credential (X-1417)
+    pub issuer_verifiers: BTreeSet<(usize, usize)>,
+    /// the body of the test being typed, which is no declaration's: `Authenticators.of`'s proof follows its locals
+    /// (D-2871)
+    pub test_block: Option<N<'a>>,
     pub current_label: String,
     /// the body being typed is `pure`: a correction never names `report` (D-926)
     pub current_pure: bool,
@@ -301,6 +340,11 @@ pub struct Typer<'a> {
     pub bare_variant_uses: BTreeMap<(usize, usize), (String, String)>,
     /// those of them that are an operand of `==` or `!=`: only there may the enum be one this module does not import
     pub compared_variants: BTreeSet<(usize, usize)>,
+    /// each call argument a coercion converts (8.5; D-3002), as (line, column of its first token, its length in
+    /// scalars on that line, the coercion's name as the parameter writes it); a coerced parameter a call leaves to its
+    /// default is at the callee's name, and a function with coerced parameters taken as a value at its name, one entry
+    /// per coercion, so two at one place are both kept. `fortis view --review` marks them (`fortis_view::coercion_markers`)
+    pub coerced_args: BTreeSet<(usize, usize, usize, String)>,
     pub node_types: Option<HashMap<usize, Type>>,
     /// the type a `give`/`recover` value joins, when known
     pub branch_expected: Vec<Option<Type>>,
@@ -320,18 +364,57 @@ pub struct Typer<'a> {
     pub regions: Vec<(BTreeSet<(usize, usize)>, Vec<Token>, bool)>,
     /// typing an interpolation hole, where no `or fail` may stand (3.6)
     pub hole_depth: usize,
+    /// typing a constant expression's string: its holes show only constant displays (5.1; D-3111)
+    pub const_string: bool,
+    /// the constant expressions being typed, where a route group may stand (D-3116)
+    pub const_depth: usize,
     /// the first and last token positions of the postfix chain being typed
     pub chain_span: Option<((usize, usize), (usize, usize))>,
+    /// the expression whose value `expect_value` judges (D-2960)
+    pub expected_value: Option<N<'a>>,
+    /// where an argument is a pun, `sku` for `sku: sku` (D-2960)
+    pub punned: std::collections::BTreeSet<(usize, usize)>,
     /// the span of the `??` left operand being typed, where an optional is wanted
     pub optional_left: Option<((usize, usize), (usize, usize))>,
     /// (line, column) of every operator typed as the checked operation (6.4, X-345); the IR builder lowers these
     pub checked_ops: BTreeSet<(usize, usize)>,
+    /// (line, column) of every operator in a checked region on an integer type with the checked family -> that type,
+    /// whose checked operation the operator is (6.4, X-1377); the IR builder names the operation by it
+    pub region_types: BTreeMap<(usize, usize), String>,
+    /// (line, column) of an arithmetic newtype's operator in a checked region whose construction is checked -> (low,
+    /// high, newtype): the region's `x as N` step there (6.9, X-1404), which the IR builder lowers
+    pub refine_ops: BTreeMap<(usize, usize), (Option<Int>, Option<Int>, String)>,
+    /// an arithmetic newtype expression's span -> its interval (6.9, X-1404)
+    pub nt_ivs: HashMap<(usize, usize, usize, usize), iv::Interval>,
+    /// the interval of the last arithmetic newtype operation typed (6.9, X-1404)
+    pub nt_result_iv: Option<iv::Interval>,
+    /// P0 (6.4, 6.13; X-1402): the `as` a handler handles directly, and those of them proved, for `proved_handler`;
+    /// and the place types the facts sharpened while a conversion's operand was typed, for its declared type
+    pub handled_as: BTreeSet<(usize, usize)>,
+    pub p0_conversions: BTreeMap<(usize, usize), (&'static str, Type, Type)>,
+    pub sharpened: RefCell<Option<BTreeMap<String, Type>>>,
+    /// narrowing a `||` operand: a null test narrows nothing there (R12; X-1402)
+    pub or_depth: usize,
+    /// the first cut's intervals (X-1402; D-2610): an expression's, by its node, where narrower than its type's, and each
+    /// prelude length call's, by its name; `fine_of` reads them, and they decide proofs but never make a type
+    pub fine_iv: HashMap<usize, Interval>,
+    pub length_calls: BTreeMap<(usize, usize), Interval>,
+    pub last_fine: Option<Interval>,
     /// > 0 while typing the arguments of a call the checker could not resolve (D-304)
     pub unresolved_args: usize,
+    /// while `unresolved_args` > 0, the order in which each expression was last typed: an unresolved call's argument
+    /// list types each expression in it once, never again one typed since the list began (D-2387)
+    pub typed_order: HashMap<usize, u64>,
+    pub typed_count: u64,
     /// rewrites into the v0.0.2 forms that mean the same, found while typing (X-345; `crate::migrate`)
     pub migrations: Vec<crate::migrate::Edit>,
     /// Retired conversions resolved by identity, for the formatter (X-552).
     pub legacy_conversions: HashMap<(usize, usize), crate::migrate::LegacyConversion>,
+    /// (line, column) of the method name of each call resolved to an extension method -> its (module, block, name):
+    /// every backend calls that function directly (9.9; X-1403)
+    pub extension_calls: HashMap<(usize, usize), (String, usize, String)>,
+    /// (import path, name) of each imported extension method a call resolved to: the use of its braced import (9.9)
+    pub used_extensions: BTreeSet<(String, String)>,
     /// Checked sources for retired to and validate calls; unknown is never proof of a total rewrite (X-542).
     pub legacy_conversion_sources: HashMap<(usize, usize), Type>,
     /// A call argument whose expected target comes from an inferred type parameter, not a written type.
@@ -375,6 +458,10 @@ pub struct Typer<'a> {
     pub owned_parts: std::collections::HashSet<usize>,
     /// the bindings that own such a part: a loan drawn from one is a loan of it (D-369, D-388)
     pub part_owners: BTreeSet<String>,
+    /// the bindings a tuple or record literal initialised: the function's own value (7.6; D-2979)
+    pub built_values: BTreeSet<String>,
+    /// the view bindings whose loan an assignment gave them: they may be assigned again (D-3070)
+    pub assigned_views: BTreeSet<String>,
     /// the id of each `p ?? v` node whose value may be the bare owned place `p`'s, with `p` (D-357)
     pub coalesced_places: HashMap<usize, String>,
     /// the statements after the one being walked, in its block (D-75)
@@ -409,6 +496,9 @@ pub struct Typer<'a> {
     pub try_breaks: bool,
     /// the lambda whose claims are judged is expected as a function type that is not `recovers` (D-2012)
     pub lambda_recovers_breaks: bool,
+    /// a binding an `if let` or `while let` lends: (its form, the name, the place), so its messages name the form
+    /// written (5.2; X-1414)
+    pub if_let_loans: HashMap<String, (String, String, String)>,
     /// the body of the function being typed, and whether that function is `noalloc`, for the marker corrections (D-2012)
     pub head_body: Option<N<'a>>,
     pub head_noalloc: bool,
@@ -486,6 +576,11 @@ impl<'a> Typer<'a> {
             facts: Facts::default(),
             coll_path: None,
             array_counts: BTreeMap::new(),
+            element_indexes: Default::default(),
+            coll_element: None,
+            coll_element_text: None,
+            declaring: false,
+            index_path: None,
             own: Owners::default(),
             depth: 0,
             arg_mode: None,
@@ -505,6 +600,12 @@ impl<'a> Typer<'a> {
             lending_place: false,
             linear_futures: BTreeSet::new(),
             call_sites: BTreeMap::new(),
+            pool_calls: BTreeMap::new(),
+            pool_facts: BTreeMap::new(),
+            pool_launches: Vec::new(),
+            pool_receivers: BTreeMap::new(),
+            pool_lambda_depth: 0,
+            pool_foreign_view: false,
             pattern_owner: (false, None),
             stmt_tag: 0,
             stmt_serial: 0,
@@ -513,6 +614,7 @@ impl<'a> Typer<'a> {
             fresh_receiver: false,
             chain_fresh: HashMap::new(),
             drops: None,
+            drop_overflows: RefCell::new(Vec::new()),
             last_closure: None,
             kit_argument: None,
             map_place_refused: None,
@@ -529,10 +631,14 @@ impl<'a> Typer<'a> {
             storage_failed: false,
             storage_expected: None,
             web_session_heads: vec![],
+            issuer_verifiers: BTreeSet::new(),
+            test_block: None,
             current_label: String::new(),
             current_pure: false,
             call_decl: None,
             call_label: String::new(),
+            extension_calls: HashMap::new(),
+            used_extensions: BTreeSet::new(),
             final_pass: true,
             reported: BTreeSet::new(),
             schema: None,
@@ -551,6 +657,7 @@ impl<'a> Typer<'a> {
             class_pattern_uses: BTreeSet::new(),
             bare_variant_uses: BTreeMap::new(),
             compared_variants: BTreeSet::new(),
+            coerced_args: BTreeSet::new(),
             node_types: None,
             branch_expected: Vec::new(),
             branch_target: false,
@@ -560,10 +667,27 @@ impl<'a> Typer<'a> {
             redundant_markers: BTreeSet::new(),
             regions: Vec::new(),
             hole_depth: 0,
+            const_string: false,
+            const_depth: 0,
             chain_span: None,
+            expected_value: None,
+            punned: Default::default(),
             optional_left: None,
             checked_ops: BTreeSet::new(),
+            region_types: BTreeMap::new(),
+            refine_ops: BTreeMap::new(),
+            nt_ivs: HashMap::new(),
+            nt_result_iv: None,
+            handled_as: BTreeSet::new(),
+            p0_conversions: BTreeMap::new(),
+            sharpened: RefCell::new(None),
+            or_depth: 0,
+            fine_iv: HashMap::new(),
+            length_calls: BTreeMap::new(),
+            last_fine: None,
             unresolved_args: 0,
+            typed_order: HashMap::new(),
+            typed_count: 0,
             migrations: Vec::new(),
             legacy_conversions: HashMap::new(),
             legacy_conversion_sources: HashMap::new(),
@@ -589,6 +713,8 @@ impl<'a> Typer<'a> {
             arm_owned: vec![],
             owned_parts: std::collections::HashSet::new(),
             part_owners: BTreeSet::new(),
+            built_values: BTreeSet::new(),
+            assigned_views: BTreeSet::new(),
             coalesced_places: HashMap::new(),
             block_rest: vec![],
             inval_log: vec![],
@@ -610,6 +736,7 @@ impl<'a> Typer<'a> {
             head_toks: vec![],
             try_breaks: false,
             lambda_recovers_breaks: false,
+            if_let_loans: HashMap::new(),
             head_body: None,
             head_noalloc: false,
             name_uses: BTreeMap::new(),
@@ -676,7 +803,9 @@ impl<'a> Typer<'a> {
         match (ts.first(), ts.last()) {
             (Some(first), Some(last)) if path.contains(".[") && first.line == last.line => {
                 let f = self.dc.file.clone();
-                let text = format!("{marker}{}", path.replace(".[", "["));
+                // an element at a variable index keeps its index as written (D-2545)
+                let place = if path.contains("[*]") { written_tokens(&ts) } else { path.replace(".[", "[") };
+                let text = format!("{marker}{place}");
                 crate::decls::correction("add the marker", vec![crate::decls::edit(&f, first.line, first.col, crate::decls::tok_end(last), &text)])
             }
             _ => self.insert_before("add the marker", tok, marker),
@@ -849,7 +978,7 @@ impl<'a> Typer<'a> {
         }
         // a mixin body sees only the exported members of the class it is applied to, in the same module too (9.6)
         let through_mixin = self.mixin_view.is_some() && self.self_type.as_ref().and_then(|t| self.decl_of(t)).map_or(false, |owner| owner.name == d.name && owner.type_identity() == d.type_identity());
-        if (self.foreign(d) || through_mixin) && !self.member_visible(d, member) && !(tok.html_generated && ((d.module == "fortis.web.ssr" && ((d.name == "Html" && member == "content") || (d.name == "SafeUrl" && member == "value"))))) {
+        if (self.foreign(d) || through_mixin) && !self.member_visible(d, member) && !fortis_syntax::blocks::privileged(tok, &d.module, &d.name, member) {
             let mut cands: Vec<String> = d.fields.iter().filter(|(_, v)| v.1).map(|(k, _)| k.clone()).collect();
             cands.sort();
             let mut ms: Vec<String> = d.methods.iter().filter(|(_, s)| s.exported).map(|(k, _)| k.clone()).collect();
@@ -874,6 +1003,8 @@ impl<'a> Typer<'a> {
             match k {
                 C::N(n) if n.name() == "memberName" => parts.push(n.tokens()[0].text.clone()),
                 C::T(t) if t.kind == Kind::Int => parts.push(format!("[{}]", t.text)),
+                // an element at a variable index may be any element of its list (7.2, 7.3; D-2545)
+                C::T(t) if t.kind == Kind::Lower => parts.push("[*]".into()),
                 _ => {}
             }
         }
@@ -956,6 +1087,146 @@ impl<'a> Typer<'a> {
         None
     }
 
+    /// The place path of an element read, `ts[0]`, `grid[0][1]`, `ts[0].name`, `self.items[2]`, and at a variable index
+    /// `ts[i]`, whose index is `[*]` (the owner's decision of 9 December; X-1380, D-2545): a place of 7.2 (X-711) that
+    /// `path_of_expr`, which the loan and fact rules read, leaves out. The marker rule of 7.5 asks the same marker of it
+    /// as of a field path or a tuple's element (D-2369; checker/typer.py `element_place`). None for any other
+    /// expression: an element of a `ListView` or of a call's result is a value.
+    pub fn element_place(&self, e: Option<N<'a>>) -> Option<String> {
+        let e = e?;
+        let n = e.name();
+        let kids = e.kids();
+        const PASS: &[&str] = &[
+            "constExpr", "expr", "outcomeExpr", "coalesceExpr", "orExpr", "andExpr", "bitOrExpr", "bitXorExpr", "bitAndExpr", "equalityExpr", "relationalExpr", "shiftExpr", "additiveExpr", "multiplicativeExpr", "asExpr", "unaryExpr",
+            "exprStmt",
+        ];
+        if PASS.contains(&n) && kids.len() == 1 {
+            return self.element_place(kids[0].node());
+        }
+        if n == "primaryExpr" && kids.len() == 3 && kids[0].text_is("(") {
+            return self.element_place(kids[1].node());
+        }
+        if n != "postfixExpr" {
+            return None;
+        }
+        let mut root = self.path_of_expr(kids[0].node())?;
+        let mut indexed = false;
+        for pf in &kids[1..] {
+            let k = pf.node().map(|p| p.kids()).unwrap_or_default();
+            if k.len() > 1 && k[0].text_is(".") && k[1].is("memberName") {
+                root = format!("{root}.{}", k[1].node().unwrap().tokens()[0].text);
+            } else if let (true, Some(C::T(t))) = (k.len() > 1 && k[0].text_is("."), k.get(1).copied()) {
+                if t.kind != Kind::Int {
+                    return None;
+                }
+                root = format!("{root}.[{}]", t.text);
+            } else if let Some(C::T(open)) = k.first().copied().filter(|c| c.text_is("[")) {
+                if !self.element_indexes.contains(&(open.line, open.col)) {
+                    return None;
+                }
+                let ix = pf.node().and_then(|p| p.find("expr")).map(|x| x.tokens()).unwrap_or_default();
+                // an element at a variable index is a place for a marker too (7.2; D-2545)
+                let at = if ix.len() == 1 && ix[0].kind == Kind::Int { ix[0].text.clone() } else { "*".into() };
+                root = format!("{root}.[{at}]");
+                indexed = true;
+            } else {
+                return None;
+            }
+        }
+        indexed.then_some(root)
+    }
+
+    /// The place path of `e` where it is an element at a literal index whose type asks a marker of an owned position
+    /// (7.2, 7.5; D-2369), else None. A function, or an optional one, is not asked: every backend holds such an element
+    /// bound without a marker as `alias` holds it, and its collection alone destroys it, so a loan of it and a copy are
+    /// one value (7.9; D-2300, X-1380, for review). checker/typer.py's `unmarked_element`.
+    pub fn unmarked_element(&self, e: Option<N<'a>>, t: &Type) -> Option<String> {
+        if self.element_asks_marker(t) { self.element_place(e) } else { None }
+    }
+
+    /// Whether a list's element of type `t` asks a marker of an owned position: an ownership-bearing type other than a
+    /// function or an optional one (D-2300; X-1380). checker/typer.py's `element_asks_marker`.
+    pub fn element_asks_marker(&self, t: &Type) -> bool {
+        if !self.is_bearing(t) || t.is_loan() {
+            return false;
+        }
+        let mut s = strip(t);
+        while let Type::Optional(inner) = s {
+            s = strip(inner);
+        }
+        !matches!(s, Type::Fn { .. })
+    }
+
+    /// `epath` extended by one postfix of a chain, while the chain is a list's element or a path through one (7.2;
+    /// D-2369): a member, a tuple's element, an index read (`[*]` at a variable index, D-2545); None for anything else.
+    /// checker/typer.py's `element_step`.
+    pub fn element_step(&self, epath: &str, pf: N<'a>) -> Option<String> {
+        let k = pf.kids();
+        if k.len() > 1 && k[0].text_is(".") && k[1].is("memberName") {
+            return Some(format!("{epath}.{}", k[1].node()?.tokens()[0].text));
+        }
+        if let (true, Some(C::T(t))) = (k.len() > 1 && k[0].text_is("."), k.get(1).copied()) {
+            return (t.kind == Kind::Int).then(|| format!("{epath}.[{}]", t.text));
+        }
+        if let Some(C::T(open)) = k.first().copied().filter(|c| c.text_is("[")) {
+            if self.element_indexes.contains(&(open.line, open.col)) {
+                let ix = pf.find("expr").map(|x| x.tokens()).unwrap_or_default();
+                let at = if ix.len() == 1 && ix[0].kind == Kind::Int { ix[0].text.clone() } else { "*".into() }; // D-2545
+                return Some(format!("{epath}.[{at}]"));
+            }
+        }
+        None
+    }
+
+    /// E-OWN-001 for an ownership-bearing element at a literal index supplied without a marker to `what`, a position
+    /// whose rule for a place asks one (7.5; D-2369). The list keeps its element, so `move` takes nothing out of it
+    /// (E-OWN-040): the correction is `copy ` where the type is Copyable and the function is not `noalloc`, else
+    /// `alias ` where the position keeps a loan (`loan` is "alias", a `let`), else none, and the message names the loan
+    /// the position may take instead (`loan`, a `from` result's). checker/typer.py's `element_marker`.
+    pub fn element_marker(&mut self, e: N<'a>, path: &str, t: &Type, what: &str, loan: &str) {
+        let variable = path.contains("[*]");
+        let shown = if variable { written_tokens(&e.tokens()) } else { path.replace(".[", "[") };
+        let copyable = self.dc.is_copyable(strip(t));
+        let mut ways: Vec<String> = vec![];
+        if copyable {
+            ways.push(format!("`copy {shown}`"));
+        }
+        if loan == "alias" {
+            ways.push(format!("`alias {shown}`"));
+        }
+        if loan == "from" {
+            ways.push(format!("a `from` signature with `alias {shown}`"));
+        }
+        let mut told = if ways.is_empty() {
+            format!("{} is not Copyable, so only taking the element out of the list (`pop`) gives a value of its own", strip(t).show())
+        } else {
+            format!("write {}", ways.join(" or "))
+        };
+        let simple = !variable || simple_indexes(e);
+        if !simple {
+            told = format!("bind its index first (`let j = …`), then mark the element read through `j`: {told}"); // X-1380
+        }
+        let list = path[..path.find(".[").unwrap_or(path.len())].to_string();
+        let t0 = ftok(e).clone();
+        let corr = if !simple {
+            None
+        } else if copyable && !self.head_noalloc {
+            Some(self.marker_edit(e, &t0, "copy ", path))
+        } else if loan == "alias" {
+            Some(self.marker_edit(e, &t0, "alias ", path))
+        } else {
+            None
+        };
+        self.rec_c(
+            "E-OWN-001",
+            format!("{what}: `{shown}` is an existing ownership-bearing place, kept by the list `{list}`: {told}"),
+            "LANG-07-01",
+            &t0,
+            Json::obj([("place", Json::str(&shown)), ("conflict", Json::str("marker required")), ("spans", Json::str(&shown)), ("loan_region", Json::str(""))]),
+            corr,
+        );
+    }
+
     /// `Type.name` naming an associated constant is an immutable place, as a module constant's name is (7.2, 9.3;
     /// X-1333): its path is the read as written (`Box.h`, `boxes.Box.h`), so a write through it, an `editable` receiver
     /// or loan and a transfer without a marker are E-OWN-001 as for `h` (checker/typer.py `assoc_const_path`). None for
@@ -1005,6 +1276,9 @@ impl<'a> Typer<'a> {
                     Type::Named(n) => n.clone(),
                     _ => return t,
                 };
+                if let Some(log) = self.sharpened.borrow_mut().as_mut() {
+                    log.entry(path.to_string()).or_insert_with(|| t.clone()); // the place's type before the facts (P0, X-1402)
+                }
                 return refined(base, Some(lo), Some(hi), "range");
             }
         }
@@ -1030,6 +1304,12 @@ impl<'a> Typer<'a> {
     }
 
     pub fn set_fact(&mut self, path: Option<&str>, t: &Type) {
+        self.set_fact_of(path, t, None);
+    }
+
+    /// `set_fact`, with the first cut's interval of `node`, the assigned expression, where it is narrower (X-1402;
+    /// D-2610). checker/typer.py's `set_fact`.
+    pub fn set_fact_of(&mut self, path: Option<&str>, t: &Type, node: Option<N<'a>>) {
         let path = match path {
             Some(p) => p,
             None => return,
@@ -1038,7 +1318,120 @@ impl<'a> Typer<'a> {
         self.facts.invalidate(path);
         if let Some(i) = self.interval_of(t) {
             self.facts.ints.insert(path.to_string(), i);
+            if node.is_some() {
+                let f = self.fine_of(node, t);
+                self.facts.refine(path, f);
+            }
         }
+        if !path.contains('[') {
+            self.part_facts(path, strip(t));
+        }
+    }
+
+    /// `t`, the type of the place `path`, with each integer part narrowed to the interval its place's fact gives
+    /// (`p.[0]`, `r.n`): what a binding that copies the value or takes it apart knows of its parts (6.3; D-2570).
+    /// checker/typer.py's `with_part_facts`.
+    pub fn with_part_facts(&self, path: Option<&str>, t: &Type) -> Type {
+        // a list's element: no part of it is a place with facts
+        let Some(path) = path.filter(|p| !p.contains('[')) else { return t.clone() };
+        self.parts_with_facts(path, t)
+    }
+
+    fn parts_with_facts(&self, path: &str, t: &Type) -> Type {
+        match strip(t) {
+            Type::Tuple(items) => Type::Tuple(items.iter().enumerate().map(|(k, x)| self.parts_with_facts(&format!("{path}.[{k}]"), x)).collect()),
+            Type::Record(fields) => Type::Record(fields.iter().map(|(k, x)| (k.clone(), self.parts_with_facts(&format!("{path}.{k}"), x))).collect()),
+            _ if self.facts.ints.contains_key(path) => self.fact_type(Some(path), t.clone()),
+            _ => t.clone(),
+        }
+    }
+
+    /// The interval of each integer part of a tuple or record value assigned to a place is a fact of that part's place
+    /// (`p.[0]`, `r.n`), as an integer place's is (6.3): `let r = { n: 1 }` binds a `{ n: Int }` whose `r.n` is 1
+    /// until the place is written (D-2570). checker/typer.py's `part_facts`.
+    fn part_facts(&mut self, path: &str, t: &Type) {
+        let parts: Vec<(String, Type)> = match t {
+            Type::Tuple(items) => items.iter().enumerate().map(|(k, x)| (format!("{path}.[{k}]"), x.clone())).collect(),
+            Type::Record(fields) => fields.iter().map(|(k, x)| (format!("{path}.{k}"), x.clone())).collect(),
+            _ => return,
+        };
+        for (sub, x) in parts {
+            let x = strip(&x).clone();
+            if matches!(&x, Type::Refined { kind, .. } if kind == "exact" || kind == "range") {
+                if let Some(i) = self.interval_of(&x) {
+                    self.facts.ints.insert(sub.clone(), i);
+                }
+            }
+            self.part_facts(&sub, &x);
+        }
+    }
+
+    /// The first cut's interval of the expression `node` of type `t` (X-1402; D-2610): its own where recorded (an
+    /// arithmetic result, `fine_iv`), a place's first-cut fact, or a prelude length call's [0, LEN_MAX], always within the
+    /// type's interval; else the type's. Types keep v1.0's intervals, so what is stored or inferred from a value is what
+    /// v1.0 inferred, and these decide only the proofs the value meets. checker/typer.py's `fine_of`.
+    pub fn fine_of(&self, node: Option<N<'a>>, t: &Type) -> Option<Interval> {
+        let base = self.interval_of(t)?;
+        let Some(node) = node else { return Some(base) };
+        match self.fine_lookup(node) {
+            Some(f) => Some(iv::meet(f, base).unwrap_or(base)),
+            None => Some(base),
+        }
+    }
+
+    /// The first cut's interval recorded for `node`, through parentheses and the grammar's single-child rules: an
+    /// arithmetic result's, a place's fact, or a prelude length call's; None when there is none.
+    pub fn fine_lookup(&self, node: N<'a>) -> Option<Interval> {
+        let mut n = node;
+        loop {
+            if let Some(f) = self.fine_iv.get(&n.id()) {
+                return Some(*f);
+            }
+            if let Some(path) = self.path_of_expr(Some(n)) {
+                return self.facts.fine_at(&path);
+            }
+            let kids = n.kids();
+            if n.name() == "postfixExpr" && kids.len() > 1 {
+                let mn = kids.last().and_then(|k| k.node()).and_then(|k| k.find("methodCall")).and_then(|m| m.find("memberName"))?;
+                let t = mn.tokens()[0];
+                return self.length_calls.get(&(t.line, t.col)).copied();
+            }
+            if n.name() == "primaryExpr" && kids.len() == 3 && kids[0].text_is("(") {
+                n = kids[1].node()?;
+            } else if kids.len() == 1 {
+                n = kids[0].node()?;
+            } else {
+                return None;
+            }
+        }
+    }
+
+    /// `t` narrowed to the first cut's interval of `node`, for a proof against a declared type only (X-1402): the
+    /// refinement the value must meet (E-REF-001). It is never stored. checker/typer.py's `fine_type`.
+    pub fn fine_type(&self, node: Option<N<'a>>, t: &Type) -> Type {
+        let s = strip(t).clone();
+        let (Some(i), Some(f)) = (self.interval_of(&s), self.fine_of(node, t)) else { return t.clone() };
+        if f == i {
+            return t.clone();
+        }
+        match &s {
+            Type::Refined { base, kind, .. } if kind == "range" || kind == "exact" => refined(base.clone(), Some(f.0), Some(f.1), "range"),
+            Type::Named(n) => refined(n.clone(), Some(f.0), Some(f.1), "range"),
+            _ => t.clone(),
+        }
+    }
+
+    /// R12 (X-1402): v1.0's state `plain`, where a `||` narrows nothing, with the first cut's facts of `narrowed`, the
+    /// same state narrowed by the disjuncts, and the length facts `narrowed` holds: no type is inferred from them
+    /// (D-2610). checker/typer.py's `overlay`.
+    pub fn overlay(plain: &Facts, narrowed: &Facts) -> Facts {
+        let mut out = plain.clone();
+        let keys: BTreeSet<String> = narrowed.ints.keys().chain(narrowed.fine.keys()).cloned().collect();
+        for k in keys {
+            out.refine(&k, narrowed.fine_at(&k));
+        }
+        out.below = narrowed.below.clone();
+        out
     }
 
     pub fn assigned_places(&self, block: N<'a>) -> BTreeSet<String> {
@@ -1279,6 +1672,9 @@ impl<'a> Typer<'a> {
         if n == "primaryExpr" && kids.len() == 3 && kids[0].text_is("(") {
             return self.narrow(kids[1].node().unwrap(), env);
         }
+        if n == "orExpr" && kids.len() > 1 {
+            return self.or_states(cond, base, env);
+        }
         if n == "andExpr" && kids.len() > 1 {
             // each conjunct is narrowed in the state where the earlier ones held, with its own effects; the expression is
             // false when some conjunct is false, so the false state joins each conjunct's false state (D-73)
@@ -1290,8 +1686,8 @@ impl<'a> Typer<'a> {
                 t = y;
                 falses.push(f);
             }
-            self.facts = base;
-            return (t, Facts::join_all(&falses), false);
+            self.facts = base.clone();
+            return (t, if iv::fault("and-restore") { base } else { Facts::join_all(&falses) }, false);
         }
         if (n == "equalityExpr" || n == "relationalExpr") && kids.len() == 3 {
             let op = kids[1].tok().unwrap().text.clone();
@@ -1308,7 +1704,7 @@ impl<'a> Typer<'a> {
             // D-74, D-77: the left operand's value was read before the right operand ran; if the right operand discarded
             // the left place's facts (a write, an editable loan), the comparison says nothing about its current value
             if let Some(p) = &lp {
-                if self.inval_log[mark..].iter().any(|q| iv::overlaps(q, p)) {
+                if self.inval_log[mark..].iter().any(|q| iv::overlaps(q, p)) && !iv::fault("version-ignored") {
                     lp = None;
                 }
             }
@@ -1317,6 +1713,9 @@ impl<'a> Typer<'a> {
                 for (p, t, other) in [(lp.clone(), strip(&lt).clone(), rt.clone()), (rp.clone(), strip(&rt).clone(), lt.clone())] {
                     if let Some(p) = p {
                         if t.is_optional() && *strip(&other) == null_t() {
+                            if self.or_depth > 0 {
+                                return (cur.clone(), cur, false); // a null test inside `||` narrows nothing (6.8; X-1402)
+                            }
                             let (mut yes, mut no) = (cur.clone(), cur.clone());
                             if op == "==" {
                                 let depth = cur.present.get(&p).copied().unwrap_or(0) + 1;
@@ -1346,9 +1745,12 @@ impl<'a> Typer<'a> {
                     let (mut yes, mut no) = (cur.clone(), cur.clone());
                     if op == "<" {
                         yes.add_below(key.as_ref().unwrap(), &cp);
-                    } else if op == ">=" {
+                    } else if op == ">=" || (op == ">" && iv::fault("greater-else")) {
                         no.add_below(key.as_ref().unwrap(), &cp);
                     }
+                    let fl = if lp.is_some() { self.fine_of(kids[0].node(), &lt) } else { None };
+                    let fr = self.fine_of(kids[2].node(), &rt);
+                    Self::length_interval(&op, lp.as_deref(), fl, fr, &mut yes, &mut no);
                     // an `Array[T, N]` always has N elements, so the fact is also `i < N`, kept under the index's own
                     // `.#below` key: no loan or write of the array discards it, a write of the index does, and it
                     // proves an index without narrowing the index's interval (D-1891). A later test against a longer
@@ -1367,10 +1769,16 @@ impl<'a> Typer<'a> {
             let (li, ri) = (self.interval_of(&lt), self.interval_of(&rt));
             let (li, ri) = match (li, ri) {
                 (Some(a), Some(b)) => (a, b),
-                _ => return (cur.clone(), cur, false),
+                // an arithmetic newtype's places (6.9, X-1404)
+                _ => match self.newtype_narrowing(kids[0], kids[2], &lt, &rt) {
+                    Some(nts) => nts,
+                    None => return (cur.clone(), cur, false),
+                },
             };
             let (mut yes, mut no) = (cur.clone(), cur.clone());
             let nop = iv::negate_op(&op);
+            // the first cut's intervals of the two sides narrow its facts as v1.0's narrow v1.0's (X-1402)
+            let (fl, fr) = (self.fine_of(kids[0].node(), &lt).unwrap_or(li), self.fine_of(kids[2].node(), &rt).unwrap_or(ri));
             if let Some(lp) = &lp {
                 if let Some(a) = iv::narrow(&op, li, ri) {
                     yes.ints.insert(lp.clone(), a);
@@ -1378,6 +1786,8 @@ impl<'a> Typer<'a> {
                 if let Some(b) = iv::narrow(nop, li, ri) {
                     no.ints.insert(lp.clone(), b);
                 }
+                yes.refine(lp, iv::narrow(&op, fl, fr));
+                no.refine(lp, iv::narrow(nop, fl, fr));
             }
             if let Some(rp) = &rp {
                 let fop = iv::flip_op(&op);
@@ -1387,6 +1797,8 @@ impl<'a> Typer<'a> {
                 if let Some(b) = iv::narrow(iv::negate_op(fop), ri, li) {
                     no.ints.insert(rp.clone(), b);
                 }
+                yes.refine(rp, iv::narrow(fop, fr, fl));
+                no.refine(rp, iv::narrow(iv::negate_op(fop), fr, fl));
             }
             return (yes, no, lp.is_some() || rp.is_some());
         }
@@ -1397,6 +1809,47 @@ impl<'a> Typer<'a> {
         self.truncate_records(before);
         let cur = std::mem::replace(&mut self.facts, base);
         (cur.clone(), cur, false)
+    }
+
+    /// R5-i (6.3; X-1402): a comparison with a length narrows the place on its other side by the length's interval, as
+    /// one with any integer expression does, beside the length fact: `i < xs.count()` gives `i <= LEN_MAX - 1`. A place
+    /// a later operand changed (D-74) is not narrowed: the caller passes None for it. checker/typer.py's `length_interval`.
+    pub fn length_interval(op: &str, lp: Option<&str>, li: Option<Interval>, ri: Option<Interval>, yes: &mut Facts, no: &mut Facts) {
+        let (Some(lp), Some(li), Some(ri)) = (lp, li, ri) else { return };
+        let strict = if iv::fault("le-strict") { "<" } else { "<=" };
+        yes.refine(lp, iv::narrow(if op == "<=" { strict } else { op }, li, ri));
+        no.refine(lp, iv::narrow(iv::negate_op(op), li, ri));
+    }
+
+    /// R12 (6.3; X-1402): `a || b` checks `b` from the state where `a` is false; the expression is false when every
+    /// disjunct is, so the false state is the last disjunct's false state, with every disjunct's effects; it is true when
+    /// one disjunct is true after the earlier ones were false, so the true state joins those states, and neither disjunct
+    /// alone narrows it. A null test inside narrows nothing (`or_depth`). checker/typer.py's `or_states`.
+    pub fn or_states(&mut self, cond: N<'a>, base: Facts, env: &Env) -> (Facts, Facts, bool) {
+        let kids = cond.kids();
+        let mut f = base.clone();
+        let (mut trues, mut falses): (Vec<Facts>, Vec<Facts>) = (vec![], vec![]);
+        self.or_depth += 1;
+        for k in kids.iter().step_by(2) {
+            self.facts = if iv::fault("or-true") && !trues.is_empty() { trues.last().cloned().unwrap() } else { f.clone() };
+            let (t, ff, _) = self.narrow(k.node().unwrap(), env);
+            f = ff;
+            trues.push(t);
+            falses.push(f.clone());
+        }
+        self.or_depth -= 1;
+        let (yes, no) = if iv::fault("or-true") {
+            (trues.pop().unwrap(), f)
+        } else {
+            (Facts::join_all(&trues), if iv::fault("or-effects-lost") { falses.swap_remove(0) } else { f })
+        };
+        // v1.0's state after the condition: its effects, with no narrowing; the narrowing is the first cut's alone (D-2610)
+        self.facts = base.clone();
+        let before = self.nrecords();
+        self.infer_c(C::N(cond), env, None);
+        self.truncate_records(before);
+        let plain = std::mem::replace(&mut self.facts, base);
+        (Self::overlay(&plain, &yes), Self::overlay(&plain, &no), false)
     }
 
     /// N, when `e` is `a.count()` of an `Array[T, N]` the typer has already typed (D-1891).
@@ -1511,6 +1964,32 @@ impl<'a> Typer<'a> {
                 }
             } else {
                 return false;
+            }
+        }
+    }
+
+    /// Whether `e` is a tuple or record literal, looking through the wrappers of one expression and parentheses: a value
+    /// the function builds, which a binding then holds as its own (7.6; D-2979). typer.py's `builds_aggregate`.
+    pub fn builds_aggregate(&self, e: Option<N<'a>>) -> bool {
+        let mut n = match e {
+            Some(n) => n,
+            None => return false,
+        };
+        loop {
+            if matches!(n.name(), "tupleLit" | "recordLit") {
+                return true;
+            }
+            let kids = n.kids();
+            let next = if n.name() == "primaryExpr" && kids.len() == 3 && kids[0].text_is("(") {
+                kids[1].node()
+            } else if kids.len() == 1 {
+                kids[0].node()
+            } else {
+                None
+            };
+            match next {
+                Some(k) => n = k,
+                None => return false,
             }
         }
     }
@@ -1661,6 +2140,23 @@ impl<'a> Typer<'a> {
         self.charge_drop_parts_skip(t, tok, &mut Vec::new(), skip);
     }
 
+    /// A type that holds itself at an ever larger type argument (`Chain[T]` holding `Chain[List[T]]`) has no last
+    /// instantiation, so what destroying one runs cannot be known: E-LIM-001, naming the budget, where a function owns
+    /// one, rather than an analysis without end (6.10, X-134; D-2562). checker/typer.py's `report_drop_overflow`.
+    pub fn report_drop_overflow(&mut self, tok: Option<&Token>) {
+        let hits = std::mem::take(&mut *self.drop_overflows.borrow_mut());
+        let Some(tok) = tok else { return };
+        for (name, doing) in hits {
+            self.rec(
+                "E-LIM-001",
+                format!("`{name}` holds itself at an ever larger type argument, so it has no last instantiation, and {doing} a value of it follows them past the budget of {DROP_BUDGET}: hold the growing part behind a type that does not grow"),
+                "PROG-SEC-01",
+                tok,
+                Json::obj([("budget", Json::str(&DROP_BUDGET.to_string())), ("operation", Json::str(&format!("{doing} a {name}")))]),
+            );
+        }
+    }
+
     /// A fresh value (not a place) that a destructuring `let`, a `match` or a `for` takes apart or walks is destroyed
     /// by the function, what its bindings own included, as a place's drop is charged (7.9, 11.3; D-393, D-879, D-880).
     pub fn charge_fresh(&mut self, t: &Type, tok: &Token) {
@@ -1706,7 +2202,13 @@ impl<'a> Typer<'a> {
         if self.in_flight.iter().any(|x| x.4 == key) { return; }
         let s = strip(t).clone();
         let linear = self.is_linear(t);
-        if !linear && (!known(&s) || s.is_named("Void") || s.is_named("Never") || !self.drop_runs_code(t, &mut Vec::new())) { return; }
+        let runs = linear || (known(&s) && !s.is_named("Void") && !s.is_named("Never") && self.drop_runs_code(t, &mut Vec::new()));
+        if !self.drop_overflows.borrow().is_empty() {
+            // the site is looked up only for a type past the budget: a site costs a flattening (D-2236, D-2562)
+            let at = core.tokens().first().map(|t| (*t).clone());
+            self.report_drop_overflow(at.as_ref());
+        }
+        if !runs { return; }
         if !self.fresh_value(core) { return; }
         let Some(tok) = core.tokens().first().map(|t| (*t).clone()) else { return };
         // a never-polled future is the one linear value that may be dropped (12.3), as `discard` allows
@@ -1845,6 +2347,13 @@ impl<'a> Typer<'a> {
             _ => {}
         }
         if seen.contains(&s) { return; }
+        if let Type::Named(n) = &s {
+            if past_budget(&s, n, seen) {
+                self.drop_overflows.borrow_mut().push((n.name.clone(), "destroying".into()));
+                self.report_drop_overflow(Some(tok));
+                return;
+            }
+        }
         seen.push(s.clone());
         if let Type::Named(n) = &s {
             if self.dc.is_core_type(&s) && ["List", "Array", "Set", "Map", "OrderedMap", "VariantMap", "FixedList", "FixedMap", "Shared", "Mutex", "Outcome"].contains(&n.name.as_str()) {
@@ -2132,6 +2641,11 @@ impl<'a> Typer<'a> {
             if self.part_owners.contains(&root_of(&path)) {
                 // the binding owns a part of what it holds (a `??` fallback, a tuple's own element, a branch's own
                 // value): its value is the function's own on that path, lent or not (7.9; D-369, D-388, D-389)
+                return Some(source_text(n));
+            }
+            if self.built_values.contains(&path) {
+                // the whole of a binding a tuple or record literal initialised: the aggregate is the function's own, as
+                // the literal is, though each part lends (7.6; D-2979); one of its parts, `p.0`, is judged as itself
                 return Some(source_text(n));
             }
         }
@@ -2435,7 +2949,7 @@ impl<'a> Typer<'a> {
     /// module may have summarised; qualified by its module for another module's, whose summary its modifiers give
     /// (SP-12: the labels of two modules never meet).
     pub fn function_label(&self, d: &DeclRef<'a>) -> String {
-        if d.module == self.module || crate::decls::is_standard(&d.module) || d.kind == "unknown" {
+        if d.module == self.module || crate::decls::library_decl(&d) || d.kind == "unknown" {
             format!("function {}", d.name)
         } else {
             format!("function {}::{}", d.module, d.name)
@@ -2444,7 +2958,7 @@ impl<'a> Typer<'a> {
 
     /// As `function_label`, for method `m` of type `d`.
     pub fn method_label(&self, d: &DeclRef<'a>, m: &str) -> String {
-        if d.module == self.module || crate::decls::is_standard(&d.module) || d.kind == "unknown" {
+        if d.module == self.module || crate::decls::library_decl(&d) || d.kind == "unknown" {
             format!("method {}.{m}", d.name)
         } else {
             format!("method {}::{}.{m}", d.module, d.name)
@@ -2500,7 +3014,7 @@ impl<'a> Typer<'a> {
         if d.is_some_and(|d| d.kind == "interface") {
             return self.opaque_summary(sig);
         }
-        if sig.body.is_none() && sig.node.is_some() && !sig.has_mod("trusted") && d.is_some_and(|d| !crate::decls::is_standard(&d.module)) {
+        if sig.body.is_none() && sig.node.is_some() && !sig.has_mod("trusted") && d.is_some_and(|d| !crate::decls::library_decl(&d)) {
             // X-812: signature-only boundaries promise only their written claims.
             return self.opaque_summary(sig);
         }
@@ -2515,7 +3029,7 @@ impl<'a> Typer<'a> {
                 label.strip_prefix("function ").and_then(|n| self.dc.table.get(n)).cloned()
             });
             let home = owner.cloned().or(fd);
-            let auth = owner.map_or(false, |d| self.dc.implements_core_authority(d) || (AUTHORITIES.contains(&d.name.as_str()) && d.module.starts_with("fortis")));
+            let auth = owner.map_or(false, |d| self.dc.implements_core_authority(d) || (AUTHORITIES.contains(&d.name.as_str()) && crate::decls::library_decl(d)));
             let mut s = library_summary(home.as_ref().map(|h| h.module.as_str()), owner.map(|d| d.name.as_str()), &sig.name, &sig.modifiers, auth, sig.receiver.as_deref(), &self.authority_params(sig));
             if sig.has_mod("async") {
                 crate::future_effects::declared_terms(sig, &mut s);
@@ -2543,7 +3057,7 @@ impl<'a> Typer<'a> {
             }
             // a foreign `trusted` function of the program (not the standard library, whose summaries are tabled):
             // what it does is behind a trust boundary except for the claims its signature writes (X-132)
-            let user = |d: &DeclRef<'a>| !crate::decls::is_standard(&d.module) && d.kind != "unknown";
+            let user = |d: &DeclRef<'a>| !crate::decls::library_decl(&d) && d.kind != "unknown";
             let foreign = sig.has_mod("trusted")
                 && match d {
                     Some(d) => user(d),
@@ -2643,8 +3157,11 @@ impl<'a> Typer<'a> {
         self.summaries.insert(label, summary);
     }
 
+    /// The cleanup terms of the type parameters a value of `t` destroys, at any depth. A type that holds itself at an
+    /// ever larger argument (`Grow[T]` holding `Grow[List[T]]`) stops at the instantiation budget: a larger instance
+    /// names no parameter a smaller one did not (D-3110), as checker/typer.py's `charge_drop` stops there.
     fn dependent_cleanup(&self, t: &Type, out: &mut Summary, seen: &mut Vec<Type>) {
-        if t.is_loan() || seen.contains(t) { return; }
+        if t.is_loan() || seen.contains(t) || matches!(t, Type::Named(n) if past_budget(t, n, seen)) { return; }
         seen.push(t.clone());
         match t {
             Type::TypeParam(tp) => out.term(tp, "cleanup", &BTreeMap::new()),
@@ -2837,8 +3354,9 @@ impl<'a> Typer<'a> {
         for candidate in &candidates {
             let Some(source) = self.decl_of(Self::unshared(candidate)) else { continue };
             if !self.dc.std_module_name(&source.module) { continue; }
+            // Sqlite.open mints a Database from FileSystem, Postgres.open from Network (X-972, X-1407)
             let minted: &[&str] = match (source.module.as_str(), source.name.as_str()) {
-                ("fortis.host", "FileSystem") => &["Database", "Db", "Tx"],
+                ("fortis.host", "FileSystem") | ("fortis.host", "Network") => &["Database", "Db", "Tx"],
                 ("fortis.data", "Database") => &["Db", "Tx"],
                 ("fortis.data", "Db") => &["Tx"],
                 _ => &[],
@@ -2935,7 +3453,7 @@ impl<'a> Typer<'a> {
         }
         match self.dc.resolve_named(t, None) {
             None => true,
-            Some(d) => d.module.starts_with("fortis."),
+            Some(d) => crate::decls::library_decl(&d),
         }
     }
 
@@ -2950,7 +3468,7 @@ impl<'a> Typer<'a> {
         };
         if path.is_empty() {
             match &d {
-                Some(d) if d.kind == "class" && !d.module.starts_with("fortis.") => {
+                Some(d) if d.kind == "class" && !crate::decls::library_decl(&d) => {
                     if !d.type_params.is_empty() {
                         return Some(format!("{} has type parameters", s.show()));
                     }
@@ -2999,7 +3517,7 @@ impl<'a> Typer<'a> {
                 _ => None,
             };
             if let Some(nd) = nd {
-                if nd.kind == "class" && nd.type_params.is_empty() && !nd.module.starts_with("fortis.") {
+                if nd.kind == "class" && nd.type_params.is_empty() && !crate::decls::library_decl(&nd) {
                     if seen.iter().any(|x| *x == nd.name) || nd.name == d.name {
                         return Some(format!("field `{where_}` contains {} again", nd.name));
                     }
@@ -3239,6 +3757,17 @@ impl<'a> Typer<'a> {
                 // Method-own terms were substituted from the opaque signature at the originating call.
                 summary.terms.retain(|(parameter, _), _| !sig.type_params.contains(parameter));
                 self.instantiate_terms_seen(&summary, &self.recv_subst(t, d), tok, true, seen);
+            } else if let Some((n, doing)) = match t {
+                Type::Named(n) if past_budget(t, n, seen) => derived_doing(operation).map(|doing| (n, doing)),
+                _ => None,
+            } {
+                // a derived operation on a type that holds itself at an ever larger argument follows its instantiations
+                // no further than the drop analyses do: E-LIM-001, and what it runs is unknown (6.10, X-134; D-3051)
+                self.drop_overflows.borrow_mut().push((n.name.clone(), doing.into()));
+                self.report_drop_overflow(Some(tok));
+                for e in ["alloc", "io", "mutate", "nondet"] {
+                    self.eff.add_uncertain(e, "proved", "possible", Some(tok));
+                }
             } else {
                 let mut parts = Vec::new();
                 if matches!(operation, "equals" | "compare" | "hash" | "display") {
@@ -3351,9 +3880,9 @@ impl<'a> Typer<'a> {
         let mods = self.expanded_mods(sig);
         if let Some(bound) = &sig.failures {
             if !self.eff.failures.subset(bound) {
-                let tok = self.eff.sites.get("fail").cloned().unwrap_or_else(|| head_tok.clone());
+                let tok = self.eff.site_outside(bound).cloned().unwrap_or_else(|| head_tok.clone());
                 // an open part has no writable name, so the repair is to omit `fails` or catch it (D-915)
-                let unwritable = if self.eff.failures.open && !bound.open { format!(": `...` stands for failures with no writable name, such as a library conversion's (`text as Int<1..9>`), which no `fails` clause can list; {} (10.1; D-915)", Self::open_failure_repair(&mods)) } else { String::new() };
+                let unwritable = if self.eff.failures.open && !bound.open { format!(": `...` stands for failures with no writable name, such as a decoder's (`Entry.fromJson(text)`), which no `fails` clause can list; {} (10.1; D-915)", Self::open_failure_repair(&mods)) } else { String::new() };
                 self.eff_err("E-EFF-060", format!("{label} may escape failures {}, outside its written bound {}{unwritable}", self.eff.failures.show(), bound.show()), &tok, &format!("fails {}", bound.show()), "fail", label, "LANG-10-01");
             }
         }
@@ -3440,7 +3969,7 @@ impl<'a> Typer<'a> {
         // a modifier that changes the function's type is withheld where another use of it would then break (D-2012)
         if self.eff.has("suspend") && !mods.contains("async") {
             let t = site(self, "suspend");
-            let c = if label != "lambda" && !self.try_breaks { self.insert_modifier("declare the effect", "async", &["try", "recovers", "func"]) } else { None };
+            let c = if label != "lambda" && !self.try_breaks { self.insert_modifier("declare the effect", "async", &["try", "recovers", "coercion", "func"]) } else { None };
             self.rec_c("E-EFF-001", format!("{label} suspends (`await`) but is not declared `async`"), "LANG-11-05", &t, ef("async", "suspend"), c);
         }
         // a lambda writes `recovers` too (8.4; D-51.7): the correction puts it before the lambda's `fn`
@@ -3452,7 +3981,7 @@ impl<'a> Typer<'a> {
             } else if self.try_breaks {
                 None
             } else {
-                self.insert_modifier("declare the effect", "recovers", &["func"])
+                self.insert_modifier("declare the effect", "recovers", &["coercion", "func"])
             };
             self.rec_c("E-EFF-001", format!("{label} discharges a failure without reporting it but is not declared `recovers`"), "LANG-10-05", &t, ef("recovers", "recovers"), c);
         }
@@ -3466,6 +3995,16 @@ impl<'a> Typer<'a> {
     // ---- obligations (10) -----------------------------------------------------------------
     pub fn obl_err(&mut self, code: &str, msg: String, tok: &Token, origin: &str, path: &str, rule: &str) {
         self.rec(code, msg, rule, tok, Json::obj([("obligation_origin", Json::str(origin)), ("unconsumed_path", Json::str(path))]));
+    }
+
+    /// D-2980 (6.11): `List.at` hands back an owned copy of an element it only reads, as `Array.filled` copies its
+    /// value, so the element type is Copyable: never linear, never `dynamic I`, never a type parameter without
+    /// `T implements Copyable`. Reading by loan is `get(i)`, or an index proved in range (6.7).
+    pub fn check_list_at_copy(&mut self, elem: &Type, tok: &Token) {
+        if self.is_linear(elem) || !self.dc.is_copyable(strip(elem)) {
+            let shown = diagnostic_types(&[elem]).remove(0);
+            self.typ("E-TYP-090", format!("List.at hands back a copy of the element, so the element type must be Copyable; {shown} is not (6.11): read the element by loan with `get(i)`, or with an index `xs[i]` proved in range (6.7)"), tok, "Copyable", &shown, "List.at", "LANG-06-10");
+        }
     }
 
     pub fn is_linear(&self, t: &Type) -> bool {
@@ -3591,7 +4130,7 @@ impl<'a> Typer<'a> {
         for (obligations, tok) in self.optional_scopes.clone() {
             if let Some((origin, depth)) = obligations.get(path) {
                 if self.own.obligations.get(path).is_some_and(|(current, d)| current.line == origin.line && current.col == origin.col && d == depth) {
-                    self.obl_err("E-OBL-001", "an argument of `?.` must not consume an existing obligation: test for null with `match` or `if let` and call in the present branch".into(), &tok, &format!("{}:{}", origin.line, origin.col), path, "LANG-10-01");
+                    self.obl_err("E-OBL-001", "an argument of `?.` must not consume an existing obligation: test the receiver for null (`if c != null` or `if let present(x) = c`) and call in the present branch".into(), &tok, &format!("{}:{}", origin.line, origin.col), path, "LANG-10-01");
                 }
             }
         }
@@ -3614,6 +4153,7 @@ impl<'a> Typer<'a> {
         }
         let key = format!("{name}@{}:{}", tok.line, tok.col);
         let runs = self.drop_runs_code(t, &mut Vec::new());
+        self.report_drop_overflow(Some(tok));
         let drops = self.drops.as_mut().unwrap();
         if runs {
             drops.runs.insert(key.clone());
@@ -3674,6 +4214,12 @@ impl<'a> Typer<'a> {
         }
         if seen.contains(&s) {
             return false;
+        }
+        if let Type::Named(n) = &s {
+            if past_budget(&s, n, seen) {
+                self.drop_overflows.borrow_mut().push((n.name.clone(), "destroying".into())); // reported where a token is (D-2562); it may run code, unseen
+                return true;
+            }
         }
         seen.push(s.clone());
         if let Type::Named(n) = &s {
@@ -4149,7 +4695,10 @@ impl<'a> Typer<'a> {
             return;
         }
         if how == "write" {
-            if let Some(l) = self.foreign_loans(&path).into_iter().next() {
+            // a view binding that an assignment gave its loan is given another view: what it lends is its owner's, so
+            // the write replaces the binding's value and writes nothing it lends (D-3070)
+            let replaced = !path.contains('.') && self.assigned_views.contains(&root_of(&path)) && self.own.holders.contains(&root_of(&path));
+            if let Some(l) = if replaced { None } else { self.foreign_loans(&path).into_iter().next() } {
                 let (h, o, m) = lhold(&l);
                 self.own_err("E-OWN-011", format!("`{path}` is assigned while `{h}` holds a {m} loan of `{o}`"), tok, &path, &format!("{m} loan held by {h}"), "LANG-07-05", &format!("until the end of {h}'s block"));
                 self.use_ok = false;
@@ -4159,7 +4708,9 @@ impl<'a> Typer<'a> {
                 // a binding that holds a standard cursor owns the cursor value (7.7), so it may be reassigned: the
                 // old cursor's stored loan ends on this path (7.9) and the assignment attaches the new value's loan
                 // to the binding (D-401)
-                if !env_get(env, &root_of(&path)).as_ref().map_or(false, Self::cursor_type) {
+                // so may a view binding whose loan an assignment gave it (D-3070): it held no loan before, and assigning
+                // it again was accepted then
+                if !env_get(env, &root_of(&path)).as_ref().map_or(false, Self::cursor_type) && !self.assigned_views.contains(&root_of(&path)) {
                     self.own_err("E-OWN-011", format!("`{path}` holds a loan and cannot be reassigned"), tok, &path, "loan-holding binding", "LANG-07-05", "");
                     self.use_ok = false;
                 }
@@ -4224,9 +4775,14 @@ impl<'a> Typer<'a> {
                 return;
             }
             if (kind_s == "pattern-loan" || kind_s == "for") && self.own.holders.contains(&root_of(&path)) {
+                let written = if kind_s == "pattern-loan" { self.if_let_loans.get(&root_of(&path)).cloned() } else { None };
+                let message = match written {
+                    Some((form, x, place)) => format!("`move {path}`: a binding of `{form} present({x}) = {place}` is a read loan; use `{form} present({x}) = move {place}` to own it (5.2)"),
+                    None => format!("`move {path}`: a binding of `match p` or `for x in p` is a read loan; use `match move p` / `for x in move p` to own it (9.8)"),
+                };
                 self.own_err(
                     "E-OWN-001",
-                    format!("`move {path}`: a binding of `match p` or `for x in p` is a read loan; use `match move p` / `for x in move p` to own it (9.8)"),
+                    message,
                     tok,
                     &path,
                     "move of a loaned binding",
@@ -4511,6 +5067,24 @@ impl<'a> Typer<'a> {
             // a written `alias` is E-OWN-001 at its marker
             self.loan_into_owned(t, None, tok, &format!("`{p_name}`"));
         }
+        if e.find("markerExpr").is_none() && self.path_of_expr(Some(e)).is_none() {
+            if let Some(ep) = self.element_place(Some(e)) {
+                // a list's element at a literal index is a place (7.2): an `owned` or `editable` parameter asks the marker
+                // of it that it asks of a field path (7.5; D-2369)
+                let m = mode.strip_prefix("...").unwrap_or(mode);
+                if (m == "owned" || m == "payload") && self.unmarked_element(Some(e), t).is_some() {
+                    self.element_marker(e, &ep, t, &format!("argument `{p_name}` is an `owned` parameter"), "");
+                    return;
+                }
+                if m == "editable" {
+                    let shown = if ep.contains("[*]") { written_tokens(&e.tokens()) } else { ep.replace(".[", "[") };
+                    let c = (self.editable_root(&ep, env) && (!ep.contains("[*]") || simple_indexes(e))).then(|| self.marker_edit(e, tok, "editable ", &ep));
+                    let fields = Json::obj([("place", Json::str(&shown)), ("conflict", Json::str("editable marker required")), ("spans", Json::str(&shown)), ("loan_region", Json::str(""))]);
+                    self.rec_c("E-OWN-001", format!("argument `{p_name}` is an `editable` parameter: write `editable {shown}`"), "LANG-07-01", tok, fields, c);
+                    return;
+                }
+            }
+        }
         let path = match self.path_of_expr(Some(e)) {
             Some(p) => p,
             None => {
@@ -4629,7 +5203,7 @@ impl<'a> Typer<'a> {
             // reads an already checked generic call without a source-body scope.
             let in_scope = matches!(actual, Type::TypeParam(a) if self.tparams_in_scope.contains(a));
             if !m.contains_key(n) && ((known(actual) && actual != pattern) || in_scope) {
-                let mut a = if matches!(actual, Type::Loan { origin, .. } if origin == "static") { actual.clone() } else { crate::literals::concrete(strip(actual)) };
+                let mut a = if matches!(actual, Type::Loan { origin, .. } if origin == "static") { actual.clone() } else { crate::literals::concrete_parts(strip(actual)) };
                 if !matches!(&a, Type::Loan { origin, .. } if origin == "static") {
                     if let Some(lent) = Self::lent(&a) {
                         if self.dc.is_trivial(&lent) { a = lent; } // a trivial loan is its value (7.6), including optional wrappers
@@ -4945,7 +5519,30 @@ impl<'a> Typer<'a> {
         if self.loan_carrying(r) {
             let rs = r.show();
             self.own_err("E-OWN-053", format!("{label} returns the loan-carrying type {rs} without naming its origin: write `{rs} from <parameter>`"), tok, label, "result without an origin", "LANG-07-06", "");
+            return;
         }
+        // a tuple, record, optional or outcome whose part carries a loan is a loan-carrying result too: without an
+        // origin, nothing ties the loan to what it borrows, so it could outlive it (7.7; D-2978)
+        if let Some(part) = self.unnamed_loan_part(r) {
+            let (rs, ps) = (r.show(), part.show());
+            self.own_err("E-OWN-053", format!("{label} returns {rs}, whose part {ps} carries a loan without naming its origin: write `{rs} from <parameter>`, or return owned values (`String` for `StringView`)"), tok, label, "result without an origin", "LANG-07-06", "");
+        }
+    }
+
+    /// The first part of a tuple, record, optional or outcome type `t` that carries a loan and names no origin (a part
+    /// written `T from p` names its own), or `None` (7.7; D-2978). typer.py's `unnamed_loan_part`.
+    pub fn unnamed_loan_part(&self, t: &Type) -> Option<Type> {
+        if t.is_loan() || matches!(t, Type::Fn { origin, .. } if !origin.is_empty()) {
+            return None;
+        }
+        let parts: Vec<Type> = match strip(t) {
+            Type::Tuple(items) => items.clone(),
+            Type::Record(fs) => fs.iter().map(|(_, x)| x.clone()).collect(),
+            Type::Optional(i) => vec![(**i).clone()],
+            Type::Named(n) if n.package.is_empty() && n.name == "Outcome" && !n.args.is_empty() => vec![n.args[0].clone()],
+            _ => return if self.loan_carrying(t) { Some(t.clone()) } else { None },
+        };
+        parts.iter().find_map(|x| self.unnamed_loan_part(x))
     }
 
     pub fn check_exported_sig(&mut self, sig: &Sig<'a>, label: &str, tok: &Token) {
@@ -5042,6 +5639,42 @@ pub fn is_const_path(path: Option<&str>) -> bool {
     }
 }
 
+/// Whether every index of an element read is a literal or a binding's name, as a marked place needs (X-1380).
+pub fn simple_indexes(e: N) -> bool {
+    e.find_all("postfix").into_iter().all(|pf| {
+        let k = pf.kids();
+        if !k.first().is_some_and(|c| c.text_is("[")) {
+            return true;
+        }
+        let ts = pf.find("expr").map(|x| x.tokens()).unwrap_or_default();
+        ts.len() == 1 && matches!(ts[0].kind, Kind::Int | Kind::Lower)
+    })
+}
+
+/// An element read (`ts[i + 1].name`, `pairs[i].0`) as a marked place spells it: its source text, a tuple's element
+/// `.0` written `[0]` (7.2; D-1593, D-2545). checker/typer.py's `written_tokens`.
+pub fn written_tokens(ts: &[&Token]) -> String {
+    let mut out = String::new();
+    let mut prev_end: Option<usize> = None;
+    let mut k = 0;
+    while k < ts.len() {
+        let t = ts[k];
+        if let Some(end) = prev_end {
+            out.push_str(&" ".repeat(t.col.saturating_sub(end)));
+        }
+        if t.text == "." && k + 1 < ts.len() && ts[k + 1].kind == Kind::Int {
+            out.push_str(&format!("[{}]", ts[k + 1].text));
+            prev_end = Some(crate::decls::tok_end(ts[k + 1]));
+            k += 2;
+            continue;
+        }
+        out.push_str(&t.text);
+        prev_end = Some(crate::decls::tok_end(t));
+        k += 1;
+    }
+    out
+}
+
 /// E-OWN-001's message where the place is an associated constant or a part of one (`Box.h`, `Box.h.items`): no code
 /// changes it and no binding takes it over, and since a marker takes a place rooted in a binding or `self`, an owned
 /// copy is made through a module constant (7.2, 9.3; X-1333; checker/typer.py `const_place_message`). Any other
@@ -5061,3 +5694,21 @@ pub fn const_place_message(code: &str, msg: String, fields: &Json) -> String {
         "`{place}` is an associated constant{part}, which no code changes and no binding takes over (9.3): read it where a loan is taken, or name it in a module constant (`const {nm} = {konst}`) and write `copy {nm}{rest}`, since a marker takes a place rooted in a binding or `self` (7.2; X-1333)"
     )
 }
+
+/// The instantiation-depth budget (6.10, X-134; 32, as the copyability judgement's, X-1381): the drop analyses follow a
+/// type's growing instantiations no further along one path than this many of one declaration (D-2562, D-3051).
+/// checker/typer.py's `DROP_BUDGET`.
+pub const DROP_BUDGET: usize = INSTANTIATION_BUDGET; // one budget with the declaration walks (types.rs `past_budget`)
+
+/// What a derived operation does to a value, for the record of a type past the budget (D-3051). checker/typer.py's
+/// `DERIVED_DOING`.
+pub fn derived_doing(operation: &str) -> Option<&'static str> {
+    match operation {
+        "equals" => Some("comparing"),
+        "compare" => Some("ordering"),
+        "hash" => Some("hashing"),
+        "display" => Some("displaying"),
+        _ => None,
+    }
+}
+

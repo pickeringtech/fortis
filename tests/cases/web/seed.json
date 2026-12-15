@@ -27,16 +27,14 @@
     "expect": {
       "codes": [
         "E-NAM-004",
-        "E-NAM-004",
-        "E-TYP-050",
-        "E-TYP-050"
+        "E-NAM-004"
       ]
     }
   },
   {
     "name": "session_start_blocks",
     "input": {
-      "source": "import fortis.http.server { Session }\nasync try func start(session: Session) { session.start(1) or fail }\n"
+      "source": "import fortis.http.server { RequestContext }\nasync try func start(request: RequestContext) { request.session.start(1) or fail }\n"
     },
     "expect": {
       "codes": [
@@ -47,7 +45,7 @@
   {
     "name": "session_end_blocks",
     "input": {
-      "source": "import fortis.http.server { Session }\nasync try func end(session: Session) { session.end() or fail }\n"
+      "source": "import fortis.http.server { RequestContext }\nasync try func end(request: RequestContext) { request.session.end() or fail }\n"
     },
     "expect": {
       "codes": [

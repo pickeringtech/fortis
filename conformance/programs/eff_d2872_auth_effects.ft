@@ -1,0 +1,22 @@
+// reject: E-EFF-001, E-TYP-040 (at the marked lines)
+// covers: LANG-11-01, LANG-11-03
+// D-2872 (Antigravity's review, finding 6): the operations X-1417 and X-1418 added carry their effects: an issuer's
+// identifier and a sign-in's verified email allocate, a test's claims are built anew, and rotating a test's issuer's
+// key changes what it serves.
+import fortis.host { Clock, Network }
+import fortis.security.issuers { Issuer }
+import fortis.security.openid { SignIn }
+import fortis.security.testing { TestClaims, TestIssuer }
+
+pure noalloc func url(i: Issuer) String => i.url()   // reject: E-EFF-001: allocates
+
+pure noalloc func email(s: SignIn) String? => s.verifiedEmail()   // reject: E-EFF-001: allocates
+
+test "a pure function cannot rotate a key" (network: Network, clock: Clock) {
+  let local = TestIssuer.start(network, clock)
+  let rotate: pure fn(TestIssuer) Void = fn(i: TestIssuer) {   // reject: E-TYP-040: rotating is I/O
+    i.rotate()
+  }
+  let claims: pure noalloc fn() TestClaims = fn() => TestClaims.of("a")   // reject: E-TYP-040: allocates
+  expect local.url != ""
+}

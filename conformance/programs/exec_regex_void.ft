@@ -1,0 +1,35 @@
+// execute: stored true false|found 3 8 ABC12|count 2|flags true true false|anchors true false|ascii false false true
+// requires: runtime
+// covers: LANG-16-02
+// X-1405: a pattern with no named group is a `Regex[Void]`; its matches still have offsets and text, and a block may
+// be stored, passed and returned like any value.
+import fortis.host { Console }
+import fortis.regex { Found, Regex }
+
+class Rules {
+  code: Regex[Void]
+}
+
+pure func codes() Regex[Void] => ```regex [A-Z]{3}\d{2}```
+
+func main(console: Console) {
+  let rules = Rules(code: codes())
+  let code = alias rules.code
+  console.print("stored ${code.matches("ABC12")} ${code.matches("ABC1")}")
+  let found: Found[Void]? = code.find("xx ABC12 yy")
+  if found != null {
+    console.print("found ${found.start} ${found.end} ${found.text}")
+  }
+  console.print("count ${code.findAll("AAA11 BBB22 CC33").count()}")
+  let insensitive = ```regex (?i)abc```
+  let dotall = ```regex (?s)a.b```
+  let dot = ```regex a.b```
+  console.print("flags ${insensitive.matches("ABC")} ${dotall.matches("a\nb")} ${dot.matches("a\nb")}")
+  let lines = ```regex (?m)^b$```
+  let text = ```regex ^b$```
+  console.print("anchors ${lines.find("a\nb\nc") != null} ${text.find("a\nb\nc") != null}")
+  let word = ```regex \w+```
+  let digit = ```regex \d```
+  let space = ```regex \s```
+  console.print("ascii ${word.matches("café")} ${digit.matches("٣")} ${space.matches("　")}")
+}

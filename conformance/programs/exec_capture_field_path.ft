@@ -1,0 +1,24 @@
+// execute: got 6 5|copied 7
+// requires: runtime
+// covers: LANG-12-05
+// A closure that copies a field path (`copy h.n`) captures that path only, never the whole owner, whose other field
+// here is a `Shared` handle: its body reads `h.n` (LR 8.3; re-check of 11 December; D-3169). Pooled blocking work and
+// a plain closure alike.
+import fortis.host { Console }
+
+class Holder {
+  n: Int
+  c: Shared[AtomicInt]
+}
+
+async func main(console: Console) {
+  let c = Shared.create(AtomicInt.create(0))
+  let h = Holder(n: 5, c: c.retain())
+  scope tasks {
+    let t = tasks.launchBlocking(fn once[copy h.n]() Int => Int.wrappingAdd(h.n, 1))
+    let r = await t
+    console.print("got ${r} ${h.n}")
+  }
+  let add = fn[copy h.n](k: Int) Int => Int.wrappingAdd(h.n, k)
+  console.print("copied ${add(2)}")
+}

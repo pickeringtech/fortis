@@ -108,9 +108,10 @@ class Pages(unittest.TestCase):
         for p in self.pages:
             if re.fullmatch(r"docs/guide/(\d\d-.*|tour|web-.*|data|production|scale|errors|library|from-.*)\.md", p):
                 self.assertIn(docsite.address(p[:-3] + ".html"), links)
-        for name in re.findall(r"examples/\S+", docsite.START):
-            self.assertTrue((ROOT / name).is_file(), name)
-        self.assertIn('<span class="t-command">make</span>\n<span class="t-command">bin/fortis</span> <span class="t-subcommand">run</span>', page)
+        # pasted whole into a new terminal, its lines work: `fortis` is on the path before it is used (X-1368)
+        lines = docsite.START.split("\n")
+        self.assertEqual(lines[:2], ["curl -fsSL https://fortis.picktech.co.uk/install.sh | sh", 'export PATH="$HOME/.fortis/bin:$PATH"'])
+        self.assertIn('<span class="t-command">fortis</span> <span class="t-subcommand">run</span>', page)
 
     def test_the_search_index_is_loaded_only_when_it_is_wanted(self):
         page = self.read("guide/06-types.html")
@@ -121,6 +122,12 @@ class Pages(unittest.TestCase):
         self.assertFalse([e for e in index if "Copy" == e["x"][:4]])
         for e in index:
             self.assertTrue((self.out / e["u"].partition("#")[0]).is_file())
+
+    def test_escape_closes_the_search_at_the_first_press(self):
+        # D-2391: in Chromium and Firefox the first press only emptied the box, though the box says "esc close"
+        keys = re.search(r'input\.addEventListener\("keydown", event => \{(.*?)\n    \}\);', SCRIPT, re.S).group(1)
+        self.assertRegex(keys, r'if \(event\.key === "Escape" && !event\.isComposing\) \{ event\.preventDefault\(\); box\.close\(\); \}')
+        self.assertIn('["esc", "close"]', SCRIPT)
 
     def test_a_page_needs_no_script_and_fetches_nothing_from_outside(self):
         for name in ("index.html", "guide/06-types.html", "reference/index.html"):
@@ -158,6 +165,8 @@ class Look(unittest.TestCase):
         # a column of `1fr` is as wide as its widest line of code, and the whole page scrolled sideways
         narrow = STYLE.split("@media (max-width: 980px)", 1)[1]
         self.assertIn(".layout { grid-template-columns: minmax(0, 1fr); }", narrow)
+        # D-2392: so was the search's, in Firefox and WebKit, and its box scrolled sideways under the results
+        self.assertIn(".search[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }", STYLE)
         # the list of chapters is out of sight there until it is opened
         self.assertRegex(narrow, r"\.js \.side \{[^}]*visibility: hidden;")
         self.assertIn('matchMedia("(max-width: 980px)")', SCRIPT)

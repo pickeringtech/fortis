@@ -1,0 +1,17 @@
+// A module's coercions, exported so that the exported functions that name them can be read (8.5, X-1413).
+export error UnknownItem {
+  code: "shop.unknown_item"
+}
+
+// A width as the report helpers take it.
+export coercion func clampWidth(n: Int) Int<0..1000> => Int.clamp(n, 0, 1000)
+
+// An item the shop sells, from its SKU.
+export try coercion func item(sku: StringView) String {
+  if sku != "TEA-01" {
+    fail UnknownItem()
+  }
+  return "tea"
+}
+
+export pure func rule(width: Int<0..1000> coerced by clampWidth) Int => width

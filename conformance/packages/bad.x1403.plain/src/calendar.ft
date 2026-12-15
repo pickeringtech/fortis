@@ -1,0 +1,3 @@
+extend Int<1..9999> {
+  export pure func isLeapYear(self) Bool => self % 4 == 0
+}

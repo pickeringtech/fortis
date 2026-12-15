@@ -1,0 +1,21 @@
+// execute: 1 passed, 1 failed
+// requires: runtime
+// tests: run
+// D-2691: a `fail` in an expression of a test's body, here the fallback of `or`, fails the test on every backend;
+// natively the test program did not build, its failure returned where the test's own result was expected.
+import fortis.host { Environment }
+
+error Nope {
+  code: "test.nope"
+}
+
+test "an absent variable fails the test" (environment: Environment) {
+  let value = environment.get("FORTIS_SURELY_UNSET_VARIABLE") or fail Nope()
+  expect true
+}
+
+test "a present value passes" {
+  let found: Int? = 1
+  let value = found or fail Nope()
+  expect value == 1
+}

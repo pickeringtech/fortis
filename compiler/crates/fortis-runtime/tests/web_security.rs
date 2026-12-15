@@ -51,7 +51,7 @@ fn migration_cannot_escape_or_weaken_hardening() {
         assert_eq!(database.migrate(&files).unwrap_err().kind,ErrorKind::Unavailable,"{sql}");
     }
 }
-fn response() -> Answer { Answer { status: 200, content: Some("text/html; charset=utf-8"),body: String::new(),extra: vec![],failure:None } }
+fn response() -> Answer { Answer { status: 200, content: Some("text/html; charset=utf-8"),body: String::new(),extra: vec![],failure:None,log:None } }
 #[test]
 fn sessions_rotate_expire_and_csrf_is_bound() {
     let dir = Temp::new(); let database = dir.database();
@@ -105,7 +105,9 @@ fn csrf_form_fields_shared_table() {
     let config = sessions::configure(database,"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",2_000_000_000,"/login").unwrap();
     for row in fortis_testkit::read_cases("security/csrf_fields.json") {
         sessions::begin(Some(&config),&[],0); let (_, token) = sessions::context();
-        let mut headers = vec![("Cookie".into(),format!("{}={token}",sessions::CSRF)),("Content-Type".into(),"application/x-www-form-urlencoded".into())];
+        // a multipart form's `_csrf` part is read as a URL-encoded field is (Platform 4.2, 8.2; X-1408)
+        let kind = row.input.get("contentType").and_then(|k| k.as_str()).unwrap_or("application/x-www-form-urlencoded").to_string();
+        let mut headers = vec![("Cookie".into(),format!("{}={token}",sessions::CSRF)),("Content-Type".into(),kind)];
         if row.input.get("header") == Some(&fortis_testkit::Json::Bool(true)) { headers.push(("X-CSRF-Token".into(),token.clone())); }
         sessions::begin(Some(&config),&headers,0);
         let req = Request {method:"POST".into(),target:"/login".into(),headers,body:row.input.get("body").unwrap().as_str().unwrap().replace("TOKEN",&token),..Request::default()};

@@ -27,6 +27,7 @@ import subprocess # noqa: E402
 
 import characters  # noqa: E402
 import diagnostics  # noqa: E402
+import error_codes  # noqa: E402
 import extract    # noqa: E402
 import lexer      # noqa: E402
 import parser     # noqa: E402
@@ -48,11 +49,11 @@ def write_report(grammar: str, results: list) -> str:
 
 
 def _keyword_as_identifier(rec, toks, fail_idx, start):
-    """E-SYN-002 (LR 3.4): returns the first keyword of the failing statement that stands where an
-    identifier is required. Keywords in the statement are read as identifiers of their case, one
-    at a time from the failure backwards, until the parse completes or passes the end of the
-    statement; a statement may contain several offending keywords, so reclassification is
-    cumulative (bounded)."""
+    """E-SYN-002 (LR 3.4): the keywords of the failing statement that stand where an identifier is required, as
+    (their indices in source order, the tokens with each of them read as an identifier), or None when no keyword
+    explains the failure. Keywords in the statement are read as identifiers of their case, one at a time from the
+    failure backwards, until the parse completes or passes the end of the statement; a statement may contain several
+    offending keywords, so reclassification is cumulative (bounded). `toks` is not changed."""
     stmt_end = next((k for k in range(fail_idx, len(toks)) if toks[k].kind in ("NL", "EOF")), len(toks) - 1)
     stmt_start = fail_idx
     while stmt_start > 0 and toks[stmt_start - 1].kind != "NL":
@@ -82,12 +83,43 @@ def _keyword_as_identifier(rec, toks, fail_idx, start):
         if not progressed:
             return None
         if idx > stmt_end:
-            return toks[min(reclassified)]
+            return sorted(reclassified), alt
     return None
+
+
+# the most E-SYN-002 records one source gets (D-2975): each costs the source's parse again, so a file that uses a
+# keyword as a name everywhere is judged in bounded time; fortis-syntax's `MAX_KEYWORD_RECORDS` is the same bound
+MAX_KEYWORD_RECORDS = 100
+
+
+def keyword_collisions(rec, toks, failure, start):
+    """E-SYN-002 (LR 3.4; D-2975): every keyword that stands where an identifier is required, not only the first. The
+    failing statement's keywords are read as identifiers (`_keyword_as_identifier`), and the parse starts again with
+    them read so, statement by statement, until it completes, stops on a statement that no keyword explains, or has
+    found MAX_KEYWORD_RECORDS. Returns (the keywords' tokens in source order, the ParseFailure that stopped it or None,
+    the tokens as finally read). fortis-syntax's `keyword_collisions` is the same judgement."""
+    found, alt = [], toks
+    while failure is not None and len(found) < MAX_KEYWORD_RECORDS:
+        got = _keyword_as_identifier(rec, alt, alt.index(failure.token), start)
+        if got is None:
+            break
+        indices, alt = got
+        found.extend(indices)
+        try:
+            rec.parse(alt, start)
+            failure = None
+        except parser.ParseFailure as e:
+            failure = e
+    found.sort()
+    if len(found) >= MAX_KEYWORD_RECORDS:          # the bound ends the list: what follows is not judged
+        del found[MAX_KEYWORD_RECORDS:]
+        failure = None
+    return [toks[i] for i in found], failure, alt
 
 
 RECORDS = []   # diagnostic records produced during a run (written to conformance/diagnostics.jsonl)
 CURRENT_FILE = [""]
+CURRENT_PACKAGE = [None]   # a package module's (path, the codes its package's errors declare), for a suggested code
 
 # LR 10.2 has no `try` at a call site: `try name` gets this message, not the generic one (D-57.10, FRICTION 25)
 CALL_SITE_TRY = "a call is not marked `try`; handle its outcome with `or fail`, `or recover`, `catch` or `match`"
@@ -181,19 +213,35 @@ def try_parse(rec, src, start="module", line_offset=0, block_hole=False):
     try:
         tree = rec.parse(toks, start)
     except parser.ParseFailure as e:
-        code = "E-SYN-000"
-        why = f"parse: {e}"
-        kw = _keyword_as_identifier(rec, toks, toks.index(e.token), start)
-        if kw is not None:
+        # every keyword used as a name (D-2975), then the failure no keyword explains, if the tokens still stop there
+        keywords, failure, read = keyword_collisions(rec, toks, e, start)
+        for kw in keywords:
             record_syntax("E-SYN-002", f"keyword {kw.text!r} used as an identifier", "LANG-03-04", kw.line + line_offset, kw.col,
                           {"expected_tokens": ["lowerIdent"], "found_token": kw.text})
+        if failure is not None:
+            unexpected_record(rec, src, read, failure, start, line_offset)
+        if keywords:
+            kw = keywords[0]
             return False, f"E-SYN-002: keyword {kw.text!r} used as an identifier at {kw.line}:{kw.col}", "E-SYN-002", kw.line + line_offset, kw.col
-        # the token's text quoted as every message quotes source text (characters.quote; X-1298)
-        message = CALL_SITE_TRY if _call_site_try(toks, toks.index(e.token)) else f"unexpected {e.token.kind} {characters.quote(e.token.text)}"
-        record_syntax("E-SYN-000", message, "LANG-03-02", e.token.line + line_offset, e.token.col,
-                      {"expected_tokens": sorted(e.expected)[:12], "found_token": e.token.text})
-        return False, why, code, e.token.line + line_offset, e.token.col
+        return False, f"parse: {e}", "E-SYN-000", e.token.line + line_offset, e.token.col
     return judge_tree(rec, tree, toks, line_offset, block_hole)
+
+
+def unexpected_record(rec, src, toks, e, start, line_offset):
+    """The E-SYN-000 record of a parse that stops at `e.token` of `toks` (LR 3.2): a call-site `try` (D-57.10) and an
+    `error` without its `code` (10.3; X-1364) have messages of their own; fortis-syntax's `unexpected_record`."""
+    idx = toks.index(e.token)
+    # the token's text quoted as every message quotes source text (characters.quote; X-1298)
+    message, corr = CALL_SITE_TRY if _call_site_try(toks, idx) else f"unexpected {e.token.kind} {characters.quote(e.token.text)}", None
+    # an `error` without its `code` (10.3; X-1364): the message says what is missing, and the correction writes it
+    module, taken = CURRENT_PACKAGE[0] or (error_codes.file_module(CURRENT_FILE[0]), error_codes.declared(toks))
+    unnamed = error_codes.missing(rec, src, toks, idx, start, module, taken)
+    if unnamed is not None:
+        message, kind, edits = unnamed
+        corr = edits and {"kind": kind, "edits": [{"file": CURRENT_FILE[0], "line": a + line_offset, "column": b, "end_line": c + line_offset, "end_column": d, "replacement": new}
+                                                  for a, b, c, d, new in edits]}
+    record_syntax("E-SYN-000", message, "LANG-03-02", e.token.line + line_offset, e.token.col,
+                  {"expected_tokens": sorted(e.expected)[:12], "found_token": e.token.text}, corr)
 
 
 def modifier_order_record(tree, line_offset=0):
@@ -405,6 +453,13 @@ def main(argv):
                 if matched and where and line not in where:
                     matched = False
                     why = f"{got} reported at line {line}, but the marked line is {where}: {why}"
+                # every marked line of a syntax code has its record, not only the first: a file reports each keyword
+                # used as a name (D-2975), so a fixture that marks several holds every one of them
+                found = {(r["line"], r["code"]) for r in RECORDS if r["file"] == fx["path"]}
+                missing = [(m["line"], m["code"]) for m in fx["marked_lines"] if m["code"].startswith("E-SYN") and (m["line"], m["code"]) not in found]
+                if matched and missing:
+                    matched = False
+                    why = f"no record at the marked {', '.join(f'{c} at line {ln}' for ln, c in missing)}: {why}"
                 status = "PASS" if matched else "FAIL"
                 detail = why if matched else (f"parsed, but {','.join(want)} was expected" if ok else f"rejected with {got}, but {','.join(want)} was expected: {why}")
             else:

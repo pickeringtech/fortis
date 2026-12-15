@@ -143,6 +143,40 @@ def concrete(t: Type) -> Type:
     return t
 
 
+def concrete_parts(t: Type) -> Type:
+    """`concrete`, and inside a tuple or a record literal's type too: `{ name: "x", n: 1 }`, whose type fixes a type
+    parameter where nothing else does, is a `{ name: StringView, n: Int }`, as `"x"` alone is a `StringView` (6.6,
+    6.10; D-2530) and `1` an `Int` (3.5, Appendix B; D-2570), inside an optional too (`present({ n: 1 })` fixes a
+    `{ n: Int }?`; D-3052). fortis-types' `concrete_parts`."""
+    if isinstance(t, OptionalT):
+        return OptionalT(concrete_parts(t.inner))
+    if isinstance(t, TupleT):
+        return TupleT(tuple(concrete_parts(i) for i in t.items))
+    if isinstance(t, RecordT):
+        return RecordT(tuple((k, concrete_parts(v)) for k, v in t.fields))
+    if isinstance(t, Refined) and t.kind == "exact" and not t.base.package and t.base.name in INT_TYPES:
+        return t.base
+    return concrete(t)
+
+
+def int_parts(t: Type, mutable: bool = False) -> Type:
+    """A tuple or record literal's type with each integer literal's exact type widened to its base, at any depth
+    (`{ n: 1 }` is a `{ n: Int }`): the type of a binding the literal initialises with no annotation, whose parts'
+    values are facts of the interval domain, as a binding's own integer value is (3.5, 6.3, Appendix B; D-2570). A
+    `let mut` binding's type opens an optional too (`present(1)` is an `Int?` there), since the binding may hold
+    another value later (D-3052); an immutable one keeps the value it holds. Text literals keep their literal type,
+    which the context decides. fortis-types' `int_parts`."""
+    if isinstance(t, OptionalT) and mutable:
+        return OptionalT(int_parts(t.inner, mutable))
+    if isinstance(t, TupleT):
+        return TupleT(tuple(int_parts(i, mutable) for i in t.items))
+    if isinstance(t, RecordT):
+        return RecordT(tuple((k, int_parts(v, mutable)) for k, v in t.fields))
+    if isinstance(t, Refined) and t.kind == "exact" and not t.base.package and t.base.name in INT_TYPES:
+        return t.base
+    return t
+
+
 CLOSURE_WHY = "each lambda has its own closure type (8.4): this position already holds one lambda's closure, and a second, different lambda needs a `dynamic fn(...)` position"
 
 
@@ -605,6 +639,11 @@ def assignable(dc, have: Type, want: Type) -> Tuple[Optional[bool], str]:
             return False, f"interval [{hb[0]}, {hb[1]}] is outside [{wb[0]}, {wb[1]}]"
         if isinstance(have, Named) and isinstance(want, Named):
             return False, f"{have.show()} is not {want.show()} (distinct integer types)"
+        if isinstance(have, Refined) and isinstance(want, Named) and have.base != want:
+            # a refined value of another integer type whose interval the range does not contain converts only by `as`
+            # (6.13; D-2960), wherever it stands: an optional's value, a tuple's element, a field (the reviews of 10
+            # December). A place's interval is its facts' already (`fact_type`)
+            return False, f"its interval [{hb[0]}, {hb[1]}] is not within the range of {want.show()}, so the conversion is fallible (6.13): convert it with `as {want.show()}`"
         return None, ""                 # a place's interval is a fact of the interval domain (DEL-13)
     if hb is not None or wb is not None:
         if isinstance(have, Refined) and isinstance(want, Refined) and have.kind == want.kind and have.base == want.base:

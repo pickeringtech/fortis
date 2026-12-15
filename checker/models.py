@@ -52,6 +52,8 @@ class Column:
     default_value: object = None
     lo: Optional[int] = None
     hi: Optional[int] = None
+    # the PostgreSQL integer type of an integer column's base type, never its refinement (Platform 5.2; X-1407)
+    pg_integer: Optional[str] = None
     @property
     def storage(self):
         return snake(self.name)
@@ -110,16 +112,16 @@ def type_shape(text, defs, seen=(), consts=None):
         kind, value = defs[text]
         if kind == 'resolved':
             if optional and value[1]: return None
-            return value[0], optional or value[1], value[2], value[3], value[4], value[5]
+            return value[0], optional or value[1], value[2], value[3], value[4], value[5], (value[6] if len(value) > 6 else None)
         if text in seen:
             return None
         if kind == 'type':
             inner = type_shape(value, defs, seen + (text,), consts)
             if inner is None or (optional and inner[1]):
                 return None
-            return inner[0], optional or inner[1], True, inner[3], inner[4], inner[5]
+            return inner[0], optional or inner[1], True, inner[3], inner[4], inner[5], inner[6]
         if kind == 'enum' and value:
-            return 'String', optional, False, value, None, None
+            return 'String', optional, False, value, None, None, None
         return None
     refined = re.fullmatch(r'([^<>]+)<(?:(scalars):)?(.*?)(\.\.<|\.\.)(.*?)>', text)
     if refined:
@@ -149,7 +151,7 @@ def type_shape(text, defs, seen=(), consts=None):
         high = high if high is not None else base_high
         if low is not None and high is not None and low > high:
             return None
-        return inner[0], optional, inner[2], inner[3], low, high
+        return inner[0], optional, inner[2], inner[3], low, high, inner[6]
     name = {'UInt': 'UInt64', 'Byte': 'UInt8'}.get(text, text)
     base = 'Int' if name in INTEGERS else name
     if base not in ('Int', 'Float', 'Bool', 'String'):
@@ -159,7 +161,15 @@ def type_shape(text, defs, seen=(), consts=None):
         bits = int(re.search(r'\d+', name)[0]) if re.search(r'\d+', name) else 64
         unsigned = name.startswith('U')
         low, high = (0, (1 << bits)-1) if unsigned else (-(1 << (bits-1)), (1 << (bits-1))-1)
-    return base, optional, False, [], low, high
+    return base, optional, False, [], low, high, pg_integer(name)
+
+
+def pg_integer(name):
+    """The PostgreSQL type of a column whose base type is the builtin `name`: smallint, integer or bigint for the
+    integer types (Platform 5.2's PostgreSQL column; X-1407), None for the others."""
+    if name in ('Int8', 'Int16', 'UInt8'): return 'smallint'
+    if name in ('Int32', 'UInt16'): return 'integer'
+    return 'bigint' if name in INTEGERS else None
 
 
 def definitions(mt):
@@ -344,6 +354,14 @@ def analyse(text, extra_defs=None, extra_consts=None):
         node = d['node']
         if d['kind'] != 'head' or not any(t.text == 'model' for t in tree.direct_tokens(node)): continue
         at = next(t for t in tree.direct_tokens(node) if t.text == 'model')
+        # an aspect applies to a function or a method (11.8): above a model it applies to nothing, and an elaboration
+        # that dropped it, or left it above the next declaration, would apply it to none or to the wrong one (D-3028)
+        for use in d.get('aspects') or []:
+            uts = tree.direct_tokens(use)
+            shown = '@' + uts[1].text
+            probs.append(dict(code='E-TYP-150', message=f"`{shown}` is written above a model, which no aspect applies to: an aspect applies to a function or a method (11.8); apply it to the model's methods it is meant for",
+                              rule='LANG-11-09', line=uts[0].line, column=uts[0].col,
+                              fields=dict(expected_type='a function or a method', actual_type='a model', primary_span=shown)))
         model = Model(d['name'], '', [], [], node, at)
         tables=[]; keys=[]; seen=set()
         for wrapper in tree.children(node):
@@ -365,7 +383,7 @@ def analyse(text, extra_defs=None, extra_consts=None):
                 if shape is None:
                     probs.append(problem('E-DATA-003',model.name,c.name,nm))
                 else:
-                    c.base,c.optional,c.nominal,c.enum_variants,c.lo,c.hi=shape
+                    c.base,c.optional,c.nominal,c.enum_variants,c.lo,c.hi,c.pg_integer=shape
                     if iskey and c.optional: probs.append(problem('E-DATA-002',model.name,c.name,nm))
                     if c.default is not None:
                         try: c.default_value=default_value(c,consts,defs)
@@ -437,6 +455,73 @@ def statements(m, where_fields=()):
     }
 
 
+PG_NAME_BYTES = 63
+
+
+def pg_value(v):
+    """A constant default as a PostgreSQL literal (Platform 5.2). PostgreSQL text holds no U+0000: such a default is
+    written with an escape PostgreSQL refuses when the table is made."""
+    if v is None: return 'NULL'
+    if type(v) is bool: return 'TRUE' if v else 'FALSE'
+    if isinstance(v, str):
+        if '\0' in v:
+            return "E'" + v.replace('\\', '\\\\').replace("'", "\\'").replace('\0', '\\x00') + "'"
+        return "'" + v.replace("'", "''") + "'"
+    if type(v) is float and math.isinf(v): return "'-Infinity'" if v < 0 else "'Infinity'"
+    return sql_value(v)
+
+
+def pg_type(c):
+    if c.base == 'Int': return c.pg_integer or 'bigint'
+    return {'Float': 'double precision', 'Bool': 'boolean', 'String': 'text COLLATE "C"', 'PasswordHash': 'text COLLATE "C"'}[c.base]
+
+
+def postgres_statements(m, where_fields=()):
+    """The same members' statements for PostgreSQL (Platform 5.2; X-1407): `$n` placeholders, PostgreSQL's column
+    types without STRICT, a generated integer key as an identity column, a limit that is null when negative, the
+    count's subquery named, and a String key ordered by code point. A model with a name PostgreSQL would truncate
+    (more than 63 bytes) has an empty text for every member, which the runtime refuses on PostgreSQL alone."""
+    cs = m.columns
+    names = [m.table] + [c.storage for c in cs] + [c.name for c in cs]
+    if any(len(n.encode('utf-8')) > PG_NAME_BYTES for n in names):
+        return {member: '' for member in statements(m, where_fields)}
+    key = m.key; table = quote(m.table)
+    projection = ', '.join(quote(c.storage)+' AS '+quote(c.name) for c in cs)
+    hints = [c.hint for c in cs]; kh = key.hint; k = quote(key.storage)
+    order = ' ORDER BY '+k+(' COLLATE "C"' if key.base in ('String', 'PasswordHash') else '')
+    selected = [c for c in cs if c.name in where_fields]
+    predicate = (' WHERE '+' AND '.join(quote(c.storage)+' = $'+str(i) for i, c in enumerate(selected, 1))) if selected else ''
+    params = [c.hint for c in selected]
+    n = len(selected) + 1
+    read = 'SELECT '+projection+' FROM '+table+predicate+order
+    limit = ' LIMIT CASE WHEN $'+str(n)+' < 0 THEN NULL ELSE $'+str(n)+' END'
+    insert = [c for c in cs if not c.generated]
+    ins = (' ('+', '.join(quote(c.storage) for c in insert)+') VALUES ('+', '.join('$'+str(i) for i in range(1, len(insert)+1))+')') if insert else ' DEFAULT VALUES'
+    cols = []
+    for c in cs:
+        col = quote(c.storage)+' '+pg_type(c)
+        if c.generated and c.default is None:
+            col += ' GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY'
+        else:
+            if not c.optional: col += ' NOT NULL'
+            if c.key: col += ' PRIMARY KEY'
+        if c.enum_variants: col += ' CHECK ('+quote(c.storage)+' IN ('+', '.join(pg_value(v) for v in c.enum_variants)+'))'
+        if c.default is not None: col += ' DEFAULT '+pg_value(c.default_value)
+        cols.append(col)
+    saved = [c for c in cs if not c.key]
+    assignments = ', '.join(quote(c.storage)+' = $'+str(i) for i, c in enumerate(saved, 1)) or k+' = '+k
+    return {
+        'createTable': statement('CREATE TABLE IF NOT EXISTS '+table+' ('+', '.join(cols)+')'),
+        'find': statement('SELECT '+projection+' FROM '+table+' WHERE '+k+' = $1'+order+' LIMIT 1', [kh], hints),
+        'create': statement('INSERT INTO '+table+ins+' RETURNING '+projection, [c.hint for c in insert], hints),
+        'save': statement('UPDATE '+table+' SET '+assignments+' WHERE '+k+' = $'+str(len(saved)+1), [c.hint for c in saved]+[kh]),
+        'delete': statement('DELETE FROM '+table+' WHERE '+k+' = $1', [kh]),
+        'all': statement(read+limit, params+['Int'], hints),
+        'first': statement(read+' LIMIT CASE WHEN $'+str(n)+' < 0 THEN 1 ELSE LEAST($'+str(n+1)+', 1) END', params+['Int', 'Int'], hints),
+        'count': statement('SELECT COUNT(*) AS "count" FROM (SELECT '+k+' FROM '+table+predicate+order+limit+') AS "rows"', params+['Int'], ['Int']),
+    }
+
+
 def source_slice(text, node):
     ts=tree.tokens(node); ls=text.split('\n')
     offsets=[0]
@@ -484,8 +569,10 @@ def generated_class(m, combinations, kit=ALIAS, helper=None):
     helper=helper or "FortisData"+name
     prelude=kit+"Prelude"
     ctype=helper+"ConnectionType"
-    sql=statements(m); bound=f'where {ctype} implements {kit}.Connection'
+    sql=statements(m); pg=postgres_statements(m); bound=f'where {ctype} implements {kit}.Connection'
     q=lambda s:ft_string(s)
+    # one statement per engine: the connection's engine chooses (X-1407)
+    both=lambda member,sqlite=sql,postgres=pg:q(sqlite[member])+', '+q(postgres[member])
     def values(columns,prefix=''):
         return f'{prelude}.List[{prelude}.String].of('+', '.join(name+'.fortisDataParam'+str(cs.index(c))+'('+prefix+c.name+')' for c in columns)+')'
     bad=lambda column:f'{kit}.BadRow(column: {q(column)}, message: "stored column does not decode")'
@@ -502,24 +589,24 @@ def generated_class(m, combinations, kit=ALIAS, helper=None):
                 out += ['    if fortisDataValue == null { return "null" }']
             out += ['    return fortisDataValue.toText()', '  }']
     out += [f'  export try func createTable[{ctype}](fortisDataConnection: editable {ctype}) {bound} {{',
-            f'    discard {kit}.execute(editable fortisDataConnection, {q(sql["createTable"])}, {prelude}.List[{prelude}.String].of()) or fail', '  }']
+            f'    discard {kit}.execute(editable fortisDataConnection, {both("createTable")}, {prelude}.List[{prelude}.String].of()) or fail', '  }']
     out += [f'  export try func find[{ctype}](fortisDataConnection: {ctype}, key: {key.type_text}) {name}? {bound} {{',
-            f'    let fortisDataRows = {kit}.query(fortisDataConnection, {q(sql["find"])}, {prelude}.List[{prelude}.String].of({name}.fortisDataParam{cs.index(key)}(key))) or fail',
+            f'    let fortisDataRows = {kit}.query(fortisDataConnection, {both("find")}, {prelude}.List[{prelude}.String].of({name}.fortisDataParam{cs.index(key)}(key))) or fail',
             '    if fortisDataRows.isEmpty() { return null }',
             f'    let fortisDataRow = fortisDataRows.at(0) or fail {bad(key.name)}',
             f'    return {name}.fortisDataDecode(fortisDataRow) or fail', '  }']
     insert=[c for c in cs if not c.generated]
     params=', '.join(c.name+': '+c.type_text+(' = '+c.default if c.default is not None else '') for c in insert)
     out += [f'  export try func create[{ctype}](fortisDataConnection: editable {ctype}'+(', '+params if params else '')+f') {name} {bound} {{',
-            f'    let fortisDataRows = {kit}.query(fortisDataConnection, {q(sql["create"])}, {values(insert)}) or fail',
+            f'    let fortisDataRows = {kit}.query(fortisDataConnection, {both("create")}, {values(insert)}) or fail',
             f'    let fortisDataRow = fortisDataRows.at(0) or fail {bad(key.name)}',
             f'    return {name}.fortisDataDecode(fortisDataRow) or fail', '  }']
     saved=[c for c in cs if not c.key]
     conflict=f'    if fortisDataChanged != 1 {{ fail {kit}.Conflict(message: "no row with this key") }}'
     out += [f'  export try func save[{ctype}](self, fortisDataConnection: editable {ctype}) {bound} {{',
-            f'    let fortisDataChanged = {kit}.execute(editable fortisDataConnection, {q(sql["save"])}, {values(saved+[key],"self.")}) or fail', conflict, '  }',
+            f'    let fortisDataChanged = {kit}.execute(editable fortisDataConnection, {both("save")}, {values(saved+[key],"self.")}) or fail', conflict, '  }',
             f'  export try func delete[{ctype}](owned self, fortisDataConnection: editable {ctype}) {bound} {{',
-            f'    let fortisDataChanged = {kit}.execute(editable fortisDataConnection, {q(sql["delete"])}, {values([key],"self.")}) or fail', conflict, '  }']
+            f'    let fortisDataChanged = {kit}.execute(editable fortisDataConnection, {both("delete")}, {values([key],"self.")}) or fail', conflict, '  }']
     for fields in sorted(combinations):
         cols=[cs[i] for i in fields]; qc=helper+"Query"+combination(fields)
         ps=', '.join(c.name+': '+c.type_text for c in cols)
@@ -535,14 +622,14 @@ def generated_class(m, combinations, kit=ALIAS, helper=None):
         out += [f'class {helper}Column{i} derive {prelude}.Codec {{',f'  export {c.name}: {c.type_text}','}']
     out += [f'class {helper}Count derive {prelude}.Codec {{',f'  export count: {prelude}.Int','}']
     for fields in sorted(combinations):
-        qc=helper+"Query"+combination(fields); sq=statements(m,[cs[i].name for i in fields])
+        qc=helper+"Query"+combination(fields); sq=statements(m,[cs[i].name for i in fields]); pq=postgres_statements(m,[cs[i].name for i in fields])
         out += [f'export class {qc} {{',f'  params: {prelude}.List[{prelude}.String]',f'  cap: {prelude}.Int',
                 f'  export pure func limit(self, n: {prelude}.Int<0..>) {qc} => {qc}(params: copy self.params, cap: n)']
         for member,ret in [('all',f'{prelude}.List[{name}]'),('first',name+'?'),('count',prelude+'.Int')]:
             extras=f'{prelude}.List[{prelude}.String].of(self.cap.toText()'+(', self.cap.toText()' if member=='first' else '')+')'
             out += [f'  export try func {member}[{ctype}](self, fortisDataConnection: {ctype}) {ret} {bound} {{',
                     f'    let fortisDataParams = self.params.concat({extras})',
-                    f'    let fortisDataRows = {kit}.query(fortisDataConnection, {q(sq[member])}, fortisDataParams) or fail']
+                    f'    let fortisDataRows = {kit}.query(fortisDataConnection, {both(member,sq,pq)}, fortisDataParams) or fail']
             if member=='all':
                 out += [f'    let mut fortisDataResult = {prelude}.List[{name}].of()', '    for fortisDataRow in fortisDataRows {',
                         f'      let fortisDataItem = {name}.fortisDataDecode(fortisDataRow) or fail',
@@ -584,6 +671,15 @@ def codec_enum(dc, typ, home=None, seen=()):
         return codec_enum(dc,d.alias,dc._next_home(d,home),seen+((d.module,d.name),))
     return False
 
+_VISIBLE={}
+SQL_BLOCK=re.compile(r'`{3,}(?:sqlite|postgres)\b')
+
+
+def visible_models(path):
+    """The models a module's SQL blocks may name: those it declares or imports (LR 16.3)."""
+    return _VISIBLE.get(path, [])
+
+
 def model_key(file, tok, model):
     return _MODEL_KEYS.get(os.path.abspath(file), {}).get((tok.line, model))
 
@@ -593,8 +689,17 @@ def generated_line_allowed(file, tok):
 
 
 def codec_allowed(dc, tok, typ):
+    import bindings
+    if bindings.generated(tok) == 'sqlite':
+        return codec_enum(dc, typ)
     if not generated_line_allowed(dc.file, tok): return False
     if codec_enum(dc, typ): return True
+    # a generated row or column class, whose fields the data kit's codec reads by name: each one encodable or a codec
+    # enum (D-3066's field walk judges declared codecs; the kit's are judged here)
+    from checker.types import Named
+    d = dc.resolve_type(typ) if isinstance(typ, Named) else None
+    if d is not None and d.kind == "class" and d.fields and all(codec_enum(dc, f) or (dc.implements(f, "Encodable") and dc.implements(f, "Decodable")) for f, _, _ in d.fields.values()):
+        return True
     # A password's storage codec is confined to authenticated emitted source. The
     # declaration still fails ordinary Encodable/Decodable eligibility, recursively.
     forbidden = dc.off_the_wire(typ)
@@ -624,10 +729,14 @@ def elaborate(text, file='model.ft'):
     _MODEL_KEYS.pop(path, None)
     _GENERATED_TOKENS.pop(path, None)
     extra_defs={}; visible=[]; package_combos={}
-    if 'model' in text or re.search(r'\.\s*where\s*\(',text):
+    _VISIBLE.pop(path, None)
+    if 'model' in text or re.search(r'\.\s*where\s*\(',text) or SQL_BLOCK.search(text):
         from checker.model_sources import package_context
         extra_defs,visible,package_combos=package_context(text,file)
     models,probs=analyse(text,extra_defs)
+    if SQL_BLOCK.search(text):
+        # the models a `sqlite` block of this module sees: declared here or imported by name (16.3; X-1406)
+        _VISIBLE[path]=list(visible or models)
     calls,callprobs=where_calls(text,visible or models) if not probs else ([],[])
     probs+=callprobs
     lines=text.split('\n')
@@ -694,11 +803,13 @@ def elaborate(text, file='model.ft'):
     _INTRINSICS[path]=allowed
     _CODEC_LINES[path]=codec_lines
     _MODEL_KEYS[path]=model_keys
-    full=tuple((t.kind,t.text,t.line,t.col) for t in lexer.lex(out) if t.kind != "EOF")
+    # the tokens the checker reads, a list literal's call and its alias import included (X-1379; D-2531)
+    read=parse(out)
+    full=tuple((t.kind,t.text,t.line,t.col) for t in (tree.tokens(read) if read is not None else lexer.lex(out)) if t.kind != "EOF")
     # run/build remove only tests before checking. Authorise exactly that projection too,
     # rather than relaxing the fingerprint to a subset of token locations.
     from project import program_tree
-    projected=program_tree(parse(out))
+    projected=program_tree(read)
     production=tuple((t.kind,t.text,t.line,t.col) for t in tree.tokens(projected) if t.kind != "EOF")
     _GENERATED_TOKENS[path]={full, production}
     return heads.Elaborated(out,origins,source_lines,[],models)

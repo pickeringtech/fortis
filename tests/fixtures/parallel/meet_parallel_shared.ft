@@ -1,0 +1,31 @@
+// parallel: together
+// order: a arrives|a leaves
+// order: b arrives|b leaves
+// result: met 2
+// Two `launchParallel` tasks that hold `Shared` handles: each raises its own flag, then waits for the other's without
+// yielding, so neither leaves unless both run at once (LR 12.5). Tasks running at once would change shared values in
+// another order than the interpreter's, so natively work holding a handle stays on the scheduler's thread, and the
+// build names each launch with the warning `E-INT-004` (review findings of 11 December; D-3048). The interpreter and the
+// VM run one task at a time (LR 12.7) and never run it.
+import fortis.host { Console }
+
+async func meet(out: owned Shared[Console], name: String, mine: owned Shared[AtomicInt], theirs: owned Shared[AtomicInt]) Int {
+  out.print("${name} arrives")
+  mine.store(1)
+  while theirs.load() == 0 {
+  }
+  out.print("${name} leaves")
+  return 1
+}
+
+async func main(console: Console) {
+  let out = Shared.create(move console)
+  let a = Shared.create(AtomicInt.create(0))
+  let b = Shared.create(AtomicInt.create(0))
+  scope tasks {
+    let first = tasks.launchParallel(meet(out.retain(), "a", a.retain(), b.retain()))
+    let second = tasks.launchParallel(meet(out.retain(), "b", b.retain(), a.retain()))
+    let met = Int.wrappingAdd(await first, await second)
+    out.print("met ${met}")
+  }
+}

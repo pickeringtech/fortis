@@ -7,7 +7,7 @@
 - 6.10 (D-1670): `<` and `compare` agree for every built-in Comparable, `Bool` and `Scalar` included.
 - 6.7 (D-1679): an `OrderedMap` lookup takes O(log n) comparisons over a slot index that survives direct changes.
 - 14 (D-1673): a failing checked operator carries its own position.
-- 6.5, 10.8 (D-1680, D-1684): `Decimal.round` fails as an outcome; a `Duration` unit overflow is a defect.
+- 6.5, 15 (D-1680, D-1684): `Decimal.round` fails as an outcome; a `Duration` unit past its range saturates.
 """
 import re
 import unittest
@@ -253,14 +253,15 @@ class TotalAndFallibleNumerics(unittest.TestCase):
         self.assertEqual((out.code, out.payload), ("numeric.overflow", {"operation": "round"}))
         self.assertEqual(ASSOC["Decimal", "round"](it, [numeric.Dec(False, 2345, 3), 2, mode]), numeric.Dec(False, 234, 2))
 
-    def test_lr10_8_duration_units_overflow_to_a_defect(self):
+    def test_lr15_duration_units_saturate(self):
+        """The owner's decision of 10 December 2026, review Q8 (D-1684): past what a `Duration` holds, the unit
+        constructors give the largest one, never the `numeric.overflow` defect."""
         it = evaluator()
         limits = {"days": 106751, "hours": 2562047, "minutes": 153722867, "seconds": 9223372036, "milliseconds": 9223372036854}
         for unit, n in limits.items():
-            self.assertLessEqual(ASSOC["Duration", unit](it, [n]).ns, 2 ** 63 - 1)
-            with self.assertRaises(DefectSignal) as caught:
-                ASSOC["Duration", unit](it, [n + 1])
-            self.assertEqual(caught.exception.kind, "numeric.overflow")
+            self.assertLess(ASSOC["Duration", unit](it, [n]).ns, 2 ** 63 - 1)
+            for past in (n + 1, n * 1000, 2 ** 80):
+                self.assertEqual(ASSOC["Duration", unit](it, [past]).ns, 2 ** 63 - 1)
 
 
 if __name__ == "__main__":

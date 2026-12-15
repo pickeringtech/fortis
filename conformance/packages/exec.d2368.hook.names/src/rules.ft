@@ -1,0 +1,12 @@
+import fortis.host { Console }
+
+const most = 5
+const label = "five"
+
+export aspect seen() {
+  needs console: Console
+  before {
+    console.print(label)
+    console.print("${most}")
+  }
+}

@@ -1,0 +1,30 @@
+// The review finding of 11 December (Grok, High): a task the logical schedule never starts changed a shared atomic
+// when it ran ahead on the pool, so the pool's size changed what the program printed. Work holding a `Shared` handle
+// now stays on the scheduler's thread (E-INT-004; LR 12.4, 12.5; D-3048).
+import fortis.host { Console }
+
+async func slow(spin: owned Shared[AtomicInt]) Int {
+  let mut i = 0
+  while i < 80000 {
+    i = Int.wrappingAdd(i, 1)
+    spin.store(i)
+  }
+  return 1
+}
+
+async func bump(c: owned Shared[AtomicInt]) Int {
+  discard c.fetchAdd(1)
+  return c.load()
+}
+
+async func main(console: Console) {
+  let c = Shared.create(AtomicInt.create(0))
+  let spin = Shared.create(AtomicInt.create(0))
+  scope tasks {
+    let a = tasks.launchParallel(slow(spin.retain()))
+    let b = tasks.launchParallel(bump(c.retain()))
+    discard await a
+    move b.abandon()
+  }
+  console.print("left ${c.load()}")
+}

@@ -181,19 +181,24 @@ fn wait(child: &mut Child, limit: Duration) -> Option<i32> {
 type Served = (Vec<Answer>, Option<i32>, Vec<Json>, String, Duration);
 
 /// Send a request a row holds (`"hold": true`) and leave it running: its connection stays open, its answer is never
-/// read, and the harness goes on once the handler has written a `request.log` record naming the request (D-1038).
+/// read, and the harness goes on once the handler has written a `request.log` record naming the request (D-1038), or,
+/// with `"until": "access"`, once the host has written its access record, which it writes as the answer is made and
+/// before any byte of it is sent, so a stop never starts before the answer has begun however loaded the machine is
+/// (D-2558).
 fn hold(port: u16, req: &Json, err_path: &Path) -> TcpStream {
     let mut c = TcpStream::connect(("127.0.0.1", port)).expect("connect");
     let id = req.get("headers").and_then(|h| h.get("X-Request-Id")).and_then(Json::as_str).unwrap_or("").to_string();
+    let kind = if s(req, "until") == "access" { "access" } else { "log" };
     let head = format!("{} {} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 0\r\nX-Request-Id: {id}\r\n\r\n", s(req, "method"), s(req, "target"));
     c.write_all(head.as_bytes()).unwrap();
-    let until = Instant::now() + Duration::from_secs(30);
+    // a loaded machine may take seconds to make a large answer
+    let until = Instant::now() + Duration::from_secs(60);
     loop {
         let err = std::fs::read_to_string(err_path).unwrap_or_default();
-        if err.lines().filter(|l| l.starts_with('{')).filter_map(|l| Json::parse(l).ok()).any(|r| s(&r, "kind") == "log" && s(&r, "request") == id) {
+        if err.lines().filter(|l| l.starts_with('{')).filter_map(|l| Json::parse(l).ok()).any(|r| s(&r, "kind") == kind && s(&r, "request") == id) {
             return c;
         }
-        assert!(Instant::now() < until, "the held request {id} never started");
+        assert!(Instant::now() < until, "the held request {id} never reached its {kind} record");
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -546,8 +551,9 @@ impl fortis_testkit::corpus::Stream for Tls {
 #[test]
 fn every_backend_holds_the_boundary() {
     use fortis_testkit::corpus;
-    let table = Json::parse(&std::fs::read_to_string(root().join("tests/cases/http/boundary.json")).unwrap()).unwrap();
-    let rows: Vec<&Json> = table.as_arr().unwrap().iter().filter(|row| row.get("input").unwrap().get("program").is_some()).collect();
+    // the upload corpus's rows are served the same way (Platform 4.2, Uploads; X-1408)
+    let tables: Vec<Json> = ["boundary", "uploads"].iter().map(|t| Json::parse(&std::fs::read_to_string(root().join(format!("tests/cases/http/{t}.json"))).unwrap()).unwrap()).collect();
+    let rows: Vec<&Json> = tables.iter().flat_map(|t| t.as_arr().unwrap()).filter(|row| row.get("input").unwrap().get("program").is_some()).collect();
     rows_at_once(rows, |row| {
         let input = row.get("input").unwrap();
         let expect = row.get("expect").unwrap();
@@ -673,5 +679,52 @@ fn method_aspects_and_refined_secret_forms() {
     for (backend, command) in backends() {
         let tag = format!("k1-{backend}");
         check(&tag, row.get("expect").unwrap(), serve(&command, row.get("input").unwrap(), &tag));
+    }
+}
+
+/// Platform 5.5 (jobs and schedules; v1.1, X-1410): a served application runs its jobs by itself on every backend.
+/// conformance/programs/jobs_served_ok.ft is served for real; two orders enqueue a receipt each, of which the first
+/// is sent and the second refused, to retry an hour later; its every-second schedule runs; `/metrics` counts the runs
+/// under the label `name`. Asked to stop, the program drops the waiting retry with a `job.dropped` record and exits 0.
+/// The waits are for records, each with a deadline a loaded machine meets, never a sleep.
+#[test]
+fn every_backend_runs_the_jobs_it_serves() {
+    let input = Json::parse(r#"{"program": "conformance/programs/jobs_served_ok.ft", "run": "Orders.run(network, clock, state: Shop())", "served": "Orders.run(network, clock, port: {port}, state: Shop())"}"#).unwrap();
+    let record = |l: &str| Json::parse(l).ok();
+    let has = |err: &Path, wanted: &dyn Fn(&Json) -> bool| std::fs::read_to_string(err).unwrap_or_default().lines().filter_map(record).any(|r| wanted(&r));
+    let input = &input;
+    {
+        for (backend, command) in backends() {
+            let tag = format!("jobs-{backend}");
+            let (metrics, code, records, written, _) = serve_with(&command, input, &tag, |port, err| {
+                for (id, order) in [("j1", 3), ("j2", 7)] {
+                    let req = Json::parse(&format!(r#"{{"method": "POST", "target": "/orders", "headers": {{"X-Request-Id": "{id}", "Content-Type": "application/json"}}, "body": "{{\"order\":{order}}}"}}"#)).unwrap();
+                    let (answer, _) = send(port, &req, false);
+                    assert_eq!(answer.status, 201, "{tag}: an order is answered 201 once its receipt is enqueued");
+                }
+                let job = |outcome: &'static str, trigger: &'static str| move |r: &Json| s(r, "kind") == "job" && s(r, "outcome") == outcome && s(r, "trigger") == trigger;
+                let until = Instant::now() + Duration::from_secs(60);
+                while !(has(err, &job("succeeded", "queue")) && has(err, &job("retrying", "queue")) && has(err, &job("succeeded", "schedule"))) {
+                    assert!(Instant::now() < until, "{tag}: the runs' records did not come within the deadline: {}", std::fs::read_to_string(err).unwrap_or_default());
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                let req = Json::parse(r#"{"method": "GET", "target": "/metrics", "headers": {"X-Request-Id": "j3"}}"#).unwrap();
+                (send(port, &req, false).0.body, vec![])
+            });
+            assert_eq!(code, Some(0), "{tag}: a stop with a run waiting to retry exits 0: {written}");
+            assert!(metrics.contains("job_runs_total{name=\"main.Shop.sendReceipt\",outcome=\"succeeded\"} 1"), "{tag}: {metrics}");
+            assert!(metrics.contains("job_runs_total{name=\"main.Shop.sendReceipt\",outcome=\"retrying\"} 1"), "{tag}: {metrics}");
+            assert!(metrics.contains("# TYPE jobs_waiting gauge"), "{tag}: {metrics}");
+            let receipt = records.iter().find(|r| s(r, "kind") == "job" && s(r, "outcome") == "succeeded" && s(r, "trigger") == "queue").expect("the sent receipt's record");
+            assert_eq!((s(receipt, "job"), receipt.get("attempt").and_then(Json::as_i64)), ("main.Shop.sendReceipt", Some(1)), "{tag}");
+            assert_eq!(s(receipt, "run").len(), 32, "{tag}: a run's ID is 32 hexadecimal digits");
+            let refused = records.iter().find(|r| s(r, "kind") == "job" && s(r, "outcome") == "retrying").expect("the refused receipt's record");
+            assert_eq!((s(refused, "failure"), s(refused, "retry")), ("mail.refused", "3600"), "{tag}");
+            let logged = records.iter().find(|r| s(r, "kind") == "log" && s(r, "message") == "sending").expect("the run's log record");
+            assert_eq!(s(logged, "job"), "main.Shop.sendReceipt", "{tag}: a run's logger names its job");
+            let dropped = records.iter().find(|r| s(r, "kind") == "log" && s(r, "level") == "warn" && s(r, "job") == "main.Shop.sendReceipt").expect("the job.dropped record");
+            let fields = dropped.get("fields").unwrap();
+            assert_eq!((s(fields, "reason"), s(fields, "count")), ("job.dropped", "1"), "{tag}");
+        }
     }
 }

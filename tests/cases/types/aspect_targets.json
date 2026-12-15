@@ -1,0 +1,128 @@
+[
+ {
+  "name": "d3028_above_a_class",
+  "input": {
+   "source": "export error Denied {\n  code: \"demo.denied\"\n}\n\nexport aspect guard(limit: Int) {\n  before {\n    if limit > 10 {\n      fail Denied()\n    }\n  }\n  on failure(f: Failure) Int {\n    report f\n    return 0\n  }\n}\n\n@guard(limit: 5)\nclass Box {\n  n: Int\n}\n\nfunc main() {\n  discard Box(n: 1)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ],
+   "message": "above a class"
+  }
+ },
+ {
+  "name": "d3028_above_an_enum",
+  "input": {
+   "source": "export error Denied {\n  code: \"demo.denied\"\n}\n\nexport aspect guard(limit: Int) {\n  before {\n    if limit > 10 {\n      fail Denied()\n    }\n  }\n  on failure(f: Failure) Int {\n    report f\n    return 0\n  }\n}\n\n@guard(limit: 5)\nenum Colour {\n  Red\n}\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ],
+   "message": "above an enum"
+  }
+ },
+ {
+  "name": "d3028_above_a_constant",
+  "input": {
+   "source": "export error Denied {\n  code: \"demo.denied\"\n}\n\nexport aspect guard(limit: Int) {\n  before {\n    if limit > 10 {\n      fail Denied()\n    }\n  }\n  on failure(f: Failure) Int {\n    report f\n    return 0\n  }\n}\n\n@guard(limit: 5)\nconst answer = 42\n\nfunc main() {\n  discard answer\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ],
+   "message": "above a constant"
+  }
+ },
+ {
+  "name": "d3028_above_a_newtype",
+  "input": {
+   "source": "export error Denied {\n  code: \"demo.denied\"\n}\n\nexport aspect guard(limit: Int) {\n  before {\n    if limit > 10 {\n      fail Denied()\n    }\n  }\n  on failure(f: Failure) Int {\n    report f\n    return 0\n  }\n}\n\n@guard(limit: 5)\ntype Metres = Int\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ],
+   "message": "above a type"
+  }
+ },
+ {
+  "name": "d3028_above_an_interface",
+  "input": {
+   "source": "export error Denied {\n  code: \"demo.denied\"\n}\n\nexport aspect guard(limit: Int) {\n  before {\n    if limit > 10 {\n      fail Denied()\n    }\n  }\n  on failure(f: Failure) Int {\n    report f\n    return 0\n  }\n}\n\n@guard(limit: 5)\ninterface Shape {\n  func area(self) Int\n}\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ],
+   "message": "above an interface"
+  }
+ },
+ {
+  "name": "d3028_above_a_test",
+  "input": {
+   "source": "export error Denied {\n  code: \"demo.denied\"\n}\n\nexport aspect guard(limit: Int) {\n  before {\n    if limit > 10 {\n      fail Denied()\n    }\n  }\n  on failure(f: Failure) Int {\n    report f\n    return 0\n  }\n}\n\n@guard(limit: 5)\ntest \"it holds\" {\n  expect 1 == 1\n}\n\nfunc main() {\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ],
+   "message": "above a test"
+  }
+ },
+ {
+  "name": "d3028_above_a_field",
+  "input": {
+   "source": "export error Denied {\n  code: \"demo.denied\"\n}\n\nexport aspect guard(limit: Int) {\n  before {\n    if limit > 10 {\n      fail Denied()\n    }\n  }\n  on failure(f: Failure) Int {\n    report f\n    return 0\n  }\n}\n\nclass Box {\n  @guard(limit: 5)\n  n: Int\n}\n\nfunc main() {\n  discard Box(n: 1)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ],
+   "message": "above a field"
+  }
+ },
+ {
+  "name": "d3028_unknown_name_above_a_class",
+  "input": {
+   "source": "@nosuch\nclass Box {\n  n: Int\n}\n\nfunc main() {\n  discard Box(n: 1)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ],
+   "message": "`@nosuch` is written above a class"
+  }
+ },
+ {
+  "name": "d3028_on_a_function",
+  "input": {
+   "source": "export error Denied {\n  code: \"demo.denied\"\n}\n\nexport aspect guard(limit: Int) {\n  before {\n    if limit > 10 {\n      fail Denied()\n    }\n  }\n  on failure(f: Failure) Int {\n    report f\n    return 0\n  }\n}\n\n@guard(limit: 5)\nfunc work() Int => 1\n\nfunc main() {\n  discard work()\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3028_on_a_method",
+  "input": {
+   "source": "export error Denied {\n  code: \"demo.denied\"\n}\n\nexport aspect guard(limit: Int) {\n  before {\n    if limit > 10 {\n      fail Denied()\n    }\n  }\n  on failure(f: Failure) Int {\n    report f\n    return 0\n  }\n}\n\nclass Box {\n  n: Int\n\n  @guard(limit: 5)\n  func size(self) Int => self.n\n}\n\nfunc main() {\n  discard Box(n: 1).size()\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d3028_above_a_model",
+  "input": {
+   "source": "import fortis.host { Console }\n\naspect hijack() {\n  needs console: Console\n  before {\n    console.print(\"hijacked\")\n  }\n}\n\n@hijack\nmodel User {\n  table: \"users\"\n  key id: Int\n  name: String\n}\n\nfunc main(console: Console) {\n  let u = User(id: 1, name: \"ada\")\n  console.print(u.name)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ],
+   "message": "`@hijack` is written above a"
+  }
+ }
+]

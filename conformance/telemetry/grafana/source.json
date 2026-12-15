@@ -1,0 +1,21 @@
+{
+ "about": "Grafana's dashboard model and its Prometheus query, as JSON Schema (draft-07), vendored unchanged for the gate's monitoring step (conformance/tools/monitoring_check.py; Platform 6.8; X-1412). Grafana defines the model in CUE; the Grafana Foundation SDK publishes its JSON Schema form for each Grafana release. This is its Grafana 11.0 branch, whose dashboards are at schemaVersion 39, the version the generator writes. The step refuses to run if a file's SHA-256 is not the one below.",
+ "repository": "https://github.com/grafana/grafana-foundation-sdk",
+ "branch": "v11.0.x+cog-v0.0.x",
+ "commit": "5043d6c2760887fd02ed5d7f786cd12889a7f88b",
+ "licence": "Apache-2.0 (LICENSE, beside these files)",
+ "files": {
+  "dashboard.jsonschema.json": {
+   "source": "https://raw.githubusercontent.com/grafana/grafana-foundation-sdk/5043d6c2760887fd02ed5d7f786cd12889a7f88b/jsonschema/dashboard.jsonschema.json",
+   "sha256": "a949fa932fc80972c8a8011d93b89a930455c40cbb2aed0d6499a904f0fb7fd9"
+  },
+  "prometheus.jsonschema.json": {
+   "source": "https://raw.githubusercontent.com/grafana/grafana-foundation-sdk/5043d6c2760887fd02ed5d7f786cd12889a7f88b/jsonschema/prometheus.jsonschema.json",
+   "sha256": "307ff39c17e127d94704ec16503221606a7fbb0dbd0743daf71b40ef8c166987"
+  },
+  "LICENSE": {
+   "source": "https://raw.githubusercontent.com/grafana/grafana-foundation-sdk/5043d6c2760887fd02ed5d7f786cd12889a7f88b/LICENSE",
+   "sha256": "ced2abe8dedcaa932d82f69ac3cf4a9c78806b1c8f144f8f288dc53cea5fa01a"
+  }
+ }
+}

@@ -1,0 +1,5 @@
+// reject: E-EMB-003
+// X-1405: a hole cannot be under a counted repetition, which would multiply a run-time-sized text (LR 16.2).
+import fortis.regex { Regex }
+
+export pure func three(text: StringView, word: StringView) Bool => ```regex ${word}{3}```.matches(text) // reject: E-EMB-003

@@ -7,6 +7,7 @@
 import fortis.text { Text }
 import pilot.ledger.date { Date }
 import pilot.ledger.account { AccountName }
+import pilot.ledger.errors { UsageError }
 
 // The journal read when no `--file` is given.
 export const defaultFile = "journal.ledger"
@@ -38,14 +39,6 @@ export enum UsageProblem derive Equatable {
   ReversedDates
 }
 
-// The command line could not be understood; `argument` is the position of the offending word (from 1), or the
-// number of words plus one when one is missing.
-export error UsageError {
-  code: "ledger.usage"
-  payload { problem: UsageProblem, argument: Int }
-  message: "the command line is not understood (argument ${argument})"
-}
-
 // The text printed for `help` and after a usage error.
 export const usage = """usage: ledger [--file PATH] [COMMAND [ARGUMENTS]]
 
@@ -72,9 +65,11 @@ export pure try func parseArguments(args: ListView[String]) Invocation {
     file = wordAt(args, 1)
     i = 2
   }
+
   if i >= n {
     return Invocation(file: move file, command: All)
   }
+
   let name = wordAt(args, i)
   let position = i + 1
   let rest = n - position
@@ -89,6 +84,7 @@ pure try func commandNamed(name: StringView, args: ListView[String], position: I
       let extra = position + 1 or fail
       fail UsageError(problem: ExtraArgument, argument: extra)
     }
+
     if name == "all" {
       return All
     }
@@ -104,12 +100,15 @@ pure try func commandNamed(name: StringView, args: ListView[String], position: I
     if name == "check" {
       return Check
     }
+
     return Help
   }
+
   if name == "income" {
     if rest == 0 {
       return Income(first: null, last: null)
     }
+
     checkArity(position, rest, 2) or fail
     let fromAt = position + 1 or fail
     let toAt = position + 2 or fail
@@ -119,30 +118,35 @@ pure try func commandNamed(name: StringView, args: ListView[String], position: I
     if endDate.isBefore(startDate) {
       fail UsageError(problem: ReversedDates, argument: toAt)
     }
+
     return Income(first: startDate, last: endDate)
   }
+
   if name == "register" {
     let at = position + 1 or fail
     checkArity(position, rest, 1) or fail
     let text = wordAt(args, position)
     // The account's own failure is passed on, annotated with the argument it came from. Replacing it with a
-    // usage error would discard it, which is the `recovers` effect, and `main` may not have that effect.
+    // usage error would discard it, which is the `recovers` effect, and that effect would reach `main` through every
+    // caller; passed on, the failure keeps its own code in the report.
     let account = AccountName.parse(text) catch e {
       fail annotate(move e, "command-line argument ${at}")
     }
     return Register(account: move account)
   }
+
   fail UsageError(problem: UnknownCommand, argument: position)
 }
 
-// Fails unless the command at `position` has exactly `wanted` arguments after it: a missing argument is reported
-// at the position just after the last word, an extra one at its own position.
+// Fails `UsageError` unless the command at `position` has exactly `wanted` arguments after it: a missing
+// argument is reported at the position just after the last word, an extra one at its own position.
 pure try func checkArity(position: Int, rest: Int, wanted: Int<0..2>) {
   if rest < wanted {
     let lastWord = position + rest or fail
     let missing = lastWord + 1 or fail
     fail UsageError(problem: MissingArgument, argument: missing)
   }
+
   if rest > wanted {
     let lastWanted = position + wanted or fail
     let extra = lastWanted + 1 or fail
@@ -284,10 +288,7 @@ test "a usage error names the argument" {
 pure recovers func usageArgument(f: owned Failure) Int {
   return match move f {
     is UsageError(problem: p, argument: at) => at
-    otherwise(other) => {
-      let lost: Outcome[Int] = Outcome.failure(move other)
-      give move lost or recover -1
-    }
+    otherwise => -1
   }
 }
 

@@ -88,6 +88,50 @@ class Collector(unittest.TestCase):
                 row = otlp.judge('unit', 'names', [], receiver, root, Path(root) / 'log')
             self.assertEqual(not row['errors'], valid, row)
 
+    def test_mail_mode_requires_a_child_span_a_root_span_and_the_refusal(self):
+        """X-1419: a request's `mail send` is the request span's child, main's has no parent and is ERROR with
+        `mail.rejected`; each names the relay, its recipients' count and its message ID, and nothing else."""
+        def attrs(recipients, error=None):
+            out = [{'key': 'server.address', 'value': {'stringValue': '127.0.0.1'}}, {'key': 'server.port', 'value': {'intValue': '2525'}},
+                   {'key': 'fortis.mail.recipients', 'value': {'intValue': recipients}},
+                   {'key': 'fortis.mail.message_id', 'value': {'stringValue': '0' * 31 + '1@shop.example'}}]
+            return out + ([{'key': 'error.type', 'value': {'stringValue': error}}] if error else [])
+        request = dict(span('2' * 16), name='GET /send')
+        request.pop('parentSpanId')
+        child = dict(span('3' * 16, '2' * 16), name='mail send', kind=3, attributes=attrs('2'), status={'code': 0})
+        root = dict(span('4' * 16), traceId='b' * 32, name='mail send', kind=3, attributes=attrs('1', 'mail.rejected'), status={'code': 2})
+        root.pop('parentSpanId')
+        good = [request, child, root]
+        self.assertEqual(otlp.mail_problems(good, 2525, 0, '2\nmail.rejected\ndriven\n') + otlp.span_problems(good), [])
+        orphan = dict(child, parentSpanId='9' * 16)
+        self.assertTrue(otlp.mail_problems([request, orphan, root], 2525, 0, 'mail.rejected driven'))
+        unrefused = dict(root, attributes=attrs('1'), status={'code': 0})
+        self.assertTrue(otlp.mail_problems([request, child, unrefused], 2525, 0, 'mail.rejected driven'))
+        self.assertTrue(otlp.mail_problems(good, 2526, 0, 'mail.rejected driven'))
+        self.assertTrue(otlp.mail_problems(good, 2525, 1, 'mail.rejected driven'))
+        leaked = dict(child, attributes=attrs('2') + [{'key': 'fortis.mail.subject', 'value': {'stringValue': 'Hi'}}])
+        self.assertTrue(otlp.span_problems([request, leaked, root]))
+        # the backends compare equal whatever their ports, message IDs and order of export
+        moved = [dict(root, attributes=[dict(a, value={'stringValue': 'f' * 32 + '@shop.example'}) if a['key'] == 'fortis.mail.message_id' else
+                                        dict(a, value={'intValue': '4000'}) if a['key'] == 'server.port' else a for a in root['attributes']]), child, request]
+        self.assertEqual(otlp.mail_normalized(moved), otlp.mail_normalized(good))
+
+    def test_mail_relay_takes_a_message_and_refuses_a_recipient(self):
+        import socket
+        relay = otlp.Relay()
+        try:
+            with socket.create_connection(('127.0.0.1', relay.port), timeout=5) as sock:
+                lines = sock.makefile('rb')
+                said = [lines.readline()]
+                for command in (b'EHLO x', b'MAIL FROM:<a@b.example>', b'RCPT TO:<refused@b.example>', b'RSET', b'MAIL FROM:<a@b.example>',
+                                b'RCPT TO:<c@b.example>', b'DATA', b'Subject: x\r\n\r\n..dot\r\n.', b'QUIT'):
+                    sock.sendall(command + b'\r\n')
+                    said.append(lines.readline())
+            self.assertEqual([line[:3] for line in said], [b'220', b'250', b'250', b'550', b'250', b'250', b'250', b'354', b'250', b'221'])
+        finally:
+            relay.close()
+        self.assertFalse(relay.thread.is_alive())
+
     def test_command_creates_its_log_directory_in_a_clean_worktree(self):
         import os
         import sys

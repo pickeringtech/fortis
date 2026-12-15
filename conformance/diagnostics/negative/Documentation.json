@@ -1,0 +1,15 @@
+{
+  "class": "Documentation",
+  "code": "E-DOC-001",
+  "column": 1,
+  "fields": {
+    "candidates": [],
+    "subject": "<subject>"
+  },
+  "file": "x.ft",
+  "line": 1,
+  "message": "negative record",
+  "rule": "-",
+  "severity": "warning",
+  "status": "violated"
+}

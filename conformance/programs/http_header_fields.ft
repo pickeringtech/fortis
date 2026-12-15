@@ -1,0 +1,15 @@
+// execute: X=1|Y=2|Z=3
+// requires: runtime
+// D-2376: a `Header` built by its fields is the value `Header.of` makes, on every backend, its fields evaluated in the
+// order they are written.
+import fortis.host { Console }
+import fortis.http.client { Header }
+
+func main(console: Console) {
+  let h = Header(name: "X", value: "1")
+  console.print("${h.name}=${h.value}")
+  let g = Header(value: "2", name: "Y")
+  console.print("${g.name}=${g.value}")
+  let f = Header.of("Z", "3")
+  console.print("${f.name}=${f.value}")
+}

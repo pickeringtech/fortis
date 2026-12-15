@@ -1,0 +1,110 @@
+// execute: 127 numeric.overflow -128 numeric.overflow|65535 numeric.overflow numeric.overflow|numeric.overflow 2147483647 numeric.divide_by_zero -3|2147483648 numeric.overflow numeric.shift_range 4294967295|-32767 32767 numeric.overflow|18446744073709551615 numeric.overflow 18446744073709551615|9223372030926249001 numeric.overflow|18446744073709551615 numeric.overflow numeric.overflow|2 0|120 numeric.overflow -120 numeric.overflow
+// requires: runtime
+// covers: LANG-06-04
+// 6.4 (X-345, X-1377): an unproved operator on a sized integer type, as the left operand of `or fail`, `or recover`
+// or `catch`, is that type's checked operation: it fails as `Int8.add`, `UInt16.mul`, `Int32.div`, `UInt32.shiftLeft`
+// and the rest of their families fail, at the type's own bounds, and the first operation that fails ends the region.
+// Unary `-x` is `T.sub(0, x)`, and a proved operator stays a plain value. Every backend gives the same results and failures.
+import fortis.host { Console }
+
+try func sum8(a: Int8, b: Int8) Int8 => a + b or fail
+
+try func scaled(a: UInt16, b: UInt16, c: UInt16) UInt16 => a * b + c or fail
+
+try func halve(a: Int32, b: Int32) Int32 => a / b or fail
+
+try func moved(a: UInt32, bits: UInt32) UInt32 => a << bits or fail
+
+try func negated(a: Int16) Int16 => -a or fail
+
+try func past(a: UInt64, b: UInt64) UInt64 => a + b or fail
+
+try func wide(a: Int64, b: Int64) Int64 => a * b or fail
+
+try func step(a: UInt, b: UInt, small: UInt<0..3>) UInt => a * b + small or fail
+
+recovers func lowered(a: UInt8, b: UInt8) UInt8 => a - b or recover 0
+
+try func counted(n: Int8) Int8 {
+  let mut total: Int8 = 0
+  for i in 0..<10 {
+    total = total + n or fail
+  }
+  return total
+}
+
+recovers func shown8(a: Int8, b: Int8) String {
+  let v = sum8(a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func shown16(a: UInt16, b: UInt16, c: UInt16) String {
+  let v = scaled(a, b, c) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func shown32(a: Int32, b: Int32) String {
+  let v = halve(a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func shownShift(a: UInt32, bits: UInt32) String {
+  let v = moved(a, bits) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func shownNegated(a: Int16) String {
+  let v = negated(a) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func shownPast(a: UInt64, b: UInt64) String {
+  let v = past(a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func shownWide(a: Int64, b: Int64) String {
+  let v = wide(a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func shownStep(a: UInt, b: UInt, small: UInt<0..3>) String {
+  let v = step(a, b, small) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func shownCounted(n: Int8) String {
+  let v = counted(n) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func main(console: Console) {
+  console.print("${shown8(100, 27)} ${shown8(100, 28)} ${shown8(-100, -28)} ${shown8(-100, -29)}")
+  console.print("${shown16(255, 257, 0)} ${shown16(255, 257, 1)} ${shown16(256, 256, 0)}")
+  console.print("${shown32(-2147483648, -1)} ${shown32(-2147483647, -1)} ${shown32(7, 0)} ${shown32(-7, 2)}")
+  console.print("${shownShift(1, 31)} ${shownShift(2, 31)} ${shownShift(1, 32)} ${shownShift(4294967295, 0)}")
+  console.print("${shownNegated(32767)} ${shownNegated(-32767)} ${shownNegated(-32768)}")
+  console.print("${shownPast(18446744073709551614, 1)} ${shownPast(18446744073709551615, 1)} ${shownPast(18446744073709551615, 0)}")
+  console.print("${shownWide(3037000499, 3037000499)} ${shownWide(3037000500, 3037000500)}")
+  console.print("${shownStep(9223372036854775807, 2, 1)} ${shownStep(9223372036854775807, 2, 2)} ${shownStep(9223372036854775808, 2, 0)}")
+  console.print("${lowered(5, 3)} ${lowered(3, 5)}")
+  console.print("${shownCounted(12)} ${shownCounted(13)} ${shownCounted(-12)} ${shownCounted(-13)}")
+}

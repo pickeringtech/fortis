@@ -1,0 +1,86 @@
+// accept
+// The shop: a basket of `Item`s priced in `money.Pence`, and the errors a checkout can fail with.
+import fortis.host { Console }
+import acme.basics.money { Pence }
+
+// One kind of thing to buy.
+export enum Kind derive Equatable {
+  // Sold by the piece.
+  Piece
+  // Sold by weight, in grams.
+  Weight
+}
+
+// The basket was empty.
+export error EmptyBasket {
+  code: "basics.empty-basket"
+}
+
+// A count that is out of range; `at` is the count.
+export error BadCount {
+  code: "basics.bad-count"
+  payload { at: Int }
+}
+
+// An item of the basket: its `kind`, its `price` and how many, a `Kind.Piece` count.
+export class Item {
+  // What it is.
+  export kind: Kind
+  // Its unit price.
+  export price: Pence
+  export count: Int
+
+  // The price of `count` units, `self.price` times `self.count`, in O(1).
+  // Fails `numeric.overflow` when it does not fit.
+  export pure try func total(self) Int {
+    return self.price.value * self.count or fail
+  }
+}
+
+// This comment is not attached: a blank line ends a run.
+
+export const limit = 100
+
+// The total of a basket in pence, the sum of each `Item.total`: O(n) for n items.
+// It fails `EmptyBasket` for an empty basket, or `BadCount` and `basics.bad-count` when a count is negative.
+// It never fails `Item`. See `items`, `Pence.value`, and `fortis.collections.sorted` for an order.
+//
+// ```fortis
+// let due = basketTotal(items) or fail
+// ```
+//
+// ```text
+// … a receipt, not Fortis
+// ```
+// implements BASICS-1
+export pure try func basketTotal(items: ListView[Item]) Int {
+  if items.count() == 0 {
+    fail EmptyBasket()
+  }
+  let mut sum = 0
+  for item in items {
+    if item.count < 0 {
+      fail BadCount(at: item.count)
+    }
+    let line = item.total() or fail
+    sum = sum + line or fail
+  }
+  return sum
+}
+
+// Checks a count; fails `EmptyBasket` when it is negative.
+export pure try func checkCount(count: Int) {
+  if count < 0 {
+    fail BadCount(at: count)
+  }
+}
+
+// Prices a `Kind.Bulk` line of `Itme`s from `item.price.value`; a renamed `itme`, and `_`.
+@ignorable
+// Comment lines between the aspect and the head belong to the run.
+export pure func priceOf(item: Item) Int => item.price.value
+
+// Prints the `total` on the `console`.
+export func show(console: Console, total: Int) {
+  console.print("total: ${total}")
+}

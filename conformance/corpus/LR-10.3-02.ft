@@ -1,0 +1,18 @@
+// execute: too large
+import fortis.host { Console }
+
+pure try func total(a: Int, b: Int) Int {
+  return a + b or fail
+}
+
+recovers func main(console: Console) {
+  let sum = total(9223372036854775807, 1) catch f {
+    recover match move f {
+      is NumericOverflow => {
+        console.print("too large")
+        give 0
+      }
+    }
+  }
+  discard sum
+}

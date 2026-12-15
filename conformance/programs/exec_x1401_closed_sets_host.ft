@@ -1,0 +1,137 @@
+// accept
+// execute: written|hello|outside ../outside.txt|missing missing.txt|missing missing.bin|not a file dir|closed|wrong mode|not allowed b.example|unreachable example.invalid|bad host 1|future|denied rm|sql|invalid path
+// requires: runtime
+// covers: LANG-10-03, LANG-11-07
+// fortis.host's closed failure sets (8.1; X-1401, D-58.10): each capability operation lists the kinds its adapter
+// raises, so a `match` names every kind with no catch-all and a function states its own set, on every backend.
+import fortis.host { Clock, ClockFuture, Console, FileSystem, FsClosed, FsInvalidText, FsNotAFile, FsNotFound, FsOutsideRoot, FsWrongMode, Network, NetworkBadHost, NetworkNotAllowed, NetworkUnreachable, Path, PathInvalid, Process, ProcessDenied, RawSql, SqlUnavailable }
+
+try func settings(files: FileSystem, name: String) String fails PathInvalid, FsOutsideRoot, FsNotFound, FsNotAFile, FsInvalidText {
+  let path = Path.parse(name) or fail
+  return files.readText(path) or fail
+}
+
+recovers func read(files: FileSystem, name: String) String {
+  return match settings(files, name) {
+    success(text) => move text
+    failure(f) => match move f {
+      is PathInvalid => "invalid path"
+      is FsOutsideRoot(path: p) => "outside ${p}"
+      is FsNotFound(path: p) => "missing ${p}"
+      is FsNotAFile(path: p) => "not a file ${p}"
+      is FsInvalidText(path: p) => "not text ${p}"
+    }
+  }
+}
+
+try func raw(files: FileSystem, name: String) Bytes fails PathInvalid, FsOutsideRoot, FsNotFound, FsNotAFile {
+  let path = Path.parse(name) or fail
+  return files.readAll(path) or fail
+}
+
+try func write(files: FileSystem) fails PathInvalid, FsOutsideRoot, FsNotFound {
+  let path = Path.parse("hello.txt") or fail
+  files.writeAll(path, "hello") or fail
+  discard files.subtree(Path.parse("dir") or fail)
+}
+
+try func afterClose(files: FileSystem) fails PathInvalid, FsOutsideRoot, FsNotFound, FsClosed, FsWrongMode {
+  let path = Path.parse("w.txt") or fail
+  let mut f = files.create(path) or fail
+  f.close()
+  f.writeAll(b"x") or fail
+}
+
+try func wrongMode(files: FileSystem) fails PathInvalid, FsOutsideRoot, FsNotFound, FsClosed, FsWrongMode {
+  let path = Path.parse("m.txt") or fail
+  let mut f = files.create(path) or fail
+  defer { f.close() }
+  discard f.readAll() or fail
+}
+
+try func narrowed(network: Network) String fails NetworkBadHost, NetworkNotAllowed, NetworkUnreachable {
+  let narrow = network.allowHosts(["a.example"]) or fail
+  return narrow.resolve("b.example") or fail
+}
+
+recovers func main(console: Console, files: FileSystem, network: Network, clock: Clock, process: Process, rawSql: RawSql) {
+  console.print(match write(files) {
+    success(_) => "written"
+    failure(f) => match move f {
+      is PathInvalid => "invalid path"
+      is FsOutsideRoot => "outside"
+      is FsNotFound => "missing"
+    }
+  })
+  console.print(read(files, "hello.txt"))
+  console.print(read(files, "../outside.txt"))
+  console.print(read(files, "missing.txt"))
+  console.print(match raw(files, "missing.bin") {
+    success(b) => "${b.byteCount()} bytes"
+    failure(f) => match move f {
+      is PathInvalid => "invalid path"
+      is FsOutsideRoot(path: p) => "outside ${p}"
+      is FsNotFound(path: p) => "missing ${p}"
+      is FsNotAFile(path: p) => "not a file ${p}"
+    }
+  })
+  console.print(read(files, "dir"))
+  console.print(match afterClose(files) {
+    success(_) => "done"
+    failure(f) => match move f {
+      is FsClosed => "closed"
+      is FsWrongMode => "wrong mode"
+      is PathInvalid | is FsOutsideRoot | is FsNotFound => "not opened"
+    }
+  })
+  console.print(match wrongMode(files) {
+    success(_) => "done"
+    failure(f) => match move f {
+      is FsClosed => "closed"
+      is FsWrongMode => "wrong mode"
+      is PathInvalid | is FsOutsideRoot | is FsNotFound => "not opened"
+    }
+  })
+  console.print(match narrowed(network) {
+    success(address) => move address
+    failure(f) => match move f {
+      is NetworkBadHost(index: i) => "bad host ${i}"
+      is NetworkNotAllowed(host: h) => "not allowed ${h}"
+      is NetworkUnreachable(host: h) => "unreachable ${h}"
+    }
+  })
+  console.print(match network.resolve("example.invalid") {
+    success(address) => move address
+    failure(f) => match move f {
+      is NetworkNotAllowed(host: h) => "not allowed ${h}"
+      is NetworkUnreachable(host: h) => "unreachable ${h}"
+    }
+  })
+  console.print(match network.allowHosts(["a.example", "http://b.example/"]) {
+    success(_) => "narrowed"
+    failure(f) => match move f {
+      is NetworkBadHost(index: i) => "bad host ${i}"
+    }
+  })
+  let later = Timestamp.add(Timestamp.epoch(), Duration.seconds(10)) or recover Timestamp.epoch()
+  console.print(match clock.frozen(Timestamp.epoch()).elapsedSince(later) {
+    success(d) => "${d.nanoseconds()}"
+    failure(f) => match move f {
+      is ClockFuture => "future"
+      is NumericOverflow => "overflow"
+    }
+  })
+  console.print(match process.run("rm", []) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is ProcessDenied(program: p) => "denied ${p}"
+    }
+  })
+  console.print(match rawSql.execute("drop table users") {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is SqlUnavailable => "sql"
+    }
+  })
+  console.print(read(files, ""))
+}

@@ -1,0 +1,54 @@
+[
+ {
+  "name": "literal_index",
+  "input": {
+   "source": "import fortis.host { Console }\n\nfunc main(console: Console) {\n  let grid = List.of(List.of(1, 2), List.of(3))\n  let mut sum = 0\n  if 0 < grid.count() {\n    for x in grid[0] {\n      sum = Int.wrappingAdd(sum, x)\n    }\n  }\n  for row in grid {\n    sum = Int.wrappingAdd(sum, row.count())\n  }\n  console.print(\"${sum}\")\n}\n"
+  },
+  "expect": [
+   "6"
+  ]
+ },
+ {
+  "name": "variable_index",
+  "input": {
+   "source": "import fortis.host { Console }\n\nfunc main(console: Console) {\n  let grid = List.of(List.of(1, 2), List.of(3))\n  let mut sum = 0\n  for i in 0..<grid.count() {\n    for x in grid[i] {\n      sum = Int.wrappingAdd(sum, x)\n    }\n  }\n  for row in grid {\n    sum = Int.wrappingAdd(sum, row.count())\n  }\n  console.print(\"${sum}\")\n}\n"
+  },
+  "expect": [
+   "9"
+  ]
+ },
+ {
+  "name": "element_field",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Holder {\n  items: List[Int]\n  pair: (List[Int], Int)\n}\n\nfunc main(console: Console) {\n  let hs = List.of(Holder(items: List.of(5), pair: (List.of(6, 7), 8)))\n  let mut sum = 0\n  if 0 < hs.count() {\n    for x in hs[0].items {\n      sum = Int.wrappingAdd(sum, x)\n    }\n    for x in hs[0].pair.0 {\n      sum = Int.wrappingAdd(sum, x)\n    }\n  }\n  for h in hs {\n    console.print(\"${sum} ${h.items.count()} ${h.pair.0.count()}\")\n  }\n}\n"
+  },
+  "expect": [
+   "18 1 2"
+  ]
+ },
+ {
+  "name": "cleanup_once",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Tag {\n  n: Int\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.n}\")\n  }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let grid = List.of(List.of(Tag(n: 1, console: console.retain()), Tag(n: 2, console: console.retain())))\n  if 0 < grid.count() {\n    for t in grid[0] {\n      console.print(\"item ${t.n}\")\n    }\n  }\n  console.print(\"after\")\n  for row in grid {\n    console.print(\"row ${row.count()}\")\n  }\n}\n"
+  },
+  "expect": [
+   "item 1",
+   "item 2",
+   "after",
+   "row 2",
+   "drop 1",
+   "drop 2"
+  ]
+ },
+ {
+  "name": "moved_list_is_the_loops",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Tag {\n  n: Int\n  console: Shared[Console]\n\n  cleanup(editable self) {\n    self.console.print(\"drop ${self.n}\")\n  }\n}\n\nfunc main(out: Console) {\n  let console = Shared.create(move out)\n  let ts = List.of(Tag(n: 1, console: console.retain()))\n  for t in move ts {\n    console.print(\"item ${t.n}\")\n  }\n  console.print(\"after\")\n}\n"
+  },
+  "expect": [
+   "item 1",
+   "drop 1",
+   "after"
+  ]
+ }
+]

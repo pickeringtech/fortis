@@ -53,6 +53,13 @@ pub const TOO_LARGE: &str = "http.too_large";
 pub const BAD_BODY: &str = "http.bad_body";
 pub const TIMEOUT: &str = "http.timeout";
 
+/// An upload route's body limit when neither the route nor the server sets one (Platform 4.2, Uploads; X-1408).
+pub const UPLOAD_BODY: usize = 8 * 1024 * 1024;
+/// The least memory the host holds for upload bodies at once.
+pub const UPLOAD_MEMORY: usize = 64 * 1024 * 1024;
+/// The bytes that earn an upload body one more second to arrive.
+pub const UPLOAD_PACE: usize = 64 * 1024;
+
 /// The method an access record names when the request line was not read whole and valid.
 pub const NO_METHOD: &str = "-";
 

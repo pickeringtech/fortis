@@ -24,6 +24,12 @@ writes. It gives the service its secrets through the environment, as `main`'s `C
 - item 5: a missing required key and a refinement violation each stop startup with one report naming the key and
   exit 1, and the port is never bound.
 
+Item 3 also covers an issuer's tokens (X-1417): tests/fixtures/security/issuer_service.ft, served on each backend with a
+local issuer on loopback (interpreter/test_issuer.py), is judged by `issuer_tokens`: scopes, the 403 that names them,
+tokens refused with 401 (another audience, expired, another issuer, unsigned, HMAC with the published key), a key
+rotation, a scoped API key, keys held once the issuer stops, and no token or key in a byte the program writes; and
+sign-in (X-1418): tests/fixtures/security/signin_service.ft driven through a sign-in as a browser by `sign_in_flow`.
+
 The tokens and the public key are in the showcase's `checks.json`, signed with throwaway keys whose private halves
 were not kept: a valid token expires in 2125. Each problem is printed; the exit status is 1 when any backend has one.
 """
@@ -49,6 +55,8 @@ sys.path.insert(0, str(ROOT / "conformance" / "tools"))
 import hostcmd  # noqa: E402  (how this host starts the toolchain and asks a served program to stop; D-1794)
 
 SERVICE = ROOT / "examples" / "showcase" / "v0.3.0-orders-service"
+ISSUER_SERVICE = ROOT / "tests" / "fixtures" / "security" / "issuer_service.ft"     # an issuer's tokens (X-1417)
+SIGNIN_SERVICE = ROOT / "tests" / "fixtures" / "security" / "signin_service.ft"     # sign-in (X-1418)
 FORTIS = ROOT / "bin" / "fortis"
 FORTISC = ROOT / "compiler" / "target" / "release" / "fortisc"
 WORK = ROOT / "build" / "showcase"
@@ -83,17 +91,17 @@ def listening(port: int, pid: Optional[int] = None) -> bool:
         return False
 
 
-def command(backend: str) -> List[str]:
-    """How the backend serves the package: the native executable is built once per run, into build/showcase."""
+def command(backend: str, service: Path = SERVICE, name: str = "orders-service") -> List[str]:
+    """How the backend serves the package (or module): the native executable is built once per run, into build/showcase."""
     if backend == "interpreter":
-        return [sys.executable, "-I", str(FORTIS), "run", str(SERVICE), "--format", "json"]
+        return [sys.executable, "-I", str(FORTIS), "run", str(service), "--format", "json"]
     if backend == "vm":
-        return [*hostcmd.command(FORTISC), "vm", str(SERVICE)]
-    exe = WORK / hostcmd.executable("orders-service")  # by the host's executable name: Windows runs no name without .exe (D-2218)
+        return [*hostcmd.command(FORTISC), "vm", str(service)]
+    exe = WORK / hostcmd.executable(name)  # by the host's executable name: Windows runs no name without .exe (D-2218)
     if exe.exists():
         exe.unlink()
     WORK.mkdir(parents=True, exist_ok=True)
-    built = subprocess.run([*hostcmd.command(FORTISC), "build", "--format", "json", "--out", str(exe), str(SERVICE)], cwd=ROOT,
+    built = subprocess.run([*hostcmd.command(FORTISC), "build", "--format", "json", "--out", str(exe), str(service)], cwd=ROOT,
                            capture_output=True, text=True, timeout=1200, encoding="utf-8")
     if built.returncode != 0 or not exe.exists():
         raise RuntimeError(f"native build failed: {(built.stdout + built.stderr)[-600:]}")
@@ -426,6 +434,164 @@ def canaries(written: str, api_key: str, jwt_key: str) -> List[str]:
     return problems
 
 
+def issuer_tokens(backend: str) -> List[str]:
+    """Item 3 for an issuer's tokens (Platform 8.2; X-1417): tests/fixtures/security/issuer_service.ft served with a
+    local issuer on loopback (interpreter/test_issuer.py, the kit's fixed RS256 test keys), whose metadata and keys it
+    fetches at start. A token with the endpoint's scopes is served; one without them is a 403 naming the scope, and its
+    record names the endpoint's scopes; a token for another audience, expired, from another issuer, unsigned
+    (`alg: none`) or signed by HMAC with the published key is a 401 naming no reason; a token signed with the key the
+    issuer rotates to is found; a scoped API key is served and refused by scope; the held keys serve once the issuer
+    has stopped; no token or key is in a byte the program writes; and the stop exits 0."""
+    import base64
+    import hmac as hmac_
+    import hashlib
+    sys.path.insert(0, str(ROOT))
+    from interpreter import test_issuer
+    try:
+        cmd = command(backend, ISSUER_SERVICE, "issuer-service")
+    except RuntimeError as e:
+        return [f"issuer: {e}"]
+    handle, url = test_issuer.start("RS256", lambda: int(time.time()))
+    issuer = test_issuer.running(handle)
+    api_key = "canary-" + secrets.token_hex(16)
+
+    def token(**claims) -> str:
+        base = {"sub": "7", "aud": "orders", "scope": "orders:read"}
+        base.update(claims)
+        return issuer.token(json.dumps(base), 3600)
+
+    def forged(alg: str, key: bytes = b"") -> str:
+        header = test_issuer.b64u(json.dumps({"alg": alg, "kid": "fortis-test-1", "typ": "JWT"}).encode())
+        body = test_issuer.b64u(json.dumps({"iss": url, "sub": "7", "aud": "orders", "scope": "orders:read", "exp": int(time.time()) + 3600}).encode())
+        mac = b"" if alg == "none" else hmac_.new(key, f"{header}.{body}".encode(), hashlib.sha256).digest()
+        return f"{header}.{body}.{test_issuer.b64u(mac)}"
+
+    problems: List[str] = []
+    sent: List[Exchange] = []
+    secrets_sent: List[str] = [api_key]
+    served, bound = started(cmd, {"APP__ISSUER": url, "APP__API_KEY": api_key})
+    try:
+        if not bound:
+            return [f"issuer: the service never listened: {served.output()[1][-400:]!r}"]
+
+        def send(method: str, target: str, headers: Dict[str, str]) -> Exchange:
+            x = Exchange(method, target, None if method == "GET" else "{}", headers).send(served.port)
+            sent.append(x)
+            return x
+
+        def bearer(t: str) -> Dict[str, str]:
+            secrets_sent.append(t)
+            return {"Authorization": f"Bearer {t}"}
+        reader, writer = token(), token(scope="orders:read orders:write")
+        answered(problems, send("GET", "/orders", bearer(reader)), 200, body=7)
+        refused = send("POST", "/orders", bearer(reader))
+        answered(problems, refused, 403, code="http.forbidden")
+        if refused.response_headers.get("www-authenticate") != 'Bearer error="insufficient_scope", scope="orders:write"':
+            problems.append(f"{refused}: no `WWW-Authenticate` naming the scope")
+        answered(problems, send("POST", "/orders", bearer(writer)), 201, body=7)
+        published = base64.urlsafe_b64decode(issuer.key_set()["keys"][0]["n"] + "==")
+        for t in (token(aud="billing"), token(exp=int(time.time()) - 3600), token(iss="https://evil.example"),
+                  forged("none"), forged("HS256", published)):
+            unauthorised(problems, send("GET", "/orders", bearer(t)))
+        issuer.rotate()
+        answered(problems, send("GET", "/orders", bearer(token(sub="8"))), 200, body=8)
+        answered(problems, send("GET", "/orders", {"X-Api-Key": api_key}), 200, body=1)
+        answered(problems, send("POST", "/orders", {"X-Api-Key": api_key}), 403, code="http.forbidden")
+        test_issuer.stop(handle)
+        answered(problems, send("GET", "/orders", bearer(reader)), 200, body=7)
+        code = served.stop()
+        if code != 0:
+            problems.append(f"issuer: the stop exited {code}, not 0")
+        out, err = served.output()
+        records = json_records(err)
+        if not any(r.get("message") == "authorisation refused" and r.get("fields") == {"scopes": "orders:write"} for r in records):
+            problems.append("issuer: no `authorisation refused` record naming the endpoint's scopes")
+        written = "\n".join([out, err] + [x.raw for x in sent])
+        if any(s in written for s in secrets_sent):
+            problems.append("issuer: a token or the API key appears in what the program wrote")
+    finally:
+        served.close()
+        test_issuer.stop(handle)
+    return [f"issuer: {p}" for p in problems]
+
+
+def sign_in_flow(backend: str) -> List[str]:
+    """Items 3 and 4 for sign-in (Platform 8.4; X-1418): tests/fixtures/security/signin_service.ft served with a local
+    issuer on loopback, driven through a sign-in as a browser: `begin` answers 303 to the issuer with the binding
+    cookie; the return with that cookie starts a session and goes on to `next`; the same return again, a return with
+    another browser's cookie, and a decline are refused (400, 400, 403) with a `sign-in refused` record naming the
+    reason; and neither the client secret, the session key, the state, the nonce, the code nor the binding value is in
+    a record or a response body the program writes."""
+    from urllib.parse import parse_qsl, urlsplit
+    sys.path.insert(0, str(ROOT))
+    from interpreter import test_issuer
+    try:
+        cmd = command(backend, SIGNIN_SERVICE, "signin-service")
+    except RuntimeError as e:
+        return [f"sign-in: {e}"]
+    handle, url = test_issuer.start("RS256", lambda: int(time.time()))
+    issuer = test_issuer.running(handle)
+    client_secret = "canary-client-" + secrets.token_hex(16)
+    session_key = "canary-session-" + secrets.token_hex(16)
+    problems: List[str] = []
+    sent: List[Exchange] = []
+    hidden: List[str] = [client_secret, session_key]
+    served, bound = started(cmd, {"APP__ISSUER": url, "APP__CLIENT_SECRET": client_secret, "APP__SESSION_KEY": session_key})
+    try:
+        if not bound:
+            return [f"sign-in: the service never listened: {served.output()[1][-400:]!r}"]
+
+        def send(target: str, cookie: Optional[str] = None) -> Exchange:
+            x = Exchange("GET", target, None, {"Cookie": cookie} if cookie else {}).send(served.port)
+            sent.append(x)
+            return x
+
+        def begin(user: Optional[dict]):
+            """(the return's target, the binding cookie): `begin`, and the issuer's answer as `user`, or a decline."""
+            x = send("/signin?next=%2Fhome")
+            location, cookie = x.response_headers.get("location", ""), x.response_headers.get("set-cookie", "")
+            if x.status != 303 or not location.startswith(url + "/authorize?") or not cookie.startswith("__Host-fortis-openid="):
+                problems.append(f"{x}: want a 303 to the issuer with the binding cookie")
+                return None, None
+            query = dict(parse_qsl(urlsplit(location).query))
+            hidden.extend(query.get(k, "") for k in ("state", "nonce"))
+            binding = cookie.split(";", 1)[0]
+            hidden.append(binding.split("=", 1)[1])
+            with issuer.lock:
+                issuer.user, issuer.declines = (json.dumps(user), False) if user is not None else (None, True)
+            back = urlsplit(issuer.authorize(urlsplit(location).query))
+            hidden.extend(v for k, v in parse_qsl(back.query) if k == "code")
+            return back.path + "?" + back.query, binding
+        target, binding = begin({"sub": "g-123"})
+        if target is not None:
+            done = send(target, binding)
+            if done.status != 303 or done.response_headers.get("location") != "/home" or not done.response_headers.get("set-cookie", "").startswith("__Host-fortis-session="):
+                problems.append(f"{done}: want a 303 to /home with a session")
+            answered(problems, send(target, binding), 400)
+        target, binding = begin({"sub": "g-124"})
+        if target is not None:
+            answered(problems, send(target, "__Host-fortis-openid=" + "A" * 43), 400)
+        target, binding = begin(None)
+        if target is not None:
+            answered(problems, send(target, binding), 403)
+        code = served.stop()
+        if code != 0:
+            problems.append(f"the stop exited {code}, not 0")
+        out, err = served.output()
+        reasons = sorted(r.get("fields", {}).get("reason", "") for r in json_records(err) if r.get("message") == "sign-in refused")
+        if reasons != ["auth.cancelled", "auth.state", "auth.state"]:
+            problems.append(f"want `sign-in refused` records for auth.cancelled and twice auth.state, got {reasons}")
+        written = "\n".join([out, err] + [x.text for x in sent])
+        if any(h and h in written for h in hidden):
+            problems.append("a secret, a state, a nonce, a code or a binding value appears in what the program wrote")
+        if any(client_secret in x.raw or session_key in x.raw for x in sent):
+            problems.append("the client secret or the session key appears in a response")
+    finally:
+        served.close()
+        test_issuer.stop(handle)
+    return [f"sign-in: {p}" for p in problems]
+
+
 def https(cmd: List[str], checks: dict) -> List[str]:
     """Item 3 over HTTPS: the service, given the test material of tests/fixtures/tls through `tlsDirectory`, serves
     only HTTPS; a client trusting the test authority is served with a valid JWT and API key and refused as over HTTP,
@@ -482,7 +648,7 @@ def main(argv: List[str]) -> int:
     report = {}
     for b in backends:
         started = time.monotonic()
-        found = judge(b, checks)
+        found = judge(b, checks) + issuer_tokens(b) + sign_in_flow(b)
         report[b] = {"ok": not found, "problems": found, "seconds": round(time.monotonic() - started, 1)}
         print(f"{'PASS' if not found else 'FAIL'} service on {b} ({report[b]['seconds']} s)")
         for p in found:

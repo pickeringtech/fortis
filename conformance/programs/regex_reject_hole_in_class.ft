@@ -1,0 +1,5 @@
+// reject: E-EMB-003
+// X-1405: a hole cannot stand in a class: its text would become class syntax (LR 16.2).
+import fortis.regex { Regex }
+
+export pure func anyOf(text: StringView, letters: StringView) Bool => ```regex [${letters}]+```.matches(text) // reject: E-EMB-003

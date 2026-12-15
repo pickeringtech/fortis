@@ -1,0 +1,96 @@
+// execute: small:stored column does not decode|positive:stored column does not decode|title:stored column does not decode|state:stored column does not decode|needed:invalid PostgreSQL storage value for Int|flag:invalid PostgreSQL storage value for Bool|value:invalid PostgreSQL storage value for Int
+// requires: postgres
+// covers: PLAT-05-03
+// exec_data_model_bad_rows.ft on PostgreSQL: stored values authored through checked models with broader column types
+// fail BadRow naming the column, with PostgreSQL's storage message where the engine's value does not read as the type.
+import fortis.data { Db, BadRow }
+import fortis.data.postgres { Postgres }
+import fortis.host { Console, Environment, Network }
+
+error NoDatabase {
+  code: "test.no_database"
+}
+
+export enum State {
+  Draft
+  Live
+}
+
+export model Raw {
+  table: "items"
+  key id: Int
+  small: Int
+  positive: Int
+  title: String
+  state: String
+  needed: Int?
+  flag: Int
+}
+
+export model Checked {
+  table: "items"
+  key id: Int
+  small: Int8
+  positive: Int<1..>
+  title: String<scalars: 1..4>
+  state: State
+  needed: Int
+  flag: Bool
+}
+
+export model TextValue {
+  table: "text_values"
+  key id: Int
+  value: String
+}
+
+export model IntValue {
+  table: "text_values"
+  key id: Int
+  value: Int
+}
+
+try recovers func checkRow(db: Db, id: Int, console: Console) {
+  let row = Checked.find(db, id) catch e {
+    recover match move e {
+      is BadRow(column: column, message: detail) => {
+        console.print("${column}:${detail}")
+        give null
+      }
+      otherwise(other) => fail move other
+    }
+  }
+  if row != null {
+    console.print("wrong recovery value")
+  }
+}
+
+try recovers func main(console: Console, environment: Environment, network: Network) {
+  let url = environment.get("APP__DATABASE_URL") or fail NoDatabase()
+  let database = Postgres.open(network, url) or fail
+  let mut db = database.connect() or fail
+  Raw.createTable(editable db) or fail
+  discard Raw.create(editable db, id: 1, small: 128, positive: 1, title: "tea", state: "Draft", needed: 1, flag: 1) or fail
+  discard Raw.create(editable db, id: 2, small: 1, positive: 0, title: "tea", state: "Draft", needed: 1, flag: 1) or fail
+  discard Raw.create(editable db, id: 3, small: 1, positive: 1, title: "long title", state: "Draft", needed: 1, flag: 1) or fail
+  discard Raw.create(editable db, id: 4, small: 1, positive: 1, title: "tea", state: "Unknown", needed: 1, flag: 1) or fail
+  discard Raw.create(editable db, id: 5, small: 1, positive: 1, title: "tea", state: "Draft", needed: null, flag: 1) or fail
+  discard Raw.create(editable db, id: 6, small: 1, positive: 1, title: "tea", state: "Draft", needed: 1, flag: 2) or fail
+  for id in List.of(1, 2, 3, 4, 5, 6) {
+    checkRow(db, id, console) or fail
+  }
+  TextValue.createTable(editable db) or fail
+  discard TextValue.create(editable db, id: 1, value: "not an integer") or fail
+  let integer = IntValue.find(db, 1) catch problem {
+    recover match move problem {
+      is BadRow(column: column, message: detail) => {
+        console.print("${column}:${detail}")
+        give null
+      }
+      otherwise(other) => fail move other
+    }
+  }
+  if integer != null {
+    console.print("wrong recovery value")
+  }
+}

@@ -1,0 +1,13 @@
+// execute: X=1
+// requires: runtime
+// D-3088 (Antigravity): a `Header` built by its fields in a `noalloc` function takes its two strings and allocates
+// nothing more, as both checkers judge it, so native code moves the strings into it rather than copying them.
+import fortis.host { Console }
+import fortis.http.client { Header }
+
+pure noalloc func make(name: owned String, value: owned String) Header => Header(name: move name, value: move value)
+
+func main(console: Console) {
+  let h = make("X", "1")
+  console.print("${h.name}=${h.value}")
+}

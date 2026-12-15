@@ -2,10 +2,23 @@
 """The Fortis command (reference toolchain, Python).
 
   fortis --version                print the toolchain version
+  fortis new NAME [--cli|--web|--data|--app]
+                                  start a package in a new folder NAME: a program with a test; with --cli, a
+                                  command-line program with commands and tests; with --web, a web service with tests
+                                  and a Dockerfile; with --data, a web service that keeps its data in SQLite; with
+                                  --app, a web app with pages, forms and sign-in; it changes nothing that exists, and
+                                  prints what to run next (`fortis new --help`)
+  fortis new [PATH] --upgrade --data|--app
+                                  grow the package here, or at PATH, that --cli or --data started into that starter:
+                                  it writes what the starter adds or changes, never over a file you changed, and prints
+                                  what it wrote and what to run next (`fortis upgrade` updates Fortis itself instead)
   fortis check FILE.ft...         static checks: syntax, names, types, ownership, obligations, effects, contracts, aspects
   fortis check [--api-baseline OLD] [--lint-level baseline|strict] [--lint no-local-mutation] FILE.ft|DIR...
                                   project.yaml supplies lint defaults; --lint-level and --lint override them for this run
                                   strict unused imports are errors; lints do not change typing
+  fortis check --format json --short FILE.ft|DIR...
+                                  each record in its short form: the fields at the defaults its schema publishes
+                                  (reference/schemas/diagnostic.schema.json) left out; fill them back for the record
   fortis run   FILE.ft [--] [args...]
                                   check, then run `main` on the definitional interpreter; options are read before
                                   the program's first argument or `--` (one `--` is dropped), and the rest reach main
@@ -17,7 +30,8 @@
                                   tested as that package's module: its imports resolve, and only its tests run;
                                   `--update-snapshots` writes each snapshot assertion's value to its file and
                                   passes it (snapshots/STEM.NAME.txt beside a file, tests/snapshots/MODULE.NAME.txt
-                                  in a package; LR 14, X-861)
+                                  in a package; LR 14, X-861); `--env NAME` (repeatable) passes the variable NAME to
+                                  every test's Environment, as a secret, which otherwise has none (LR 14, X-1407)
   fortis check|run|test DIR       the same for a package directory (project.yaml): run starts its `entry` module;
                                   check and test take every target given, and `test DIR MODULE...` names modules;
                                   `run DIR --inventory` also writes the runtime-inventory record (tasks, pools) to stderr
@@ -25,11 +39,24 @@
                                   mutation testing: change the program code one operator, constant or call statement
                                   at a time (reference/mutants.json), check and test each mutant, and report the ones
                                   no test kills; --mutants-min exits 1 below N% killed, --mutants-limit samples N
+  fortis check|test|run --watch ...
+                                  the command again each time a file that it reads is saved with a change, until
+                                  Ctrl+C (Linux and macOS): `run` checks the new text first, and the old program runs
+                                  until it passes; then that one is asked to stop, is ended after 3 s, and the new one
+                                  starts from the beginning, its memory empty and its standard input at its end;
+                                  `run` reads --watch before the program's path
   fortis build FILE.ft|DIR [--out OUT] [--emit-only]
                                   check, then build a native executable with the production compiler
                                   (`fortisc build`: validated typed IR lowered to safe Rust; OUT defaults to
-                                  build/bin/NAME; `--emit-only` writes the generated crate where the build would
-                                  compile it, prints its directory, and builds nothing)
+                                  build/bin/NAME in the package's folder, or beside a FILE.ft in no package;
+                                  `--emit-only` writes the generated crate where the build would compile it,
+                                  prints its directory, and builds nothing)
+  fortis openapi DIR|FILE.ft [--application NAME] [--out FILE | --check FILE]
+                                  check, then write the OpenAPI 3.1.1 document of the program's application head
+                                  (Platform 4.4): every route, its parameters, bodies and answers as JSON Schema,
+                                  every status it can answer with the failure codes behind it, and how callers
+                                  authenticate; --check FILE exits 1 when FILE is not exactly that document; what the
+                                  document cannot describe is E-HTTP-006 (the production tool)
   fortis lock [DIR] [--check] [--search DIR]
                                   write or verify fortis.lock; DIR defaults to the current directory
   fortis migrate [DIR] [--check] [--backends interpreter,vm,native]
@@ -58,19 +85,69 @@
                                   (v0.9)
   fortis trace [DIR] [FEATURE...] feature tracing: each spec item, what implements and verifies it, and the E-TRC
                                   records; DIR holds a `/` or a `.` (`shop/`, `.`), and the other words name features
+  fortis doc [DIR] [--out OUT] [--private] [--lint-level baseline|strict]
+                                  the package's reference documentation (LR 3.7): HTML pages in the documentation
+                                  site's look and one agent-mode file (agent.md), from its declarations, their `//`
+                                  documentation and their attached examples, each with its summary card (authority,
+                                  effects, failures, cost); OUT defaults to DIR/build/doc and is replaced whole. It
+                                  checks the package first and writes nothing if the check fails; its E-DOC records
+                                  are warnings; --private documents what is not exported too; --lint-level strict
+                                  adds E-DOC-004; `--model` prints the facts the pages are made from (fortisc doc)
+  fortis agents [DIR] [--application NAME] [--section NAME | --check | --write]
+                                  the package's briefing for AI agents, the part of DIR/AGENTS.md between its
+                                  `BEGIN fortis agents` and `END fortis agents` lines, generated from the checked code
+                                  (Platform 11.4; X-1416): alone it prints the part, --section NAME one section whole;
+                                  --check compares the file's part with it (exit status 1 when it is out of date,
+                                  absent or malformed) and --write writes it, keeping every byte outside the markers;
+                                  none of them starts a process or opens a connection
   fortis lsp                      the language server over standard input and output: diagnostics, quick fixes,
                                   formatting and the outline (v0.9)
-  fortis mcp [DIR]                the read-only MCP subset over standard input and output: check, view and explain
-                                  for the package directory DIR (v0.9)
+  fortis mcp [DIR]                the read-only MCP subset over standard input and output: check, view, explain and
+                                  agents for the package directory DIR (v0.9)
   fortis effects FILE.ft|DIR...   one row per function and method: the effects the checker inferred, the claims
                                   written and the claims that would also hold ("could be"); --format json gives
                                   one record per row
+  fortis metrics --definitions [DIR|FILE.ft]
+                                  the telemetry definition of the package in DIR (default: the package that holds
+                                  the current folder) or of one file: every metric family /metrics serves with its
+                                  labels' values, the spans, the records, the endpoints and what to set up to collect
+                                  them, from the checked program without running it (Platform 6.8); text on a
+                                  terminal, one JSON document (fortis.telemetry/v1) on a pipe or with --format json
+  fortis metrics [DIR] --grafana | --prometheus | --collector | --out FOLDER
+                                  the monitoring kit made from the definition: a Grafana dashboard, the Prometheus
+                                  scrape configuration with alert rules and their promtool tests, an OpenTelemetry
+                                  Collector configuration; one kind on standard output, or every file in FOLDER,
+                                  where it overwrites only files it generated
+  fortis metrics [DIR] --check PATH... [--foreign REGEX]
+                                  refuse every query of the dashboards, rules files and Prometheus configurations
+                                  named (or in a named folder) that names a metric, label or value the definition
+                                  does not have (E-TEL-008 to E-TEL-012); --foreign admits another exporter's metrics
+  fortis metrics [DIR] [--once] [--window S] [--interval S] [--url URL] [--all]
+                                  watch the package's running service (PROG-PRD-67): read its /metrics every 2 s
+                                  (--interval) and show each route's requests, server errors and p50 and p95
+                                  duration, readiness, the database and outgoing HTTP, the counted events, and any
+                                  series the definition does not list; the port as fortis run sets it, or --url.
+                                  --once: one snapshot, with "now" figures over --window S; on a pipe or with
+                                  --format json, one metrics-snapshot record a line
   fortis skill install [--agent claude|codex|grok|all] [--scope project|user]
                                   install the fortis-code skill (skills/fortis-code) into agent CLIs
+  fortis completions bash|zsh|fish
+                                  print the shell's script that completes fortis's commands, their flags and file names;
+                                  install.sh puts one where bash and fish find it
+  fortis upgrade [--check]        for an install made by install.sh: download the newest release, with install.sh's
+                                  addresses and checks, unpack it beside this one and switch fortis and fortisc to it;
+                                  the previous version stays, and it prints how to go back; --check only says whether
+                                  there is a newer one; a checkout, a container image or a download unpacked by hand
+                                  is refused (exit status 1)
+  fortis doctor [--format json|text]
+                                  check what Fortis needs on this computer, one line each: Python, fortisc, both
+                                  commands on PATH from one install, and Rust and a C linker for `fortis build`; each
+                                  problem with its fix; exit status 1 if there is one (no network)
 
 Lint flags also apply to run, test and build; project settings cover all package modules.
 Every finding and runtime report is a record (PROG-DIA-07): JSON lines when the stream is not a terminal,
-text otherwise; `--format json|text` overrides. `--no-check` skips the static checks for run and test."""
+text otherwise; `--format json|text` overrides. A JSON line is compact, no space after `,` and `:` (read it as
+JSON, never match its text). `--no-check` skips the static checks for run and test."""
 import json
 import os
 import sys
@@ -155,17 +232,11 @@ def elaborated(path: str, src: str):
 
 
 def remapped(recs, origins, source_lines):
-    """A record found in generated code moves to the declaration it was generated from (as fortisc remaps it)."""
-    if not origins:
-        return recs
-    for r in recs:
-        line = r.get("line", 0)
-        if 1 <= line <= len(origins):
-            if line > source_lines:
-                r.setdefault("fields", {})["generated_line"] = line
-                r["column"] = 1
-            r["line"] = origins[line - 1]
-    return recs
+    """A record found in generated code moves to the declaration it was generated from (as fortisc remaps it), with
+    every field that names a line: elaboration.remap, the one mapping every check and runtime record goes through
+    (D-2377)."""
+    import elaboration
+    return elaboration.remap(recs, origins, source_lines)
 
 
 def plan_records(path: str, src: str):
@@ -350,7 +421,7 @@ def warning_data(path, strict=False, local=False):
             recs = check.check_tree(libs[ps.root.identity], m.tree, shown, f'{ps.root.name}.{m.path}', ps.root.identity, session, entry)
             ty = check.LAST_TYPER
             key = m.path if os.path.isdir(path) else ''
-            out[key] = (shown, api.exported(ty), api.lints(ty, m.tree, strict and not recs, local))
+            out[key] = (shown, api.exported(ty), api.lints(ty, m.tree, strict and not any(r.get('severity') == 'error' for r in recs), local))
             errors.extend(r for r in recs if r.get('severity') == 'error')
     else:
         rec = parser.load_grammar(os.path.join(ROOT, 'reference', 'grammar', 'fortis.ebnf'))
@@ -362,7 +433,7 @@ def warning_data(path, strict=False, local=False):
             return out, records_of(path, src)
         records = check.check_tree(lib, program_view(tree), path)
         ty = check.LAST_TYPER
-        out[''] = (path, api.exported(ty), api.lints(ty, tree, strict and not records, local))
+        out[''] = (path, api.exported(ty), api.lints(ty, tree, strict and not any(r.get('severity') == 'error' for r in records), local))
         errors.extend(r for r in records if r.get('severity') == 'error')
     return out, errors
 
@@ -431,15 +502,15 @@ def effects(targets, as_json):
             return 2
     # `effects` reads text: a lockfile's pins verify the build and do not stop it (LR 4.2; X-1297, D-2039)
     import package_lock
-    package_lock.TEXT_ONLY = True
     code, rows = 0, []
     for path in targets:
-        try:
-            got, errors = effect_rows(path)
-        except ManifestError as error:
-            directory = path if os.path.isdir(path) else package_dir_of(path)
-            code = max(code, manifest_refusal(error, directory, as_json))
-            continue
+        with package_lock.text_only():
+            try:
+                got, errors = effect_rows(path)
+            except ManifestError as error:
+                directory = path if os.path.isdir(path) else package_dir_of(path)
+                code = max(code, manifest_refusal(error, directory, as_json))
+                continue
         for r in errors:
             print(record_line(r) if as_json else render(r))
         code = max(code, 1 if errors else 0)
@@ -523,12 +594,14 @@ def _package_file_records(d, path, lint_options=None, strict=False):
     # a sibling that does not parse makes `run` return before this module's imports are checked. Dropping that
     # syntax record would accept the file. Continuing the name check would judge the unparsed module as exporting
     # nothing (D-51.8). The file is reported as not name-checked.
-    if not mine and any(str(r.get("code", "")).startswith("E-SYN") for r in recs):
+    # a warning, the lockfile's or the file's own, judges nothing: the file is checked as it is without one (D-2362)
+    judged_here = any(r.get("severity") == "error" for r in mine)
+    if not judged_here and any(str(r.get("code", "")).startswith("E-SYN") for r in recs):
         import resolve
         # the manifest named as every record names it, repository-relative inside the checkout and absolute outside
         # it (resolve.rel), as fortis-query-db's module_check names it (X-1298)
         mine.append(diagnostics.make("E-NAM-001", resolve.NOT_NAME_CHECKED, "LANG-04-03", resolve.rel(os.path.join(d, "project.yaml")), 1, 1, {"name": "", "candidates": []}))
-    elif ps is not None and not mine:
+    elif ps is not None and not judged_here:
         # a sibling's name error made `run` skip the type pass, and the filter then dropped that sibling. This
         # file is still type-checked. A clean file stays clean. The whole-package check still stops at the name
         # error (package_records). An unparsed sibling is the case above and is not type-checked.
@@ -536,8 +609,11 @@ def _package_file_records(d, path, lint_options=None, strict=False):
         policy = lint_policy(ps, lint_options)
         typed = check.check_package_set(ps, policy) if policy else names.with_import_lints(strict, lambda: check.check_package_set(ps))
         typed = [r for r in typed if r.get("code")]
-        mine = _records_for_file(typed, path)
+        mine += _records_for_file(typed, path)
     return mine
+
+
+HELD = None         # in a round of `run --watch`, watch.py's `hold`: a checked program waits here to be started (X-1370)
 
 
 def program_starts():
@@ -546,6 +622,8 @@ def program_starts():
     if heap is not None:
         heap.settle()
         heap.disable()
+    if HELD:
+        HELD()
 
 
 def package_interpreter(ps, entry_module, linked=None):
@@ -592,10 +670,11 @@ def package_snapshot_kinds(ps, mname):
     return dict(check.SNAPSHOT_KINDS.get(key, {}))
 
 
-def manifest_refusal(error, directory, as_json):
+def manifest_refusal(error, directory, as_json, cmd="check"):
+    """A package whose project.yaml does not load: its one record, where the command writes its records (`show_record`):
+    `run`'s on standard error, as `run --vm` writes it (D-2311)."""
     import resolve
-    record = resolve.manifest_record(error, os.path.join(directory, 'project.yaml'))
-    print(record_line(record) if as_json else render(record))
+    show_record(resolve.manifest_record(error, os.path.join(directory, 'project.yaml')), as_json, cmd)
     return 1
 
 
@@ -604,6 +683,19 @@ def show_record(r, as_json, cmd):
     standard error, as the VM and a native build do (D-906)."""
     stream = sys.stderr if cmd == "run" else sys.stdout
     print(record_line(r) if as_json else render(r, stream), file=stream)
+
+
+def files_refused(it, named, as_json, cmd) -> bool:
+    """The folder of the head's `files:` is read before the program starts (Platform 4.2; X-1366), the step check does not
+    run: whether it cannot be served, its record written."""
+    from interpreter import files
+    try:
+        files.of_program(it)
+        return False
+    except files.Fault as fault:
+        show_record(files.record(fault), as_json, cmd)
+        sys.stderr.write(f"{named}: 1 finding; not run\n")
+        return True
 
 
 def package(cmd, d, args, as_json, no_check, fmt, ps=None, test_options=None, warnings=(), strict=False, lint_options=None, label=None, inventory=False):
@@ -619,7 +711,7 @@ def package(cmd, d, args, as_json, no_check, fmt, ps=None, test_options=None, wa
         try:
             ps = package_set(d)
         except ManifestError as e:
-            return manifest_refusal(e, d, as_json)
+            return manifest_refusal(e, d, as_json, cmd)
         except Exception as e:  # an operational loader failure keeps its existing loud refusal
             sys.stderr.write(f"fortis {cmd}: {d}: the package does not load: {e}\n")
             return 2
@@ -659,7 +751,7 @@ def package(cmd, d, args, as_json, no_check, fmt, ps=None, test_options=None, wa
                 sys.stderr.write(f"fortis test: {d} has no module {unknown[0]}\n")
                 return 2
             passed = failed = 0
-            linked = None
+            linked = served = None
             coverage = None
             if test_options and test_options.coverage:
                 from interpreter.coverage import Report
@@ -667,6 +759,10 @@ def package(cmd, d, args, as_json, no_check, fmt, ps=None, test_options=None, wa
             for mname in mods:
                 it = package_interpreter(ps, mname, linked)
                 linked = it.link
+                it.served_files = served
+                if files_refused(it, d, as_json, cmd):
+                    return 1
+                served = it.served_files            # read once for the package
                 it.implied = package_implied(ps, mname)
                 it.snapshot_kinds = package_snapshot_kinds(ps, mname)
                 from interpreter.snapshots import Store
@@ -679,12 +775,13 @@ def package(cmd, d, args, as_json, no_check, fmt, ps=None, test_options=None, wa
                 if it.tests and not as_json:
                     print(f"{mname}: {p_} passed, {f_} failed")
             if passed + failed == 0 and test_options and (test_options.test or test_options.case or test_options.replay):
+                from interpreter import records
                 from interpreter.testing import error, selection_reason, read_replay
                 reason = None
                 if test_options.replay:
                     try: read_replay(test_options.replay)
                     except (OSError, ValueError) as exc: reason = str(exc)
-                print(json.dumps(error('runner', 'selection', selection_reason(reason))), file=sys.stderr)
+                print(records.json_line(error('runner', 'selection', selection_reason(reason))), file=sys.stderr)
                 failed = 1
             print(summary_line(passed, failed, as_json, label))
             if coverage is not None:
@@ -697,12 +794,15 @@ def package(cmd, d, args, as_json, no_check, fmt, ps=None, test_options=None, wa
             sys.stderr.write(f"{d}: the manifest names no entry module\n")
             return 2
         it = package_interpreter(ps, ps.root.entry)
+        if files_refused(it, d, as_json, cmd):
+            return 1
         it.json_out = (fmt == "json") if fmt else not sys.stderr.isatty()
         it.stream = sys.stdout                       # console lines as printed, kept when the run ends in a defect
         program_starts()
         code = it.run_main(args)
         if inventory:
-            sys.stderr.write(json.dumps(it.runtime_inventory(), sort_keys=True) + "\n")
+            from interpreter import records
+            sys.stderr.write(records.json_line(it.runtime_inventory()) + "\n")
     except FortisError as e:
         sys.stderr.write(f"dynamic check failed: {e}\n")
         return 2
@@ -714,13 +814,19 @@ def package(cmd, d, args, as_json, no_check, fmt, ps=None, test_options=None, wa
     return code
 
 
+# `check --short`: each diagnostic record in its short form (X-1374)
+SHORT = [False]
+
+
 def record_line(r: dict) -> str:
-    """A diagnostic record's JSON line: the reference's one form, sorted keys and each character as itself, the bytes
-    `fortisc check`, the daemon and the agent protocol write (D-1964). A byte of a path that is not UTF-8 reaches here as
-    a lone surrogate, which no UTF-8 stream can write, and keeps its `\\udcXX` escape."""
+    """A diagnostic record's JSON line: the reference's one form, sorted keys, compact and each character as itself, the
+    bytes `fortisc check`, the daemon and the agent protocol write (D-1964); with `check --short`, its short form. A
+    byte of a path that is not UTF-8 reaches here as a lone surrogate, which no UTF-8 stream can write, and keeps its
+    `\\udcXX` escape."""
     import diagnostics
     import re
-    return re.sub("[\ud800-\udfff]", lambda m: f"\\u{ord(m.group()):04x}", diagnostics.to_json_line(r))
+    line = diagnostics.to_short_line(r) if SHORT[0] else diagnostics.to_json_line(r)
+    return re.sub("[\ud800-\udfff]", lambda m: f"\\u{ord(m.group()):04x}", line)
 
 
 def render(r: dict, stream=None) -> str:
@@ -752,11 +858,29 @@ def build(rest, fmt):
 FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc.exe" if os.name == "nt" else "fortisc")
 
 
-# the commands the production toolchain (compiler/, Rust) serves, which this command runs (v0.9 R12)
-PRODUCTION = ("view", "fmt", "diff", "review", "trace", "lsp", "mcp")
+# the commands the production toolchain (compiler/, Rust) serves, which this command runs (v0.9 R12; `new`: X-1367;
+# `openapi`: X-1409)
+PRODUCTION = ("new", "view", "fmt", "diff", "review", "trace", "lsp", "mcp", "openapi", "agents")
 
 
 BUILD = "cargo build --release --manifest-path compiler/Cargo.toml"
+
+
+def stale_source(fortisc=None, root=None):
+    """In a checkout, a compiler source changed after fortisc was built, or None (F-14; conformance/tools/stale_compiler.py)."""
+    import stale_compiler
+    return stale_compiler.stale_source(fortisc or FORTISC, root or ROOT)
+
+
+# shared with the kits' elaboration, which runs fortisc for `fortis check`: one warning per run
+STALE_SAID = __import__("stale_compiler").SAID
+
+
+def warn_if_stale():
+    """Once per run, one line on standard error when the fortisc this command is about to use is older than a source
+    it is built from, naming the command that rebuilds it (F-14). It changes no exit status."""
+    import stale_compiler
+    stale_compiler.warn_once(FORTISC, ROOT, STALE_SAID)
 
 
 def production(cmd, rest):
@@ -764,6 +888,7 @@ def production(cmd, rest):
     if not os.path.exists(FORTISC):
         sys.stderr.write(f"fortis: build the production tools first: run `make` in {ROOT}, or {BUILD}\n")
         return 3
+    warn_if_stale()
     if os.name == "nt":
         # Windows has no exec: os.execv starts the program and ends this process at once, with status 0, so the
         # caller saw neither its status nor its end. There fortis runs it as a child with this process's own streams
@@ -775,6 +900,96 @@ def production(cmd, rest):
     os.execv(FORTISC, [FORTISC, cmd] + rest)
 
 
+def doc(rest, fmt):
+    """`fortis doc [DIR] [--out OUT] [--private] [--lint-level baseline|strict]` (P16, X-1411): the package's reference
+    documentation. `fortisc doc DIR --model` checks the package once and prints its documentation model (LR 3.7), and
+    conformance/tools/docpages.py renders it: HTML pages in the site's look and agent.md, written beside OUT and renamed
+    into place. The model's E-DOC records are printed as `fortis check` prints records, then one summary. Exit status 0
+    when the pages are written, whatever the warnings; 1 when the package does not check or a page cannot be written; 2 for
+    an invalid invocation. `--model` is fortisc's own: it prints the model and writes nothing."""
+    if "--model" in rest:
+        return production("doc", rest)
+    if fmt not in (None, "json", "text"):
+        sys.stderr.write("fortis doc: --format is json or text\n")
+        return 2
+    target, out, private, level, i = None, None, False, None, 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--out", "--lint-level"):
+            if i + 1 == len(rest) or rest[i + 1].startswith("--"):
+                sys.stderr.write(f"fortis doc: {a} needs a value\n")
+                return 2
+            if a == "--out":
+                out = rest[i + 1]
+            elif rest[i + 1] in ("baseline", "strict"):
+                level = rest[i + 1]
+            else:
+                sys.stderr.write("fortis doc: --lint-level is baseline or strict\n")
+                return 2
+            i += 2
+            continue
+        if a == "--private":
+            private = True
+        elif a.startswith("-") or target is not None:
+            sys.stderr.write(f"fortis doc: {'unknown option ' + a if a.startswith('-') else 'one package directory or file, not ' + a}\n")
+            return 2
+        else:
+            target = a
+        i += 1
+    target = target or "."
+    as_json = (fmt == "json") if fmt else not sys.stdout.isatty()
+    record = path_refusal(target)
+    if record:
+        print(record_line(record) if as_json else render(record))
+        return 1
+    if not os.path.exists(target):
+        sys.stderr.write(f"fortis doc: {target}: no such file or directory\n")
+        return 2
+    if not os.path.exists(FORTISC):
+        sys.stderr.write(f"fortis: build the production tools first: run `make` in {ROOT}, or {BUILD}\n")
+        return 3
+    warn_if_stale()
+    import subprocess
+    import docpages
+    command = [FORTISC, "doc", target, "--model"] + (["--private"] if private else []) + (["--lint-level", level] if level else [])
+    r = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
+    lines = r.stdout.split("\n")
+    try:
+        model = docpages.read_model(lines)
+    except ValueError:
+        model = None
+    if r.returncode != 0 or model is None or not model.package:
+        # the package does not check (or fortisc refused the invocation): its records as `fortis check` prints them
+        for line in lines:
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(rec, dict) and "code" in rec and "severity" in rec:
+                print(record_line(rec) if as_json else render(rec))
+        sys.stderr.write(r.stderr)
+        return r.returncode if r.returncode in (2, 3) else 1
+    for rec in model.records:
+        print(record_line(rec) if as_json else render(rec))
+    out = out or os.path.join(target if os.path.isdir(target) else os.path.dirname(target) or ".", "build", "doc")
+    import tomllib
+    with open(os.path.join(ROOT, "compiler", "Cargo.toml"), "rb") as f:
+        version = tomllib.load(f)["workspace"]["package"]["version"]
+    try:
+        count = docpages.write(model, out, version)
+    except OSError as error:
+        sys.stderr.write(f"fortis doc: {out}: the pages cannot be written: {error.strerror or error}\n")
+        return 1
+    index, agent = os.path.join(out, "index.html"), os.path.join(out, "agent.md")
+    warnings = sum(1 for rec in model.records if rec.get("severity") == "warning")
+    if as_json:
+        print(json.dumps({"kind": "doc-summary", "pages": count, "warnings": warnings, "index": index.replace(os.sep, "/"),
+                          "agent": agent.replace(os.sep, "/")}, separators=(",", ":"), sort_keys=True, ensure_ascii=False))
+    else:
+        print(f"fortis doc: {count} pages and agent.md for {model.name}, {warnings} warning{'' if warnings == 1 else 's'}; open {index}")
+    return 0
+
+
 def run_vm(rest, program, fmt):
     """`fortis run --vm PATH [--] ARGS` (D-59.3): `main` on the development VM, with the program's own output on stdout,
     its records on stderr, as `fortis run` writes them, and its own exit status (LR 10.8). The VM checks the program
@@ -782,7 +997,7 @@ def run_vm(rest, program, fmt):
     if len(rest) != 1:
         sys.stderr.write("fortis run --vm: one program, a file or a package directory, is required\n")
         return 2
-    return production("vm", ["--program"] + (["--format", fmt] if fmt else []) + [rest[0], "--"] + list(program))
+    return production("vm", ["--program"] + (["--held"] if HELD else []) + (["--format", fmt] if fmt else []) + [rest[0], "--"] + list(program))
 
 
 SKILL = os.path.join(ROOT, "skills", "fortis-code")
@@ -795,7 +1010,8 @@ AGENTS = {
 
 
 def skill(rest):
-    """`skill install`: link skills/fortis-code into each agent CLI's skill directory (project scope by default)."""
+    """`skill install`: link skills/fortis-code into each agent CLI's skill directory (project scope by default). The project
+    is this checkout, or, for a downloaded Fortis (its root holds release.json; X-1368), the current directory's."""
     if not rest or rest[0] != "install":
         print(__doc__.strip())
         return 2
@@ -807,7 +1023,8 @@ def skill(rest):
             print(__doc__.strip())
             return 2
         project, user = AGENTS[a]
-        d = os.path.join(ROOT, project) if scope == "project" else os.path.expanduser(user)
+        base = os.getcwd() if os.path.isfile(os.path.join(ROOT, "release.json")) else ROOT
+        d = os.path.join(base, project) if scope == "project" else os.path.expanduser(user)
         os.makedirs(d, exist_ok=True)
         target = os.path.join(d, "fortis-code")
         if os.path.lexists(target):
@@ -835,7 +1052,8 @@ def program_arguments(argv):
     """`fortis run [OPTIONS] PATH [OPTIONS] [--] [ARGS...]`: (the toolchain's words, the program's arguments). An
     option is read only before the program's first argument or `--`, so an argument that looks like an option
     (`--tests`, `--help`, `--format`) reaches `main` untouched and never changes what the toolchain does; one `--`
-    is dropped. fortisc reads its options before `--` only and passes what follows it the same way (D-924)."""
+    is dropped. fortisc reads its options before `--` only and passes what follows it the same way (D-924). `--watch`
+    is read before the path alone, so `fortis run PATH --watch` gives the program the argument it always had (X-1370)."""
     if not argv or argv[0] != "run":
         return argv, []
     tool, i, path = argv[:1], 1, False
@@ -847,12 +1065,224 @@ def program_arguments(argv):
             tool += argv[i:i + 2]
             i += 2
         elif a in RUN_FLAGS or not path:
-            path = path or a not in RUN_FLAGS
+            path = path or (a not in RUN_FLAGS and a != "--watch")
             tool.append(a)
             i += 1
         else:
             return tool, argv[i:]
     return tool, []
+
+
+METRICS_USAGE = ("usage: fortis metrics --definitions [DIR|FILE.ft] [--format json|text]\n"
+                 "       fortis metrics [DIR] --grafana | --prometheus | --collector\n"
+                 "       fortis metrics [DIR] --out FOLDER [--grafana] [--prometheus] [--collector]\n"
+                 "       fortis metrics [DIR] --check PATH... [--foreign REGEX] [--format json|text]\n")
+METRICS_KINDS = {"--grafana": "grafana", "--prometheus": "prometheus", "--collector": "collector"}
+
+
+def metrics_command(rest, fmt):
+    """`fortis metrics` (Platform 6.8; PROG-PRD-66; X-1412): `--definitions`, the program's telemetry definition; the
+    monitoring kit made from it, `--grafana`, `--prometheus`, `--collector` and `--out FOLDER` (telemetry/generate.py);
+    and `--check PATH...`, the query check of dashboards and rules files against it (telemetry/querycheck.py); with
+    none of these, the live view of the running service (telemetry/scrape.py; PROG-PRD-67). The
+    program is checked as `fortis check` checks it, and the definition is derived from it (telemetry/definition.py)
+    without running it. A program that does not check gets its records and exit status 1, and nothing else."""
+    if not any(a.startswith("--") and a.split("=", 1)[0] not in LIVE_SWITCHES for a in rest):
+        # no switch but the live view's: the running service, watched (PROG-PRD-67; X-1412)
+        from telemetry import scrape
+        return scrape.main(rest, fmt, metrics_checked, lambda r, as_json: print(record_line(r) if as_json else render(r)),
+                           metrics_nothing_to_watch)
+    switches, words, out, foreign, paths, i = [], [], None, None, None, 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--out", "--foreign"):
+            if i + 1 >= len(rest):
+                sys.stderr.write(f"fortis metrics: {a} takes a value\n{METRICS_USAGE}")
+                return 2
+            out, foreign = (rest[i + 1], foreign) if a == "--out" else (out, rest[i + 1])
+            switches.append(a)
+            i += 2
+            continue
+        if a == "--check":
+            switches.append(a)
+            paths = [p for p in rest[i + 1:] if p != "--foreign"]
+            if "--foreign" in rest[i + 1:]:
+                k = rest.index("--foreign", i + 1)
+                if k + 1 >= len(rest):
+                    sys.stderr.write(f"fortis metrics: --foreign takes a value\n{METRICS_USAGE}")
+                    return 2
+                foreign = rest[k + 1]
+                paths = rest[i + 1:k] + rest[k + 2:]
+                switches.append("--foreign")
+            break
+        (switches if a.startswith("--") else words).append(a)
+        i += 1
+    kinds = [METRICS_KINDS[a] for a in switches if a in METRICS_KINDS]
+    unknown = [a for a in switches if a not in METRICS_KINDS and a not in ("--definitions", "--out", "--check", "--foreign")]
+    what = None
+    if unknown:
+        what = f"{unknown[0]} is not a switch of this command"
+    elif len(words) > 1:
+        what = "one package or file at most"
+    elif len(set(switches)) != len(switches):
+        what = "each switch once"
+    elif "--definitions" in switches:
+        what = None if switches == ["--definitions"] else "--definitions stands alone"
+    elif "--check" in switches:
+        what = "--check stands alone" if kinds or out is not None else (None if paths else "name the files to check after --check")
+    elif out is None and len(kinds) != 1:
+        what = "one of --grafana, --prometheus or --collector on standard output; --out FOLDER writes several" if kinds else \
+            "--definitions, --grafana, --prometheus, --collector, --out FOLDER or --check PATH... is the switch this command takes"
+    elif "--foreign" in switches:
+        what = "--foreign goes with --check"
+    if what:
+        sys.stderr.write(f"fortis metrics: {what}\n{METRICS_USAGE}")
+        return 2
+    as_json = (fmt == "json") if fmt else not sys.stdout.isatty()
+    target, derived, status = metrics_definition(words, as_json)
+    if derived is None:
+        return status
+    from telemetry import definition, generate, querycheck
+    if "--definitions" in switches:
+        sys.stdout.write(definition.dumps(derived) if as_json else definition.text(derived))
+        return 0
+    try:
+        generate.require_metrics(derived)
+    except generate.NothingToWatch as refusal:
+        record = metrics_refusal(target, derived, refusal)
+        print(record_line(record) if as_json else render(record))
+        return 1
+    if paths is not None:
+        records, summary = querycheck.check(derived, paths, foreign)
+        for r in records:
+            print(record_line(r) if as_json else render(r))
+        sys.stdout.flush()
+        sys.stderr.write(f"{summary.files} file{'s' if summary.files != 1 else ''}, {summary.queries} quer{'ies' if summary.queries != 1 else 'y'} "
+                         f"checked" + (f", {summary.not_checked} on another datasource not checked" if summary.not_checked else "")
+                         + f"; {len(records)} finding{'s' if len(records) != 1 else ''}\n")
+        return 1 if records else 0
+    if out is None:
+        sys.stdout.write(generate.stdout_text(derived, kinds[0]))
+        return 0
+    written = generate.files(derived, tuple(kinds) or generate.KINDS, with_definition=not kinds)
+    for name, _ in written:
+        path = os.path.join(out, name)
+        if os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    mine = generate.generated(f.read())
+            except (OSError, UnicodeDecodeError):
+                mine = False
+            if not mine:
+                sys.stderr.write(f"fortis metrics: {path} exists and was not generated: move it, or write to another folder; nothing written\n")
+                return 2
+    os.makedirs(out, exist_ok=True)
+    for name, text in written:
+        with open(os.path.join(out, name), "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+    sys.stderr.write(f"fortis metrics: wrote {', '.join(n for n, _ in written)} to {out}\n")
+    return 0
+
+
+def metrics_definition(words, as_json):
+    """(target, the definition, status) for `fortis metrics`'s package: DIR or FILE.ft, else the package that holds the
+    current folder. A program that does not check, or one this command cannot find, gives no definition: its records
+    are written, and the status says why."""
+    from project import ManifestError
+    if words:
+        target = words[0]
+        record = path_refusal(target) or (None if os.path.isdir(target) else source_refusal(target))
+        if record:
+            print(record_line(record) if as_json else render(record))
+            return target, None, 1
+        if not os.path.exists(target):
+            sys.stderr.write(f"fortis metrics: {target}: no such file or directory\n")
+            return target, None, 2
+        if not os.path.isdir(target):
+            target = package_dir_of(target) or target
+    else:
+        here = os.getcwd()
+        while not os.path.isfile(os.path.join(here, "project.yaml")):
+            parent = os.path.dirname(here)
+            if parent == here:
+                sys.stderr.write("fortis metrics: no package holds this folder: name one, or a file (fortis metrics --definitions DIR)\n")
+                return None, None, 2
+            here = parent
+        target = here
+    try:
+        if os.path.isdir(target):
+            recs = package_records(package_set(target))
+        else:
+            src, di_recs, origins, source_lines = elaborated(target, read_source(target))
+            recs = di_recs or remapped(records_of(target, src), origins, source_lines)
+    except ManifestError as error:
+        return target, None, manifest_refusal(error, target, as_json)
+    if any(r.get("severity") == "error" for r in recs):
+        for r in recs:
+            print(record_line(r) if as_json else render(r))
+        sys.stderr.write(f"{target}: {len(recs)} finding{'s' if len(recs) != 1 else ''}; no definition\n")
+        return target, None, 1
+    import tomllib
+    from telemetry import definition
+    with open(os.path.join(ROOT, "compiler", "Cargo.toml"), "rb") as f:
+        toolchain = tomllib.load(f)["workspace"]["package"]["version"]
+    try:
+        return target, definition.derive(target, toolchain), 0
+    except definition.DefinitionError as error:
+        sys.stderr.write(f"fortis metrics: {target}: {error}\n")
+        return target, None, 1
+
+
+def metrics_refusal(target, derived, refusal):
+    """E-TEL-013 (PLAT-06-15) at the program's head, or at its `main` when it has none: nothing on /metrics to watch."""
+    import re
+    service = derived.get("service")
+    folder = os.path.isdir(target)
+    module = service["module"] if service else derived["package"].get("entry", "main")
+    path = os.path.join(target, "src", *module.split(".")) + ".ft" if folder else target
+    pattern = re.compile(rf"\bapplication\s+{re.escape(service['head'])}\b" if service else r"\bfunc\s+main\b")
+    line = 1
+    try:
+        with open(path, encoding="utf-8") as f:
+            line = next((n for n, text in enumerate(f, 1) if pattern.search(text)), 1)
+    except OSError:
+        pass
+    fields = {"plan_line": line, "projection": "", "field": "operations" if service else "",
+              "application": service["head"] if service else "", "correction": refusal.correction}
+    return {"class": "Telemetry", "code": "E-TEL-013", "column": 1, "fields": fields, "file": path, "line": line, "message": str(refusal),
+            "rule": "PLAT-06-15", "severity": "error", "status": "violated"}
+
+
+# the live view's switches (telemetry/scrape.py): `fortis metrics` with none of the others watches the service
+LIVE_SWITCHES = ("--once", "--all", "--window", "--interval", "--url")
+
+
+def metrics_nothing_to_watch(target, derived):
+    """The live view's refusal of a program that serves no /metrics: E-TEL-013, as the monitoring kit gives it, or None."""
+    from telemetry import generate
+    try:
+        generate.require_metrics(derived)
+    except generate.NothingToWatch as refusal:
+        return metrics_refusal(target, derived, refusal)
+    return None
+
+
+def metrics_checked(target):
+    """The live view's definition (PROG-PRD-67; X-1412): (the records, None) for a package that does not check, its
+    manifest's record included, else ([], its telemetry definition), derived as `--definitions` derives it."""
+    from project import ManifestError
+    try:
+        recs = package_records(package_set(target))
+    except ManifestError as error:
+        import resolve
+        return [resolve.manifest_record(error, os.path.join(target, "project.yaml"))], None
+    if any(r.get("severity") == "error" for r in recs):
+        return recs, None
+    import tomllib
+    from telemetry import definition
+    with open(os.path.join(ROOT, "compiler", "Cargo.toml"), "rb") as f:
+        toolchain = tomllib.load(f)["workspace"]["package"]["version"]
+    return [], definition.derive(target, toolchain)
 
 
 def lock_command(args, as_json):
@@ -931,7 +1361,8 @@ def command_main(argv, program=()):
             version = tomllib.load(f)["workspace"]["package"]["version"]
         print(f"fortis {version}")
         return 0
-    if not argv or any(a in ("-h", "--help") for a in argv):
+    # `fortis new --help` is the command's own (fortisc new), which says what each starter holds (X-1372)
+    if not argv or (argv[0] != "new" and any(a in ("-h", "--help") for a in argv)):
         print(__doc__.strip())
         return 0
     fmt = None
@@ -946,6 +1377,12 @@ def command_main(argv, program=()):
     no_check = "--no-check" in argv
     argv = [a for a in argv if a != "--no-check"]
     cmd, rest = argv[0], argv[1:]
+    # `check --short` (X-1374): the records in their short form; only `check` takes it
+    SHORT[0] = cmd == "check" and "--short" in rest
+    if SHORT[0]:
+        rest = [a for a in rest if a != "--short"]
+    if cmd in ("check", "run", "test") and "--watch" in rest:
+        return __import__("watch").main(cmd, [a for a in rest if a != "--watch"], list(program), fmt, no_check, enclosing_package, render)
     if cmd in ("check", "run", "test", "effects") and not any(a.startswith("--mutants") for a in rest) and "--vm" not in rest:
         # one program per process: what the command builds before the program runs is settled (interpreter/heap.py)
         from interpreter import heap
@@ -961,15 +1398,25 @@ def command_main(argv, program=()):
         return lock_command(rest, (fmt == "json") if fmt else not sys.stdout.isatty())
     if cmd == "skill":
         return skill(rest)
+    if cmd == "completions":
+        return __import__("completions").main(rest)
+    if cmd == "upgrade":
+        return __import__("upgrade").main(rest, ROOT)
+    if cmd == "doctor":
+        return __import__("doctor").main(rest, ROOT, FORTISC, fmt)
     if cmd == "migrate":
         return __import__("migrate").main(rest, fmt=fmt, refusal=path_refusal)
     if cmd == "effects":
         return effects(rest, (fmt == "json") if fmt else not sys.stdout.isatty())
+    if cmd == "metrics":
+        return metrics_command(rest, fmt)
+    if cmd == "doc":
+        return doc(rest, fmt)
     if cmd == "build" and rest:
         return build(rest, fmt)
     if cmd == "check" and "--target" in rest:
         # a target's feature set (LR 4.1; E-NAM-030) is the production compiler's, as a build for that target is (D-2328)
-        return production("check", (["--format", fmt] if fmt else []) + rest)
+        return production("check", (["--format", fmt] if fmt else []) + (["--short"] if SHORT[0] else []) + rest)
     if cmd not in ("check", "run", "test") or not rest:
         print(__doc__.strip())
         return 2
@@ -1044,7 +1491,8 @@ def command_main(argv, program=()):
 def summary_line(passed, failed, as_json, label=None):
     """A test run's total. Several targets each name theirs, as fortisc names them (D-925)."""
     if as_json:
-        return json.dumps({"kind": "test-summary", "passed": passed, "failed": failed, "rule": "PROG-TST-01"}, sort_keys=True)
+        from interpreter import records
+        return records.json_line({"kind": "test-summary", "passed": passed, "failed": failed, "rule": "PROG-TST-01"})
     return f"{label}: {passed} passed, {failed} failed" if label else f"{passed} passed, {failed} failed"
 
 
@@ -1072,7 +1520,7 @@ def target_main(cmd, path, args, as_json, fmt, no_check, warning_opts, test_opti
             warnings = warning_records(path, warning_opts)
     except ManifestError as error:
         directory = path if os.path.isdir(path) else package_dir_of(path)
-        return manifest_refusal(error, directory, as_json)
+        return manifest_refusal(error, directory, as_json, cmd)
     except SourceReadError:
         raise
     except Exception as error:
@@ -1143,6 +1591,9 @@ def target_main(cmd, path, args, as_json, fmt, no_check, warning_opts, test_opti
     from interpreter.records import shown_path
     try:
         it = Interpreter(src, shown_path(path))
+        it.source_path = path
+        if files_refused(it, path, as_json, cmd):
+            return 1
         it.json_out = (fmt == "json") if fmt else not sys.stderr.isatty()
         if cmd == "test":
             from interpreter.snapshots import Store
@@ -1187,7 +1638,7 @@ def die_of(signum: int) -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.flush()
-        except (OSError, ValueError):
+        except (OSError, ValueError, RuntimeError):  # RuntimeError: the signal came while that stream was writing (D-2436)
             pass
     if os.name == "posix":
         signal.signal(signum, signal.SIG_DFL)
@@ -1202,11 +1653,18 @@ def entry(argv) -> int:
     except (ValueError, OSError):
         pass
     try:
-        return main(argv)
+        code = main(argv)
     except KeyboardInterrupt:
         return die_of(signal.SIGINT)
     except Terminated:
         return die_of(signal.SIGTERM)
+    # the run is over and the process is ending: a SIGTERM now asks for what is happening, and raised during Python's own
+    # shutdown it was printed as an ignored exception (D-2436)
+    try:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    except (ValueError, OSError):
+        pass
+    return code
 
 
 if __name__ == "__main__":

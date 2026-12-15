@@ -1,0 +1,33 @@
+// D-2371: this module declares an aspect `capped` of its own and a constant `most`, and applies `mid`'s and `top`'s
+// specialisations, whose base is `rules`' `capped`: its hooks run, with `rules`' needs and default and `mid`'s constant.
+import exec.aspect.imported.base.aliased { aliased }
+import exec.aspect.imported.base.importer { imported }
+import exec.aspect.imported.base.mid { half, tight }
+import exec.aspect.imported.base.plain { plain }
+import exec.aspect.imported.base.top { quarter }
+import fortis.host { Console }
+
+const most = 99
+
+aspect capped(label: StringView) {
+  needs out: Console
+  before {
+    out.print("app ${label} ${most}")
+  }
+}
+
+@capped("own")
+func own(console: Console) Int => 1
+
+@half("half")
+func a(console: Console) Int => 1
+
+@tight("tight")
+func b(console: Console) Int => 1
+
+@quarter("quarter")
+func c(console: Console) Int => 1
+
+func main(console: Console) {
+  console.print("${own(console)} ${a(console)} ${b(console)} ${c(console)} ${plain(console)} ${imported(console)} ${aliased(console)}")
+}

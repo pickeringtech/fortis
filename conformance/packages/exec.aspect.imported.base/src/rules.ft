@@ -1,0 +1,9 @@
+// The base aspect, which `mid` imports and specialises.
+import fortis.host { Console }
+
+export aspect capped(label: StringView, limit: Int = 5) {
+  needs console: Console
+  before {
+    console.print("rules ${label} ${limit}")
+  }
+}

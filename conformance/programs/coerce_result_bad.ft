@@ -1,0 +1,19 @@
+// reject: E-TYP-040, E-REF-001, E-ERR-001 (at the marked lines)
+// covers: LANG-08-05
+// 8.5 (X-1413): a coercion's result must be assignable to the parameter's written type, and its interval within the
+// written refinement; a caller passes the coercion's parameter type; a `try` coercion makes its function `try`.
+coercion func clampWidth(n: Int) Int<0..1000> => Int.clamp(n, 0, 1000)
+
+coercion func label(n: Int) String => "${n}"
+
+try coercion func checked(n: Int) Int<0..9> => n as Int<0..9> or fail
+
+pure func narrow(width: Int<0..500> coerced by clampWidth) Int => width    // reject: E-REF-001 — 0..1000 is not within 0..500
+
+pure func wrong(width: Int coerced by label) Int => width                  // reject: E-TYP-040 — String is not Int
+
+pure func digit(n: Int<0..9> coerced by checked) Int => n                  // reject: E-ERR-001 — the coercion can fail
+
+pure func rule(width: Int<0..1000> coerced by clampWidth) Int => width
+
+pure func use() Int => rule("wide")                                        // reject: E-TYP-040 — callers pass an Int

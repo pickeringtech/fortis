@@ -56,5 +56,18 @@
   {"name": "lr44_private_newtype_parameter", "input": "type Hidden = Int\nexport func f(x: Hidden) {}", "expect": ["E-TYP-030"]},
   {"name": "lr44_private_interface_result", "input": "interface Hidden {}\nexport func f() Hidden", "expect": ["E-TYP-030", "E-TYP-040"]},
   {"name": "lr44_private_interface_parameter", "input": "interface Hidden {}\nexport func f(x: Hidden) {}", "expect": ["E-TYP-030", "E-TYP-040"]},
-  {"name": "lr95_orphan", "input": "import acme.interfaces { I }\nimport acme.items { Item }\nimplement I for Item {}", "expect": ["E-TYP-100"]}
+  {"name": "lr95_orphan", "input": "import acme.interfaces { I }\nimport acme.items { Item }\nimplement I for Item {}", "expect": ["E-TYP-100"]},
+  {"name": "lr85_coercion", "input": "coercion func half(n: Int) Int => n\npure func f(n: Int coerced by half) Int => n", "expect": []},
+  {"name": "lr85_associated", "input": "class W {\n  export v: Int\n  export coercion func of(n: Int) Int => n\n}\npure func f(n: Int coerced by W.of) Int => n", "expect": []},
+  {"name": "lr85_two_parameters", "input": "coercion func both(a: Int, b: Int) Int => a", "expect": ["E-TYP-185"]},
+  {"name": "lr85_receiver", "input": "class C {\n  export v: Int\n  export coercion func m(self, n: Int) Int => n\n}", "expect": ["E-TYP-185"]},
+  {"name": "lr85_async", "input": "async coercion func later(n: Int) Int => n", "expect": ["E-TYP-185"]},
+  {"name": "lr85_outcome", "input": "coercion func o(n: Int) Outcome[Int] => Outcome.success(n)", "expect": ["E-TYP-185"]},
+  {"name": "lr85_no_result", "input": "coercion func quiet(n: Int) {\n}", "expect": ["E-TYP-185"]},
+  {"name": "lr85_lambda", "input": "func f() Int {\n  let g = coercion fn(n: Int) Int => n\n  return g(1)\n}", "expect": ["E-TYP-185"]},
+  {"name": "lr85_not_marked", "input": "pure func half(n: Int) Int => n\npure func f(n: Int coerced by half) Int => n", "expect": ["E-TYP-186"]},
+  {"name": "lr85_constant", "input": "const half = 2\npure func f(n: Int coerced by half) Int => n", "expect": ["E-TYP-186"]},
+  {"name": "lr85_written_mode", "input": "coercion func h(n: Int) Int => n\npure func f(n: owned Int coerced by h) Int => n", "expect": ["E-TYP-186"]},
+  {"name": "lr85_interface", "input": "coercion func h(n: Int) Int => n\ninterface I {\n  func f(self, n: Int coerced by h) Int\n}", "expect": ["E-TYP-186"]},
+  {"name": "lr85_unexported", "input": "coercion func h(n: Int) Int => n\nexport func f(n: Int coerced by h) Int => n", "expect": ["E-TYP-186"]}
 ]

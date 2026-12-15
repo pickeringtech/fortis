@@ -1,0 +1,47 @@
+// accept
+// covers: PLAT-08-01, LANG-14-04
+// tests: run
+// execute: 1 passed, 0 failed
+// D-2871: `Authenticators.of`'s proof that each argument is an API credential follows an immutable local binding in a
+// test's body as it does in a function's, so a test may name its authenticators before combining them.
+import fortis.config { Config }
+import fortis.host { Environment, FileSystem, Network, Path, Secret }
+import fortis.http.server { PublicApi, get }
+import fortis.security { ApiKeys, Authorisation, Authenticators, Bearer, Identity }
+
+export class Caller implements Identity {
+  export account: Int
+}
+
+export enum Anyone implements Authorisation[Caller] {
+  In
+
+  export pure func grantedTo(self, who: Caller) Bool => true
+}
+
+export class Book {
+  count: Int
+
+  @get("/orders", auth: Anyone.In)
+  export PublicApi func orders(self, who: Caller) Int => who.account
+}
+
+application Orders {
+  state: Book
+  caller: Caller
+  routes: [Book.orders]
+}
+
+export class Keys {
+  export apiKey: Secret[String]
+  export bearerKey: Secret[String]
+}
+
+test "named authenticators combine" (network: Network, environment: Environment, files: FileSystem) {
+  files.writeAll(Path.parse(".env") or fail, "APP__API_KEY=test-key-0123456789\nAPP__BEARER_KEY=bearer-key-0123456789\n") or fail
+  let keys: Keys = Config.load(environment, files, []) or fail
+  let api = ApiKeys.header("X-Api-Key", key: keys.apiKey, caller: Caller(account: 1))
+  let bearer = Bearer.token(key: keys.bearerKey, caller: Caller(account: 2))
+  let server = Orders.start(network, authenticate: Authenticators.of(move api, move bearer), state: Book(count: 0))
+  expect server.client().get("/orders").status == 401
+}

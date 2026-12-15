@@ -1,7 +1,7 @@
-//! PROG-DIA-05: canonical wire escaping and Unicode round trips.
+//! PROG-DIA-05: canonical wire escaping and Unicode round trips, as a record's line writes a value (compact).
 use fortis_diag::Json;
 fn check(input: &Json, expect: &Json) {
-    assert_eq!(input.to_line(), expect.as_str().unwrap());
+    assert_eq!(input.to_record_line(), expect.as_str().unwrap());
     assert_eq!(Json::parse(expect.as_str().unwrap()).unwrap(), *input);
 }
 #[test]

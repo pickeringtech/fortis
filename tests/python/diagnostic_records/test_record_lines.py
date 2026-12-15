@@ -46,7 +46,7 @@ class RecordLines(unittest.TestCase):
         record = {"file": os.fsdecode(b"a\xff.ft") if os.name == "posix" else "a\udcff.ft", "message": "\u00e9"}
         line = COMMAND["record_line"](record)
         line.encode("utf-8")
-        self.assertEqual(line, '{"file": "a\\udcff.ft", "message": "\u00e9"}')
+        self.assertEqual(line, '{"file":"a\\udcff.ft","message":"\u00e9"}')
         self.assertEqual(json.loads(line), record)
 
 

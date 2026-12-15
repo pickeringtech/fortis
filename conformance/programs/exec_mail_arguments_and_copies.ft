@@ -1,0 +1,53 @@
+// execute: user|access|login made|network|clock|server|mailer made|kept 1 1
+// requires: runtime
+// covers: PLAT-04-12
+// X-1419: the mail kit's calls evaluate their arguments in order on every backend, the access of `SmtpLogin.of`
+// included (D-2909), and a copy of an outbox, or of a mailer that keeps one, keeps the same outbox (D-3074).
+import fortis.host { Clock, Console, Environment, Network, SecretAccess }
+import fortis.mail { Address, Mailer, Message, Outbox, Smtp, SmtpLogin }
+
+func user(console: Console) String {
+  console.print("user")
+  return "orders"
+}
+
+func access(console: Console, s: SecretAccess) SecretAccess from s {
+  console.print("access")
+  return alias s
+}
+
+func network(console: Console, n: Network) Network from n {
+  console.print("network")
+  return alias n
+}
+
+func clock(console: Console, c: Clock) Clock from c {
+  console.print("clock")
+  return alias c
+}
+
+func server(console: Console) Smtp {
+  console.print("server")
+  return Smtp(host: "127.0.0.1")
+}
+
+try func main(net: Network, time: Clock, environment: Environment, secrets: SecretAccess, console: Console) {
+  match environment.get("PATH") {
+    present(password) => {
+      let login = SmtpLogin.of(user(console), password, access(console, alias secrets))
+      discard login
+      console.print("login made")
+    }
+    null => {}
+  }
+  let made = Mailer.create(network(console, alias net), clock(console, alias time), server(console)) or fail
+  discard made
+  console.print("mailer made")
+  let outbox = Outbox.create()
+  let mailer = outbox.mailer(time.frozen(Timestamp.epoch()))
+  let copied = copy mailer
+  let kept = copy outbox
+  let ada = Address.parse("ada@example.com") or fail
+  copied.send(Message(sender: copy ada, to: List.of(move ada), subject: "Hi", text: "Hi\n")) or fail
+  console.print("kept ${outbox.sent().count()} ${kept.sent().count()}")
+}

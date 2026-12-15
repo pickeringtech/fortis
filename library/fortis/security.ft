@@ -1,7 +1,8 @@
-// `fortis.security` implementation (Platform 4.1, 8.1, 8.2; v0.3 R19, R20; X-889 AQ1 to AQ3, X-926 to X-929). Signatures
-// equal `reference/library/security.ft`. An application declares its caller type (`Caller implements Identity`) and the
-// rules an endpoint's `auth:` names; `main` builds the verifiers from keys in its configuration, with calls a reader
-// can follow. No failure here carries a key, a token or a claim: each is one of the fixed `auth.*` codes.
+// `fortis.security` implementation (Platform 4.1, 8.1, 8.2; v0.3 R19, R20; X-889 AQ1 to AQ3, X-926 to X-929, X-1417).
+// Signatures equal `reference/library/security.ft`. An application declares its caller type (`Caller implements
+// Identity`) and the rules an endpoint's `auth:` names; `main` builds the verifiers from keys in its configuration, or
+// from an issuer's published keys (`fortis.security.issuers`), with calls a reader can follow. No failure here carries a
+// key, a token or a claim: each is one of the fixed `auth.*` codes.
 import fortis.host { Secret }
 
 export interface Identity {}
@@ -54,6 +55,29 @@ export class Tokens {
   export trusted pure func bearer(authorization: StringView) String?
   // intrinsic: whether presented equals the key, in time that does not depend on where they differ (X-887); O(size)
   export trusted pure func sameKey(presented: StringView, key: Secret[String]) Bool
+  // intrinsic: the strings of the claim name of a verified payload when it is a JSON array of strings, else empty
+  // (X-1417); O(size)
+  trusted pure func claimTexts(payload: StringView, name: StringView) List[String]
+  // intrinsic: a verified payload's scopes: its `scope` claim, then its `scp` claim, each a JSON string split on spaces
+  // or an array of strings (RFC 8693 4.2; X-1417); O(size)
+  trusted pure func claimScopes(payload: StringView) List[String]
+  // intrinsic: the payload's JSON text of a compact JWS that the issuer held as `issuer` (`fortis.security.issuers`)
+  // signed with a usable key of the set it holds now, by one of algorithms (never `none` or HMAC), whose header names
+  // no `crit`, `jku`, `jwk`, `x5u` or `x5c` and a `typ`, when present, of `JWT`, `at+jwt` or `application/at+jwt`,
+  // whose integer `exp` is later than now less 60 seconds and `nbf` (when present) no later than now plus 60 seconds,
+  // whose `iss` equals the issuer's identifier and whose `aud` names audience; fails `auth.malformed`,
+  // `auth.algorithm`, `auth.key_unknown`, `auth.signature`, `auth.claims`, `auth.expired`, `auth.not_yet_valid`,
+  // `auth.issuer` or `auth.audience`, in that order of checking, never carrying the token, a key or a claim; fetches
+  // nothing (X-1417); O(size)
+  trusted pure try func verifyIssued(token: StringView, issuer: StringView, audience: StringView, algorithms: ListView[String], now: Timestamp) String
+  // intrinsic: brings the key set of the issuer held as `issuer` up to date for token before it is checked: fetched
+  // again when it has expired, or when the token's `kid` names no key it holds, unless a fetch for an unknown `kid` ran
+  // in the last 30 seconds or one in the last 5 minutes did not find this `kid`; a token over 8 KiB names none (D-3145);
+  // one fetch at a time, which a token whose key the set holds never waits for; a fetch that fails keeps the set and
+  // writes one `warn` record with the failure's code. Fails
+  // `auth.keys_unavailable` when the set it holds is more than 24 hours past its expiry and cannot be fetched again;
+  // blocks; io through the issuer's client (X-1417)
+  trusted try func refreshIssued(token: StringView, issuer: StringView)
 }
 
 // A verified token's claims (RFC 7519). Only a verifier makes one, after the signature, `exp`, `nbf`, `iss` and `aud`
@@ -69,6 +93,12 @@ export class Claims {
   export pure func integer(self, name: StringView) Int? => Tokens.claimInteger(self.payload, name)
   // the claim name when it is true or false
   export pure func flag(self, name: StringView) Bool? => Tokens.claimFlag(self.payload, name)
+  // the strings of the array claim name (`roles`, `groups`, `amr`): empty when it is absent or anything but an array
+  // of strings, so a rule that looks for a role fails closed (X-1417; a preview in 1.1, LR 4.8)
+  export pure func texts(self, name: StringView) List[String] => Tokens.claimTexts(self.payload, name)
+  // the token's scopes: its `scope` and `scp` claims, each a string split on spaces or an array of strings (X-1417;
+  // a preview in 1.1, LR 4.8)
+  export pure func scopes(self) List[String] => Tokens.claimScopes(self.payload)
 }
 
 // A request's credentials as the host reads them from its headers (AQ1): each name in lower case, and a header sent
@@ -98,23 +128,41 @@ export class TokenCheck {
   audience: String?
 }
 
-// One API key or opaque bearer key, naming one fixed caller (a configuration class holds no list in v0.3, X-905).
+// One API key or opaque bearer key, naming one fixed caller (a configuration class holds no list in v0.3, X-905), and
+// the scopes it holds, which an endpoint's `scopes:` may require (X-1417).
 export class KeyEntry[C] {
   header: String
   bearer: Bool
   key: Secret[String]
   caller: C
+  scopes: List[String] = List.default()
 }
 
-// What authenticates a request (AQ1): `main` builds it with `Jwt.verifier`, `ApiKeys.header`, `Bearer.token` and
-// `Authenticators.of`, and passes it to the application's `run(authenticate:)`. It holds at most one token verifier,
-// with the application's `identify`, and any number of keys; the host calls `authenticate` for an endpoint with
-// `auth:` (X-929).
+// What a verifier of an issuer's tokens holds (`fortis.security.issuers`' `Issuer.verifier`; X-1417): the issuer's
+// handle, by which each backend finds the issuer's identifier and the key set it keeps fresh, the audience its tokens
+// must name, and the algorithms it allows.
+class IssuerCheck {
+  handle: String
+  audience: String
+  algorithms: List[String]
+}
+
+// What the host's authentication step finds for a request (X-1417): the caller, and the scopes its credential holds.
+class Authenticated[C] {
+  caller: C
+  scopes: List[String]
+}
+
+// What authenticates a request (AQ1): `main` builds it with `Jwt.verifier`, an issuer's `verifier`, `ApiKeys.header`,
+// `Bearer.token` and `Authenticators.of`, and passes it to the application's `run(authenticate:)`. It holds at most one
+// token verifier, with the application's `identify`, and any number of keys; the host calls `authenticate` for an
+// endpoint with `auth:` or `scopes:` (X-929, X-1417).
 export class Authenticator[C] {
   session: String? = null
   token: TokenCheck?
   identify: (dynamic try fn(Claims) C)?
   keys: List[KeyEntry[C]]
+  issuer: IssuerCheck? = null
 
   // the caller a request's credentials name, checked at now: a key that its header carries exactly decides first, then
   // a bearer token the token verifier checks; fails `auth.unknown_key` when a key header carries no configured key,
@@ -137,23 +185,19 @@ export class Authenticator[C] {
         }
       }
     }
-    match self.token {
-      present(check) => {
-        match request.headers.get("authorization") {
-          present(value) => {
-            match Tokens.bearer(value) {
-              present(token) => {
-                return self.verify(token, now) or fail
-              }
-              null => {
-              }
+    if self.checksTokens() {
+      match request.headers.get("authorization") {
+        present(value) => {
+          match Tokens.bearer(value) {
+            present(token) => {
+              return self.verify(token, now) or fail
+            }
+            null => {
             }
           }
-          null => {
-          }
         }
-      }
-      null => {
+        null => {
+        }
       }
     }
     if keyed {
@@ -162,19 +206,93 @@ export class Authenticator[C] {
     fail MissingCredential()
   }
 
-  // the caller a compact token names, checked at now; fails `auth.missing` without a token verifier, as
-  // `Tokens.verify` does, or as `identify` does
+  // the caller a compact token names, checked at now against the configured key, or against the key set an issuer's
+  // verifier holds now; fails `auth.missing` without a token verifier, as `Tokens.verify` or `Tokens.verifyIssued`
+  // does, or as `identify` does
   export try func verify(self, token: StringView, now: Timestamp) C {
-    match self.token {
-      present(check) => {
-        let payload = Tokens.verify(token, check.algorithm.label(), check.key, check.issuer, check.audience, now) or fail
-        match self.identify {
-          present(identify) => {
-            return identify(Claims(payload: move payload)) or fail
+    let payload = self.payload(token, now) or fail
+    return self.identified(move payload) or fail
+  }
+
+  // The host's authentication step (X-1417): the caller, as `authenticate` finds it, and the scopes its credential
+  // holds: a key's own, or a token's `scope` and `scp` claims. An issuer's key set is brought up to date for the token
+  // first (`Tokens.refreshIssued`), so this step may block on a fetch within the request's deadline.
+  try func authenticateScoped(self, request: Credentials, now: Timestamp) Authenticated[C] where C implements Copyable {
+    let mut keyed = false
+    for entry in self.keys {
+      match request.headers.get(entry.header) {
+        present(value) => {
+          keyed = true
+          let mut presented = String.from(value)
+          if entry.bearer {
+            presented = Tokens.bearer(value) ?? ""
           }
-          null => {
+          if presented != "" && Tokens.sameKey(presented, entry.key) {
+            return Authenticated(caller: copy entry.caller, scopes: copy entry.scopes)
           }
         }
+        null => {
+        }
+      }
+    }
+    if self.checksTokens() {
+      match request.headers.get("authorization") {
+        present(value) => {
+          match Tokens.bearer(value) {
+            present(token) => {
+              match self.issuer {
+                present(check) => {
+                  Tokens.refreshIssued(token, check.handle) or fail
+                }
+                null => {
+                }
+              }
+              let payload = self.payload(token, now) or fail
+              let scopes = Tokens.claimScopes(payload)
+              return Authenticated(caller: self.identified(move payload) or fail, scopes: move scopes)
+            }
+            null => {
+            }
+          }
+        }
+        null => {
+        }
+      }
+    }
+    if keyed {
+      fail UnknownKey()
+    }
+    fail MissingCredential()
+  }
+
+  // whether it holds a token verifier: a configured key's, or an issuer's
+  pure func checksTokens(self) Bool => self.token != null || self.issuer != null
+
+  // the verified payload of a compact token, by an issuer's key set when it holds an issuer's verifier, else by the
+  // configured key; fails `auth.missing` without a token verifier
+  try func payload(self, token: StringView, now: Timestamp) String {
+    match self.issuer {
+      present(check) => {
+        return Tokens.verifyIssued(token, check.handle, check.audience, check.algorithms, now) or fail
+      }
+      null => {
+      }
+    }
+    match self.token {
+      present(check) => {
+        return Tokens.verify(token, check.algorithm.label(), check.key, check.issuer, check.audience, now) or fail
+      }
+      null => {
+      }
+    }
+    fail MissingCredential()
+  }
+
+  // the caller `identify` makes of a verified payload's claims; fails `auth.missing` without it
+  try func identified(self, payload: owned String) C {
+    match self.identify {
+      present(identify) => {
+        return identify(Claims(payload: move payload)) or fail
       }
       null => {
       }
@@ -201,6 +319,14 @@ export class ApiKeys {
     keys.push(KeyEntry(header: name.asciiLower(), bearer: false, key: copy key, caller: move caller))
     return Authenticator(token: null, identify: null, keys: move keys)
   }
+
+  // the API key in the request header name, which names caller and holds scopes, those an endpoint's `scopes:` may
+  // require (X-1417; a preview in 1.1, LR 4.8)
+  export func scoped[C](name: StringView, key: Secret[String], caller: owned C, scopes: List[String]) Authenticator[C] {
+    let mut keys: List[KeyEntry[C]] = List.default()
+    keys.push(KeyEntry(header: name.asciiLower(), bearer: false, key: copy key, caller: move caller, scopes: copy scopes))
+    return Authenticator(token: null, identify: null, keys: move keys)
+  }
 }
 
 export class Bearer {
@@ -210,20 +336,29 @@ export class Bearer {
     keys.push(KeyEntry(header: "authorization", bearer: true, key: copy key, caller: move caller))
     return Authenticator(token: null, identify: null, keys: move keys)
   }
+
+  // the opaque bearer token key, which names caller and holds scopes, those an endpoint's `scopes:` may require
+  // (X-1417; a preview in 1.1, LR 4.8)
+  export func scoped[C](key: Secret[String], caller: owned C, scopes: List[String]) Authenticator[C] {
+    let mut keys: List[KeyEntry[C]] = List.default()
+    keys.push(KeyEntry(header: "authorization", bearer: true, key: copy key, caller: move caller, scopes: copy scopes))
+    return Authenticator(token: null, identify: null, keys: move keys)
+  }
 }
 
 export class Authenticators {
   // intrinsic: refuses a session authenticator before composition; reads only the private configuration handles; no allocation
   trusted pure noalloc func requireApi[C](first: Authenticator[C], then: Authenticator[C])
 
-  // first's schemes, then then's: their keys, and the token verifier of first, else of then. A second token verifier
-  // would never decide, since the first recognises every bearer token, so it is left out (X-929)
+  // first's schemes, then then's: their keys, and the token verifier of first, else of then (a configured key's or an
+  // issuer's). A second token verifier would never decide, since the first recognises every bearer token, so it is
+  // left out (X-929, X-1417)
   export func of[C](first: owned Authenticator[C], then: owned Authenticator[C]) Authenticator[C] {
     Authenticators.requireApi(first, then)
     match move first {
-      Authenticator(token: t1, identify: f1, keys: k1, session: _) => {
+      Authenticator(token: t1, identify: f1, keys: k1, session: _, issuer: i1) => {
         match move then {
-          Authenticator(token: t2, identify: f2, keys: k2, session: _) => {
+          Authenticator(token: t2, identify: f2, keys: k2, session: _, issuer: i2) => {
             let mut keys = move k1
             let mut reversed: List[KeyEntry[C]] = List.default()
             let mut rest = move k2
@@ -243,14 +378,11 @@ export class Authenticators {
                 }
               }
             }
-            let firstHas = match t1 {
-              present(_) => true
-              null => false
-            }
+            let firstHas = t1 != null || i1 != null
             if firstHas {
-              return Authenticator(token: move t1, identify: move f1, keys: move keys)
+              return Authenticator(token: move t1, identify: move f1, keys: move keys, issuer: move i1)
             }
-            return Authenticator(token: move t2, identify: move f2, keys: move keys)
+            return Authenticator(token: move t2, identify: move f2, keys: move keys, issuer: move i2)
           }
         }
       }

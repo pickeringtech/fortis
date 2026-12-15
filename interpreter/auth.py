@@ -499,6 +499,71 @@ def verify(token: str, algorithm: str, key: str, issuer: Optional[str], audience
     return "ok", raw[1].decode("utf-8")
 
 
+ISSUED_CODES = ("auth.malformed", "auth.algorithm", "auth.key_unknown", "auth.signature", "auth.claims", "auth.expired",
+                "auth.not_yet_valid", "auth.issuer", "auth.audience")
+MAX_ISSUED_TOKEN = 16384          # the largest token any issuer check reads: an ID token (design-auth 0.3)
+TYPES = ("jwt", "at+jwt", "application/at+jwt")       # `typ` of an access token, in any case (RFC 9068 2.1)
+KEY_LOCATORS = ("crit", "jku", "jwk", "x5u", "x5c")   # a token never names where its key comes from (design-auth 0.3)
+
+
+def verify_issued(token: str, lookup, issuer: str, audience: str, algorithms, now: int,
+                  max_size: int = MAX_TOKEN, types=TYPES, issuers_also=()) -> Tuple[str, str]:
+    """("ok", the payload's JSON text) or ("fail", code) for a token from an issuer (design-auth 0.3; X-1417), checked
+    in this order: the shape (at most `max_size` bytes); the header: `alg` among `algorithms` (never `none` or an
+    HMAC algorithm), no `crit`, `jku`, `jwk`, `x5u` or `x5c`, a `typ`, when present, among `types` in any case, a
+    `kid`, when present, that is text; the key `lookup(kid, alg)` gives (None: `auth.key_unknown`); the signature; `exp`
+    (required) and `nbf` against `now` with LEEWAY seconds; `iss` equal to `issuer`; `aud` naming `audience`."""
+    if len(token.encode("utf-8")) > max_size:
+        return "fail", "auth.malformed"
+    parts = token.split(".")
+    if len(parts) != 3:
+        return "fail", "auth.malformed"
+    raw = [b64url(p) for p in parts]
+    if any(r is None for r in raw) or not parts[0] or not parts[1]:
+        return "fail", "auth.malformed"
+    header = json_object(raw[0])
+    if header is None:
+        return "fail", "auth.malformed"
+    alg = header.get("alg")
+    if not isinstance(alg, str) or alg not in algorithms or alg in HMAC_HASHES or alg not in ALGORITHMS:
+        return "fail", "auth.algorithm"
+    if any(k in header for k in KEY_LOCATORS):
+        return "fail", "auth.malformed"
+    typ = header.get("typ")
+    if "typ" in header and not (isinstance(typ, str) and typ.lower() in types):
+        return "fail", "auth.malformed"
+    kid = header.get("kid")
+    if "kid" in header and not isinstance(kid, str):
+        return "fail", "auth.malformed"
+    found = lookup(kid, alg)
+    if found is None:
+        return "fail", "auth.key_unknown"
+    if not verify_signature(found.key(alg), (parts[0] + "." + parts[1]).encode("ascii"), raw[2]):
+        return "fail", "auth.signature"
+    claims = json_object(raw[1])
+    if claims is None:
+        return "fail", "auth.malformed"
+    if "exp" not in claims:
+        return "fail", "auth.claims"
+    exp = numeric_date(claims["exp"])
+    if exp is None:
+        return "fail", "auth.claims"
+    if now >= exp + LEEWAY:
+        return "fail", "auth.expired"
+    if "nbf" in claims:
+        nbf = numeric_date(claims["nbf"])
+        if nbf is None:
+            return "fail", "auth.claims"
+        if now < nbf - LEEWAY:
+            return "fail", "auth.not_yet_valid"
+    if claims.get("iss") != issuer and (not isinstance(claims.get("iss"), str) or claims.get("iss") not in issuers_also):
+        return "fail", "auth.issuer"
+    aud = claims.get("aud")
+    if not (aud == audience or (isinstance(aud, list) and audience in aud)):
+        return "fail", "auth.audience"
+    return "ok", raw[1].decode("utf-8")
+
+
 def claim(payload: str, name: str, kind: str):
     """The claim `name` of a verified payload when it is of `kind` ("text", "integer" or "flag"), else None."""
     obj = json_object(payload.encode("utf-8"))
@@ -513,6 +578,29 @@ def claim(payload: str, name: str, kind: str):
     if kind == "flag":
         return v if isinstance(v, bool) else None
     return None
+
+
+def claim_texts(payload: str, name: str) -> List[str]:
+    """The strings of the claim `name` of a verified payload when it is an array of strings, each as it is; else empty,
+    so a rule that looks for a role fails closed (X-1417)."""
+    obj = json_object(payload.encode("utf-8"))
+    v = obj.get(name) if obj is not None else None
+    return list(v) if isinstance(v, list) and all(isinstance(x, str) for x in v) else []
+
+
+def claim_scopes(payload: str) -> List[str]:
+    """A verified payload's scopes (RFC 8693 4.2; X-1417): its `scope` claim, then its `scp` claim (Entra ID's string,
+    Okta's array), each a string split on spaces, empty pieces dropped, or an array of strings taken as it is; a claim
+    of any other form gives none."""
+    obj = json_object(payload.encode("utf-8"))
+    out: List[str] = []
+    for name in ("scope", "scp"):
+        v = obj.get(name) if obj is not None else None
+        if isinstance(v, str):
+            out.extend(s for s in v.split(" ") if s)
+        elif isinstance(v, list) and all(isinstance(x, str) for x in v):
+            out.extend(v)
+    return out
 
 
 def bearer(authorization: Optional[str]) -> Optional[str]:

@@ -155,7 +155,8 @@
     },
     "expect": {
       "codes": [
-        "E-HTTP-005"
+        "E-HTTP-005",
+        "E-NAM-004"
       ]
     }
   }

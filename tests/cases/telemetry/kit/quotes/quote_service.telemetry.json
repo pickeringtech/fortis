@@ -1,0 +1,819 @@
+{
+  "schema": "fortis.telemetry/v1",
+  "toolchain": "1.1.0",
+  "package": {
+    "name": "showcase.quotes",
+    "version": "0.7.0",
+    "entry": "main"
+  },
+  "service": {
+    "head": "QuoteService",
+    "module": "service",
+    "name": {
+      "default": "QuoteService",
+      "setting": "OTEL_SERVICE_NAME"
+    },
+    "listens": {
+      "address": {
+        "from": "default",
+        "value": "127.0.0.1"
+      },
+      "port": {
+        "from": "configuration",
+        "class": "main.Settings",
+        "field": "port",
+        "setting": "APP__PORT",
+        "flag": "--port",
+        "value": 8080
+      },
+      "https": "never"
+    },
+    "routes": [
+      {
+        "method": "GET",
+        "route": "/quotes/{kind}",
+        "handler": "service.Quotes.both",
+        "page": false,
+        "auth": false,
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "route": "/requests",
+        "handler": "service.Quotes.count",
+        "page": false,
+        "auth": false,
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "route": "/health",
+        "handler": "host",
+        "page": false,
+        "auth": false,
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "route": "/ready",
+        "handler": "host",
+        "page": false,
+        "auth": false,
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "route": "/metrics",
+        "handler": "host",
+        "page": false,
+        "auth": false,
+        "status": 200
+      }
+    ],
+    "operations": true,
+    "files": null
+  },
+  "endpoints": {
+    "metrics": {
+      "path": "/metrics",
+      "format": "prometheus-text-0.0.4",
+      "content_type": "text/plain; version=0.0.4"
+    },
+    "health": {
+      "path": "/health",
+      "ok": 200
+    },
+    "ready": {
+      "path": "/ready",
+      "ok": 200,
+      "not_ready": 503,
+      "code": "http.not_ready",
+      "checks": []
+    }
+  },
+  "metrics": [
+    {
+      "name": "http_requests_total",
+      "type": "counter",
+      "unit": "{request}",
+      "help": "Requests answered, by method, route template and status.",
+      "present": "always",
+      "source": "host",
+      "labels": [
+        {
+          "name": "method",
+          "values": [
+            "DELETE",
+            "GET",
+            "HEAD",
+            "OPTIONS",
+            "PATCH",
+            "POST",
+            "PUT",
+            "other"
+          ],
+          "exact": true
+        },
+        {
+          "name": "route",
+          "values": [
+            "/quotes/{kind}",
+            "/requests",
+            "/health",
+            "/ready",
+            "/metrics",
+            "unmatched"
+          ],
+          "exact": true
+        },
+        {
+          "name": "status",
+          "values": [
+            "200",
+            "400",
+            "404",
+            "405",
+            "408",
+            "411",
+            "413",
+            "414",
+            "422",
+            "431",
+            "500",
+            "503"
+          ],
+          "exact": false
+        }
+      ]
+    },
+    {
+      "name": "http_request_duration_seconds",
+      "type": "histogram",
+      "unit": "s",
+      "help": "Time to answer a request, by method and route template.",
+      "present": "always",
+      "source": "host",
+      "labels": [
+        {
+          "name": "method",
+          "values": [
+            "DELETE",
+            "GET",
+            "HEAD",
+            "OPTIONS",
+            "PATCH",
+            "POST",
+            "PUT",
+            "other"
+          ],
+          "exact": true
+        },
+        {
+          "name": "route",
+          "values": [
+            "/quotes/{kind}",
+            "/requests",
+            "/health",
+            "/ready",
+            "/metrics",
+            "unmatched"
+          ],
+          "exact": true
+        }
+      ],
+      "buckets": [
+        "0.005",
+        "0.01",
+        "0.025",
+        "0.05",
+        "0.1",
+        "0.25",
+        "0.5",
+        "1",
+        "2.5",
+        "5",
+        "10",
+        "+Inf"
+      ],
+      "series": [
+        "_bucket",
+        "_sum",
+        "_count"
+      ]
+    },
+    {
+      "name": "http_requests_in_flight",
+      "type": "gauge",
+      "unit": "{request}",
+      "help": "Requests being answered, by route template.",
+      "present": "always",
+      "source": "host",
+      "labels": [
+        {
+          "name": "route",
+          "values": [
+            "/quotes/{kind}",
+            "/requests",
+            "/health",
+            "/ready",
+            "/metrics",
+            "unmatched"
+          ],
+          "exact": true
+        }
+      ]
+    },
+    {
+      "name": "http_request_failures_total",
+      "type": "counter",
+      "unit": "{request}",
+      "help": "Requests that failed, by route template and failure code.",
+      "present": "always",
+      "source": "host",
+      "labels": [
+        {
+          "name": "route",
+          "values": [
+            "/quotes/{kind}",
+            "/requests",
+            "/health",
+            "/ready",
+            "/metrics",
+            "unmatched"
+          ],
+          "exact": true
+        },
+        {
+          "name": "code",
+          "open": {
+            "pattern": "[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)+",
+            "known": [
+              "codec.invalid",
+              "codec.unknown_field",
+              "http.bad_body",
+              "http.bad_path",
+              "http.bad_query",
+              "http.bad_request",
+              "http.forbidden",
+              "http.headers_too_large",
+              "http.internal_error",
+              "http.length_required",
+              "http.method_not_allowed",
+              "http.not_found",
+              "http.not_ready",
+              "http.rate_limited",
+              "http.timeout",
+              "http.too_large",
+              "http.unauthorized",
+              "http.uri_too_long"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "http_client_request_duration_seconds",
+      "type": "histogram",
+      "unit": "s",
+      "help": "Time for an HTTP client request, by method, server address and status.",
+      "present": "once it has a series",
+      "source": "fortis.http.client",
+      "labels": [
+        {
+          "name": "method",
+          "values": [
+            "DELETE",
+            "GET",
+            "HEAD",
+            "OPTIONS",
+            "PATCH",
+            "POST",
+            "PUT",
+            "other"
+          ],
+          "exact": true
+        },
+        {
+          "name": "server_address",
+          "open": {
+            "bound": 64,
+            "overflow": "other",
+            "known": []
+          }
+        },
+        {
+          "name": "status",
+          "open": {
+            "pattern": "[1-5][0-9][0-9]|error"
+          }
+        }
+      ],
+      "buckets": [
+        "0.001",
+        "0.005",
+        "0.01",
+        "0.05",
+        "0.1",
+        "0.5",
+        "1",
+        "5",
+        "10",
+        "+Inf"
+      ],
+      "series": [
+        "_bucket",
+        "_sum",
+        "_count"
+      ]
+    },
+    {
+      "name": "http_client_open_connections",
+      "type": "gauge",
+      "unit": "{connection}",
+      "help": "Connections the HTTP client holds open, by server address and state.",
+      "present": "once it has a series",
+      "source": "fortis.http.client",
+      "labels": [
+        {
+          "name": "server_address",
+          "open": {
+            "bound": 64,
+            "overflow": "other",
+            "known": []
+          }
+        },
+        {
+          "name": "state",
+          "values": [
+            "active",
+            "idle"
+          ],
+          "exact": true
+        }
+      ]
+    },
+    {
+      "name": "http_client_connections_opened_total",
+      "type": "counter",
+      "unit": "{connection}",
+      "help": "Connections the HTTP client opened, by server address.",
+      "present": "once it has a series",
+      "source": "fortis.http.client",
+      "labels": [
+        {
+          "name": "server_address",
+          "open": {
+            "bound": 64,
+            "overflow": "other",
+            "known": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "telemetry_spans_dropped_total",
+      "type": "counter",
+      "unit": "{span}",
+      "help": "Spans dropped before export.",
+      "present": "when tracing is enabled",
+      "source": "host",
+      "labels": []
+    },
+    {
+      "name": "service_ready",
+      "type": "gauge",
+      "unit": "1",
+      "help": "1 when the service is serving and every readiness check passes, else 0.",
+      "present": "always",
+      "source": "host",
+      "labels": []
+    },
+    {
+      "name": "process_start_time_seconds",
+      "type": "gauge",
+      "unit": "s",
+      "help": "The time the process started, in seconds since the Unix epoch.",
+      "present": "always",
+      "source": "host",
+      "labels": []
+    }
+  ],
+  "traces": {
+    "protocol": "http/json",
+    "path": "/v1/traces",
+    "scope": "fortis",
+    "conventions": {
+      "otlp": "1.3.2",
+      "semantic_conventions": "1.37.0",
+      "trace_context": "1.0"
+    },
+    "resource": [
+      {
+        "key": "service.name",
+        "default": "QuoteService",
+        "setting": "OTEL_SERVICE_NAME"
+      },
+      {
+        "key": "service.version",
+        "value": "0.7.0"
+      },
+      {
+        "key": "service.instance.id",
+        "open": {
+          "pattern": "[0-9a-f]{32}"
+        }
+      },
+      {
+        "key": "telemetry.sdk.name",
+        "value": "fortis"
+      },
+      {
+        "key": "telemetry.sdk.version",
+        "value": "1.1.0"
+      }
+    ],
+    "spans": [
+      {
+        "kind": "SERVER",
+        "name": "{http.request.method} {http.route}",
+        "parent": [
+          "none",
+          "remote"
+        ],
+        "status": "ERROR when http.response.status_code is 5xx",
+        "attributes": [
+          {
+            "key": "http.request.method",
+            "type": "string",
+            "values": [
+              "DELETE",
+              "GET",
+              "HEAD",
+              "OPTIONS",
+              "PATCH",
+              "POST",
+              "PUT",
+              "_OTHER"
+            ],
+            "exact": true
+          },
+          {
+            "key": "http.route",
+            "type": "string",
+            "values": [
+              "/quotes/{kind}",
+              "/requests",
+              "/health",
+              "/ready",
+              "/metrics",
+              "unmatched"
+            ],
+            "exact": true
+          },
+          {
+            "key": "http.response.status_code",
+            "type": "int",
+            "values": [
+              200,
+              400,
+              404,
+              405,
+              408,
+              411,
+              413,
+              414,
+              422,
+              431,
+              500,
+              503
+            ],
+            "exact": false
+          },
+          {
+            "key": "url.scheme",
+            "type": "string",
+            "values": [
+              "http",
+              "https"
+            ],
+            "exact": false
+          },
+          {
+            "key": "network.protocol.version",
+            "type": "string",
+            "values": [
+              "1.0",
+              "1.1"
+            ],
+            "exact": false
+          },
+          {
+            "key": "error.type",
+            "type": "string",
+            "open": {
+              "pattern": "[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)+",
+              "known": [
+                "codec.invalid",
+                "codec.unknown_field",
+                "http.bad_body",
+                "http.bad_path",
+                "http.bad_query",
+                "http.bad_request",
+                "http.forbidden",
+                "http.headers_too_large",
+                "http.internal_error",
+                "http.length_required",
+                "http.method_not_allowed",
+                "http.not_found",
+                "http.not_ready",
+                "http.rate_limited",
+                "http.timeout",
+                "http.too_large",
+                "http.unauthorized",
+                "http.uri_too_long"
+              ]
+            },
+            "when": "http.response.status_code is 5xx"
+          }
+        ]
+      },
+      {
+        "kind": "CLIENT",
+        "name": "{http.request.method}",
+        "parent": [
+          "SERVER",
+          "INTERNAL",
+          "none"
+        ],
+        "attributes": [
+          {
+            "key": "http.request.method",
+            "type": "string",
+            "values": [
+              "DELETE",
+              "GET",
+              "HEAD",
+              "OPTIONS",
+              "PATCH",
+              "POST",
+              "PUT",
+              "_OTHER"
+            ],
+            "exact": true
+          },
+          {
+            "key": "server.address",
+            "type": "string",
+            "open": {}
+          },
+          {
+            "key": "server.port",
+            "type": "int",
+            "open": {}
+          },
+          {
+            "key": "url.scheme",
+            "type": "string",
+            "values": [
+              "http",
+              "https"
+            ],
+            "exact": false
+          },
+          {
+            "key": "http.response.status_code",
+            "type": "int",
+            "open": {
+              "pattern": "[1-5][0-9][0-9]"
+            },
+            "when": "a response arrived"
+          }
+        ]
+      }
+    ]
+  },
+  "records": [
+    {
+      "kind": "access",
+      "fields": [
+        "kind",
+        "request",
+        "method",
+        "route",
+        "status",
+        "duration",
+        "failure?",
+        "trace?",
+        "client?",
+        "scheme?",
+        "timeout?",
+        "rule"
+      ],
+      "every": "request",
+      "values": {
+        "route": "as http.route",
+        "status": "as http.response.status_code",
+        "failure": "as the code label"
+      }
+    },
+    {
+      "kind": "log",
+      "fields": [
+        "kind",
+        "level",
+        "message",
+        "function",
+        "fields?",
+        "request?",
+        "route?",
+        "trace?",
+        "rule"
+      ],
+      "statements": [
+        {
+          "function": "http",
+          "level": "warn",
+          "message": "invalid forwarded hop; using peer address",
+          "fields": [],
+          "request": true,
+          "at": "host"
+        },
+        {
+          "function": "http",
+          "level": "warn",
+          "message": "handler finished after request deadline",
+          "fields": [
+            "lateness_ns"
+          ],
+          "request": true,
+          "at": "host"
+        },
+        {
+          "function": "host",
+          "level": "error",
+          "message": "request still running at the shutdown deadline",
+          "fields": [],
+          "request": true,
+          "at": "host"
+        }
+      ]
+    },
+    {
+      "kind": "runtime-failure",
+      "fields": [
+        "kind",
+        "code",
+        "message",
+        "payload",
+        "origin",
+        "cause",
+        "annotations",
+        "reported_by",
+        "rule"
+      ],
+      "reported_by": [
+        "main"
+      ]
+    },
+    {
+      "kind": "defect",
+      "fields": [
+        "kind",
+        "class",
+        "task",
+        "rule"
+      ]
+    },
+    {
+      "kind": "buffer-overflow",
+      "fields": [
+        "kind",
+        "bound",
+        "dropped",
+        "rule"
+      ]
+    }
+  ],
+  "exit": [
+    {
+      "status": 0,
+      "meaning": "stopped after SIGTERM, every request drained"
+    },
+    {
+      "status": 1,
+      "meaning": "main failed, or a handler outlived shutdownDeadline (runtime.shutdown_deadline)"
+    },
+    {
+      "status": 3,
+      "meaning": "a defect"
+    }
+  ],
+  "settings": [
+    {
+      "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "turns_on": "traces",
+      "appends": "/v1/traces"
+    },
+    {
+      "name": "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+      "turns_on": "traces",
+      "used_as_given": true
+    },
+    {
+      "name": "OTEL_EXPORTER_OTLP_PROTOCOL",
+      "values": [
+        "http/json"
+      ],
+      "default": "http/json"
+    },
+    {
+      "name": "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL",
+      "values": [
+        "http/json"
+      ],
+      "default": "http/json"
+    },
+    {
+      "name": "OTEL_EXPORTER_OTLP_HEADERS",
+      "secret": true
+    },
+    {
+      "name": "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+      "secret": true
+    },
+    {
+      "name": "OTEL_EXPORTER_OTLP_TIMEOUT",
+      "unit": "ms",
+      "default": 10000
+    },
+    {
+      "name": "OTEL_SERVICE_NAME",
+      "default": "QuoteService"
+    },
+    {
+      "name": "OTEL_TRACES_SAMPLER",
+      "default": "parentbased_always_on",
+      "values": [
+        "always_on",
+        "always_off",
+        "traceidratio",
+        "parentbased_always_on",
+        "parentbased_always_off",
+        "parentbased_traceidratio"
+      ]
+    },
+    {
+      "name": "OTEL_TRACES_SAMPLER_ARG",
+      "range": [
+        0,
+        1
+      ],
+      "default": "1"
+    },
+    {
+      "name": "OTEL_SDK_DISABLED",
+      "values": [
+        "true",
+        "false"
+      ]
+    },
+    {
+      "name": "FORTIS_TELEMETRY",
+      "meaning": "the privacy plan: which observation fields leave the process, as span attributes and in records"
+    },
+    {
+      "name": "OTEL_RESOURCE_ATTRIBUTES",
+      "ignored": true
+    },
+    {
+      "name": "OTEL_METRICS_EXPORTER",
+      "ignored": true
+    },
+    {
+      "name": "OTEL_LOGS_EXPORTER",
+      "ignored": true
+    }
+  ],
+  "collect": [
+    {
+      "signal": "metrics",
+      "how": "scrape /metrics",
+      "target": "http://127.0.0.1:8080/metrics"
+    },
+    {
+      "signal": "traces",
+      "how": "an OTLP/HTTP receiver that accepts JSON at /v1/traces",
+      "set": [
+        "OTEL_EXPORTER_OTLP_ENDPOINT"
+      ]
+    },
+    {
+      "signal": "records",
+      "how": "standard error, JSON lines when it is not a terminal"
+    },
+    {
+      "signal": "probes",
+      "how": "/health for liveness, /ready for readiness"
+    }
+  ]
+}

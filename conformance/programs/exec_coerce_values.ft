@@ -1,0 +1,39 @@
+// execute: 1000|0|20|20 of 1000|100 of 50|1 of 5|15|7
+// requires: runtime
+// covers: LANG-08-05, LANG-05-08
+// 8.5 (X-1413): everything but the entry is a call. A function value takes the accepted type and its call runs the
+// coercion; a default has the accepted type and is coerced; a named argument and a pun bind a coerced parameter by
+// its name; a call of the function in its own body coerces its argument again.
+import fortis.host { Console }
+
+coercion func clampWidth(n: Int) Int<0..1000> => Int.clamp(n, 0, 1000)
+
+coercion func pageSize(n: Int) Int<1..100> => Int.clamp(n, 1, 100)
+
+pure func rule(width: Int<0..1000> coerced by clampWidth) Int => width
+
+pure func page(items: Int<0..1000> coerced by clampWidth, size: Int<1..100> coerced by pageSize = 500) String => "${size} of ${items}"
+
+pure func apply(f: pure fn(Int) Int, n: Int) Int => f(n)
+
+// Halves a width until it is at most 30; each call clamps its argument again.
+pure func settle(width: Int<0..1000> coerced by clampWidth) Int {
+  if width <= 30 {
+    return width
+  }
+  return settle(width / 2)
+}
+
+func main(console: Console) {
+  let f = rule
+  console.print("${f(5000)}")
+  console.print("${apply(rule, -8)}")
+  console.print("${pageSize(20)}")
+  let items = 4000
+  console.print(page(items, size: 20))
+  console.print(page(50))
+  let size = -3
+  console.print(page(items: 5, size))
+  console.print("${settle(4000)}")
+  console.print("${settle(7)}")
+}

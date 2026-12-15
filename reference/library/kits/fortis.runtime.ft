@@ -5,9 +5,12 @@
 import fortis.host { Clock, FileSystem, Network, Path }
 import fortis.http.client { Client }
 import fortis.http.server { HttpLimits }
+import fortis.jobs { JobRun }
 import fortis.security { Authenticator }
 
 export class Application {
+  // private (4.4), so only the kit makes one, through `Application.build` (9.2; D-2330); a `Void` holds nothing
+  handle: Void
   export trusted func build(caps: owned Capabilities) Application
   export trusted try func run(self)
 }
@@ -17,15 +20,26 @@ export class Application {
 /// finish within the head's `shutdownDeadline`, and one still running then ends the process with exit 1 and
 /// `runtime.shutdown_deadline`, on every backend (Platform 2.3, X-960).
 export class RunningServer {
+  // private (4.4), so only the kit makes one, through an application's `start` (9.2; D-2330); a `Void` holds nothing
+  handle: Void
   export trusted pure func port(self) Int<1..65535>
   /// A client that sends its requests to this server over loopback (R13, X-932), with `https` when it serves TLS
   /// (X-942).
   export trusted func client(self) Client
+  /// Runs every job run due at the server's job time, the runs those enqueue included, one at a time in the order each
+  /// became due, and returns what ran; fails job.unfinished past 10,000 runs (Platform 5.5; X-1410). A server `start`
+  /// started runs no job by itself.
+  export trusted try func runJobs(self) List[JobRun]
+  /// Moves the server's job time forward by `by`, running what falls due on the way in time order, and what is due at
+  /// the end, as `runJobs` does; a `by` of zero or less moves nothing (Platform 5.5; X-1410).
+  export trusted try func advance(self, by: Duration) List[JobRun]
 }
 
 /// What an HTTPS listener presents (Platform 2.3, 8.3; v0.3 Q10, X-942): a certificate chain and its private key, read
 /// from the files the host's settings name. The key stays in the host, never a value the program holds.
 export class Tls {
+  // private (4.4), so only the kit makes one, through `Tls.load` (9.2; D-2330); a `Void` holds nothing
+  handle: Void
   /// The certificate chain (PEM, the server's certificate first) and the private key (PEM: PKCS #8, PKCS #1 or SEC1)
   /// in `certificate` and `key`; fails with the file system's own failure when a file cannot be read, and
   /// `http.bad_identity` when the files hold no certificate, no key, or a key that is not the certificate's.

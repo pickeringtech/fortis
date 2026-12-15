@@ -1,0 +1,45 @@
+// execute: 1|2|3|2 cake|3 pie|pie 4|gone pie
+// requires: runtime
+import fortis.data { ChangeReturning, Db, Query, Unavailable }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export type DishId = Int<1..>
+
+export model Dish {
+  table: "dishes"
+  key id: DishId
+  name: String<scalars: 1..20>
+  servings: Int<1..12>
+}
+
+pure func later(id: DishId) Query[Dish] => ```sqlite SELECT * FROM dishes WHERE id > ${id} ORDER BY id```
+
+try func add(db: editable Db, name: String<scalars: 1..20>) DishId {
+  let insert: ChangeReturning[DishId] = ```sqlite INSERT INTO dishes (name, servings) VALUES (${name}, 2) RETURNING id```
+  let made = insert.first(editable db) or fail
+  return made ?? fail Unavailable(message: "no id")
+}
+
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "block_returning.db") or fail
+  let mut db = database.connect() or fail
+  Dish.createTable(editable db) or fail
+  let tea = add(editable db, "tea") or fail
+  let cake = add(editable db, "cake") or fail
+  let pie = add(editable db, "pie") or fail
+  console.print("${tea}")
+  console.print("${cake}")
+  console.print("${pie}")
+  for d in later(DishId(1)).all(db) or fail {
+    console.print("${d.id} ${d.name}")
+  }
+  let grow: ChangeReturning[Dish] = ```sqlite UPDATE dishes SET servings = servings + ${2} WHERE name = 'pie' RETURNING *```
+  for d in grow.all(editable db) or fail {
+    console.print("${d.name} ${d.servings}")
+  }
+  let gone: ChangeReturning[String] = ```sqlite DELETE FROM dishes WHERE servings > 3 RETURNING name```
+  for name in gone.all(editable db) or fail {
+    console.print("gone ${name}")
+  }
+}

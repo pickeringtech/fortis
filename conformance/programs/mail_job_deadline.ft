@@ -1,0 +1,50 @@
+// accept
+// covers: PLAT-04-12
+// X-1419, D-2908 (Platform 4.7, 5.5): a mail session inside a job run has the run's remaining deadline, so a server that
+// stalls past the job's `timeout:` fails the send `mail.timeout`, and the run keeps that failure on every backend.
+// tests/cases/mail/smtp_programs.json runs it against the scripted SMTP server, whose port the harness writes in place of
+// the constant below.
+import fortis.host { Clock, Console, Network }
+import fortis.http.server { PublicApi, post }
+import fortis.jobs { Queue, job }
+import fortis.mail { Address, Mailer, Message, Smtp, SmtpSecurity }
+
+const port: Int<1..65535> = 2525
+
+export class Receipt derive Codec {
+  export order: Int<1..>
+}
+
+export class Shop {
+  mailer: Mailer
+  shop: Address
+
+  @post("/orders", status: 201)
+  export PublicApi try func place(self, receipts: Queue[Receipt], receipt: Receipt) Int {
+    receipts.enqueue(copy receipt) or fail
+    return receipt.order
+  }
+
+  @job(timeout: 500ms)
+  export try func send(self, receipt: Receipt) {
+    self.mailer.send(Message(sender: copy self.shop, to: List.of(copy self.shop), subject: "Order ${receipt.order}", text: "Hello.\n")) or fail
+  }
+}
+
+export application Orders {
+  state: Shop
+  routes: [Shop.place]
+  jobs: [Shop.send]
+}
+
+try func main(network: Network, clock: Clock, console: Console) {
+  let shop = Address.parse("orders@shop.example") or fail
+  let mailer = Mailer.create(network, clock, Smtp(host: "127.0.0.1", port, security: Plain)) or fail
+  let server = Orders.start(network, clock, state: Shop(mailer: mailer.withTimeout(Duration.seconds(10)), shop: move shop)) or fail
+  let placed = server.client().post("/orders", json: "{\"order\":1}") or fail
+  let ran = server.runJobs() or fail
+  for r in ran {
+    console.print("${r.attempt} ${(copy r.code) ?? "-"}")
+  }
+  console.print("placed ${placed.status}")
+}

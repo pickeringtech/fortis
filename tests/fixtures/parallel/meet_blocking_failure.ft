@@ -1,0 +1,51 @@
+// parallel: together
+// at-once: 2
+// records: runtime-failure meet.late
+// result: mixed -8181334356514757632 89796170682512386
+// A `launchBlocking` task that captures a failure, beside one that captures nothing, each mixing its own data for long
+// enough that it is still running when the other starts (LR 12.5; D-1809). Natively the first runs on the blocking
+// pool's threads from its turn, as its scope would report the failure if it never started, and the second starts while
+// the scheduler waits for it, so the two run at the same time, which the runtime's count of pooled work running at once
+// shows (`FORTIS_POOL_REPORT`). The failure is reported once; the interpreter and the VM run
+// meet_blocking_failure_in_turn.ft instead.
+import fortis.host { Console }
+
+error Late {
+  code: "meet.late"
+}
+
+try func late() Int {
+  fail Late()
+}
+
+// The value after `rounds` steps of a 64-bit linear congruential generator from `seed`: work the optimiser cannot
+// shorten, so a task doing it is still running when its sibling starts. 400,000,000 steps take about 40 ms natively;
+// 20,000,000 took 3 ms, one slice of the operating system's scheduler, too short on two loaded hardware threads.
+func mix(seed: Int, rounds: Int) Int {
+  let mut x = seed
+  let mut i = 0
+  while i < rounds {
+    x = Int.wrappingAdd(Int.wrappingMul(x, 6364136223846793005), 1442695040888963407)
+    i = Int.wrappingAdd(i, 1)
+  }
+  return x
+}
+
+func settle(r: owned Outcome[Int], seed: Int, rounds: Int) Int {
+  let v = move r catch e {
+    report e
+    recover -1
+  }
+  return Int.wrappingAdd(v, mix(seed, rounds))
+}
+
+async func main(console: Console) {
+  let r = late()
+  scope tasks {
+    let first = tasks.launchBlocking(fn once[move r]() Int => settle(move r, 1, 400000000))
+    let second = tasks.launchBlocking(fn once() Int => mix(2, 400000000))
+    let a = await first
+    let b = await second
+    console.print("mixed ${a} ${b}")
+  }
+}

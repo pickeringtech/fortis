@@ -1,0 +1,19 @@
+// reject: E-OBL-001 (at the marked lines)
+// covers: LANG-10-01
+// Q58 (X-1400): only a null test written alone discharges the absent case of a linear optional, and only of a local
+// binding. A test joined with `&&` is false on paths where the optional is present, and the present path must still
+// consume the value.
+recovers func joined(m: editable Map[Int, Outcome[Int]], flag: Bool) {
+  let older = m.replace(1, Outcome.success(1))  // reject: E-OBL-001
+  if older != null && flag {
+    discard move older or recover 0
+  }
+}
+recovers func presentPathKeeps(m: editable Map[Int, Outcome[Int]]) {
+  let older = m.replace(2, Outcome.success(2))  // reject: E-OBL-001
+  if older != null {
+    discard m.count()
+  }
+}
+func main() {
+}

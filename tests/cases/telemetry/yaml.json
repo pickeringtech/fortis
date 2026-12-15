@@ -1,0 +1,537 @@
+[
+ {
+  "name": "block_mapping",
+  "input": {
+   "text": "a: 1\nb: two\n"
+  },
+  "expect": {
+   "value": {
+    "a": "1",
+    "b": "two"
+   }
+  }
+ },
+ {
+  "name": "nested_mapping",
+  "input": {
+   "text": "a:\n  b:\n    c: d\n"
+  },
+  "expect": {
+   "value": {
+    "a": {
+     "b": {
+      "c": "d"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "block_sequence",
+  "input": {
+   "text": "- a\n- b\n"
+  },
+  "expect": {
+   "value": [
+    "a",
+    "b"
+   ]
+  }
+ },
+ {
+  "name": "sequence_under_key_same_indent",
+  "input": {
+   "text": "k:\n- a\n- b\n"
+  },
+  "expect": {
+   "value": {
+    "k": [
+     "a",
+     "b"
+    ]
+   }
+  }
+ },
+ {
+  "name": "compact_mapping_in_sequence",
+  "input": {
+   "text": "- alert: A\n  expr: up == 0\n- record: r\n  expr: sum(x)\n"
+  },
+  "expect": {
+   "value": [
+    {
+     "alert": "A",
+     "expr": "up == 0"
+    },
+    {
+     "record": "r",
+     "expr": "sum(x)"
+    }
+   ]
+  }
+ },
+ {
+  "name": "nested_sequence",
+  "input": {
+   "text": "- - a\n  - b\n- c\n"
+  },
+  "expect": {
+   "value": [
+    [
+     "a",
+     "b"
+    ],
+    "c"
+   ]
+  }
+ },
+ {
+  "name": "flow_sequence",
+  "input": {
+   "text": "k: [a, 'b', \"c\"]\n"
+  },
+  "expect": {
+   "value": {
+    "k": [
+     "a",
+     "b",
+     "c"
+    ]
+   }
+  }
+ },
+ {
+  "name": "flow_mapping",
+  "input": {
+   "text": "labels: { severity: critical, service: Shop }\n"
+  },
+  "expect": {
+   "value": {
+    "labels": {
+     "severity": "critical",
+     "service": "Shop"
+    }
+   }
+  }
+ },
+ {
+  "name": "flow_over_lines",
+  "input": {
+   "text": "k: [a,\n  b,\n  c]\n"
+  },
+  "expect": {
+   "value": {
+    "k": [
+     "a",
+     "b",
+     "c"
+    ]
+   }
+  }
+ },
+ {
+  "name": "nested_flow",
+  "input": {
+   "text": "k: {a: [1, 2], b: {c: d}}\n"
+  },
+  "expect": {
+   "value": {
+    "k": {
+     "a": [
+      "1",
+      "2"
+     ],
+     "b": {
+      "c": "d"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "empty_flow",
+  "input": {
+   "text": "a: []\nb: {}\n"
+  },
+  "expect": {
+   "value": {
+    "a": [],
+    "b": {}
+   }
+  }
+ },
+ {
+  "name": "literal_block",
+  "input": {
+   "text": "expr: |\n  sum(x)\n  / sum(y)\n"
+  },
+  "expect": {
+   "value": {
+    "expr": "sum(x)\n/ sum(y)\n"
+   }
+  }
+ },
+ {
+  "name": "literal_strip",
+  "input": {
+   "text": "expr: |-\n  a\n  b\n"
+  },
+  "expect": {
+   "value": {
+    "expr": "a\nb"
+   }
+  }
+ },
+ {
+  "name": "literal_keep",
+  "input": {
+   "text": "expr: |+\n  a\n\nnext: 1\n"
+  },
+  "expect": {
+   "value": {
+    "expr": "a\n\n",
+    "next": "1"
+   }
+  }
+ },
+ {
+  "name": "literal_indentation_indicator",
+  "input": {
+   "text": "expr: |2\n    indented\n  less\n"
+  },
+  "expect": {
+   "value": {
+    "expr": "  indented\nless\n"
+   }
+  }
+ },
+ {
+  "name": "literal_keeps_inner_blank_lines",
+  "input": {
+   "text": "expr: |\n  a\n\n  b\n"
+  },
+  "expect": {
+   "value": {
+    "expr": "a\n\nb\n"
+   }
+  }
+ },
+ {
+  "name": "folded_block",
+  "input": {
+   "text": "summary: >\n  one\n  two\n\n  three\n"
+  },
+  "expect": {
+   "value": {
+    "summary": "one two\nthree\n"
+   }
+  }
+ },
+ {
+  "name": "folded_strip",
+  "input": {
+   "text": "summary: >-\n  one\n  two\n"
+  },
+  "expect": {
+   "value": {
+    "summary": "one two"
+   }
+  }
+ },
+ {
+  "name": "plain_over_lines",
+  "input": {
+   "text": "expr: sum(x)\n  / sum(y)\n"
+  },
+  "expect": {
+   "value": {
+    "expr": "sum(x) / sum(y)"
+   }
+  }
+ },
+ {
+  "name": "double_quoted_escapes",
+  "input": {
+   "text": "s: \"a\\\"b\\n\\u00e9\"\n"
+  },
+  "expect": {
+   "value": {
+    "s": "a\"b\né"
+   }
+  }
+ },
+ {
+  "name": "single_quoted_quote",
+  "input": {
+   "text": "s: 'it''s {{ $labels.route }}'\n"
+  },
+  "expect": {
+   "value": {
+    "s": "it's {{ $labels.route }}"
+   }
+  }
+ },
+ {
+  "name": "double_quoted_over_lines",
+  "input": {
+   "text": "s: \"a\n  b\"\n"
+  },
+  "expect": {
+   "value": {
+    "s": "a b"
+   }
+  }
+ },
+ {
+  "name": "quoted_key",
+  "input": {
+   "text": "\"a b\": 1\n'c': 2\n"
+  },
+  "expect": {
+   "value": {
+    "a b": "1",
+    "c": "2"
+   }
+  }
+ },
+ {
+  "name": "comments",
+  "input": {
+   "text": "# head\na: 1 # trailing\n# between\nb: 'x # not a comment'\n"
+  },
+  "expect": {
+   "value": {
+    "a": "1",
+    "b": "x # not a comment"
+   }
+  }
+ },
+ {
+  "name": "hash_inside_plain",
+  "input": {
+   "text": "a: x#y\n"
+  },
+  "expect": {
+   "value": {
+    "a": "x#y"
+   }
+  }
+ },
+ {
+  "name": "colon_inside_plain",
+  "input": {
+   "text": "a: http://host:8080/x\n"
+  },
+  "expect": {
+   "value": {
+    "a": "http://host:8080/x"
+   }
+  }
+ },
+ {
+  "name": "key_with_slash",
+  "input": {
+   "text": "otlphttp/traces:\n  endpoint: ${env:X}\n"
+  },
+  "expect": {
+   "value": {
+    "otlphttp/traces": {
+     "endpoint": "${env:X}"
+    }
+   }
+  }
+ },
+ {
+  "name": "empty_value",
+  "input": {
+   "text": "a:\nb: 1\n"
+  },
+  "expect": {
+   "value": {
+    "a": null,
+    "b": "1"
+   }
+  }
+ },
+ {
+  "name": "document_start",
+  "input": {
+   "text": "---\na: 1\n"
+  },
+  "expect": {
+   "value": {
+    "a": "1"
+   }
+  }
+ },
+ {
+  "name": "document_end",
+  "input": {
+   "text": "a: 1\n...\n"
+  },
+  "expect": {
+   "value": {
+    "a": "1"
+   }
+  }
+ },
+ {
+  "name": "numbers_stay_text",
+  "input": {
+   "text": "values: 0x10\nn: 007\n"
+  },
+  "expect": {
+   "value": {
+    "values": "0x10",
+    "n": "007"
+   }
+  }
+ },
+ {
+  "name": "crlf",
+  "input": {
+   "text": "a: 1\r\nb: 2\r\n"
+  },
+  "expect": {
+   "value": {
+    "a": "1",
+    "b": "2"
+   }
+  }
+ },
+ {
+  "name": "empty_document",
+  "input": {
+   "text": "# nothing\n"
+  },
+  "expect": {
+   "value": null
+  }
+ },
+ {
+  "name": "anchor",
+  "input": {
+   "text": "a: &x 1\n"
+  },
+  "expect": {
+   "error_line": 1
+  }
+ },
+ {
+  "name": "alias",
+  "input": {
+   "text": "a: 1\nb: *x\n"
+  },
+  "expect": {
+   "error_line": 2
+  }
+ },
+ {
+  "name": "tag",
+  "input": {
+   "text": "a: !!str 1\n"
+  },
+  "expect": {
+   "error_line": 1
+  }
+ },
+ {
+  "name": "complex_key",
+  "input": {
+   "text": "? a\n: b\n"
+  },
+  "expect": {
+   "error_line": 1
+  }
+ },
+ {
+  "name": "second_document",
+  "input": {
+   "text": "a: 1\n---\nb: 2\n"
+  },
+  "expect": {
+   "error_line": 2
+  }
+ },
+ {
+  "name": "unclosed_flow",
+  "input": {
+   "text": "a: [1, 2\n"
+  },
+  "expect": {
+   "error_line": 1
+  }
+ },
+ {
+  "name": "unclosed_quote",
+  "input": {
+   "text": "a: \"x\n"
+  },
+  "expect": {
+   "error_line": 1
+  }
+ },
+ {
+  "name": "bad_indentation",
+  "input": {
+   "text": "a: 1\n  b: 2\n"
+  },
+  "expect": {
+   "error_line": 2
+  }
+ },
+ {
+  "name": "key_twice",
+  "input": {
+   "text": "a: 1\na: 2\n"
+  },
+  "expect": {
+   "error_line": 2
+  }
+ },
+ {
+  "name": "tab_indentation",
+  "input": {
+   "text": "a:\n\tb: 1\n"
+  },
+  "expect": {
+   "error_line": 2
+  }
+ },
+ {
+  "name": "bad_block_header",
+  "input": {
+   "text": "a: |x\n  b\n"
+  },
+  "expect": {
+   "error_line": 1
+  }
+ },
+ {
+  "name": "directive",
+  "input": {
+   "text": "%YAML 1.2\n---\na: 1\n"
+  },
+  "expect": {
+   "error_line": 1
+  }
+ },
+ {
+  "name": "bad_escape",
+  "input": {
+   "text": "a: \"\\q\"\n"
+  },
+  "expect": {
+   "error_line": 1
+  }
+ },
+ {
+  "name": "text_after_quote",
+  "input": {
+   "text": "a: \"x\" y\n"
+  },
+  "expect": {
+   "error_line": 1
+  }
+ }
+]

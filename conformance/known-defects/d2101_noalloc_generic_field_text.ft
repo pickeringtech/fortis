@@ -5,6 +5,7 @@
 // `String`) and called as `noalloc fn(String) Int`, which passes a `&str`. The adapter would copy the text for every
 // call where `noalloc` holds, so native code refuses it with E-INT-001 naming `function main`. The interpreter and the
 // VM print 1. Workaround: declare the field over `String` itself, or call the value outside `noalloc`.
+// native-refusal: D-2101
 import fortis.host { Console }
 
 class Holder[T] {

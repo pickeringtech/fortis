@@ -4,8 +4,14 @@ FROM rust:1.100.1-alpine3.24@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316db
 RUN apk add --no-cache build-base
 WORKDIR /opt/fortis
 COPY . .
+# how many compilations run at once: Cargo's own choice unless --build-arg gives a number
+ARG CARGO_BUILD_JOBS
 RUN cargo build --release --locked --manifest-path compiler/Cargo.toml -p fortisc \
  && strip compiler/target/release/fortisc compiler/target/release/fortisd
+
+# the two static executables alone, which a release's archives for Linux hold as well (install/archive.py)
+FROM scratch AS binaries
+COPY --from=build /opt/fortis/compiler/target/release/fortisc /opt/fortis/compiler/target/release/fortisd /
 
 FROM rust:1.100.1-alpine3.24@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
 LABEL org.opencontainers.image.title="Fortis" \

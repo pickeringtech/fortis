@@ -1,0 +1,28 @@
+// reject: E-TYP-040, E-TYP-130, E-OWN-001 (at the marked lines)
+// covers: LANG-05-09, LANG-06-01
+// D-3101 (LR 5.8, 6.10): a derived interface method's call is judged by the interface's declared parameter, as any
+// call is. Both checkers accepted extra arguments, a wrong label, a wrong type and a missing marker on `display`,
+// `equals`, `compare`, `hash` and `encode` that a type has by derivation: the interpreter found no `display` on the
+// value, the VM did not build the call, and a builder that was not one failed at run time.
+import fortis.host { Console }
+
+class Point derive Equatable, Comparable, Hashable, Displayable, Codec {
+  export x: Int
+  export y: Int
+}
+
+func digest(p: Point, h: editable Hasher) {
+  p.hash(editable h, 7)                                    // reject: E-TYP-040
+}
+
+func main(console: Console) {
+  let p = Point(x: 1, y: 2)
+  let q = Point(x: 3, y: 2)
+  let mut b = Builder.create()
+  p.display(editable b, 1, 2, 3)                           // reject: E-TYP-040
+  console.print("${p.equals(bogusName: q)}")              // reject: E-TYP-130
+  discard p.compare(than: q)                               // reject: E-TYP-130
+  p.display(1)                                             // reject: E-TYP-040
+  p.display(b)                                             // reject: E-OWN-001
+  console.print(b.finish())
+}

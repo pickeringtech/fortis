@@ -265,6 +265,9 @@ pub fn place(p: &Place) -> String {
             Proj::Index(i) => {
                 let _ = write!(s, "[{i}]");
             }
+            Proj::IndexLocal(l) => {
+                let _ = write!(s, "[_{l}]");
+            }
         }
     }
     s

@@ -1,0 +1,50 @@
+// accept
+// covers: LANG-06-02
+// 3.5, 6.3, 6.8 (Appendix B; D-2570, D-3052): a `let mut` binding of an optional literal is an `Int?`, so another
+// present value may be written to it; an immutable one keeps the value it holds. A record or tuple literal's parts
+// keep their values as facts of the binding where a type is expected: a return, an argument, an annotated binding, a
+// field and an element of a list take them. Branches that give a number and a present one join to an optional.
+class Wrap {
+  export inner: { n: Int<1..1> }
+}
+
+func take(r: { n: Int<1..1> }) Int => r.n
+
+func pass(p: (Int<1..1>, Int<2..2>)) Int => p.0 + p.1
+
+func back() { n: Int<1..1> } {
+  let r = { n: 1 }
+  return r
+}
+
+func written() Int {
+  let mut x = present(1)
+  x = present(200)
+  return x ?? 0
+}
+
+func kept() Int {
+  let x = present(1)
+  return match x {
+    present(n) => {
+      let k: Int<1..1> = n
+      give k
+    }
+    null => 0
+  }
+}
+
+func facts() Int {
+  let r = { n: 1 }
+  let q: { n: Int<1..1> } = r
+  let w = Wrap(inner: r)
+  let mut xs: List[{ n: Int<1..1> }] = List.default()
+  xs.push(r)
+  let p = (1, 2)
+  return Int.wrappingAdd(Int.wrappingAdd(take(q), w.inner.n), Int.wrappingAdd(pass(p), take(r)))
+}
+
+func mixed(c: Bool) Int {
+  let t = if c { give 5 } else { give present(1) }
+  return t ?? 1
+}

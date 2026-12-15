@@ -52,6 +52,7 @@ pub(crate) fn complete(written: &[&Token], anchor: &Token, want: &BTreeSet<Strin
 /// The facts to reprint, with the module's records; empty when the module has records.
 pub fn inferred(parsed: &Parsed, file: &str) -> (Vec<Record>, Vec<Insertion>) {
     let (records, mut ins) = crate::check::check_parsed_with(parsed, file, |ty| contract_facts(parsed, ty));
+    let records = crate::redundant::waiting(records);
     if !records.is_empty() {
         ins.clear();
     }
@@ -66,6 +67,7 @@ pub fn inferred_in(parsed: &Parsed, src: &str, unit: crate::check::Unit) -> (Vec
         return inferred(parsed, file);
     }
     let (records, ins) = crate::check::check_unit_with(parsed, src, unit, |ty| contract_facts(parsed, ty));
+    let records = crate::redundant::waiting(records);
     match ins {
         Some(ins) if records.is_empty() => (records, ins),
         _ => (records, vec![]),
@@ -73,7 +75,7 @@ pub fn inferred_in(parsed: &Parsed, src: &str, unit: crate::check::Unit) -> (Vec
 }
 
 /// The single-word modifiers each named contract on a head expands to, where they are not written.
-fn contract_facts(parsed: &Parsed, ty: &crate::typer::Typer) -> Vec<Insertion> {
+pub fn contract_facts(parsed: &Parsed, ty: &crate::typer::Typer) -> Vec<Insertion> {
     {
         let mut out = Vec::new();
         let root = N::new(&parsed.root, &parsed.toks);

@@ -1,5 +1,71 @@
 //! Fenced embedded-language tokens (LR 3). Indices and positions count Unicode scalars.
-use crate::lexer::{LexError, KEYWORD_LIST};
+use crate::lexer::{LexError, KEYWORD_LIST, Token};
+
+/// An installed binding of fenced blocks (LR 3.8, 16): importing `module`, in any form, installs `tag`. The code a
+/// binding generates carries its tag as the tokens' provenance mark (`Token::generated`), the only permission to
+/// reach `privileges`: (module, declaration, member) that the module keeps for generated code, the member "" being
+/// the constructor. `anchor` is the name of `module` a block counts as using, so its import is not reported unused.
+/// Mirrored by conformance/tools/bindings.py.
+pub struct Binding {
+    pub tag: &'static str,
+    pub module: &'static str,
+    pub anchor: &'static str,
+    pub privileges: &'static [(&'static str, &'static str, &'static str)],
+}
+
+pub const BINDINGS: &[Binding] = &[
+    Binding {
+        tag: "html",
+        module: "fortis.web.ssr",
+        anchor: "Html",
+        privileges: &[("fortis.web.ssr", "Html", ""), ("fortis.web.ssr", "Html", "content"), ("fortis.web.ssr", "SafeUrl", "value")],
+    },
+    Binding {
+        tag: "regex",
+        module: "fortis.regex",
+        anchor: "Regex",
+        privileges: &[
+            ("fortis.regex", "Regex", "fortisRegexBlock"),
+            ("fortis.regex", "Regex", "fortisText"),
+            ("fortis.regex", "Regex", "fortisGroup"),
+            ("fortis.regex", "Regex", "fortisOptionalGroup"),
+            ("fortis.regex", "Regex", "fortisDigits"),
+            ("fortis.regex", "Regex", "fortisOptionalDigits"),
+        ],
+    },
+    Binding {
+        tag: "sqlite",
+        module: "fortis.data.sqlite",
+        anchor: "Sqlite",
+        privileges: &[
+            ("fortis.data", "Query", ""),
+            ("fortis.data", "Change", ""),
+            ("fortis.data", "ChangeReturning", ""),
+            ("fortis.data", "RawQuery", ""),
+            ("fortis.data", "RawChange", ""),
+        ],
+    },
+];
+
+/// The installed binding of a tag, if a standard module installs one.
+pub fn binding(tag: &str) -> Option<&'static Binding> {
+    BINDINGS.iter().find(|b| b.tag == tag)
+}
+
+/// Whether generated code at this token may reach a private member of a declaration (`member` "": its constructor).
+pub fn privileged(tok: &Token, module: &str, declaration: &str, member: &str) -> bool {
+    tok.generated.and_then(binding).is_some_and(|b| b.privileges.iter().any(|p| *p == (module, declaration, member)))
+}
+
+/// E-EMB-001's message: the tag, and which import installs each binding.
+pub fn unbound_message(tag: &str) -> String {
+    let choices: Vec<String> = BINDINGS.iter().map(|b| format!("{} for {}", b.module, b.tag)).collect();
+    let listed = match choices.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => choices.join(""),
+    };
+    format!("block tag `{tag}` names no installed binding; import {listed}")
+}
 
 #[derive(Clone, Debug)]
 pub struct Block {

@@ -703,7 +703,7 @@
   {
     "name": "move_of_reused_uncopyable_local",
     "input": {
-      "source": "import fortis.collections { Deque }\nfunc keep(d: owned Deque[Int]) Int => d.count()\nfunc g() Int {\n  let d: Deque[Int] = Deque.default()\n  let n = keep(d)\n  return d.count()\n}"
+      "source": "import fortis.collections { Deque }\nfunc keep(d: owned Deque[Shared[Int]]) Int => d.count()\nfunc g() Int {\n  let d: Deque[Shared[Int]] = Deque.default()\n  let n = keep(d)\n  return d.count()\n}"
     },
     "expect": {
       "codes": [
@@ -711,6 +711,21 @@
       ],
       "replacements": [],
       "applied": false
+    }
+  },
+  {
+    "name": "copy_of_copyable_instantiation",
+    "input": {
+      "source": "import fortis.collections { Deque }\nfunc keep(d: owned Deque[Int]) Int => d.count()\nfunc g(d: Deque[Int]) Int {\n  return keep(d)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [
+        "copy "
+      ],
+      "applied": true
     }
   },
   {

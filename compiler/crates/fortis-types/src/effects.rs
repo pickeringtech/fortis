@@ -81,6 +81,48 @@ pub fn effect_data() -> &'static BTreeMap<OpKey, Vec<String>> {
     })
 }
 
+/// The failure kinds of the core operations no signature lists (LR 6.4, 6.13, 8.1; X-1401), from
+/// reference/library/failure-kinds.json, which the reference checker reads too (checker/effects.py `failure_kinds`):
+/// each fallible built-in conversion's kinds by its row's kind, and each operator's checked operation.
+type FailureKinds = (BTreeMap<String, Vec<String>>, BTreeMap<String, String>, BTreeMap<String, Vec<String>>);
+
+fn failure_kinds() -> &'static FailureKinds {
+    use fortis_diag::Json;
+    static DATA: std::sync::OnceLock<FailureKinds> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        let path = fortis_names::library::repo_root().join("reference/library/failure-kinds.json");
+        let data = Json::parse(&std::fs::read_to_string(path).expect("failure kinds")).expect("failure kind JSON");
+        assert_eq!(data.get("schema").and_then(Json::as_str), Some("fortis.failure-kinds/v1"));
+        let Some(Json::Obj(rows)) = data.get("conversions") else { panic!("failure kind conversions") };
+        let conversions = rows.iter().map(|(kind, kinds)| (kind.clone(), kinds.as_arr().expect("kinds").iter().map(|k| k.as_str().expect("kind").to_string()).collect())).collect();
+        let Some(Json::Obj(rows)) = data.get("operators") else { panic!("failure kind operators") };
+        let operators = rows.iter().map(|(op, name)| (op.clone(), name.as_str().expect("checked operation").to_string())).collect();
+        let Some(Json::Obj(rows)) = data.get("results") else { panic!("failure kind results") };
+        let results = rows.iter().map(|(operation, kinds)| (operation.clone(), kinds.as_arr().expect("kinds").iter().map(|k| k.as_str().expect("kind").to_string()).collect())).collect();
+        (conversions, operators, results)
+    })
+}
+
+/// The failure set of a fallible conversion of row `kind` (6.13; X-1401): closed, the row's kinds, for a built-in row;
+/// open for a kind the data does not name, a conversion a type declares.
+pub fn conversion_failures(kind: &str) -> crate::types::FailureSet {
+    match failure_kinds().0.get(kind) {
+        Some(kinds) => crate::types::FailureSet { identities: kinds.iter().cloned().collect(), open: false },
+        None => crate::types::FailureSet::open(),
+    }
+}
+
+/// The checked operation an operator of a checked region is (`+` is `add`, 6.4), or None.
+pub fn checked_operation(op: &str) -> Option<&'static str> {
+    failure_kinds().1.get(op).map(String::as_str)
+}
+
+/// The failure set of the `Failure` a prelude operation returns as a value (`Failures.aggregate`, 10.6; X-1401), or
+/// None where the data names none.
+pub fn result_failures(operation: &str) -> Option<crate::types::FailureSet> {
+    failure_kinds().2.get(operation).map(|kinds| crate::types::FailureSet { identities: kinds.iter().cloned().collect(), open: false })
+}
+
 /// Current target patterns which are not inline (X-812), shared with the reference checker.
 pub fn lowering_allocates(pattern: &str) -> bool {
     use fortis_diag::Json;
@@ -184,8 +226,13 @@ pub fn load_effect_data(dir: &std::path::Path, packages: &[String]) -> Result<BT
             let effs: Vec<String> = r.get("effects").and_then(|e| e.as_arr()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
             let n_given = r.get("effects").and_then(|e| e.as_arr()).map_or(0, |a| a.len());
             let distinct: std::collections::BTreeSet<&String> = effs.iter().collect();
-            if effs.is_empty() || effs.len() != n_given || distinct.len() != effs.len() || effs.iter().any(|e| !DECLARABLE.contains(&e.as_str())) {
-                return Err(format!("{where_}: {module} {}.{name}: effects must be a non-empty list of distinct {}", owner.clone().unwrap_or("None".into()), DECLARABLE.join(", ")));
+            if effs.len() != n_given || distinct.len() != effs.len() || effs.iter().any(|e| !DECLARABLE.contains(&e.as_str())) || r.get("effects").and_then(|e| e.as_arr()).is_none() {
+                return Err(format!("{where_}: {module} {}.{name}: effects must be a list of distinct {}", owner.clone().unwrap_or("None".into()), DECLARABLE.join(", ")));
+            }
+            // an operation that has none of the effects says so, and why: every trusted operation has its row, so a
+            // missing one is never read as "none" (D-3140)
+            if effs.is_empty() && r.get("why").and_then(|w| w.as_str()).map_or(true, |w| w.trim().is_empty()) {
+                return Err(format!("{where_}: {module} {}.{name}: an empty effects list needs its why, the reason the operation has none", owner.clone().unwrap_or("None".into())));
             }
             let key = (module.to_string(), owner.clone(), name.clone());
             if rows.contains_key(&key) {
@@ -215,6 +262,7 @@ pub struct Summary {
     /// effect -> "proved" | "trusted", in the order effects were first added
     pub effects: Vec<(String, String)>,
     pub footprint: BTreeSet<String>,
+    /// effect, or `fail IDENTITY` -> the first token that introduced it
     pub sites: BTreeMap<String, Token>,
     pub authorities: BTreeSet<String>,
     /// Opaque permissions: every authority except these; None is an exact summary.
@@ -233,7 +281,7 @@ pub struct Summary {
 impl Summary {
     /// Add an effect that is not certain; a certain occurrence of the same effect, before or after, wins.
     pub fn add_uncertain(&mut self, effect: &str, label: &str, kind: &str, tok: Option<&Token>) {
-        if effect == "fail" { self.failures.open = true; }
+        if effect == "fail" { self.fail(&FailureSet::open(), tok); }
         let certain = self.has(effect) && !self.uncertain.contains_key(effect);
         self.add_keeping(effect, label, tok);
         if !certain {
@@ -256,14 +304,32 @@ impl Summary {
         self.effects.iter().any(|(k, _)| k == e)
     }
     pub fn add(&mut self, effect: &str, label: &str, tok: Option<&Token>) {
-        if effect == "fail" { self.failures.open = true; }
+        if effect == "fail" { self.fail(&FailureSet::open(), tok); }
         self.uncertain.remove(effect);
         self.add_keeping(effect, label, tok);
     }
     pub fn fails_with(&mut self, fs: &FailureSet, tok: Option<&Token>, label: &str) {
         self.uncertain.remove("fail");
         self.add_keeping("fail", label, tok);
+        self.fail(fs, tok);
+    }
+    fn fail(&mut self, fs: &FailureSet, tok: Option<&Token>) {
         self.failures = self.failures.join(fs);
+        if let Some(t) = tok {
+            self.fail_sites(fs, t);
+        }
+    }
+    /// `tok` is where each of these failures enters the function, unless an earlier token is (D-2325).
+    pub fn fail_sites(&mut self, fs: &FailureSet, tok: &Token) {
+        for identity in fs.identities.iter().map(String::as_str).chain(fs.open.then_some("...")) {
+            self.sites.entry(format!("fail {identity}")).or_insert_with(|| tok.clone());
+        }
+    }
+    /// The first place in the source where a failure that `bound` leaves out enters the function (E-EFF-060; D-2325); the
+    /// first failure's when none is known.
+    pub fn site_outside(&self, bound: &FailureSet) -> Option<&Token> {
+        let outside = self.failures.identities.difference(&bound.identities).map(String::as_str).chain(self.failures.open.then_some("..."));
+        outside.filter_map(|i| self.sites.get(&format!("fail {i}"))).min_by_key(|t| (t.line, t.col)).or_else(|| self.sites.get("fail"))
     }
     fn add_keeping(&mut self, effect: &str, label: &str, tok: Option<&Token>) {
         match self.effects.iter_mut().find(|(k, _)| k == effect) {
@@ -282,7 +348,7 @@ impl Summary {
         self.cancel_params.extend(other.cancel_params.iter().cloned());
         for guard in &other.cancel_guards { if !self.cancel_guards.contains(guard) { self.cancel_guards.push(guard.clone()); } }
         self.cancels |= other.cancels;
-        let saved_failures = self.failures.clone();
+        let (saved_failures, open_site) = (self.failures.clone(), self.sites.contains_key("fail ..."));
         for (e, lab) in &other.effects {
             if !skip.contains(&e.as_str()) {
                 match other.uncertain.get(e) {
@@ -291,7 +357,14 @@ impl Summary {
                 }
             }
         }
-        self.failures = if skip.contains(&"fail") { saved_failures } else { saved_failures.join(&other.failures) };
+        // the loop's `fail` is any failure's; what `other` fails with is known, and so is where each enters
+        self.failures = saved_failures;
+        if !open_site {
+            self.sites.remove("fail ...");
+        }
+        if !skip.contains(&"fail") {
+            self.fail(&other.failures, tok);
+        }
         self.authorities.extend(other.authorities.iter().cloned());
         if let Some(excluded) = &other.authority_exclusions {
             self.authority_exclusions = Some(match &self.authority_exclusions {
@@ -305,7 +378,10 @@ impl Summary {
         self.authorities.contains(key) || self.authority_exclusions.as_ref().is_some_and(|excluded| !excluded.contains(key))
     }
     pub fn remove(&mut self, e: &str) {
-        if e == "fail" { self.failures = FailureSet::default(); }
+        if e == "fail" {
+            self.failures = FailureSet::default();
+            self.sites.retain(|k, _| !k.starts_with("fail "));
+        }
         self.effects.retain(|(k, _)| k != e);
         self.sites.remove(e);
         self.uncertain.remove(e);
@@ -423,6 +499,15 @@ pub fn library_summary(module: Option<&str>, owner: Option<&str>, name: &str, mo
         s.needs_auth = false; // a client retains the authority of the Network it came from, as a File does (R13, X-932)
         s.authorities.insert("Network".into());
     }
+    if module == Some("fortis.security.testing") && owner == Some("TestIssuer") && s.has("io") {
+        s.needs_auth = false; // a test's issuer retains the Network it was started on, as a client does (X-1417; D-2872)
+        s.authorities.insert("Network".into());
+    }
+    if module == Some("fortis.mail") && owner == Some("Mailer") && s.has("io") {
+        s.needs_auth = false; // a mailer retains the authority of the Network and the Clock it came from, as a client does (X-1419)
+        s.authorities.insert("Network".into());
+        s.authorities.insert("Clock".into());
+    }
     if receiver == Some("editable self") && !has("pure") {
         s.footprint.insert("self".into());
     }
@@ -477,6 +562,9 @@ mod tests {
             ("fortis.json", row(r#"{"module": "fortis.host", "owner": "Clock", "name": "now", "effects": ["nondet"]}"#), true),
             ("fortis.json", row(r#"{"module": "fortis.host", "owner": "Clock", "name": "now", "effects": ["fail"]}"#), false),
             ("fortis.json", row(r#"{"module": "fortis.host", "owner": "Clock", "name": "now", "effects": []}"#), false),
+            ("fortis.json", row(r#"{"module": "fortis.host", "owner": "Clock", "name": "now", "effects": [], "why": " "}"#), false),
+            ("fortis.json", row(r#"{"module": "fortis.host", "owner": "Clock", "name": "now", "effects": [], "why": "reads a register"}"#), true),
+            ("fortis.json", row(r#"{"module": "fortis.host", "owner": "Clock", "name": "now", "effects": "alloc"}"#), false),
             ("fortis.json", row(r#"{"module": "fortis.runtime", "owner": "App", "name": "run", "effects": ["block"]}"#), false),
             ("fortis.json", row(r#"{"module": "acme.app", "owner": null, "name": "go", "effects": ["io"]}"#), false),
             ("fortis.json", row(r#"{"module": "fortis.host", "owner": "Clock", "name": "now", "effects": ["nondet"], "extra": 1}"#), false),

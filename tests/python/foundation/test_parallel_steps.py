@@ -176,17 +176,20 @@ class FrontendBuilds(unittest.TestCase):
 
 
 class ShardPlan(unittest.TestCase):
-    """The full tier's shards: every step has one owner, and no shard runs a step again only to own it."""
+    """The full tier's shards: every step has one owner, and no shard runs a step again only to own it, unless its own run
+    checks the caches (gate.verifies), which its runs as a prerequisite leave to it."""
 
     def test_a_step_is_owned_where_a_shard_already_runs_it(self):
         import gate
-        for n, py, build in ((6, 1, 0), (12, 0, 400), (14, 1, 0)):
+        for n, py, build in ((6, 1, 0), (12, 0, 400), (14, 1, 0), (16, 0, 660)):
             shards = gate.plan_shards("full", n, py, build)
             owners = [nm for s in shards for nm, _, _, role in s if role == "own"]
             self.assertEqual(len(owners), len(set(owners)))
             for step in ("execute", "checker"):
                 runs = [role for s in shards for nm, _, _, role in s if nm == step]
                 self.assertEqual(runs.count("own"), 1)
+            # names' own run is its run as the plan's prerequisite: one run, in the plan's shard
+            self.assertEqual([nm for s in shards for nm, _, _, _ in s].count("names"), 1)
             # the plan judges this commit's results, so its shard makes them
             plan = next(s for s in shards if any(nm == "plan" and role == "own" for nm, _, _, role in s))
             self.assertLessEqual({"names", "packages", "checker", "execute"}, {nm for nm, _, _, _ in plan})

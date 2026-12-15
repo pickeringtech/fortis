@@ -1,0 +1,21 @@
+// reject: E-JOB-001 (at the marked lines)
+// covers: PLAT-05-06
+// A schedule names exactly one of `every:` and `cron:`, `every:` in whole seconds; a retry's backoff is at most its
+// maxBackoff and a timeout is positive (Platform 5.5; X-1410).
+import fortis.jobs { job, schedule }
+
+export class Receipt derive Codec {
+  export order: Int
+}
+
+@schedule(every: 1h, cron: "0 3 * * *")  // reject: E-JOB-001 — both timings
+func both() {
+}
+
+@schedule(every: 1500ms)                 // reject: E-JOB-001 — not whole seconds
+func fraction() {
+}
+
+@job(retry: { attempts: 3, backoff: 20min }, timeout: 0s)   // reject: E-JOB-001 — backoff above 10min, and timeout 0s
+func send(receipt: Receipt) {
+}

@@ -464,5 +464,201 @@
         "E-HTTP-002"
       ]
     }
+  },
+  {
+    "name": "field_upload",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\nexport class Entry { file: Upload }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_optional_upload",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\nexport class Entry {\n  title: String\n  file: Upload?\n}\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_upload_list",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\nexport class Entry { files: List[Upload] }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ],
+      "message": "files"
+    }
+  },
+  {
+    "name": "field_upload_nested_optional",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\nexport class Entry { file: (Upload?)? }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ],
+      "message": "file"
+    }
+  },
+  {
+    "name": "field_upload_alias",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, post }\nimport fortis.web.forms as forms\nexport class Entry { file: forms.Upload }\n@post(\"/\")\nexport PublicApi func submit(form: forms.Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_upload_shadow",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, post }\nimport fortis.web.forms { Form }\nexport class Upload { name: String }\nexport class Entry { file: Upload }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ],
+      "message": "file"
+    }
+  },
+  {
+    "name": "upload_json_body",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\n@post(\"/\")\nexport PublicApi func submit(file: Upload) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "upload_query",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\n@get(\"/\")\nexport PublicApi func find(file: Upload?) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "upload_result",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\n@get(\"/\")\nexport PublicApi func file() Upload => Upload(name: \"a\", mediaType: \"text/plain\", bytes: \"a\" as Bytes)\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "file_limit_upload",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\nexport class Entry { file: Upload }\n@post(\"/\", limits: { bodyBytes: 4096, fileBytes: 1024 })\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "file_limit_constructor",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\nconst most = 512\nexport class Entry { file: Upload? }\n@post(\"/\", limits: HttpLimits(fileBytes: most * 2))\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "file_limit_without_upload",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\nexport class Entry { title: String }\n@post(\"/\", limits: { fileBytes: 1024 })\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-005"
+      ],
+      "message": "fileBytes"
+    }
+  },
+  {
+    "name": "file_limit_json_endpoint",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\n@post(\"/\", limits: HttpLimits(bodyBytes: 100, fileBytes: 10))\nexport PublicApi func submit(count: Int) Int => count\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-005"
+      ],
+      "message": "fileBytes"
+    }
+  },
+  {
+    "name": "file_limit_null_without_upload",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\n@post(\"/\", limits: { fileBytes: null })\nexport PublicApi func submit(count: Int) Int => count\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shown_input_upload",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\nimport fortis.web.ssr { Html, Flow }\nexport class Entry { file: Upload }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Html[Flow] {\n  match form {\n    Valid(entry) => { return Shown[Entry].blank().input(\"file\", label: \"${entry.file.size()}\") }\n    Invalid(shown) => { return shown.input(\"file\", label: \"File\") }\n  }\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "upload_members",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, HttpLimits }\nimport fortis.web.forms { Form, Shown, Upload }\nexport func describe(file: Upload) String => \"${file.name} ${file.mediaType} ${file.bytes.byteCount()} ${file.size()} ${file.detectedType() ?? \"none\"}\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "download_result",
+    "input": {
+      "source": "import fortis.http.server { Download, PublicApi, get, post }\n@get(\"/file\")\nexport PublicApi func file() Download => Download.of(\"a\" as Bytes, mediaType: \"text/plain\", name: \"a.txt\")\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "download_parameter",
+    "input": {
+      "source": "import fortis.http.server { Download, PublicApi, get, post }\n@post(\"/file\")\nexport PublicApi func file(file: Download) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "download_in_list",
+    "input": {
+      "source": "import fortis.http.server { Download, PublicApi, get, post }\n@get(\"/files\")\nexport PublicApi func files() List[Download] => List.of(Download.of(\"a\" as Bytes, mediaType: \"text/plain\"))\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
   }
 ]

@@ -1,0 +1,30 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-04-02
+// 5.1 (D-3111): a `${…}` hole of a constant's string is evaluated where the string is built, at each read, so it is a
+// constant expression itself, and the value it shows has the library's display or a derived one at any depth. Both
+// checkers accepted these, and the interpreter, the VM and native code ran the program's code at each read.
+import fortis.host { Console }
+
+func side() Int => 99
+
+class Loud implements Displayable {
+  export n: Int
+
+  export pure func display(self, into: editable Builder) {
+    into.append("loud:${side()}")
+  }
+}
+
+class Holder derive Displayable {
+  export inner: Loud
+}
+
+const called = "${(side)()}"                    // reject: E-TYP-040 — a call of a function value
+const shown = "${Loud(n: 1)}"                   // reject: E-TYP-040 — a display written by hand
+const held = "${Holder(inner: Loud(n: 1))}"     // reject: E-TYP-040 — one a derived display runs
+
+func main(console: Console) {
+  console.print(called)
+  console.print(shown)
+  console.print(held)
+}

@@ -1,0 +1,84 @@
+// The errors the ledger exports, in one module, as a package keeps them (a convention: src/errors.ft, one per folder
+// in a large package). A module that fails with one imports it from here; each `code` is the stable name that the
+// ledger's reports, its tests and the failure records match on.
+import pilot.ledger.account { AccountProblem }
+import pilot.ledger.cli { UsageProblem }
+
+// ---- scanning numbers (scan.ft) ----
+
+// An integer was expected but the text holds something else.
+export error NotANumber {
+  code: "ledger.scan.not_a_number"
+  payload { position: Int }
+  message: "expected a digit at position ${position}"
+}
+
+// An integer was expected but the text is empty (or only a sign).
+export error EmptyNumber {
+  code: "ledger.scan.empty_number"
+}
+
+// ---- dates (date.ft) ----
+
+// The text is not of the form YYYY-MM-DD.
+export error DateSyntax {
+  code: "ledger.date.syntax"
+  payload { position: Int }
+  message: "a date is written YYYY-MM-DD; the problem is at position ${position}"
+}
+
+// The fields are well formed but name no day of the calendar (month 13, 31 April, 29 February 2026).
+export error DateRange {
+  code: "ledger.date.range"
+  payload { year: Int, month: Int, day: Int }
+  message: "${year}-${month}-${day} is not a day of the calendar"
+}
+
+// ---- account names (account.ft) ----
+
+// An account name is malformed.
+export error BadAccountName {
+  code: "ledger.account.bad_name"
+  payload { problem: AccountProblem, position: Int }
+  message: "malformed account name (problem at position ${position})"
+}
+
+// ---- amounts and commodities (amount.ft) ----
+
+// The decimal text of an amount is malformed at the given scalar position.
+export error AmountSyntax {
+  code: "ledger.amount.syntax"
+  payload { position: Int }
+  message: "an amount is digits with optional thousands commas and decimals; problem at position ${position}"
+}
+
+// The amount has more decimal places than its commodity allows.
+export error TooPrecise {
+  code: "ledger.amount.too_precise"
+  payload { places: Int, scale: Int }
+  message: "the amount has ${places} decimal places but the commodity has ${scale}"
+}
+
+// A commodity code holds something other than upper-case letters, or has the wrong length.
+export error BadCommodityCode {
+  code: "ledger.amount.bad_code"
+  payload { position: Int }
+  message: "a commodity code is 1 to 10 upper-case letters; problem at position ${position}"
+}
+
+// ---- the command line and the run (cli.ft, main.ft) ----
+
+// The command line could not be understood; `argument` is the position of the offending word (from 1), or the
+// number of words plus one when one is missing.
+export error UsageError {
+  code: "ledger.usage"
+  payload { problem: UsageProblem, argument: Int }
+  message: "the command line is not understood (argument ${argument})"
+}
+
+// `ledger check` found errors in the journal.
+export error JournalHasErrors {
+  code: "ledger.journal_has_errors"
+  payload { errors: Int }
+  message: "the journal has ${errors} errors"
+}

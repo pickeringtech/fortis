@@ -18,7 +18,7 @@
   {"name": "lr63_condition_ne_4", "input": {"op": "narrow", "source": "x != 4", "env": {"x": ["ref", "Int", 0, 9]}}, "expect": [[0, 9], [4, 4]]},
   {"name": "lr63_condition_ne_8", "input": {"op": "narrow", "source": "x != 8", "env": {"x": ["ref", "Int", 0, 9]}}, "expect": [[0, 9], [8, 8]]},
   {"name": "lr63_condition_and", "input": {"op": "narrow", "source": "x >= 2 && x <= 6", "env": {"x": ["ref", "Int", 0, 9]}}, "expect": [[2, 6], [0, 9]]},
-  {"name": "lr63_condition_or", "input": {"op": "narrow", "source": "x < 2 || x > 6", "env": {"x": ["ref", "Int", 0, 9]}}, "expect": [[0, 9], [0, 9]]},
+  {"name": "lr63_condition_or", "input": {"op": "narrow", "source": "x < 2 || x > 6", "env": {"x": ["ref", "Int", 0, 9]}}, "expect": [[0, 9], [2, 6]]},
   {"name": "lr63_condition_flipped", "input": {"op": "narrow", "source": "3 > x", "env": {"x": ["ref", "Int", 0, 9]}}, "expect": [[0, 2], [3, 9]]},
   {"name": "lr610_pick_equal", "input": {"op": "infer", "source": "pick(a, b)", "head": "func pick[T](a: T, b: T) T", "env": {"a": ["ref", "Int", 0, 3], "b": ["ref", "Int", 0, 3]}}, "expect": ["ref", "Int", 0, 3]},
   {"name": "lr610_pick_nested", "input": {"op": "infer", "source": "pick(a, b)", "head": "func pick[T](a: T, b: T) T", "env": {"a": ["ref", "Int", 0, 3], "b": ["ref", "Int", 0, 9]}}, "expect": ["ref", "Int", 0, 9]},

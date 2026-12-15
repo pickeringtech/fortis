@@ -1,0 +1,25 @@
+// A state that holds the console, and a schedule that is a free function, which reaches no state.
+import fortis.host { Clock, Console, Network }
+import fortis.http.server { PublicApi, get }
+import fortis.jobs { schedule }
+
+export class Shop {
+  out: Console
+
+  @get("/")
+  export PublicApi func home(self) Int => 1
+}
+
+@schedule(every: 1h)
+export func hourly() {
+}
+
+application App {
+  state: Shop
+  routes: [Shop.home]
+  jobs: [hourly]
+}
+
+try func main(network: Network, clock: Clock, console: Console) {
+  App.run(network, clock, state: Shop(out: move console)) or fail
+}

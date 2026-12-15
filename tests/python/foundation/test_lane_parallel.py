@@ -212,7 +212,7 @@ class Otlp(unittest.TestCase):
             source = next((Path(c) for c in command if c.endswith("otlp.ft")), None)
             port_named = source is not None and str(receiver.server.server_port) in source.read_text(encoding="utf-8")
             with lock:
-                seen.append((backend, mode, id(receiver), port_named or mode in ("names", "weave") or backend == "native"))
+                seen.append((backend, mode, id(receiver), port_named or mode in ("names", "weave", "mail") or backend == "native"))
             return {"errors": [] if mode != "slow" else ["late"], "normalized": [{"mode": "same"}], "mean_us": 10.0 if mode != "on" else 12.0, "median_us": 1}
         with tempfile.TemporaryDirectory() as tmp, patch.object(otlp, "ROOT", Path(tmp)), patch.object(otlp, "judge", side_effect=judge), \
                 patch.object(otlp, "run_command", return_value=(0, "")), patch.object(otlp, "CORPUS", ROOT / "tests/cases/telemetry/otlp.ft"), \

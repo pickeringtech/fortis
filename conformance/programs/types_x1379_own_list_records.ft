@@ -1,0 +1,18 @@
+// reject: E-TYP-040, E-TYP-160 (at the marked lines)
+// covers: LANG-04-03, LANG-06-11
+// X-1379, the owner's decision of 9 December 2026: in a module that declares its own `List`, a literal is still the
+// standard list, so where the module's type is expected the record names both, the prelude's and the module's; an
+// empty literal that nothing expects a type of has the record an untyped `List.of()` has, its span the `List` it calls.
+class List {
+  total: Int
+}
+
+func annotated() Int {
+  let xs: List = [1, 2]                         // reject: E-TYP-040 — prelude.List[Int] is not main.List
+  return xs.total
+}
+
+func untyped() Int {
+  let xs = []                                   // reject: E-TYP-160 — nothing fixes the element type
+  return 0
+}

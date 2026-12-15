@@ -49,13 +49,15 @@ class DataStatements(unittest.TestCase):
 
 table_tests(DataKit, "data/kit.json", kit)
 def statement(test, data, expect):
-    from checker.models import analyse, statements
+    from checker.models import analyse, statements, postgres_statements
     source = data["source"]
     test.assertEqual(FortisParser(lexer.lex(source)).parse("module"), GRAMMAR.parse(lexer.lex(source), "module"))
     models, problems = analyse(source)
     test.assertEqual(problems, [])
     test.assertEqual(len(models), 1)
     test.assertEqual(statements(models[0], data.get("where", [])), expect["statements"])
+    # the same members for PostgreSQL, fixed byte for byte too (X-1407)
+    test.assertEqual(postgres_statements(models[0], data.get("where", [])), expect["postgres"])
 
 
 table_tests(DataStatements, "data/statements.json", statement)

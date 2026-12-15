@@ -1,0 +1,19 @@
+// execute: 3|2
+// requires: runtime
+// covers: LANG-08-01
+// D-3027: the correction for a program's variadic parameter: take a `List[T]` and pass a list literal, which every
+// backend runs alike.
+import fortis.host { Console }
+
+func count(items: List[Int]) Int => items.count()
+
+class Bag {
+  n: Int
+
+  func of(items: List[String]) Bag => Bag(n: items.count())
+}
+
+func main(console: Console) {
+  console.print("${count([1, 2, 3])}")
+  console.print("${Bag.of(["a", "b"]).n}")
+}

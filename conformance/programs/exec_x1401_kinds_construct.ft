@@ -1,0 +1,44 @@
+// accept
+// execute: overflow|utf8 3|invalid text notes.txt|poisoned|deadlock|duplicate key|numeric.overflow|0
+// requires: runtime
+// covers: LANG-10-03
+// A program may construct a core kind (X-1401; D-58.10): the failure is the library's kind, so `is` matches it as
+// it matches one the library raised, with the fields given, and its code is the kind's.
+import fortis.host { Console, FsInvalidText }
+
+pure try func overflow() Int {
+  fail NumericOverflow()
+}
+
+recovers func kind(f: owned Failure) String {
+  return match move f {
+    is NumericOverflow => "overflow"
+    is ConversionNotUtf8(position: p) => "utf8 ${p}"
+    is FsInvalidText(path: p) => "invalid text ${p}"
+    is ConcurrencyPoisoned => "poisoned"
+    is MutexDeadlock => "deadlock"
+    is CollectionDuplicateKey => "duplicate key"
+    otherwise(other) => {
+      let code = "${other.code}"
+      report other
+      give "other ${code}"
+    }
+  }
+}
+
+recovers func main(console: Console) {
+  let n = overflow() catch f {
+    console.print(kind(move f))
+    recover 0
+  }
+  console.print(kind(ConversionNotUtf8(position: 3)))
+  console.print(kind(FsInvalidText(path: "notes.txt")))
+  console.print(kind(ConcurrencyPoisoned()))
+  console.print(kind(MutexDeadlock()))
+  console.print(kind(CollectionDuplicateKey()))
+  let made = Int.add(9223372036854775807, 1) catch f {
+    console.print("${f.code}")
+    recover 0
+  }
+  console.print("${Int.saturatingAdd(made, n)}")
+}

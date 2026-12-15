@@ -1,0 +1,11 @@
+// D-2356's neighbour: a newtype named `Database` beside `Sqlite.open`.
+// Both checkers accept it and the interpreter and the VM run it; native code refuses it by name with E-INT-001 (it gave E-INT-002). The outside review's follow-up, 10 December 2026.
+// native-refusal: D-2356
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+type Database = String
+try func main(console: Console, files: FileSystem) {
+  let d = Database("x")
+  let db = Sqlite.open(files, "k.db") or fail
+  console.print("${db.reachable()}")
+}

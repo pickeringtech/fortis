@@ -34,6 +34,7 @@ export pure try func check(parsed: owned ParsedJournal, sink: editable List[Fail
   for a in accounts {
     discard declared.add(a.text())
   }
+
   let mut transactions: List[Transaction] = List.default()
   let mut latest: Date? = null
   let mut latestLine = LineNo(1)
@@ -55,6 +56,7 @@ export pure try func check(parsed: owned ParsedJournal, sink: editable List[Fail
       }
     }
   }
+
   let journal = Journal(commodities: move commodities, accounts: move accounts, transactions: move transactions)
   return Loaded(journal: move journal, diagnostics: move diagnostics)
 }
@@ -65,11 +67,13 @@ export pure try func balance(draft: TransactionDraft, declared: Set[String], com
   if draft.postings.count() < 2 {
     return Invalid(line: draft.line, problem: TooFewPostings, detail: "a transaction needs at least two postings")
   }
+
   for p in draft.postings {
     if !declared.contains(p.account.text()) {
       return Invalid(line: p.line, problem: UndeclaredAccount, detail: "account ${p.account.text()} is not declared")
     }
   }
+
   let mut elidedLine: LineNo? = null
   let mut elidedIndex = -1
   let mut index = 0
@@ -83,16 +87,19 @@ export pure try func balance(draft: TransactionDraft, declared: Set[String], com
     }
     index = index + 1 or fail
   }
+
   // The sum is a separate function, so that one `catch` handles an overflow at any posting.
   let sum = writtenSum(draft) catch e {
     return overflowVerdict(move e, draft.line, editable sink)
   }
+
   let mut postings: List[Posting] = List.default()
   if elidedLine == null {
     if !sum.isZero() {
       let off = describeHoldings(sum, commodities)
       return Invalid(line: draft.line, problem: Unbalanced, detail: "the postings sum to ${off}, not zero")
     }
+
     for p in draft.postings {
       let amount = copy p.amount
       if amount != null {
@@ -103,9 +110,11 @@ export pure try func balance(draft: TransactionDraft, declared: Set[String], com
     let residual = sum.negated() catch e {
       return overflowVerdict(move e, draft.line, editable sink)
     }
+
     if residual.isZero() {
       return Invalid(line: elidedLine, problem: NothingToInfer, detail: "the other postings already balance; give this posting an amount or remove it")
     }
+
     let mut position = 0
     for p in draft.postings {
       let amount = copy p.amount
@@ -120,6 +129,7 @@ export pure try func balance(draft: TransactionDraft, declared: Set[String], com
       position = position + 1 or fail
     }
   }
+
   let transaction = Transaction(
     line: draft.line,
     date: draft.date,
@@ -128,11 +138,12 @@ export pure try func balance(draft: TransactionDraft, declared: Set[String], com
     tags: copy draft.tags,
     postings: move postings,
   )
+
   return Valid(transaction: move transaction)
 }
 
 // The sum of the written amounts of a transaction, per commodity; fails on overflow.
-pure try func writtenSum(draft: TransactionDraft) Holdings {
+pure try func writtenSum(draft: TransactionDraft) Holdings fails NumericOverflow {
   let mut sum = Holdings.empty()
   for p in draft.postings {
     let amount = copy p.amount
@@ -146,9 +157,17 @@ pure try func writtenSum(draft: TransactionDraft) Holdings {
 // The verdict for a failure while summing a transaction (an overflow: the sums are checked additions). The
 // failure, annotated with the transaction's line, goes to the sink.
 pure func overflowVerdict(f: owned Failure, line: LineNo, sink: editable List[Failure]) Verdict {
-  let detail: String = if f.code == "numeric.overflow" { give "the amounts of this transaction are too large to add up" } else { give "the amounts could not be added (${f.code})" }
+  let detail = overflowDetail(f)
   sink.push(annotate(move f, "journal line ${line}"))
   return Invalid(line, problem: Overflow, detail: move detail)
+}
+
+// What a summing failure says: the standard library's overflow, or anything else by its code.
+pure func overflowDetail(f: Failure) String {
+  return match f {
+    is NumericOverflow => "the amounts of this transaction are too large to add up"
+    otherwise(other) => "the amounts could not be added (${other.code})"
+  }
 }
 
 // The non-zero quantities of a holding, each at its commodity's scale: `10.00 GBP, -5 JPY`.
@@ -163,9 +182,11 @@ export pure func describeHoldings(holdings: Holdings, commodities: Commodities) 
     out.append(amount.text(scale))
     first = false
   }
+
   if first {
     out.append("nothing")
   }
+
   return out.finish()
 }
 
@@ -180,6 +201,7 @@ test "written amounts that balance" {
 test "a left-out amount is inferred" {
   let loaded = loadWith("2026-01-01 Lunch\n  expenses:food  12.50 GBP\n  assets:cash\n")
   expect loaded.diagnostics.count() == 0
+
   let t = loaded.journal.transactions.at(0)
   let inferred = t.postings.at(1)
   expect inferred.inferred
@@ -190,6 +212,7 @@ test "a left-out amount is inferred" {
 test "a left-out amount covers every commodity" {
   let loaded = loadWith("2026-01-01 Trip\n  expenses:travel  10.00 USD\n  expenses:food  5.00 GBP\n  assets:cash\n")
   expect loaded.diagnostics.count() == 0
+
   let t = loaded.journal.transactions.at(0)
   expect t.postings.count() == 4
   let gbp = t.postings.at(2)
@@ -217,6 +240,7 @@ test "dates out of order are a warning and the transaction is kept" {
   let body = "2026-01-05 Later\n  expenses:food  1.00 GBP\n  assets:cash\n\n2026-01-02 Earlier\n  expenses:food  2.00 GBP\n  assets:cash\n\n2026-01-06 Last\n  expenses:food  3.00 GBP\n  assets:cash\n"
   let loaded = loadWith(body)
   let problems = problemsOf(loaded)
+
   expect problems.count() == 1
   expect problems.at(0) == "line 12: warning date.out_of_order: 2026-01-02 is earlier than 2026-01-05 on line 8"
   expect loaded.journal.transactions.count() == 3
@@ -238,8 +262,10 @@ test "describing holdings" {
   let jpy = parseCommodityCode("JPY")
   discard known.declare(copy gbp, 2)
   discard known.declare(copy jpy, 0)
+
   let mut h = Holdings.single(copy jpy, -5)
   h.add(copy gbp, 1000)
+
   expect describeHoldings(h, known) == "10.00 GBP, -5 JPY"
   expect describeHoldings(Holdings.empty(), known) == "nothing"
 }
@@ -249,6 +275,7 @@ property "an inferred amount always balances the transaction" forall (a: Int<-10
   let second = formatAmount(b, 2)
   let body: String = "2026-01-01 Mixed\n  expenses:food  ${first} GBP\n  expenses:travel  ${second} GBP\n  assets:cash\n"
   let loaded = loadWith(body)
+
   if a + b == 0 {
     expect loaded.journal.transactions.count() == 0
   } else {

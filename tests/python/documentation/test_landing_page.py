@@ -408,6 +408,26 @@ class Versions(Landing):
         for what in (r"\.pinned \.rail", r"\.pinned \.version h2", r"\.pane\.tall"):
             self.assertRegex(self.css, what + r" \{[^}]*position: sticky; top: var\(--edge\);")
 
+    def test_the_panel_measures_its_lines_again_in_the_pages_own_typeface(self):
+        # D-2393: a line that folds only in that typeface covered the next one, and the end of v0.4.0's first line was out of sight
+        script = (PAGE.parent / "pages.js").read_text(encoding="utf-8")
+        self.assertIn("const measured = again => document.fonts?.addEventListener?.('loadingdone', again);", script)
+        for pane in ("measured(size);", "measured(resized);"):                      # the home page's change, and the timeline
+            self.assertEqual(script.count(pane), 1)
+
+    def test_the_timeline_has_its_columns_before_its_script_comes(self):
+        # D-2390: the script made the three columns, after the page had been drawn with one, and everything in sight moved
+        page = self.pages["/versions/"]
+        start, rail = page.index('<div class="wrap timeline">'), page.index('<nav class="rail"')
+        early = re.search(r"<script>(.*?)</script>", page[start:rail], re.S).group(1)
+        wide = re.search(r"matchMedia\('(\(min-width: \d+px\))'\)", early).group(1)
+        script = (PAGE.parent / "pages.js").read_text(encoding="utf-8")
+        self.assertIn(f"wide = matchMedia('{wide}')", script)                       # one question, asked early and by the script
+        self.assertIn(f"@media {wide} {{\n  /* the rail, the version's name", self.css)
+        self.assertIn("if(e.target.tagName==='SCRIPT')line.classList.remove('pinned')", early)      # no script, no panel: the code is under each version
+        for family in ("Instrument Sans", "Zilla Slab"):                                           # and text stands where the real typeface puts it
+            self.assertRegex(self.css, rf'@font-face {{ font-family: "Near {family}";[^}}]*ascent-override: [\d.]+%; descent-override: [\d.]+%; line-gap-override: 0%; }}')
+
     def test_every_program_has_room_to_breathe_between_two_lines_that_are_shown(self):
         pages, names = self.site.site_pages, self.site.own_names()
         for e in self.entries:

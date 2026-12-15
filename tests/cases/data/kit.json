@@ -225,7 +225,6 @@
     },
     "expect": {
       "codes": [
-        "E-EFF-010",
         "E-EFF-010"
       ]
     }
@@ -233,7 +232,7 @@
   {
     "name": "aliased_private_query",
     "input": {
-      "source": "import fortis.data as data\ntry func query(db: data.Db, params: ListView[String]) List[String] => data.query(db, \"SELECT 1\", params) or fail\n"
+      "source": "import fortis.data as data\ntry func query(db: data.Db, params: ListView[String]) List[String] => data.query(db, \"SELECT 1\", \"SELECT 1\", params) or fail\n"
     },
     "expect": {
       "codes": [
@@ -279,6 +278,58 @@
     },
     "expect": {
       "codes": []
+    }
+  },
+  {
+    "name": "postgres_open_connect",
+    "input": {
+      "source": "import fortis.host { Network, Secret }\nimport fortis.data.postgres { Postgres }\ntry func open(network: Network, url: Secret[String]) {\n  let database = Postgres.open(network, url: url) or fail\n  let db = database.connect() or fail\n  let tx = db.transaction() or fail\n  move tx.commit() or fail\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "postgres_open_with_pool_and_certificates",
+    "input": {
+      "source": "import fortis.host { Network, Secret }\nimport fortis.data { Database }\nimport fortis.data.postgres { Postgres }\ntry func open(network: Network, url: Secret[String], authority: String) Database {\n  return Postgres.open(network, url: url, poolSize: 4, certificates: authority) or fail\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "postgres_url_is_a_secret",
+    "input": {
+      "source": "import fortis.host { Network }\nimport fortis.data { Database }\nimport fortis.data.postgres { Postgres }\ntry func open(network: Network, url: String) Database {\n  return Postgres.open(network, url: url) or fail\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "postgres_open_needs_network",
+    "input": {
+      "source": "import fortis.host { FileSystem, Secret }\nimport fortis.data { Database }\nimport fortis.data.postgres { Postgres }\ntry func open(files: FileSystem, url: Secret[String]) Database {\n  return Postgres.open(files, url: url) or fail\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "network_does_not_authorise_files",
+    "input": {
+      "source": "import fortis.host { Network, FileSystem, Path }\nclass Holder { export files: FileSystem }\ntry func wrong(network: Network, h: Holder) {\n  discard h.files.readText(Path.parse(\"a\") or fail) or fail\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
     }
   }
 ]

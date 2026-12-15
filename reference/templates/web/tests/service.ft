@@ -1,0 +1,34 @@
+// Each test starts the service on a port of its own and sends it real requests.
+import fortis.host { Network }
+import starter.main { Notes, NotesService }
+
+test "a note is added and read back" (network: Network) {
+  let server = NotesService.start(network, state: Notes.create())
+  let client = server.client()
+
+  let added = client.post("/notes", json: "{\"text\":\"Buy milk\"}")
+  expect added.status == 201
+  expect added.body == "{\"id\":1,\"text\":\"Buy milk\"}"
+
+  expect client.get("/notes/1").body == added.body
+}
+
+test "a note that does not exist is a 404" (network: Network) {
+  let server = NotesService.start(network, state: Notes.create())
+
+  let missing = server.client().get("/notes/7")
+  expect missing.status == 404
+  expect missing.body.contains("\"code\":\"notes.no_such_note\"")
+}
+
+test "a note with no text is refused" (network: Network) {
+  let server = NotesService.start(network, state: Notes.create())
+
+  expect server.client().post("/notes", json: "{\"text\":\"\"}").status == 422
+}
+
+test "the service says that it is healthy" (network: Network) {
+  let server = NotesService.start(network, state: Notes.create())
+
+  expect server.client().get("/health").status == 200
+}

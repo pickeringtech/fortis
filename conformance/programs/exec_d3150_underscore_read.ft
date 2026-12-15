@@ -1,0 +1,26 @@
+// execute: 7|loop 7|loop 7|5|9|kept 3
+// requires: runtime
+// covers: LANG-05-01
+// D-3150: `_` is a value name like any other (LR 2's identifiers; a value is discarded with `discard`): `let _ = …`
+// binds it to the end of its block and a later read of `_` reads it, as does a parameter named `_`, on every backend.
+// A `for _ in` loop binds nothing, so `_` in its body is the binding outside it. The VM and native code stopped with
+// `not built: `_` is not a local`, as the typed IR left `_` unbound.
+import fortis.host { Console }
+
+func seven() Int => 7
+
+func twice(_: Int) Int => Int.wrappingMul(_, 2)
+
+func keep(_: String) String => String.from("kept ${_}")
+
+func main(console: Console) {
+  let _ = seven()
+  console.print("${_}")
+  for _ in [1, 2] {
+    console.print("loop ${_}")
+  }
+  let f = fn(_: Int) Int => Int.wrappingAdd(_, 1)
+  console.print("${f(4)}")
+  console.print("${Int.wrappingSub(twice(5), 1)}")
+  console.print(keep(String.from("3")))
+}

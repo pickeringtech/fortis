@@ -487,7 +487,7 @@ impl<'p> Runner<'p> {
             rows.push((String::new(), vec![]));
         }
         for (name, rec) in &t.cases {
-            let mut fr = Frame { locals: vec![], func: fi, consumed: None, lent: std::collections::HashSet::new(), owned: std::collections::HashSet::new(), ret_lent: true, live: Vec::new() };
+            let mut fr = Frame { locals: vec![], func: fi, consumed: None, lent: std::collections::HashSet::new(), owned: std::collections::HashSet::new(), ret_lent: true, live: Vec::new(), held: Default::default() };
             let v = self.vm.eval(&mut fr, rec).unwrap_or(Value::Null);
             rows.push((name.clone(), row_param.clone().map(|p| vec![(p, v)]).unwrap_or_default()));
         }

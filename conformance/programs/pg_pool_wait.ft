@@ -1,0 +1,40 @@
+// execute: data.busy|no free connection|connected
+// requires: postgres
+// covers: PLAT-05-03
+// A Database keeps at most poolSize connections; connect() waits five seconds for one to be given back, then fails
+// Busy (P-D10). A Db that leaves scope gives its connection back.
+import fortis.data { Busy, Database }
+import fortis.data.postgres { Postgres }
+import fortis.host { Console, Environment, Network }
+
+error NoDatabase {
+  code: "test.no_database"
+}
+
+try func second(database: Database) Int {
+  let db = database.connect() or fail
+  return 1
+}
+
+// the Db this holds is given back when it returns
+try recovers func holding(database: Database, console: Console) {
+  let held = database.connect() or fail
+  let waited = second(database) catch e {
+    recover match move e {
+      is Busy(message: detail) => {
+        console.print("data.busy")
+        console.print(detail)
+        give 0
+      }
+      otherwise(other) => fail move other
+    }
+  }
+}
+
+try recovers func main(console: Console, environment: Environment, network: Network) {
+  let url = environment.get("APP__DATABASE_URL") or fail NoDatabase()
+  let database = Postgres.open(network, url, poolSize: 1) or fail
+  holding(database, console) or fail
+  discard second(database) or fail
+  console.print("connected")
+}

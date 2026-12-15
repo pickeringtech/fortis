@@ -26,8 +26,12 @@ class Loan:
 
 
 def overlaps(a: str, b: str) -> bool:
-    """Two place paths overlap when one is a prefix of the other (7.3: disjoint field paths coexist)."""
-    return a == b or a.startswith(b + ".") or b.startswith(a + ".")
+    """Two place paths overlap when one is a prefix of the other (7.3: disjoint field paths coexist). An element at a
+    variable index, `[*]`, may be any element of its list, so it overlaps each of them (7.2; D-2545)."""
+    if "[*]" not in a and "[*]" not in b:
+        return a == b or a.startswith(b + ".") or b.startswith(a + ".")
+    pa, pb = a.split("."), b.split(".")
+    return all(x == y or (x == "[*]" and y.startswith("[")) or (y == "[*]" and x.startswith("[")) for x, y in zip(pa, pb))
 
 
 def root_of(path: str) -> str:
@@ -37,8 +41,10 @@ def root_of(path: str) -> str:
 @dataclass
 class Owners:
     moved: Set[str] = field(default_factory=set)                       # places moved out on some path
-    loans: List[Loan] = field(default_factory=list)
-    holders: Dict[str, Loan] = field(default_factory=dict)             # loan-holding bindings -> the loan they hold
+    loans: List[Loan] = field(default_factory=list)                    # every active loan, with the binding that holds it
+    # loan-holding bindings -> the loan that makes each a path to its owner (7.3). A binding may hold more loans than
+    # this one: every loan whose holder it is, which a join keeps from each incoming path (`held`; D-3100)
+    holders: Dict[str, Loan] = field(default_factory=dict)
     reservations: List[Tuple[str, str]] = field(default_factory=list)  # (path, mode) reserved by the call being evaluated
     obligations: Dict[str, Tuple[object, int]] = field(default_factory=dict)   # linear place -> (origin token, block depth) (10.1)
     half: List[Tuple[str, object]] = field(default_factory=list)       # obligations consumed on one incoming path only (filled by join)
@@ -52,8 +58,9 @@ class Owners:
                       cleanups=dict(self.cleanups))
 
     def join(self, other: "Owners") -> "Owners":
-        """A place is initialised only when it is on every path; a loan is live when live on any path; an
-        obligation open on one path and consumed on the other is a violation the typer reports (10.1)."""
+        """A place is initialised only when it is on every path; a loan is live when live on any path, so a binding
+        holds every loan any incoming path gave it (`held`), though `holders` keeps one as its path; an obligation open
+        on one path and consumed on the other is a violation the typer reports (7.3, 10.1; D-3100)."""
         loans = list(self.loans)
         for l in other.loans:
             if not any(l.owner == m.owner and l.mode == m.mode and l.holder == m.holder for m in loans):
@@ -85,6 +92,12 @@ class Owners:
             rest = path[len(root):]
             return h.owner + rest
         return path
+
+    def held(self, binding: str) -> List[Loan]:
+        """Every loan `binding` holds, whichever path or value gave it: its path (`holders`) first, then each active loan
+        it holds. A view assigned on two branches holds both branches' loans after the join (7.3, 7.7; D-3100)."""
+        h = self.holders.get(binding)
+        return ([h] if h is not None else []) + [l for l in self.loans if l.holder == binding and l is not h]
 
     def active(self, path: str) -> List[Loan]:
         p = self.owner_path(path)

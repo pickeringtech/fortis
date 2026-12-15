@@ -256,7 +256,7 @@ impl<'t, 'a> Builder<'t, 'a> {
                     None => None,
                 };
                 let ops = fortis_types::typer::expr::region_operators(C::N(e));
-                let mut cond = if failure.is_some() && ops.iter().any(|op| self.ty.checked_ops.contains(op)) {
+                let mut cond = if failure.is_some() && ops.iter().any(|op| self.ty.checked_ops.contains(op) || self.ty.refine_ops.contains_key(op)) {
                     self.region(C::N(e), line)?
                 } else if failure.is_some() { self.expr_moved(e)? } else { self.expr(e)? };
                 if failure.is_some() {
@@ -472,7 +472,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         let cursor_ty = cursor.ty.clone();
         let local = self.fb().temp(cursor_ty.clone());
         self.fb().push_scope();
-        let item = self.fb().declare(var, elem.clone(), false, LocalKind::Binding);
+        let item = if var == "_" { self.fb().declare_unbound(var, elem.clone(), false, LocalKind::Binding) } else { self.fb().declare(var, elem.clone(), false, LocalKind::Binding) };
         let body = self.block(n.find("block").unwrap())?;
         let items = self.fb().pop_scope();
         let item_ty = Type::Optional(Box::new(elem));

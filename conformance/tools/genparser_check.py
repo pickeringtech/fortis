@@ -70,7 +70,7 @@ def agreement(r):
     agree = ref_ok == gen_ok
     same_tree = None
     if ref_ok and gen_ok and start == "module":
-        same_tree = shape(rec.parse(lexer.lex(text), start)) == shape(p.tree)
+        same_tree = shape(rec.parse_written(lexer.lex(text), start)) == shape(p.tree)
     return {"id": r["id"], "sha256": hashlib.sha256(src.encode()).hexdigest(), "recogniser": ref_ok, "generated": gen_ok, "fallbacks": p.fallbacks, "ordered": p.ordered, "agree": agree, "same_tree": same_tree, "why": why[:100]}
 
 

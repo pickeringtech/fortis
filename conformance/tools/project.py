@@ -263,20 +263,43 @@ def search_dir(directory):
     return os.path.dirname(resolve_parents(directory))
 
 
+def open_regular(path):
+    """A package's file, opened for reading, and only a regular one (a link to one included): a pipe that another process puts in
+    its place after the walk has looked at it is opened without waiting for its other end, seen here and refused, so no
+    command hangs on it. fortis-names' `open_regular`."""
+    flags = os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_NOCTTY', 0)
+    stream = open(path, 'rb', opener=lambda name, _: os.open(name, flags))
+    if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+        stream.close()
+        raise OSError(f"{path}: not a regular file")
+    return stream
+
+
 def package_files(directory):
-    """Validate the walked tree before excluding digest outputs; never hide a failed read."""
+    """Validate the walked tree before excluding digest outputs; never hide a failed read. A refusal names the entry. A file of
+    `src/` or `tests/` is read whole; of any other, whose size nothing bounds (a site's video, a sparse file), the first
+    part (X-1366)."""
     directory = os.fspath(directory)
     out, stack = [], [(directory, True)]
+
+    def named(path):
+        return os.fsencode(os.path.relpath(path, directory)).decode('utf-8', 'replace').replace(os.sep, '/')
+
+    def unreadable(path):
+        return ManifestError(f"{directory}/project.yaml: cannot read package entry{'' if path == directory else ' ' + named(path)}")
+
     while stack:
         base, included = stack.pop()
+        at = base
         try:
             entries = sorted(os.scandir(base), key=lambda entry: entry.name)
             for entry in entries:
                 name = entry.name
+                at = os.path.join(base, name)
                 try:
                     name.encode('utf-8')
                 except UnicodeError as error:
-                    raise ManifestError(f"{directory}/project.yaml: package file names must be UTF-8") from error
+                    raise ManifestError(f"{directory}/project.yaml: package file names must be UTF-8: {named(at)}") from error
                 if base == directory and name == 'fortis.lock':
                     continue  # Lock readability is E-NAM-020, judged by the lock reader.
                 metadata = entry.stat()
@@ -288,20 +311,20 @@ def package_files(directory):
                         stack.append((entry.path, keep))
                 elif keep:
                     if not stat.S_ISREG(metadata.st_mode):
-                        raise ManifestError(f"{directory}/project.yaml: cannot read package entry")
+                        raise unreadable(at)
                     # Validate readability before module parsing, including a root with no dependencies.
-                    with open(entry.path, 'rb') as stream:
-                        while stream.read(65536):
+                    source = os.path.relpath(at, directory).split(os.sep)[0] in ('src', 'tests')
+                    with open_regular(entry.path) as stream:
+                        while stream.read(65536) and source:
                             pass
                     out.append(entry.path)
         except FileNotFoundError as error:
             if base == directory and not os.path.lexists(base):
                 continue
-            raise ManifestError(f"{directory}/project.yaml: cannot read package entry") from error
+            raise unreadable(at) from error
         except OSError as error:
-            raise ManifestError(f"{directory}/project.yaml: cannot read package entry") from error
+            raise unreadable(at) from error
     return sorted(out)
-
 
 
 def without_comment(line: str) -> str:

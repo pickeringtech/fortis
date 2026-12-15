@@ -37,7 +37,7 @@ fn check(input: &Json, expect: &Json) {
     }
     let Json::Int(passed) = expect.get("passed").unwrap() else { panic!("{expect:?}") };
     let (status, text) = fortisc(&["test", "--format", "json", path]);
-    assert!(status == Some(0) && text.contains(&format!("\"failed\": 0, \"kind\": \"test-summary\", \"passed\": {passed},")), "vm: exit {status:?}: {text}");
+    assert!(status == Some(0) && text.contains(&format!("\"failed\":0,\"kind\":\"test-summary\",\"passed\":{passed},")), "vm: exit {status:?}: {text}");
     let (status, text) = fortisc(&["native", "--tests", path]);
     assert_eq!((status, observed(&text)), (Some(0), Some(format!("{passed} passed, 0 failed").as_str())), "native: {text}");
 }

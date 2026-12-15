@@ -1,0 +1,47 @@
+// reject: E-TYP-090 (at the marked lines)
+// covers: LANG-06-10
+// D-2980 (LR 6.11): `List.at` hands back an owned copy of an element it only reads, so its element type is Copyable,
+// as `Array.filled`'s is. An outcome is linear and never Copyable: `at` would give one failure two dispositions. A
+// `dynamic I` value and a type parameter without `T implements Copyable` are not Copyable either. `get(i)` lends.
+import fortis.host { Console }
+
+export error A {
+  code: "rv.a"
+}
+
+interface Shape {
+  pure func area(self) Int
+}
+
+pure try func riskyA(x: Int) Int {
+  if x > 0 {
+    fail A()
+  }
+  return x
+}
+
+try func firstArea(shapes: List[dynamic Shape]) Int {
+  let s = shapes.at(0) or fail                                                       // reject: E-TYP-090 — dynamic Shape is not Copyable
+  return s.area()
+}
+
+try func head[T](items: List[T]) T {
+  return items.at(0) or fail                                                         // reject: E-TYP-090 — T is not Copyable
+}
+
+recovers func main(console: Console) {
+  let xs = List[Outcome[Int]].of(riskyA(1))
+  let o = xs.at(0) catch e {                                                         // reject: E-TYP-090 — Outcome[Int] is not Copyable
+    recover Outcome.success(0)
+  }
+  let v = o catch e {
+    recover 0
+  }
+  for item in move xs {
+    let n = item catch e {
+      recover 0
+    }
+    discard n
+  }
+  console.print("v ${v}")
+}

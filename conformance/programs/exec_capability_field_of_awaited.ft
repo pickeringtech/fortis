@@ -1,0 +1,25 @@
+// execute: via await a|end
+// requires: runtime
+// covers: LANG-11-06, LANG-12-01
+// D-2970 (the outside review's follow-up), 11.6: I/O through the capability field of a class an async function makes
+// from a retained authority, awaited (`let h = await made(out)`, then `h.out.print(…)`). Both checkers accept it and
+// the interpreter ran it; the VM's IR validation refused it (C1.capability), and native code reported that as E-INT-001.
+import fortis.host { Console }
+
+class Holder {
+  label: String
+  out: Shared[Console]
+}
+
+async func made(out: Shared[Console]) Holder => Holder(label: "a", out: out.retain())
+
+async func viaAwait(out: Shared[Console]) {
+  let h = await made(out)
+  h.out.print("via await ${h.label}")
+}
+
+async func main(console: Console) {
+  let out = Shared.create(move console)
+  await viaAwait(out)
+  out.print("end")
+}

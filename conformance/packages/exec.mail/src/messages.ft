@@ -1,0 +1,23 @@
+// The shop's address and the addresses a message is sent to.
+import fortis.mail { Address, BadAddress }
+
+export pure try func shop() Address {
+  let a = Address.parse("orders@shop.example") or fail
+  return a.withName("Orders")
+}
+
+export pure try func address(text: StringView) Address => Address.parse(text) or fail
+
+export pure try recovers func parsed(text: StringView) String {
+  discard Address.parse(text) catch e {
+    match move e {
+      is BadAddress => {
+        return "no address"
+      }
+      otherwise(other) => {
+        fail move other
+      }
+    }
+  }
+  return "an address"
+}

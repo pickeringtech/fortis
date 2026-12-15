@@ -1,0 +1,8 @@
+// X-1403 (LR 9.9): a plain import brings no extension method; only a braced import that names it does.
+import fortis.host { Console }
+import bad.x1403.plain.calendar
+
+func main(console: Console) {
+  let year = 2024
+  console.print("${year.isLeapYear()}")
+}

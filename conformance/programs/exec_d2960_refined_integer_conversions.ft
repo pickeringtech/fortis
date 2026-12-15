@@ -1,0 +1,43 @@
+// execute: 200 255|conversion.out_of_range 7|conversion.out_of_range 9223372036854775806
+// requires: runtime
+// covers: LANG-06-01
+// 6.13 (D-2960): a refined integer whose interval another integer type's range contains widens to it; one whose
+// interval it does not contain is converted with `as`, which fails `conversion.out_of_range` past the range. Every
+// backend gives the same results and failures.
+import fortis.host { Console }
+
+func widened(a: Int<0..200>) UInt8 => a
+
+func narrowed(a: Int<0..1000>) UInt8 {
+  if a <= 255 {
+    return a
+  }
+  return 0
+}
+
+try func converted(a: Int<0..1000>) UInt8 => a as UInt8 or fail
+
+try func doubled(a: UInt64) Int {
+  let z = a * 2 or fail
+  return z as Int or fail
+}
+
+recovers func shown(a: Int<0..1000>) String {
+  let v = converted(a) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func twice(a: UInt64) String {
+  let v = doubled(a) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+try recovers func main(console: Console) {
+  console.print("${widened(200)} ${narrowed(255)}")
+  console.print("${shown(500)} ${shown(7)}")
+  console.print("${twice(9223372036854775807)} ${twice(4611686018427387903)}")
+}

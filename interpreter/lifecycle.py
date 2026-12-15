@@ -93,7 +93,7 @@ def stop_deadline_line(requests: int) -> str:
     """The failure a stop that reached its deadline ends the process with (X-960): a destroyed server has no outcome to
     fail with, so the report is this one line and the process exits 1. fortis-runtime's `stop_deadline_line` is the
     same line."""
-    return ('{"code": "%s", "kind": "runtime-failure", "payload": {"requests": %d}, "reported_by": "host", "rule": "LANG-12-04"}'
+    return ('{"code":"%s","kind":"runtime-failure","payload":{"requests":%d},"reported_by":"host","rule":"LANG-12-04"}'
             % (DEADLINE, requests))
 
 

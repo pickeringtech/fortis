@@ -650,7 +650,7 @@ class Run:
             code, so, se = self.backend(b, self.progs["a"], None, f"{b}-default")
             self.streams_a[(b, "default")] = (so, se)
             diag = [ln for ln in (so + se).decode(errors="replace").splitlines() if "observation-" in ln]
-            withheld = all(('"fields": {}' in ln) or ("fields=;" in ln) or ln.rstrip().endswith("fields=") for ln in diag)
+            withheld = all(('"fields":{}' in ln) or ('"fields": {}' in ln) or ("fields=;" in ln) or ln.rstrip().endswith("fields=") for ln in diag)
             check(f"P1.{b}.diagnostic-plane-withholds", code == 0 and len(diag) == 393 and withheld, {"records": len(diag), "sample": diag[:1]})
         check("B1.channels-identical", self.channels["interp"] == self.channels["vm"] == self.channels["native"], {b: len(c) for b, c in self.channels.items()})
         got = self.channels["interp"].decode().splitlines()

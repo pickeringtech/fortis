@@ -1,0 +1,54 @@
+{
+  "name": "fortis",
+  "displayName": "Fortis",
+  "description": "The Fortis language: highlighting, and the checker's diagnostics, quick fixes and formatting as you type.",
+  "version": "0.0.0",
+  "publisher": "pickeringtech",
+  "license": "MIT",
+  "homepage": "https://fortis.picktech.co.uk",
+  "repository": { "type": "git", "url": "https://github.com/pickeringtech/fortis.git", "directory": "editors/vscode" },
+  "engines": { "vscode": "^1.82.0" },
+  "categories": ["Programming Languages", "Formatters", "Linters"],
+  "main": "./extension.js",
+  "files": ["README.md", "LICENSE", "extension.js", "client.js", "language-configuration.json", "syntaxes/fortis.tmLanguage.json"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Files are highlighted. The language server is not started until you trust the workspace."
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "Files are highlighted. The language server checks files on disk only."
+    }
+  },
+  "contributes": {
+    "languages": [
+      { "id": "fortis", "aliases": ["Fortis"], "extensions": [".ft"], "configuration": "./language-configuration.json" }
+    ],
+    "grammars": [
+      {
+        "language": "fortis",
+        "scopeName": "source.fortis",
+        "path": "./syntaxes/fortis.tmLanguage.json",
+        "embeddedLanguages": { "meta.embedded.block.html.fortis": "html", "meta.embedded.hole.fortis": "fortis" }
+      }
+    ],
+    "commands": [
+      { "command": "fortis.restart", "title": "Restart the Language Server", "category": "Fortis" }
+    ],
+    "configuration": {
+      "title": "Fortis",
+      "properties": {
+        "fortis.path": {
+          "type": "string",
+          "default": "fortis",
+          "scope": "machine",
+          "markdownDescription": "The `fortis` command: a name on your `PATH`, or the full path of the file, such as `~/fortis/bin/fortis`. A workspace's own settings cannot change it."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[fortis]": { "editor.tabSize": 2, "editor.insertSpaces": true }
+    }
+  }
+}

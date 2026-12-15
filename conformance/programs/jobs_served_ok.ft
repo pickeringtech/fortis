@@ -1,0 +1,47 @@
+// accept
+// covers: PLAT-05-06
+// Platform 5.5 (jobs and schedules; v1.1, X-1410): a service whose jobs the host runs by itself when `run` serves it,
+// on the interpreter, the VM and native code alike. A route enqueues a receipt; a refused receipt waits an hour to
+// retry, so a stop finds it waiting and drops it with a record; a schedule runs every second. tests/python/jobs and
+// compiler/crates/fortisc/tests/jobs_served.rs serve it on a loopback port and stop it with SIGTERM.
+import fortis.host { Clock, Network }
+import fortis.http.server { PublicApi, operations, post }
+import fortis.jobs { JobFull, Queue, TaskContext, job, schedule }
+
+export error MailRefused {
+  code: "mail.refused"
+}
+
+export class SendReceipt derive Codec {
+  export order: Int<1..>
+}
+
+export class Shop {
+  @post("/orders", status: 201, failures: { JobFull: 503 })
+  export PublicApi try func placeOrder(self, receipts: Queue[SendReceipt], order: Int<1..>) Int {
+    receipts.enqueue(SendReceipt(order: order)) or fail
+    return order
+  }
+
+  @job(retry: { attempts: 2, backoff: 1h, maxBackoff: 1h })
+  export try func sendReceipt(self, receipt: SendReceipt, run: TaskContext) {
+    run.log.info("sending", order: receipt.order)
+    if receipt.order > 5 {
+      fail MailRefused()
+    }
+  }
+
+  @schedule(every: 1s)
+  export try func tick(self) {
+  }
+}
+
+export application Orders {
+  state: Shop
+  routes: [Shop.placeOrder, operations]
+  jobs: [Shop.sendReceipt, Shop.tick]
+}
+
+try func main(network: Network, clock: Clock) {
+  Orders.run(network, clock, state: Shop()) or fail
+}

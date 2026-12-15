@@ -1,0 +1,78 @@
+// execute: date 2026 1 9 2027|migration 42 add_orders|version 1 14 0 rc.2|time 7 5|none true|pair 999999999999999999 false 7|pair 1 true 0
+// requires: runtime
+// covers: LANG-16-02
+// X-1405: a group of one to 18 ASCII digits fills an integer field with the number it spells, leading zeros and all:
+// a date, a migration file's number, a package version and a time of day (R3, R7, R11, R14), refined and sized
+// fields, an optional group as an optional number, and 18 digits at once.
+import fortis.host { Console }
+import fortis.regex { Regex }
+
+export class DateParts {
+  export year: Int<0..9999>
+  export month: Int
+  export day: Int
+}
+
+export class MigrationName {
+  export number: Int
+  export name: String
+}
+
+export class Version {
+  export major: Int
+  export minor: Int
+  export patch: Int
+  export pre: String?
+}
+
+export class TimeOfDay {
+  export hours: Int<0..99>
+  export minutes: Int8
+}
+
+export pure func dateParts(text: StringView) DateParts? {
+  let date: Regex[DateParts] = ```regex (?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})```
+  return date.groups(text)
+}
+
+export pure func migrationName(file: StringView) MigrationName? {
+  let shape: Regex[MigrationName] = ```regex (?<number>\d{4})_(?<name>[A-Za-z0-9_]+)\.sql```
+  return shape.groups(file)
+}
+
+export pure func versionOf(text: StringView) Version? {
+  let semver: Regex[Version] = ```regex (?<major>\d{1,9})\.(?<minor>\d{1,9})\.(?<patch>\d{1,9})(-(?<pre>[0-9A-Za-z.-]+))?```
+  return semver.groups(text)
+}
+
+export pure func timeOfDay(text: StringView) TimeOfDay? {
+  let clock: Regex[TimeOfDay] = ```regex (?<hours>[01]\d|2[0-3]):(?<minutes>[0-5]\d)```
+  return clock.groups(text)
+}
+
+func main(console: Console) {
+  let d = dateParts("2026-01-09")
+  if d != null {
+    console.print("date ${d.year} ${d.month} ${d.day} ${d.year + 1}")
+  }
+  let m = migrationName("0042_add_orders.sql")
+  if m != null {
+    console.print("migration ${m.number} ${m.name}")
+  }
+  let v = versionOf("1.14.0-rc.2")
+  if v != null {
+    console.print("version ${v.major} ${v.minor} ${v.patch} ${v.pre ?? "final"}")
+  }
+  let t = timeOfDay("07:05")
+  if t != null {
+    console.print("time ${t.hours} ${t.minutes}")
+  }
+  console.print("none ${timeOfDay("24:00") == null}")
+  let pair: Regex[{ big: Int, small: Int<0..99>? }] = ```regex (?<big>\d{18})(:(?<small>\d\d))?```
+  for text in List[String].of("999999999999999999:07", "000000000000000001") {
+    let g = pair.groups(text)
+    if g != null {
+      console.print("pair ${g.big} ${g.small == null} ${g.small ?? 0}")
+    }
+  }
+}

@@ -1,0 +1,41 @@
+// execute: 2|0|false|1
+// requires: postgres
+// covers: PLAT-05-04
+// One folder for both engines (P-Q3): a plain file runs on both, and a number with engine twins runs its own engine's
+// file. A second migrate applies nothing.
+import fortis.data.postgres { Postgres }
+import fortis.host { Console, Environment, FileSystem, Network, Path }
+
+error Missing {
+  code: "test.missing"
+}
+
+error NoDatabase {
+  code: "test.no_database"
+}
+
+export model Item {
+  table: "items"
+  key id: Int
+  label: String
+  verified: Bool = false
+}
+
+try func main(console: Console, environment: Environment, network: Network, files: FileSystem) {
+  files.writeAll(Path.parse("0001_items.sql") or fail, "CREATE TABLE items (id bigint PRIMARY KEY, label text NOT NULL);\n") or fail
+  files.writeAll(Path.parse("0002_verified.postgres.sql") or fail, "ALTER TABLE items ADD COLUMN verified boolean NOT NULL DEFAULT FALSE;\n") or fail
+  files.writeAll(Path.parse("0002_verified.sqlite.sql") or fail, "ALTER TABLE items ADD COLUMN verified INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1));\n") or fail
+  let url = environment.get("APP__DATABASE_URL") or fail NoDatabase()
+  let database = Postgres.open(network, url: url) or fail
+  let applied = database.migrate(files, ".") or fail
+  console.print("${applied}")
+  let again = database.migrate(files, ".") or fail
+  console.print("${again}")
+  let mut db = database.connect() or fail
+  discard Item.create(editable db, id: 1, label: "tea") or fail
+  let found = Item.find(db, 1) or fail
+  let verified = (found or fail Missing()).verified
+  console.print("${verified}")
+  let count = Item.where().count(db) or fail
+  console.print("${count}")
+}

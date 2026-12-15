@@ -1,0 +1,19 @@
+// reject: E-TYP-187 (at the marked lines)
+// covers: LANG-08-01
+// D-3027: a variadic parameter is a form of the standard library's own signatures (6.2), such as `List.of(...items: T)`.
+// A program's was accepted by both checkers, then the interpreter stopped the call ("too many positional arguments") and
+// the VM and native code passed only the first argument: `show(1, 2, 3)` gave 1. Take a `List[T]` and pass a list
+// literal instead; opening variadics to programs is a design the owner may take up later.
+import fortis.host { Console }
+
+func show(...items: Int) Int => items                        // reject: E-TYP-187 — a program's variadic parameter
+
+class Bag {
+  n: Int
+
+  func of(...items: String) Bag => Bag(n: 1)                 // reject: E-TYP-187 — a method's too
+}
+
+func main(console: Console) {
+  console.print("${show(1, 2, 3)} ${Bag.of("a", "b").n}")
+}

@@ -1,0 +1,78 @@
+// accept
+// requires: runtime
+// execute: 10 passed, 2 failed
+// tests: run
+// covers: LANG-10-03, LANG-14-02
+// `expect … fails K` names a core kind (X-1401; D-58.10): it passes for the library's failure of that kind, on every
+// backend, and the two planted tests fail: a program's error with the kind's code is another identity, and a
+// failure of another kind is not that kind.
+import fortis.host { FileSystem, FsNotFound, FsOutsideRoot, Path }
+
+type Positive = Int<1..>
+
+error Overflowed {
+  code: "numeric.overflow"
+}
+
+pure try func addMinor(a: Int, b: Int) Int {
+  return a + b or fail
+}
+
+pure try func mine() Int {
+  fail Overflowed()
+}
+
+try func read(fs: FileSystem, name: String) String {
+  let p = Path.parse(name) or fail
+  return fs.readText(p) or fail
+}
+
+test "a checked operator fails instead of wrapping" {
+  expect 9223372036854775807 + 1 fails NumericOverflow
+}
+
+test "holdings overflow is a failure" {
+  expect addMinor(9223372036854775807, 1) fails NumericOverflow
+}
+
+test "zero is not positive" {
+  expect 0 as Positive fails RefinementOutOfRange
+}
+
+test "division by zero" {
+  expect Int.div(1, 0) fails NumericDivideByZero
+}
+
+test "text that is no number" {
+  expect "x" as Int fails ConversionParse
+}
+
+test "an index outside the list" {
+  let xs = [1, 2]
+  expect xs.at(2) fails CollectionIndex
+}
+
+test "a constructed kind" {
+  let made: Outcome[Int] = Outcome.failure(TextIndex(index: 4))
+  expect made fails TextIndex
+}
+
+test "a missing file" (fileSystem: FileSystem) {
+  expect read(fileSystem, "missing.txt") fails FsNotFound
+}
+
+test "a path outside the root" (fileSystem: FileSystem) {
+  expect read(fileSystem, "../outside.txt") fails FsOutsideRoot
+}
+
+test "the program's error is its own" {
+  expect mine() fails Overflowed
+}
+
+test "planted: the program's error is not the library's kind" {
+  expect mine() fails NumericOverflow
+}
+
+test "planted: another kind is not this kind" {
+  expect Int.div(1, 0) fails NumericOverflow
+}

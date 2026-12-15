@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: bad.x1403.plain
+version: 1.0.0
+entry: app
+exports: []
+dependencies:
+  fortis: "1.0"

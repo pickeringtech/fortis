@@ -7,7 +7,7 @@
 2. Every G1-subset accepted program (execute fixtures and `// accept` programs) lowers and builds; the copy and
    reference-count audit attributes every clone to a source `copy` or `retain`; no closure is boxed.
 
-The step's checks run in five lanes at once (LANES; `--jobs N`, by default the gate's FORTIS_JOBS), every row and line
+The step's checks run in six lanes at once (LANES; `--jobs N`, by default the gate's FORTIS_JOBS), every row and line
 reported in the checks' order.
 
 `--shard J/K` runs the J-th of K parts, for CI: every K-th program of each list, and every K-th of the checks that
@@ -100,18 +100,19 @@ def optional_layer_cases(root, table, runner=run_split):
     return rows
 
 
-# The step's runs in five lanes, each a worker process (conformance/tools/parallel.py), the lanes at once. A program's
+# The step's runs in six lanes, each a worker process (conformance/tools/parallel.py), the lanes at once. A program's
 # native crate is named after its file (build/native-prod/fx_<stem>, build/native-build/fb_<stem>), so two programs
 # with the same name never build at once: the corpus's runs (the execute fixtures, the library differential, the
 # accepted programs), the HTML rendering cases (corpus programs) and the web security fixtures (two are corpus
 # programs) share the first lane, one after another; the optional layers' cases, the output fixtures, the
-# configuration cases and the data review fixtures each have a lane, and no name of theirs is another lane's
+# configuration cases, the data review fixtures and the parallel fixtures (parallel_check.py: pool work that runs at
+# once natively, or a build record that says why not) each have a lane, and no name of theirs is another lane's
 # (tests/python/native_build/test_native_lanes.py checks that over the repository's inputs). Each lane returns what
 # its checks printed, and main prints it in the checks' order.
-LANES = ("corpus", "optional", "output", "config", "data")
+LANES = ("corpus", "optional", "output", "config", "data", "parallel")
 # the checks beside the programs' lists, as `--shard` deals them out: html, web_security, and config with data_review, the
 # costly ones in a cold checkout (each builds runtimes of its own), go to different parts of three
-CHECKS = ("html", "web_security", "config", "optional", "output", "data_review")
+CHECKS = ("html", "web_security", "config", "optional", "output", "data_review", "parallel")
 
 
 def shard(argv):
@@ -166,6 +167,9 @@ def run_lane(case):
     elif lane == "data" and "data_review" in checks and (only is None or "data" in only):
         from data_review_check import check as check_data_review
         got["data_review"] = captured(check_data_review)
+    elif lane == "parallel" and "parallel" in checks and (only is None or "parallel" in only or "meet_" in only):
+        from parallel_check import check as check_parallel
+        got["parallel"] = captured(check_parallel)
     return got
 
 
@@ -192,7 +196,7 @@ def main(argv):
     def standalone(p):
         """A program whose imports are all core-library modules (a fragment importing an absent package cannot be built)."""
         src = open(os.path.join(ROOT, p), encoding="utf-8").read()
-        return all(m.startswith("fortis.") and m.split(".")[1] in ("prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security") for m in re.findall(r"^import\s+([\w.]+)", src, re.M))
+        return all(m.startswith("fortis.") and m.split(".")[1] in ("prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security", "regex") for m in re.findall(r"^import\s+([\w.]+)", src, re.M))
     rows = []
     g1_exec = []
     for p in execs:
@@ -264,7 +268,7 @@ def main(argv):
         sys.stdout.write(text)
         rows.extend(shared)
         print(f"shared optional layers: {len(shared)} cases, {sum(x['agree'] for x in shared)} match the LR oracle")
-    for check in ("output", "config", "data_review", "web_security"):
+    for check in ("output", "config", "data_review", "web_security", "parallel"):
         if check in lanes:
             found, text = lanes[check]
             sys.stdout.write(text)

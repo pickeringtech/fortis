@@ -1,0 +1,30 @@
+// The wire model and its coercion, in a module of their own (Platform 4.1, LR 8.5; X-1413).
+export error UnknownItem {
+  code: "shop.unknown_item"
+}
+
+// The body of `POST /orders` as clients send it.
+export class OrderForm derive Codec {
+  export sku: String<scalars: 1..40>
+  export quantity: Int<1..1000>
+}
+
+// An order as the shop works with it.
+export class Order {
+  export item: String
+  export quantity: Int<1..1000>
+}
+
+// An order from the form: the SKU must name an item the shop sells.
+export try coercion func orderOf(form: OrderForm) Order {
+  if form.sku != "TEA-01" {
+    fail UnknownItem()
+  }
+  return Order(item: "tea", quantity: form.quantity)
+}
+
+// A page number from the query, 1 when it is absent.
+export coercion func pageOf(n: Int<1..100>?) Int<1..100> => n ?? 1
+
+// Twice a number from the path.
+export coercion func doubled(n: Int<1..50>) Int<2..100> => n * 2

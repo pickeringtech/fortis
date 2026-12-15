@@ -1,0 +1,5 @@
+// reject: E-EMB-002
+// X-1405: a backreference is outside the linear-time dialect (LR 16.2, R15); the record names the construct.
+import fortis.regex { Regex }
+
+export pure func hasDoubled(text: StringView) Bool => ```regex (\w)\1```.find(text) != null // reject: E-EMB-002

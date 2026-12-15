@@ -229,6 +229,9 @@ jobs:
     env:
       CI_PLAN: ${{ needs.plan.outputs.plan }}
       SHARDS: ${{ fromJSON(needs.plan.outputs.plan).shards }}
+      # the postgres step's server: a container of the step's own, its image pulled on the runner (postgres_server.py;
+      # X-1407), on loopback at a port the system picks
+      FORTIS_POSTGRES_PULL: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

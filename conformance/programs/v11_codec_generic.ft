@@ -1,0 +1,23 @@
+// execute: {"value":3}|ShowBox(val: 4)|n=3
+// requires: runtime
+// covers: LANG-06-10, LANG-04-02
+// D-3066, D-3022: a generic codec over an encodable argument, a derived `Displayable` over a displayable field and a
+// constant's hole that reads a constant still work on every backend (a bounded generic body is D-2301's natively).
+import fortis.host { Console }
+
+class Box[T] derive Codec {
+  export value: T
+}
+
+class ShowBox[T] derive Displayable {
+  export val: T
+}
+
+const n = 3
+const label: String = "n=${n}"
+
+func main(console: Console) {
+  console.print(Box(value: 3).toText())
+  console.print("${ShowBox(val: 4)}")
+  console.print(label)
+}

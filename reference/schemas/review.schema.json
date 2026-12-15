@@ -46,6 +46,7 @@
               "failures",
               "architecture",
               "claims",
+              "coercions",
               "refinements",
               "visibility",
               "api"
@@ -200,6 +201,10 @@
                 "minimum": 0
               },
               "claims": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coercions": {
                 "type": "integer",
                 "minimum": 0
               },

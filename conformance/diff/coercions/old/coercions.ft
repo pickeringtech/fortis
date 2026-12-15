@@ -1,0 +1,13 @@
+// D-3002: a coercion is a guarantee of the parameter that names it. Each function's call reads the same in both versions,
+// and what its body receives changes: `gains` now halves its argument, `loses` no longer does, `swaps` quarters it.
+export coercion func half(n: Int) Int => n / 2
+
+export coercion func quarter(n: Int) Int => n / 4
+
+export pure func gains(n: Int) String => "${n}"
+
+export pure func loses(n: Int coerced by half) String => "${n}"
+
+export pure func swaps(n: Int coerced by half) String => "${n}"
+
+pure func hidden(n: Int) String => "${n}"

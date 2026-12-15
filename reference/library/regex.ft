@@ -1,0 +1,44 @@
+// Signature module for `fortis.regex` (Language Reference 16.2). A `regex` block makes a `Regex[C]`; `C` holds the
+// pattern's named groups as fields, or is `Void` when it has none.
+export class Regex[C] {
+  pattern: String
+  holes: List[String]
+  // The implementation keeps the builder the block's elaboration generates, a closure with no captures: it cannot be
+  // copied and destroying it does nothing. This field stands for it; a closure's own type would charge its
+  // destruction with an unknown environment's effects (11.3).
+  builder: AtomicBool
+  // Whether the whole text matches.
+  export trusted pure func matches(self, text: StringView) Bool
+  // The groups of a match of the whole text, or null.
+  export trusted pure func groups(self, text: StringView) C?
+  // The first match, or null.
+  export trusted pure func find(self, text: StringView) Found[C]?
+  // The matches left to right, none overlapping; an empty match where the previous match ended is skipped.
+  export trusted pure func findAll(self, text: StringView) List[Found[C]]
+  // The text between the matches of findAll, left to right, empty pieces kept.
+  export trusted pure func split(self, text: StringView) List[String]
+  // A copy of the text with each match of findAll replaced by `new`, literally.
+  export trusted pure func replace(self, text: StringView, new: StringView) String
+  // A match's `Found`.
+  trusted pure func found(self, text: StringView, at: ListView[Int]) Found[C]
+  // What a block's elaboration calls; its generated code's mark is the only permission (LR 3.8).
+  trusted pure func fortisRegexBlock(pattern: owned String, holes: owned List[String], build: owned pure fn(StringView, ListView[Int]) C) Regex[C]
+  trusted pure func fortisText[T](value: T) String where T implements Displayable
+  trusted pure func fortisGroup(text: StringView, at: ListView[Int], k: Int) String
+  trusted pure func fortisOptionalGroup(text: StringView, at: ListView[Int], k: Int) String?
+  trusted pure func fortisDigits[T](text: StringView, at: ListView[Int], k: Int) T
+  trusted pure func fortisOptionalDigits[T](text: StringView, at: ListView[Int], k: Int) T?
+  // The engine (interpreter/patterns.py, fortis-runtime's regex.rs): a match's slots and what is made of them.
+  trusted pure func fortisOffset(at: ListView[Int], k: Int) Int<0..>
+  trusted pure func search(pattern: StringView, holes: ListView[String], text: StringView, whole: Bool) List[Int]?
+  trusted pure func searchAll(pattern: StringView, holes: ListView[String], text: StringView) List[List[Int]]
+  trusted pure func splitText(pattern: StringView, holes: ListView[String], text: StringView) List[String]
+  trusted pure func replaceText(pattern: StringView, holes: ListView[String], text: StringView, new: StringView) String
+}
+// One match: its scalar offsets, its text and its named groups.
+export class Found[C] {
+  export start: Int<0..>
+  export end: Int<0..>
+  export text: String
+  export groups: C
+}

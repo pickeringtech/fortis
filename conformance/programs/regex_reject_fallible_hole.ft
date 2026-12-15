@@ -1,0 +1,10 @@
+// reject: E-EMB-004
+// X-1405: a hole is matched as its display text; an outcome has none, so a fallible call is resolved before the block
+// (LR 3.8, 16.2).
+import fortis.regex { Regex }
+
+pure try func prefix() String {
+  return "ORD"
+}
+
+export pure func isReference(text: StringView) Bool => ```regex ${prefix()}-\d+```.matches(text) // reject: E-EMB-004

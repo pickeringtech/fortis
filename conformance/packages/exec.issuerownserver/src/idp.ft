@@ -1,0 +1,52 @@
+// The issuer the test of main.ft reaches: its discovery document and its key set, which gains a second key when told.
+import fortis.http.server { PublicApi, get }
+
+export class Meta derive Codec {
+  export issuer: String
+  export jwks_uri: String
+}
+
+export class Jwk derive Codec {
+  export kty: String
+  export kid: String
+  export use: String
+  export alg: String
+  export n: String
+  export e: String
+}
+
+export class Jwks derive Codec {
+  export keys: List[Jwk]
+}
+
+export class IdpState {
+  export url: Shared[Mutex[String]]
+  export rotated: Shared[Mutex[Bool]]
+
+  @get("/.well-known/openid-configuration")
+  export PublicApi try func meta(self) Meta {
+    let g = self.url.lockBlocking() or fail
+    let u = g.get()
+    return Meta(issuer: copy u, jwks_uri: "${u}/keys")
+  }
+
+  @get("/keys")
+  export PublicApi try func keys(self) Jwks {
+    let k1 = Jwk(kty: "RSA", kid: "fortis-test-1", use: "sig", alg: "RS256",
+      n: "npDHGnv4YvN0R5y52a0QG7bx58JNXyVfUngeRoEyktSVtvpli0cE5gwhKsMwY0OmyNa2OLjDlwQddiRxPcDyMnv6vScKem2IqLS34pZEwUYtr8I33L3jOxZNWLI3rznTvhLO3dHZK9GbRiQx6Q92b3P7XWqDKDJipBdm3HI1jz10UVPp-QgcL7QKqwZZzBRah-uXezMZm71n4iCpOihb46ZckGzqOVhLZB8KL7Wp3pWDSBzuzOCyc6L4uRLKpo398_5EDDPWC-rWSmtu4K-dAL2Uah3EsZittdPiHKxSkiJ5LU2tspsYZ71T885kMNYvU7GrwuEl1cCxUxPurJHqKw",
+      e: "AQAB")
+    let k2 = Jwk(kty: "RSA", kid: "fortis-test-2", use: "sig", alg: "RS256",
+      n: "wdFmZHaUc3mB6RCDAwe2fSKLLJxQaxFRk9z6NYHy6criMWMCEFu-ZrZeJsFeUiUcieq2Rtw7g8Z_QQXzaH0EUBNEK5oiDX5b1pPeB4u3TH524gY9J6Qs8KrpRGpF4ZItchPczxTmB0E9_yDmv7FeAcHPyLITSkeWwvcvNAQ2wc2bQU1HcaYyiaS46jT9Ygx1UKs1nLdvl_UT9pwarZe1zEJVQ0FgBxU-KPlcNT9lKNxS9m9EhfiVtcc8EWmiYvBym6_lZE7RFhqCtUvlJVtUXre4rB2LHNOjq8MQlJC4EPiZiWYCFDe6KIqGVR3VF8l5Ta7k9WD0edRF7W4KULGK2w",
+      e: "AQAB")
+    let g = self.rotated.lockBlocking() or fail
+    if g.get() {
+      return Jwks(keys: [move k1, move k2])
+    }
+    return Jwks(keys: [move k1])
+  }
+}
+
+export application MockIdp {
+  state: IdpState
+  routes: [IdpState.meta, IdpState.keys]
+}

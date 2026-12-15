@@ -1,0 +1,29 @@
+Shop (showcase.shop 0.5.0) at http://127.0.0.1:8080: up, ready                              12:06:40
+  port 8080: the configuration's initialiser; APP__PORT is not set here
+  now: not measured (--once without --window); since start: since 11:52:07, when this process began
+    counting
+
+REQUESTS                       since start    5xx      p50      p95
+  GET   /                                3     0%   2.5 ms   4.8 ms
+  GET   /orders/42                       1     0%   2.5 ms   4.8 ms
+  /health, /ready and /metrics: 0 since start (--all lists them)
+
+READINESS  ready: every readiness check passes (service_ready 1)
+
+DATABASE: no operation yet
+
+COUNTED EVENTS (metrics:)                               since start
+  SignInAttempt: none recorded yet
+
+TRACING  off: the service exports no spans (set OTEL_EXPORTER_OTLP_ENDPOINT where it runs)
+
+[1;33mNOT IN THIS FOLDER'S DEFINITION (5 series)[0m
+  http_requests_total{method="GET",route="/",status="299"}
+  http_requests_total{method="GET",route="/orders/42",status="200"}
+  http_request_duration_seconds_bucket{method="GET",route="/orders/42", …}
+  http_requests_in_flight{route="/orders/42"}
+  order_placed_total{large="true"}
+  The service at http://127.0.0.1:8080 runs other source than this folder holds: restart it (fortis
+  run --watch restarts it on each save), or point --url at the service this folder is. If it does
+  run this source, the definition is wrong: please report it.
+p50 and p95 are estimated from the histogram's buckets, as the dashboard estimates them.

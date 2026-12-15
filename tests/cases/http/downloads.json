@@ -1,0 +1,198 @@
+[
+ {
+  "name": "png",
+  "input": {
+   "mediaType": "image/png",
+   "name": "cat.png"
+  },
+  "expect": [
+   "Content-Type: image/png",
+   "Content-Disposition: attachment; filename=\"cat.png\"",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ },
+ {
+  "name": "declared_with_parameters",
+  "input": {
+   "mediaType": "IMAGE/PNG; q=1",
+   "name": null
+  },
+  "expect": [
+   "Content-Type: image/png",
+   "Content-Disposition: attachment",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ },
+ {
+  "name": "text_gains_its_charset",
+  "input": {
+   "mediaType": "text/plain",
+   "name": "notes.txt"
+  },
+  "expect": [
+   "Content-Type: text/plain; charset=utf-8",
+   "Content-Disposition: attachment; filename=\"notes.txt\"",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ },
+ {
+  "name": "html_is_sandboxed",
+  "input": {
+   "mediaType": "text/html",
+   "name": "page.html"
+  },
+  "expect": [
+   "Content-Type: text/html; charset=utf-8",
+   "Content-Disposition: attachment; filename=\"page.html\"",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ },
+ {
+  "name": "unknown_type",
+  "input": {
+   "mediaType": "text/csv",
+   "name": "contacts.csv"
+  },
+  "expect": [
+   "Content-Type: application/octet-stream",
+   "Content-Disposition: attachment; filename=\"contacts.csv\"",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ },
+ {
+  "name": "not_a_type",
+  "input": {
+   "mediaType": "png",
+   "name": "a"
+  },
+  "expect": [
+   "Content-Type: application/octet-stream",
+   "Content-Disposition: attachment; filename=\"a\"",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ },
+ {
+  "name": "empty_type",
+  "input": {
+   "mediaType": "",
+   "name": null
+  },
+  "expect": [
+   "Content-Type: application/octet-stream",
+   "Content-Disposition: attachment",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ },
+ {
+  "name": "name_is_a_path",
+  "input": {
+   "mediaType": "application/pdf",
+   "name": "../../etc/passwd"
+  },
+  "expect": [
+   "Content-Type: application/pdf",
+   "Content-Disposition: attachment; filename=\"passwd\"",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ },
+ {
+  "name": "name_of_dots",
+  "input": {
+   "mediaType": "application/pdf",
+   "name": ".."
+  },
+  "expect": [
+   "Content-Type: application/pdf",
+   "Content-Disposition: attachment",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ },
+ {
+  "name": "name_with_quote_and_controls",
+  "input": {
+   "mediaType": "image/gif",
+   "name": "a\"b\r\nc\\d.gif"
+  },
+  "expect": [
+   "Content-Type: image/gif",
+   "Content-Disposition: attachment; filename=\"d.gif\"",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ },
+ {
+  "name": "name_with_quote",
+  "input": {
+   "mediaType": "image/gif",
+   "name": "say \"hi\".gif"
+  },
+  "expect": [
+   "Content-Type: image/gif",
+   "Content-Disposition: attachment; filename=\"say _hi_.gif\"; filename*=UTF-8''say%20%22hi%22.gif",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ },
+ {
+  "name": "name_unicode",
+  "input": {
+   "mediaType": "image/png",
+   "name": "東京.png"
+  },
+  "expect": [
+   "Content-Type: image/png",
+   "Content-Disposition: attachment; filename=\"__.png\"; filename*=UTF-8''%E6%9D%B1%E4%BA%AC.png",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ },
+ {
+  "name": "name_decomposed_is_nfc",
+  "input": {
+   "mediaType": "image/png",
+   "name": "café.png"
+  },
+  "expect": [
+   "Content-Type: image/png",
+   "Content-Disposition: attachment; filename=\"caf_.png\"; filename*=UTF-8''caf%C3%A9.png",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ },
+ {
+  "name": "name_empty",
+  "input": {
+   "mediaType": "image/png",
+   "name": ""
+  },
+  "expect": [
+   "Content-Type: image/png",
+   "Content-Disposition: attachment",
+   "X-Content-Type-Options: nosniff",
+   "Content-Security-Policy: sandbox; default-src 'none'",
+   "Cache-Control: private, no-cache"
+  ]
+ }
+]

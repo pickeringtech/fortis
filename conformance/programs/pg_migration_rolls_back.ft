@@ -1,0 +1,41 @@
+// execute: data.unavailable|database unavailable|1|1
+// requires: postgres
+// covers: PLAT-05-04
+// Each file runs in its own transaction: a failing statement rolls its file back alone, leaving neither the file's
+// earlier statements nor its ledger row, and the corrected file then applies.
+import fortis.data { Unavailable }
+import fortis.data.postgres { Postgres }
+import fortis.host { Console, Environment, FileSystem, Network, Path }
+
+error NoDatabase {
+  code: "test.no_database"
+}
+
+export model Thing {
+  table: "things"
+  key id: Int
+}
+
+try recovers func main(console: Console, environment: Environment, network: Network, files: FileSystem) {
+  let path = Path.parse("0001_things.sql") or fail
+  files.writeAll(path, "CREATE TABLE things (id bigint PRIMARY KEY);\nCREATE TABLE things (id bigint);\n") or fail
+  let url = environment.get("APP__DATABASE_URL") or fail NoDatabase()
+  let database = Postgres.open(network, url) or fail
+  let failed = database.migrate(files, ".") catch e {
+    recover match move e {
+      is Unavailable(message: detail) => {
+        console.print("data.unavailable")
+        console.print(detail)
+        give 0
+      }
+      otherwise(other) => fail move other
+    }
+  }
+  files.writeAll(path, "CREATE TABLE things (id bigint PRIMARY KEY);\n") or fail
+  let applied = database.migrate(files, ".") or fail
+  console.print("${applied}")
+  let mut db = database.connect() or fail
+  discard Thing.create(editable db, id: 7) or fail
+  let count = Thing.where().count(db) or fail
+  console.print("${count}")
+}

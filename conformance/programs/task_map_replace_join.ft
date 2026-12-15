@@ -1,0 +1,31 @@
+// execute: relaunched 1|2 tasks kept|ran 2: 20|end
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-10-02
+// X-1160, D-1677 (X-1400): tasks kept by job in a map; relaunching a job abandons the task `replace` hands back before
+// it runs, and the map's consuming loop abandons the rest, the second of which has run by then.
+import fortis.host { Console }
+async func measure(console: Console, job: Int, result: Int) Int {
+  console.print("ran ${job}: ${result}")
+  return result
+}
+async func main(console: Console) {
+  scope tasks {
+    let mut running: Map[Int, Task[Int]] = Map.default()
+    for launch in List.of((1, 10), (2, 20), (1, 31)) {
+      let (job, result) = launch
+      match running.replace(job, tasks.launch(measure(console, job, result))) {
+        present(older) => {
+          move older.abandon()
+          console.print("relaunched ${job}")
+        }
+        null => {}
+      }
+    }
+    console.print("${running.count()} tasks kept")
+    for entry in move running {
+      let (job, task) = move entry
+      move task.abandon()
+    }
+  }
+  console.print("end")
+}

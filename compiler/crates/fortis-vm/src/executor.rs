@@ -186,6 +186,8 @@ pub struct Sched {
     pub caps_made: Arc<std::sync::atomic::AtomicBool>,
     /// the run's host (X-1296): a task writes its console lines and records where `main` writes its own
     pub host: crate::Host,
+    /// whether its tasks write each failure line when it is reported (`Vm::stream_failures`; D-1860)
+    pub stream_failures: bool,
     /// the stack each task's thread gets: a task may have as many live activations as `main` (LR 10.8; X-1299)
     pub task_stack: usize,
 }
@@ -230,6 +232,7 @@ impl Sched {
             threads_started: std::sync::atomic::AtomicUsize::new(0),
             caps_made: Default::default(),
             host: crate::Host::Kept,
+            stream_failures: false,
             task_stack: crate::stack_for(prog).max(crate::TASK_STACK),
         }
     }
@@ -359,6 +362,7 @@ impl<'p> Vm<'p> {
             s.decl_files = self.decl_files.clone();
             s.test_coverage = self.test_coverage.clone();
             s.host = self.host.clone();
+            s.stream_failures = self.stream_failures;
             self.sched = Some(Arc::new(s));
         }
         self.sched.clone().unwrap()
@@ -1127,6 +1131,7 @@ fn task_body(s: Arc<Sched>, t: usize) {
         vm.gen = gen.clone();
         vm.caps_made = s.caps_made.clone();
         vm.host = s.host.clone();
+        vm.stream_failures = s.stream_failures;
         vm.sched = Some(s.clone());
         vm.task = t;
         let baton = s.lock().tasks[t].baton.clone();

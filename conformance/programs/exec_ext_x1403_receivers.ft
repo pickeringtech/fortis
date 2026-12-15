@@ -1,0 +1,128 @@
+// execute: leap true false|tick 0|tick 1|tick 2|loud ok!|total 245|figure total: 245|shelf 2|free true false|code GBP|refused 1|slug /posts/hello-world|first go|order 7
+// requires: runtime
+// covers: LANG-09-08, LANG-09-09
+// X-1403 (LR 9.9): every backend calls an extension method directly, its receiver the first argument in its mode: a
+// read receiver (a refined `Int`, a literal, a `String` lent to a `StringView` extension, a `List[Line]` lent to a
+// `ListView[Line]` one), an `editable self` one, an `owned self` one, a `try` member, a member with a capability
+// parameter and a newtype's own extension, whose value has no run-time type of its own.
+import fortis.host { Console }
+
+class Line {
+  export pence: Int<0..1000000>
+  export quantity: Int<1..100>
+}
+
+class Order {
+  export id: Int
+}
+
+error BadCode {
+  code: "shop.bad_code"
+}
+
+type Pence = Int<0..>
+
+extend Int<1..9999> {
+  pure func isLeapYear(self) Bool {
+    if self % 400 == 0 {
+      return true
+    }
+    if self % 100 == 0 {
+      return false
+    }
+    return self % 4 == 0
+  }
+}
+
+extend Int<0..> {
+  // Calls body with 0, 1, … up to one less than this number; zero calls nothing.
+  func times(self, body: fn(Int<0..>) Void) {
+    for i in 0..<self {
+      body(i)
+    }
+  }
+}
+
+extend StringView {
+  pure func loud(self) String => "${self}!"
+
+  pure try func code(self) String {
+    if self.scalarCount() != 3 {
+      fail BadCode()
+    }
+    return self as String
+  }
+
+  pure func slug(self) String => self.asciiLower().replace(" ", "-")
+}
+
+extend ListView[Line] {
+  pure try func total(self) Int {
+    let mut sum = 0
+    for line in self {
+      sum = sum + line.pence * line.quantity or fail
+    }
+    return sum
+  }
+}
+
+extend ListView[String] {
+  pure func wordAt(self, index: Int) String {
+    let word = self.get(index)
+    if word == null {
+      return ""
+    }
+    return copy word
+  }
+}
+
+extend Builder {
+  pure func appendFigure(editable self, label: StringView, value: Int) {
+    self.append(label)
+    self.append(": ${value}")
+  }
+}
+
+extend Order {
+  func archive(owned self, shelf: editable List[Order]) {
+    shelf.push(move self)
+  }
+
+  func announce(self, console: Console) {
+    console.print("order ${self.id}")
+  }
+}
+
+extend Pence {
+  pure func isFree(self) Bool => (self as Int) == 0
+}
+
+try recovers func main(console: Console) {
+  console.print("leap ${2024.isLeapYear()} ${1900.isLeapYear()}")
+  let count = 3
+  count.times(fn(n) => console.print("tick ${n}"))
+  let title = "ok" as String
+  console.print("loud ${title.loud()}")
+  let lines = List.of(Line(pence: 120, quantity: 2), Line(pence: 5, quantity: 1))
+  let sum = lines.total() or fail
+  console.print("total ${sum}")
+  let mut out = Builder.create()
+  out.appendFigure("total", sum)
+  console.print("figure ${out.finish()}")
+  let mut shelf = List.of(Order(id: 0))
+  let order = Order(id: 1)
+  move order.archive(editable shelf)
+  console.print("shelf ${shelf.count()}")
+  console.print("free ${Pence(0).isFree()} ${Pence(5).isFree()}")
+  let code = "GBP".code() or fail
+  console.print("code ${code}")
+  let refused = "GBPX".code() catch f {
+    console.print("refused 1")
+    recover ""
+  }
+  console.print("slug /posts/${"Hello World".slug()}")
+  let words = List.of("go" as String, "stop" as String)
+  console.print("first ${words.wordAt(0)}")
+  let next = Order(id: 7)
+  next.announce(console)
+}

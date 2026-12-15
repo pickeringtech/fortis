@@ -1,0 +1,20 @@
+// reject: E-OBL-003 (at the marked lines)
+// covers: LANG-10-02
+// X-1160 (X-1400): a map's `add` fails `collection.duplicate_key` for a key already present, and a failure carries no
+// value back, so `add` is refused at a linear value type with no rule for that failure (neither Abandonable nor, as
+// 6.7 says, an outcome of a value that is not linear) and at a linear key, which the failure would drop.
+class Ticket {
+  must: Must
+  export id: Int
+}
+try func plain(m: editable Map[Int, Ticket], t: owned Ticket) {
+  m.add(1, move t) or fail  // reject: E-OBL-003
+}
+try func nested(m: editable OrderedMap[Int, Outcome[Ticket]], t: owned Outcome[Ticket]) {
+  m.add(2, move t) or fail  // reject: E-OBL-003
+}
+try func linearKey[K](m: editable Map[K, Int], key: owned K) where K: linear, K implements Hashable {
+  m.add(move key, 3) or fail  // reject: E-OBL-003
+}
+func main() {
+}

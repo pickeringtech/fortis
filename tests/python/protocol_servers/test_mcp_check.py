@@ -1,6 +1,10 @@
 """mcp_check.py's own helpers (v0.9 R10, R13): its independent reading of the code table, and its result checks."""
 import json
+import os
+import sys
+import tempfile
 import unittest
+from unittest import mock
 
 import support  # noqa: F401  (makes conformance/tools importable)
 import mcp_check
@@ -50,6 +54,30 @@ class Results(unittest.TestCase):
         self.assertEqual([f["what"] for f in failures], ["order", "count"])
         self.assertIn("order", failures[0])
         self.assertEqual(failures[1]["server_only"], [mcp_check.canonical(a)])
+
+
+class Stall(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux's /proc and a shell script")
+    def test_a_server_that_does_not_answer_is_named_with_its_request_and_its_threads(self):
+        # 1.1.0-rc.1: "no answer within 300 s (alive: True)" told neither which request nor whether the server
+        # was hung or working
+        with tempfile.TemporaryDirectory() as tmp:
+            server = os.path.join(tmp, "fortisc")
+            with open(server, "w", encoding="utf-8", newline="") as f:
+                f.write("#!/bin/sh\nexec sleep 30\n")
+            os.chmod(server, 0o755)
+            with mock.patch.object(mcp_check, "FORTISC", server), mock.patch.object(mcp_check, "DEADLINE", 1):
+                c = mcp_check.Client(tmp, os.path.join(tmp, "servers.log"))
+                try:
+                    with self.assertRaises(mcp_check.Failure) as raised:
+                        c.start()
+                finally:
+                    c.proc.kill()
+                    c.proc.wait()
+                    c.log.close()
+        message = str(raised.exception)
+        self.assertTrue(message.startswith("initialize: no answer within 1 s (alive: True); its threads"), message)
+        self.assertIn("sleep S", message)
 
 
 if __name__ == "__main__":

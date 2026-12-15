@@ -72,6 +72,8 @@ class Showcase(unittest.TestCase):
         with patch.object(showcase, "ROOT", self.root), patch.object(docset, "WORK", str(self.root / "build/docset")), \
                 patch.object(showcase.sys, "argv", ["showcase_check.py", "--json"]), \
                 patch.object(docset, "judge", return_value={"ok": backend_ok, "checks": []}) as judge, \
+                patch.object(showcase, "judge_starter", side_effect=lambda template: {"id": template, "ok": True, "checks": []}), \
+                patch.object(showcase.tutorial, "judge", side_effect=lambda page: {"id": page, "ok": True, "checks": []}), \
                 redirect_stdout(output):
             code = showcase.main()
         report = json.loads((self.root / "build/showcase.json").read_text(encoding='utf-8'))

@@ -1,0 +1,38 @@
+// accept
+// covers: LANG-06-04
+// 6.4 (X-591, D-2517): an unsuffixed integer literal, or `-` before one, beside an operand of a sized integer type
+// takes that type, with or without an expected type, on either side of every binary integer operator and in a
+// compound assignment; a checked region makes it that type's checked operation.
+func expected(b: Int8<0..10>) Int8 {
+  let y: Int8 = b + 1
+  return y
+}
+
+func unexpected(b: Int16<0..10>) Int16 {
+  let y = 2 * b - -3
+  return y
+}
+
+func every(a: UInt8<0..15>) UInt8 => (a | 0x10) & 0x1F ^ 1
+
+func shifted(a: UInt32<0..4>) UInt32 => a << 2 >> 1
+
+try func checked(x: Int8) Int8 => x - 1 or fail
+
+try func widened(y: UInt64) UInt64 => y * 3 + 1 or fail
+
+recovers func recovered(x: Int32) Int32 => x * 2 + 1 or recover 0
+
+func compound(b: Int64<0..10>) Int64 {
+  let mut y = b
+  y += 1
+  y -= 2
+  y *= 3
+  return y
+}
+
+try func assigned(x0: UInt16) UInt16 {
+  let mut x = x0
+  x = x + 1 or fail
+  return x
+}

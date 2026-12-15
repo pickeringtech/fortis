@@ -1,6 +1,7 @@
-// reject: E-EFF-010
+// reject: E-NAM-004
 // covers: LANG-11-07
-// X-803, X-804: nominal authority and explicit provenance.
+// X-803, X-804: nominal authority and explicit provenance. Since 1.1 `Shared` is a factory-only class (LR 9.2;
+// D-2961), so forging one is the visibility rule's E-NAM-004, which also refuses `Shared[Int]()`.
 import fortis.host { Console }
 func main() { let c = Shared[Console]()
   c.print("bad") }

@@ -39,9 +39,9 @@ import hostcmd  # noqa: E402
 FORTISC = hostcmd.executable(os.path.join(ROOT, 'compiler', 'target', 'release', 'fortisc'))
 FORTISD = hostcmd.executable(os.path.join(ROOT, 'compiler', 'target', 'release', 'fortisd'))
 CORPUS = os.path.join(ROOT, 'conformance', 'diff')
-GROUPS = ('authority', 'effects', 'failures', 'architecture', 'claims', 'refinements', 'visibility', 'api')
+GROUPS = ('authority', 'effects', 'failures', 'architecture', 'claims', 'coercions', 'refinements', 'visibility', 'api')
 # one change of each kind (PROG-PRD-03's evidence): every group with each change it can make
-KINDS = {(g, c) for g in ('authority', 'effects', 'failures', 'architecture', 'claims') for c in ('added', 'removed', 'changed')}
+KINDS = {(g, c) for g in ('authority', 'effects', 'failures', 'architecture', 'claims', 'coercions') for c in ('added', 'removed', 'changed')}
 KINDS |= {('refinements', c) for c in ('widened', 'narrowed', 'changed')} | {('visibility', 'widened'), ('visibility', 'narrowed')}
 KINDS |= {('api', c) for c in ('added', 'removed', 'changed')}
 COMPATIBILITIES = {'compatible', 'breaking', 'none'}

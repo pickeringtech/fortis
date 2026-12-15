@@ -1,0 +1,34 @@
+// execute: B|a|b|é|茶|3
+// requires: postgres
+// covers: PLAT-05-03
+// Text columns are COLLATE "C" and String keys order by code point on PostgreSQL, as SQLite orders them, whatever
+// the server's default collation (Platform 5.2, P-D6).
+import fortis.data.postgres { Postgres }
+import fortis.host { Console, Environment, Network }
+
+error NoDatabase {
+  code: "test.no_database"
+}
+
+export model Word {
+  table: "words"
+  key text: String
+  count: Int = 0
+}
+
+try func main(console: Console, environment: Environment, network: Network) {
+  let url = environment.get("APP__DATABASE_URL") or fail NoDatabase()
+  let database = Postgres.open(network, url) or fail
+  let mut db = database.connect() or fail
+  Word.createTable(editable db) or fail
+  discard Word.create(editable db, text: "茶", count: 3) or fail
+  discard Word.create(editable db, text: "b", count: 3) or fail
+  discard Word.create(editable db, text: "é", count: 3) or fail
+  discard Word.create(editable db, text: "a", count: 3) or fail
+  discard Word.create(editable db, text: "B", count: 3) or fail
+  for word in Word.where().all(db) or fail {
+    console.print(word.text)
+  }
+  let lower = Word.where(count: 3).limit(3).count(db) or fail
+  console.print("${lower}")
+}

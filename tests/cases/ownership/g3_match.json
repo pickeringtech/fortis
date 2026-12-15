@@ -120,5 +120,65 @@
     "expect": {
       "codes": []
     }
+  },
+  {
+    "name": "d3072_while_let_exit_leaves_the_place_moved",
+    "input": {
+      "source": "func use() Int {\n let mut slot: String? = \"hi\"\n while let present(w) = move slot {\n  slot = null\n }\n if slot != null { return 1 }\n return 0\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-020"
+      ]
+    }
+  },
+  {
+    "name": "d3073_continue_skips_the_reassignment",
+    "input": {
+      "source": "func use() {\n let mut slot: String? = \"hi\"\n while let present(w) = move slot {\n  if w.scalarCount() > 1 { continue }\n  slot = null\n }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-020"
+      ]
+    }
+  },
+  {
+    "name": "d3073_a_catch_binding_is_bound_afresh",
+    "input": {
+      "source": "error Bad {\n code: \"t.bad\"\n}\ntry func risky() Int { fail Bad() }\ntry func use() Int {\n for i in 0..<2 {\n  let k = risky() catch e {\n   report e\n   continue\n  }\n }\n return 1\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "d3072_reassigned_on_every_exit",
+    "input": {
+      "source": "func use() Int {\n let mut slot: String? = \"hi\"\n loop {\n  match move slot {\n   present(w) => { slot = null }\n   null => {\n    slot = \"done\"\n    break\n   }\n  }\n }\n if slot != null { return 1 }\n return 0\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "d2814_parenthesised_move_consumes",
+    "input": {
+      "source": "func use(x: owned String?) Int {\n match (move x) {\n  present(s) => {}\n  null => {}\n }\n if x != null { return 1 }\n return 0\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-020"
+      ]
+    }
+  },
+  {
+    "name": "d2815_parenthesised_copy_owns",
+    "input": {
+      "source": "class Box {\n n: Int\n}\nfunc take(b: owned Box) Int => b.n\nfunc use(x: Box?) Int {\n if let present(a) = (copy x) { return take(move a) }\n return 0\n}"
+    },
+    "expect": {
+      "codes": []
+    }
   }
 ]

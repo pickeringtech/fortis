@@ -1,0 +1,25 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-06-01
+// 6.13 (D-2960): a refined integer widens to another integer type only when that type's range contains its interval;
+// otherwise the conversion is fallible (`as`), never implicit, at an argument, an initialiser, a returned value and a
+// constructor's field alike. Each record's correction converts the value, `a as UInt8 or fail`.
+func takes(b: UInt8) UInt8 => b
+
+class Box {
+  b: UInt8
+}
+
+try func narrowed(a: Int<0..1000>, s: Int<-5..5>, w: Int<0..200>) Box {
+  let first = takes(a)                          // reject: E-TYP-040 — [0, 1000] is not within UInt8's range
+  let second: UInt8 = s                         // reject: E-TYP-040 — nor is [-5, 5]
+  let third: UInt8 = w                          // accepted: [0, 200] widens
+  discard first
+  discard second
+  discard third
+  return Box(b: a)                              // reject: E-TYP-040 — a field alike
+}
+
+try func doubled(a: UInt64) Int {
+  let z = a * 2 or fail
+  return z                                      // reject: E-TYP-040 — a checked region's UInt64 is not an Int
+}

@@ -1,0 +1,51 @@
+[
+ {
+  "name": "constant_beside_method_parameter",
+  "input": {
+   "source": "import fortis.host { Console }\n\nconst label = \"five\"\n\naspect seen() {\n  needs console: Console\n  before {\n    console.print(label)\n  }\n}\n\nclass Till {\n  n: Int\n\n  @seen\n  func take(self, console: Console, label: Int) Int => self.n\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "constant_beside_function_parameter",
+  "input": {
+   "source": "import fortis.host { Console }\n\nconst label = \"five\"\n\naspect seen() {\n  needs console: Console\n  before {\n    console.print(label)\n  }\n}\n\n@seen\nfunc take(console: Console, label: Int) Int => label\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "constant_beside_receiver_method_editable",
+  "input": {
+   "source": "import fortis.host { Console }\n\nconst label = \"five\"\n\naspect seen() {\n  needs console: Console\n  before {\n    console.print(label)\n  }\n}\n\nclass Till {\n  n: Int\n\n  @seen\n  func take(editable self, console: Console, label: Int<0..5>) {\n    self.n = label\n  }\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "needs_binding_is_the_parameter",
+  "input": {
+   "source": "import fortis.host { Console }\n\nconst label = \"five\"\n\naspect seen() {\n  needs console: Console\n  needs label: Int\n  before {\n    console.print(label)\n  }\n}\n\n@seen\nfunc take(console: Console, label: Int) Int => label\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "target_only_name",
+  "input": {
+   "source": "import fortis.host { Console }\n\naspect seen() {\n  needs console: Console\n  before {\n    console.print(label)\n  }\n}\n\n@seen\nfunc take(console: Console, label: String) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-NAM-001"
+   ]
+  }
+ }
+]

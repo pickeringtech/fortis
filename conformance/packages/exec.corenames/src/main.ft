@@ -1,0 +1,17 @@
+// main never imports `Money`: it reaches the package's own type only through `Command.Income`'s fields, narrows them
+// and passes them on (D-3233: native code once took them for the core library's `Money`, and rustc refused the build).
+import fortis.host { Console }
+import exec.corenames.cli { Command, command }
+import exec.corenames.span { Span }
+
+func main(console: Console) {
+  match command(3) {
+    Income(first: startDate, last: endDate) => {
+      if startDate != null && endDate != null {
+        let span = Span(first: startDate, last: endDate)
+        console.print("${span.first.day}")
+      }
+    }
+    Other => console.print("other")
+  }
+}

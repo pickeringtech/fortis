@@ -1,0 +1,47 @@
+// execute: 14|low|high
+// requires: runtime
+// covers: LANG-08-05, LANG-10-01
+// 8.5, 10.1 (X-1413): a `try` coercion's failures are its function's: a `fails` list bounds them with the body's,
+// and a caller matches them as the function's own.
+import fortis.host { Console }
+
+export error Low {
+  code: "band.low"
+}
+
+export error High {
+  code: "band.high"
+}
+
+// A number in the band from 5 to 10, with the domain's own failures.
+try coercion func band(n: Int) Int<5..10> fails Low, High {
+  if n < 5 {
+    fail Low()
+  }
+  if n > 10 {
+    fail High()
+  }
+  return n
+}
+
+try func doubled(n: Int<5..10> coerced by band) Int<10..20> fails Low, High => n * 2
+
+recovers func shown(n: Int) String {
+  return match doubled(n) {
+    success(v) => "${v}"
+    failure(f) => match move f {
+      is Low => "low"
+      is High => "high"
+      otherwise(other) => {
+        report other
+        give "other"
+      }
+    }
+  }
+}
+
+recovers func main(console: Console) {
+  console.print(shown(7))
+  console.print(shown(3))
+  console.print(shown(12))
+}

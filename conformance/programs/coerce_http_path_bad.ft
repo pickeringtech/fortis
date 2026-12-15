@@ -1,0 +1,16 @@
+// reject: E-HTTP-003 (at the marked line)
+// covers: PLAT-04-09, LANG-08-05
+// Platform 4.1 (X-1413): a coerced path parameter's accepted type, its coercion's parameter type, is in the path-type
+// domain, which the route table's conflicts are judged by.
+import fortis.http.server { PublicApi, get }
+
+export class Span derive Codec {
+  export first: Int
+  export last: Int
+}
+
+// The length of a span.
+export coercion func lengthOf(span: Span) Int => Int.saturatingSub(span.last, span.first)
+
+@get("/spans/{span}")   // reject: E-HTTP-003 — `span` comes from the path as lengthOf's Span, a class outside the path-type domain
+export PublicApi func length(span: Int coerced by lengthOf) Int => span

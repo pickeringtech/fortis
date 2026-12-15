@@ -499,14 +499,17 @@ fn bodies(prog: &Program, t: &TypeDef, args: &[(String, Type)], on: &Receiver, d
             }
             let dt: Vec<String> = fields.iter().enumerate().map(|(i, f)| format!("{}: {}", ident(&f.name), dec_text_field(&format!("__f[{i}]"), &f.name, &at(&f.ty), f.default.as_ref().map(|e| default(e))))).collect();
             let db: Vec<String> = fields.iter().map(|f| format!("{}: {}", ident(&f.name), dec_bin_field(&at(&f.ty)))).collect();
+            // a class that holds itself by value (`next: Node?`) is a boxed newtype natively: the decoded fields are
+            // built inside its box, as a construction is (`recursive_class`; D-2720)
+            let make = |fields: String| if args.is_empty() && crate::recursive_class(prog, &t.name) { format!("{name}(::std::boxed::Box::new({name}_ {{ {fields} }}))") } else { format!("{name} {{ {fields} }}") };
             format!(
-                "    fn enc_text({declared}, out: &mut String) {{\n        {}\n    }}\n    fn enc_bin({declared}, out: &mut Vec<u8>) {{\n        {}\n    }}\n    fn dec_text(j: &rt::codec::J, _r: &rt::codec::Refine) -> rt::codec::D<{own}> {{\n        {null}let __f = rt::codec::fields(j, &[{}])?;\n        Ok({name} {{ {} }})\n    }}\n    fn dec_bin(b: &mut rt::codec::Bin, _r: &rt::codec::Refine) -> rt::codec::D<{own}> {{\n        rt::codec::record_header(b, {})?;\n        Ok({name} {{ {} }})\n    }}\n",
+                "    fn enc_text({declared}, out: &mut String) {{\n        {}\n    }}\n    fn enc_bin({declared}, out: &mut Vec<u8>) {{\n        {}\n    }}\n    fn dec_text(j: &rt::codec::J, _r: &rt::codec::Refine) -> rt::codec::D<{own}> {{\n        {null}let __f = rt::codec::fields(j, &[{}])?;\n        Ok({})\n    }}\n    fn dec_bin(b: &mut rt::codec::Bin, _r: &rt::codec::Refine) -> rt::codec::D<{own}> {{\n        rt::codec::record_header(b, {})?;\n        Ok({})\n    }}\n",
                 et.join(" "),
                 eb.join(" "),
                 names.join(", "),
-                dt.join(", "),
+                make(dt.join(", ")),
                 fields.len(),
-                db.join(", ")
+                make(db.join(", "))
             )
         }
         TypeKind::Enum { variants } => {

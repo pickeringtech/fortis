@@ -1,0 +1,41 @@
+// execute: took a|kept b|bound c|copied c
+// execute-trace: drop Logged|drop Logged|loans-end|drop Logged|drop Logged
+// requires: runtime
+// covers: LANG-06-07, LANG-07-07
+// X-1381: `Logged[Int]` is copyable at its arguments (6.11), and a field of it taken out of a statement's temporary
+// (an owned method on the field, an owned argument, a binding) is still moved out, as v1.0 did it: the temporary does
+// not destroy that field a second time, so each `Logged` is destroyed once, on every backend. An explicit `copy` of
+// one makes a second value, destroyed on its own. The lowering chooses between copying and moving by the
+// declaration's own judgement (`is_copyable_as_declared`), so no accepted program changes what it does.
+import fortis.host { Console }
+
+class Logged[T] {
+  export label: String
+  export value: T
+
+  export func take(owned self) String {
+    return copy self.label
+  }
+
+  cleanup(editable self) {
+    self.label = ""
+  }
+}
+
+class Outer {
+  export inner: Logged[Int]
+  export tag: Int
+}
+
+func keepInner(x: owned Logged[Int]) String {
+  return copy x.label
+}
+
+func main(console: Console) {
+  console.print("took ${Outer(inner: Logged(label: "a", value: 1), tag: 0).inner.take()}")
+  console.print("kept ${keepInner(Outer(inner: Logged(label: "b", value: 2), tag: 0).inner)}")
+  let bound = Outer(inner: Logged(label: "c", value: 3), tag: 0).inner
+  console.print("bound ${bound.label}")
+  let twice = copy bound
+  console.print("copied ${twice.label}")
+}

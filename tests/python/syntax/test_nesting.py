@@ -15,6 +15,9 @@ FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
 # one level is the function's own block, so `n` more make n + 1
 BRACKETS = lambda n: "func main() {\n  let n = " + "(" * n + "1" + ")" * n + "\n}\n"  # noqa: E731
 BLOCKS = lambda n: "func f(b: Bool) {\n" + "if b {\n" * n + "}\n" * n + "}\n"  # noqa: E731
+# in a parameter list, one level is the list's own; both parsers took twice as long for each level (D-2284)
+TYPES = lambda n: "func f(a: " + "List[" * n + "Int" + "]" * n + ") {\n}\n"  # noqa: E731
+TUPLES = lambda n: "func f(a: " + "(" * n + "Int" + ", Int)" * n + ") {\n}\n"  # noqa: E731
 PREFIXES = lambda n: "func f(a: Bool) Bool {\n  let b = " + "!" * n + "a\n  return b\n}\n"  # noqa: E731
 
 
@@ -39,12 +42,14 @@ class Nesting(unittest.TestCase):
         return reference
 
     def test_the_deepest_source_the_quota_allows_is_checked(self):
-        for name, source in (("brackets", BRACKETS(255)), ("blocks", BLOCKS(255)), ("prefix operators", PREFIXES(256))):
+        for name, source in (("brackets", BRACKETS(255)), ("blocks", BLOCKS(255)), ("type arguments", TYPES(255)),
+                             ("tuple types", TUPLES(255)), ("prefix operators", PREFIXES(256))):
             with self.subTest(name):
                 self.assertEqual(self.both(source), (0, [], ""))
 
     def test_one_level_more_is_one_record(self):
         for name, source, operation in (("brackets", BRACKETS(256), "nesting 257 deep"), ("blocks", BLOCKS(256), "nesting 257 deep"),
+                                        ("type arguments", TYPES(256), "nesting 257 deep"),
                                         ("far past it", BRACKETS(5000), "nesting 257 deep"),
                                         ("prefix operators", PREFIXES(257), "a run of prefix operators 257 deep")):
             with self.subTest(name):

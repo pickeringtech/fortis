@@ -82,3 +82,11 @@ fn the_list_comes_before_a_tests_loopback() {
     assert_eq!(refused(&settings, "http://localhost/").0, "network.not_allowed");
     assert_eq!(refused(&settings, "http://api.example.com/").0, "network.unreachable");
 }
+
+/// D-3134: the name every TLS client sends and checks drops the dot that may end a name, as the interpreter's does.
+#[test]
+fn a_name_is_checked_without_its_final_dot() {
+    for (host, name) in [("mail.example.com.", "mail.example.com"), ("mail.example.com", "mail.example.com"), ("localhost.", "localhost"), ("127.0.0.1", "127.0.0.1"), ("::1", "::1")] {
+        assert_eq!(fortis_runtime::egress::tls_name(host), name, "{host}");
+    }
+}

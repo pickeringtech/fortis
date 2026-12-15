@@ -1,0 +1,15 @@
+// D-2962, open since v1.0.0: both checkers refuse a `catch` handler's `return` of owned text when the caught call
+// returns a loan of a `String` parameter (E-OWN-053 at the marked line: "the returned value keeps a loan of `text`"),
+// though the handler returns a new `String` and the loan, `part`, is not returned. With a `StringView` parameter the
+// same text is accepted. `String.slice` (review Q7) meets it at once.
+// Workaround: handle the outcome in a `try` function that returns owned text and catch that function's failure.
+recovers func shown(text: String) String {
+  let part = text.slice(2, 1) catch e {
+    return "${e.code}"
+  }
+  return "${part}"
+}
+
+recovers func main() {
+  discard shown(String.from("Zoë"))
+}

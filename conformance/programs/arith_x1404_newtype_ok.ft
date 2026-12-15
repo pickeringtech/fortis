@@ -1,0 +1,103 @@
+// accept
+// covers: LANG-06-17
+// 6.9 (X-1404): a newtype over an integer type that derives `Arithmetic` takes the unit table's operators. `N + N`,
+// `N - N`, `N * B`, `B * N`, `N / B`, `N % B` and `N % N` give `N`; `N / N` gives `B`, refined to the computed
+// interval; a literal is read as `N` beside `+`, `-` and a comparison, and as `B` beside `*`, `/` and `%`. Each
+// operation is the representation's, proved by the interval rules or, in a checked region, checked; a place of the
+// newtype is narrowed by a comparison, and a range or literal pattern matches it as its representation.
+export type Pence = Int<0..> derive Arithmetic
+export type Delta = Int<-1000..1000> derive Arithmetic
+export type Small = Int32<0..100> derive Arithmetic
+export type Steps = UInt8 derive Arithmetic
+
+pure try func plus(a: Pence, b: Pence) Pence => a + b or fail
+
+pure try func sum(prices: List[Pence]) Pence {
+  let mut total = Pence(0)
+  for price in prices {
+    total = total + price or fail
+  }
+  return total
+}
+
+pure try func left(budget: Pence, spent: Pence) Pence => budget - spent or fail
+
+pure try func times(each: Pence, quantity: Int<1..100>) Pence => each * quantity or fail
+
+pure try func scaled(quantity: Int<1..100>, each: Pence) Pence => quantity * each or fail
+
+pure try func discount(total: Pence, percent: Int<0..100>) Pence => total * (100 - percent) / 100 or fail
+
+pure func pounds(total: Pence) Int<0..> => total / Pence(100)
+
+pure func penceOver(total: Pence) Pence => total % Pence(100)
+
+pure func penceLeft(total: Pence) Pence => total % 100
+
+pure func halved(total: Pence) Pence => total / 2
+
+pure func freeDelivery(total: Pence) Bool => total >= 1000
+
+pure func cheaper(a: Pence, b: Pence) Bool => a < b
+
+pure func nothing(total: Pence) Bool => 0 == total
+
+pure try func percentOf(spent: Pence, budget: Pence) Int {
+  if budget == 0 {
+    return 0
+  }
+  return spent * 100 / budget or fail
+}
+
+pure func lower(spent: Pence) Pence {
+  if spent >= 10 {
+    return spent - 10
+  }
+  return Pence(0)
+}
+
+pure func band(total: Pence) String {
+  return match total {
+    0 => "none"
+    1..<500 => "small"
+    500..<2000 => "medium"
+    otherwise => "large"
+  }
+}
+
+pure func sign(d: Delta) String {
+  return match d {
+    -1000..<0 => "down"
+    0..0 => "flat"
+    1..1000 => "up"
+  }
+}
+
+pure func opposite(d: Delta) Delta => -d
+
+pure try func moved(d: Delta, by: Delta) Delta => d + by or fail
+
+pure try func smallSum(a: Small, b: Small) Small => a + b or fail
+
+pure try func smallTriple(a: Small) Small => a * 3 or fail
+
+pure func smallBelow(a: Small) Bool => a < 50
+
+pure try func moreSteps(a: Steps, b: Steps) Steps => a + b or fail
+
+pure try func compound(prices: List[Pence]) Pence {
+  let mut total = Pence(0)
+  for price in prices {
+    total = total + price * 2 or fail
+  }
+  return total
+}
+
+pure func nudged(start: Delta) Delta {
+  let mut d = start
+  if d < 100 {
+    d += Delta(5)
+    d -= 3
+  }
+  return d
+}

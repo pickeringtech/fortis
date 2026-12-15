@@ -1,0 +1,82 @@
+// accept
+// execute: index 5|index -1|index 3|index 2|full|full|text index 9|slice 2..9|invalid|unknown admin|aggregate 2
+// requires: runtime
+// covers: LANG-10-03, LANG-06-07, LANG-06-06, LANG-06-10
+// The prelude's collection, text, codec and aggregate kinds (X-1401; D-58.10), with the fields each binds,
+// matched where the library raises them, on every backend.
+import fortis.host { Console }
+
+export class Entry derive Codec {
+  export name: String
+}
+
+recovers func kind(f: owned Failure) String {
+  return match move f {
+    is CollectionIndex(index: i) => "index ${i}"
+    is CollectionFull => "full"
+    is TextIndex(index: i) => "text index ${i}"
+    is TextSliceBounds(start: s, end: e) => "slice ${s}..${e}"
+    is CodecInvalid => "invalid"
+    is CodecUnknownField(detail: d) => "unknown ${d}"
+    is FailureAggregate(count: n) => "aggregate ${n}"
+    otherwise(other) => {
+      let code = "${other.code}"
+      report other
+      give "other ${code}"
+    }
+  }
+}
+
+recovers func line[T](o: owned Outcome[T]) String where T implements Displayable {
+  return match move o {
+    success(v) => "${v}"
+    failure(f) => kind(move f)
+  }
+}
+
+recovers func done(o: owned Outcome[Void]) String {
+  return match move o {
+    success(_) => "done"
+    failure(f) => kind(move f)
+  }
+}
+
+try func fillList() {
+  let mut xs: FixedList[Int, 1] = FixedList.default()
+  xs.push(1) or fail
+  xs.push(2) or fail
+}
+
+try func fillMap() {
+  let mut m: FixedMap[Int, Int, 1] = FixedMap.default()
+  m.set(1, 1) or fail
+  m.set(2, 2) or fail
+}
+
+try func setFixed() {
+  let mut xs: FixedList[Int, 2] = FixedList.default()
+  xs.push(1) or fail
+  xs.set(2, 7) or fail
+}
+
+try func setList() {
+  let mut xs = [1, 2, 3]
+  xs.set(3, 9) or fail
+}
+
+recovers func main(console: Console) {
+  let xs = [1, 2, 3]
+  let text: StringView = "abc"
+  console.print(line(xs.at(5)))
+  console.print(line(xs.at(-1)))
+  console.print(done(setList()))
+  console.print(done(setFixed()))
+  console.print(done(fillList()))
+  console.print(done(fillMap()))
+  console.print(line(text.scalarAt(9)))
+  console.print(line(text.slice(2, 9)))
+  console.print(line(Entry.fromText("{\"name\":").map(fn(e) => copy e.name)))
+  console.print(line(Entry.fromText("{\"name\":\"a\",\"admin\":true}").map(fn(e) => copy e.name)))
+  let both = Failures.aggregate([NumericOverflow(), NumericDivideByZero()])
+  console.print(kind(move both))
+}

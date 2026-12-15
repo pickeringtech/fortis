@@ -1,0 +1,48 @@
+// reject: E-TYP-190 (at the marked lines)
+// covers: LANG-09-08
+// X-1403 (LR 9.9): an extension's target is a built-in type, a refinement of one, a class, an enum, a newtype or a
+// generic type with concrete type arguments. An interface, `dynamic I`, an optional, `Outcome`, `Future`, a tuple, an
+// anonymous record, a function type, `Void` and an error declaration are not: each block is refused at its target.
+interface Priced {
+  func pence(self) Int
+}
+
+error Missing {
+  code: "shop.missing"
+}
+
+extend Priced {                                  // reject: E-TYP-190 — an interface
+  pure func doubled(self) Int => 0
+}
+
+extend dynamic Priced {                          // reject: E-TYP-190 — a `dynamic` interface type
+  pure func doubled(self) Int => 0
+}
+
+extend Int? {                                    // reject: E-TYP-190 — an optional type
+  pure func orZero(self) Int => 0
+}
+
+extend Outcome[Int] {                            // reject: E-TYP-190 — Outcome is not a target
+  pure func valueOr(self) Int => 0
+}
+
+extend (Int, Int) {                              // reject: E-TYP-190 — a tuple type
+  pure func sum(self) Int => 0
+}
+
+extend { x: Int } {                              // reject: E-TYP-190 — an anonymous record type
+  pure func x2(self) Int => 0
+}
+
+extend fn(Int) Int {                             // reject: E-TYP-190 — a function type
+  pure func twice(self) Int => 0
+}
+
+extend Void {                                    // reject: E-TYP-190 — Void
+  pure func nothing(self) Int => 0
+}
+
+extend Missing {                                 // reject: E-TYP-190 — an error declaration
+  pure func why(self) Int => 0
+}

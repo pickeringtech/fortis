@@ -1,0 +1,10 @@
+// X-1403 (LR 9.9): both imports bring an extension method `label` that an `AccountClass` receiver reaches: the second
+// is refused at the import, as a name imported twice is.
+import fortis.host { Console }
+import bad.x1403.overlap.ledger { AccountClass }
+import bad.x1403.overlap.reports { label }
+import bad.x1403.overlap.legacy { label }
+
+func main(console: Console) {
+  console.print(AccountClass.Assets.label())
+}

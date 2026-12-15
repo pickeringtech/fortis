@@ -1,0 +1,39 @@
+// The JSON service: each request reads or writes the notes through the model, on a connection of its own.
+import fortis.data { BadRow, Busy, Conflict, Database, Unavailable }
+import fortis.http.server { PublicApi, get, operations, post }
+import starter.errors { NoSuchNote }
+import starter.notes { Note, NoteId }
+
+// What a client sends. A body that does not fit is answered with status 422 before `add` runs.
+export class NewNote derive Codec {
+  export text: String<scalars: 1..280>
+}
+
+export class Notes {
+  database: Database
+
+  export noalloc func create(database: owned Database) Notes => Notes(database: move database)
+
+  export func databaseUp(self) Bool => self.database.reachable()
+
+  // The migration makes each note's text unique, so the same note twice is a conflict, status 409.
+  @post("/notes", status: 201, failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func add(self, note: NewNote) Note {
+    let mut db = self.database.connect() or fail
+    return Note.create(editable db, text: note.text) or fail
+  }
+
+  @get("/notes/{id}", failures: { NoSuchNote: 404, Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func find(self, id: Int<1..>) Note {
+    let db = self.database.connect() or fail
+    let found = Note.find(db, NoteId(id)) or fail
+    return move found or fail NoSuchNote(id: id)
+  }
+}
+
+// `operations` adds /health, /ready and /metrics. /ready answers 503 while the database cannot be reached.
+export application NotesService {
+  state: Notes
+  routes: [Notes.add, Notes.find, operations]
+  readiness: [Notes.databaseUp]
+}

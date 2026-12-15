@@ -80,8 +80,9 @@ fn ledger_summary_work_is_bounded() {
     });
     assert!(records.is_empty(), "{records:?}");
     // Imported cancellation bodies are included in the scheduled declaration count.
-    // 13 modules under src/ and 3 test-only modules under tests/ (fixtures, books, reports)
-    assert_eq!(counts.len(), 16);
+    // 14 modules under src/ (errors.ft holds the package's errors, X-1401) and 3 test-only modules under tests/
+    // (fixtures, books, reports)
+    assert_eq!(counts.len(), 17);
     for (module, (evaluations, units)) in counts {
         assert!(evaluations <= 2 * units, "{module}: {evaluations} evaluations for {units} declarations");
     }

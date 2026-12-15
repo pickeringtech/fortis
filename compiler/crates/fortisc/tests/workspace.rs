@@ -103,3 +103,87 @@ fn module_records_equal_the_check_command_for_one_file() {
     }
     let _ = std::fs::remove_dir_all(&scratch);
 }
+
+/// D-2362: a warning on the manifest or the lockfile judges no module. A lockfile that pins another compiler of its
+/// compatibility set warns on every check (X-1326), as each one written by the release before does, and the module is
+/// still type-checked: by `fortisc check FILE`, and by the language server and the agent protocol.
+#[test]
+fn a_lockfile_warning_does_not_stop_the_check_of_one_module() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
+    let scratch = root.join("build").join(format!("workspace-lock-warning-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    let dir = scratch.join("shop");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("project.yaml"), "name: shop\nversion: 1.0.0\nentry: main\n").unwrap();
+    let file = dir.join("src/main.ft");
+    std::fs::write(&file, "func main() {\n  let n: Int = \"a\"\n}\n").unwrap();
+    let (mut lock, _) = fortis_names::lock::Lock::compute(&dir, &scratch).unwrap();
+    lock.compiler = "stale".into();
+    std::fs::write(dir.join("fortis.lock"), lock.render()).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_fortisc")).args(["check", "--format", "json"]).arg(&file).output().unwrap();
+    let held = Workspace::open(&dir).unwrap().module_records(&file, &fortis_diag::paths::shown(&file)).unwrap();
+    let _ = std::fs::remove_dir_all(&scratch);
+    assert_eq!(held.iter().map(|r| (r.code.as_str(), r.severity)).collect::<Vec<_>>(), [("E-NAM-021", "warning"), ("E-TYP-040", "error")]);
+    // the lockfile's record names the digest of the binary that read it, this test's or the command's; the module's is one
+    let printed: Vec<String> = String::from_utf8(out.stdout).unwrap().lines().map(str::to_string).collect();
+    assert_eq!((printed.len(), printed.last()), (2, held.last().map(|r| r.to_json_line()).as_ref()));
+    assert_eq!(out.status.code(), Some(1));
+}
+
+/// D-2363: a package named relative to the working directory gives the records it gives by its whole path, the
+/// unused import's file included, which was named as the command spelt it.
+#[test]
+fn a_package_named_from_the_working_directory_gives_the_same_records() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
+    let scratch = root.join("build").join(format!("workspace-relative-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(scratch.join("shop/src")).unwrap();
+    std::fs::write(scratch.join("shop/project.yaml"), "name: shop\nversion: 1.0.0\nexports: [api]\n").unwrap();
+    std::fs::write(scratch.join("shop/src/api.ft"), "import fortis.host { Clock }\n\nexport pure func one() Int => 1\n").unwrap();
+    let check = |target: &Path| -> Vec<String> {
+        let out = Command::new(env!("CARGO_BIN_EXE_fortisc")).args(["check", "--format", "json"]).arg(target).current_dir(&scratch).output().unwrap();
+        String::from_utf8(out.stdout).unwrap().lines().map(str::to_string).collect()
+    };
+    let (whole, named, module) = (check(&scratch.join("shop")), check(Path::new("shop")), check(Path::new("shop/src/api.ft")));
+    let _ = std::fs::remove_dir_all(&scratch);
+    assert!(whole.len() == 1 && whole[0].contains("E-NAM-007"), "{whole:?}");
+    assert_eq!((&named, &module), (&whole, &whole));
+}
+
+/// D-2364: a module that a kit's head elaborates, checked on its own from another directory, has the records that its
+/// package's check gives it: at the source's lines, and the kit's finding alone when the head is malformed. The core's
+/// records name the module as the package does and the command as it was spelt, and the two were not matched.
+#[test]
+fn a_kit_module_checked_on_its_own_has_its_packages_records() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
+    let scratch = root.join("build").join(format!("workspace-kit-module-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(scratch.join("shop/src")).unwrap();
+    std::fs::write(scratch.join("shop/project.yaml"), "name: shop\nversion: 1.0.0\nentry: main\n").unwrap();
+    let source = std::fs::read_to_string(root.join("conformance/programs/app_head_ok.ft")).unwrap();
+    let file = scratch.join("shop/src/main.ft");
+    let check = |target: &Path| -> Vec<(String, usize)> {
+        let out = Command::new(env!("CARGO_BIN_EXE_fortisc")).args(["check", "--format", "json"]).arg(target).current_dir(&scratch).output().unwrap();
+        records(String::from_utf8(out.stdout).unwrap().lines().map(|l| fortis_diag::Record::from_json(&fortis_diag::Json::parse(l).unwrap()).unwrap()).collect())
+    };
+    fn records(found: Vec<fortis_diag::Record>) -> Vec<(String, usize)> {
+        found.into_iter().map(|r| (r.code, r.line)).collect()
+    }
+    let wrong = format!("{source}\nfunc wrong() {{\n  let n: Int = \"a\"\n}}\n");
+    let at = wrong.lines().position(|l| l.contains("let n: Int")).unwrap() + 1;
+    let head = source.lines().position(|l| l.contains("application ")).unwrap();
+    let malformed: String = wrong.lines().enumerate().map(|(i, l)| if i == head { format!("{l}\n  nonsense: 3\n") } else { format!("{l}\n") }).collect();
+    let mut seen = Vec::new();
+    for text in [&wrong, &malformed] {
+        std::fs::write(&file, text).unwrap();
+        let held = Workspace::open(&scratch.join("shop")).unwrap().module_records(&file, &fortis_diag::paths::shown(&file)).unwrap();
+        seen.push((check(Path::new("shop")), check(Path::new("shop/src/main.ft")), records(held)));
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    let [typed, refused] = &seen[..] else { unreachable!() };
+    assert_eq!(typed.0, [("E-TYP-040".to_string(), at)]);
+    assert!(refused.0.len() == 1 && refused.0[0].0.starts_with("E-APP-"), "{refused:?}");
+    for (package, file, held) in &seen {
+        assert_eq!((file, held), (package, package));
+    }
+}

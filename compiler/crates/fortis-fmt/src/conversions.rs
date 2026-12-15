@@ -237,6 +237,12 @@ fn collect(src: &str, root: N, calls: &HashMap<(usize, usize), LegacyConversion>
     (out, notes)
 }
 
+/// Whether `rewrite_in` would change this accepted module or write a note on it, from the typer that checked it.
+pub fn pending(src: &str, root: N, ty: &fortis_types::typer::Typer) -> bool {
+    let (candidates, notes) = collect(src, root, &ty.legacy_conversions, ty);
+    !candidates.is_empty() || !notes.is_empty()
+}
+
 fn accepted(src: &str, unit: Unit) -> bool {
     let Ok(p) = fortis_syntax::parse_module(src) else { return false };
     check_unit_with(&p, src, unit, |_| ()).0.is_empty()
@@ -255,7 +261,7 @@ pub fn rewrite_in(src: &str, unit: Unit) -> (String, usize, Vec<String>) {
             let root = N::new(&p.root, &p.toks);
             collect(&text, root, &ty.legacy_conversions, ty)
         });
-        if !records.is_empty() { break; }
+        if !fortis_types::redundant::waiting(records).is_empty() { break; }
         let Some((candidates, found_notes)) = found else { break };
         notes = found_notes;
         if candidates.is_empty() { break; }

@@ -1,0 +1,41 @@
+// accept
+// requires: runtime
+// execute: 2 passed, 2 failed
+// tests: run
+// covers: LANG-14-03
+// X-1377 (D-1665): in a test body, arithmetic on a sized integer type is a checked region with an implied `or fail`,
+// as on `Int` (LR 6.4, 14), compound assignments included: the overflowing tests fail with `numeric.overflow` at the
+// sized type's own bounds.
+func top() Int8 => 127
+
+func widest() UInt16 => 65535
+
+test "sized compound" {
+  let mut n = top()
+  let one: Int8 = 1
+  n -= one
+  let expected: Int8 = 126
+  expect n == expected
+}
+
+test "sized operator" {
+  let a = widest()
+  let b: UInt16 = 3
+  let c = a - b
+  let expected: UInt16 = 65532
+  expect c == expected
+}
+
+test "sized compound overflow" {
+  let mut n = top()
+  let one: Int8 = 1
+  n += one
+  expect n == top()
+}
+
+test "sized operator overflow" {
+  let a = widest()
+  let b: UInt16 = 2
+  let c = a * b
+  expect c == a
+}

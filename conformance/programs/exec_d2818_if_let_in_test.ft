@@ -1,0 +1,39 @@
+// accept
+// requires: runtime
+// execute: 2 passed, 0 failed
+// covers: LANG-14-03, LANG-05-03
+// tests: run
+// D-2818: an `if let` tests an optional and handles no failure, so in a test body a fallible call as its scrutinee
+// takes the implied `or fail`, as an `if` condition's does (LR 5.2, 14).
+error Bad {
+  code: "probe.bad"
+}
+
+try func getOpt(n: Int) Int? {
+  if n < 0 {
+    fail Bad()
+  }
+  if n == 0 {
+    return null
+  }
+  return n
+}
+
+test "an if let in a test takes the implied or fail" {
+  if getOpt(5) != null {
+    expect true
+  }
+  if let present(x) = getOpt(5) {
+    expect x == 5
+  }
+}
+
+test "a while let in a test takes the implied or fail" {
+  let mut n = 3
+  let mut seen = 0
+  while let present(x) = getOpt(n) {
+    seen = Int.wrappingAdd(seen, x)
+    n = n - 1
+  }
+  expect seen == 6
+}

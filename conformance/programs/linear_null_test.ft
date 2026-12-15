@@ -1,0 +1,68 @@
+// execute: relaunched 1|2 jobs|renewed 3|kept 1|drained 2|drained 1|none left
+// requires: runtime
+// covers: LANG-10-01, LANG-10-02
+// Q58 (the owner's answer A of 9 December 2026; X-1400): a null test discharges the absent case of a linear optional,
+// since on the path where it is null the optional holds nothing: `if older != null { move older.abandon() }` consumes
+// it on both paths, as does `if item == null { break }` before a consuming use.
+import fortis.host { Console }
+class Lease implements Equatable, Hashable {
+  export id: Int
+  token: Must
+  export pure func equals(self, other: Lease) Bool => self.id == other.id
+  export pure func hash(self, into: editable Hasher) {
+  }
+  export func release(owned self) {
+    let Lease(id: _, token: t) = move self
+    Must.discharge(move t)
+  }
+}
+async func measure(job: Int) Int => job
+recovers func settle(console: Console, results: editable Map[Int, Outcome[Int]], id: Int, result: owned Outcome[Int]) {
+  let older = results.replace(id, move result)
+  if older == null {
+    return
+  } else {
+    discard move older or recover 0
+    console.print("renewed ${id}")
+  }
+}
+async recovers func main(console: Console) {
+  scope tasks {
+    let mut running: Map[Int, Task[Int]] = Map.default()
+    for job in List.of(1, 2, 1) {
+      let older = running.replace(job, tasks.launch(measure(job)))
+      if older != null {
+        move older.abandon()
+        console.print("relaunched ${job}")
+      }
+    }
+    console.print("${running.count()} jobs")
+    for entry in move running {
+      let (job, task) = move entry
+      move task.abandon()
+    }
+  }
+  let mut results: Map[Int, Outcome[Int]] = Map.default()
+  settle(console, editable results, 3, Outcome.success(3))
+  settle(console, editable results, 3, Outcome.success(30))
+  console.print("kept ${results.count()}")
+  for entry in move results {
+    let (id, result) = move entry
+    discard result or recover 0
+  }
+  let mut leases: List[Lease] = List.default()
+  leases.push(Lease(id: 1, token: Must.create()))
+  leases.push(Lease(id: 2, token: Must.create()))
+  loop {
+    let item = leases.pop()
+    if item == null {
+      break
+    }
+    console.print("drained ${item.id}")
+    move item.release()
+  }
+  for rest in move leases {
+    move rest.release()
+  }
+  console.print("none left")
+}

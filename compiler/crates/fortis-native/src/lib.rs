@@ -24,6 +24,8 @@ pub mod pool;
 pub mod probe;
 pub mod pyrandom;
 pub mod records;
+/// `fortis.regex` (16.2; X-1405): fortis-runtime's engine.
+pub mod regex;
 pub mod shared;
 pub mod show;
 pub mod snapshot;
@@ -41,12 +43,33 @@ pub mod passwords;
 // the host and the handlers' values of an `application` (v0.3 R1, R5; X-923), in the HTTP runtime alone
 #[cfg(feature = "http")]
 pub mod http;
+// the mail kit (Platform 4.7; X-1419), whose sessions go through the HTTP runtime's sockets and TLS
+#[cfg(feature = "http")]
+pub mod mail;
+// `fortis.security.issuers`: an issuer's key set, reached through the HTTP client (X-1417)
+#[cfg(feature = "http")]
+pub mod issuers;
+// `fortis.security.testing`'s local issuer, in a test build alone (X-1417)
+#[cfg(feature = "testing")]
+pub mod security_testing;
+// `fortis.security.openid`: sign-in through an OpenID Connect issuer, its flows in the data kit's SQLite (X-1418)
+#[cfg(all(feature = "http", feature = "data"))]
+pub mod openid;
+// the jobs and schedules of an `application` head (Platform 5.5; X-1410), on the HTTP runtime's host
+#[cfg(feature = "http")]
+pub mod jobs;
 
 pub use collections::{OrderedMap, OrderedSet};
 pub use sorted_map::SortedMap;
 pub use failure::{outcome_err, Dyn, Failure, IntoDyn, Outcome, Report};
 pub use fortis_runtime::{float, Decimal, Rounding};
 pub use numeric::{Duration, Timestamp};
+
+/// The package's version, for the trace resource's `service.version` (Platform 6.6; X-1412): the generated `main` of a
+/// package's program calls it first (`fortis_lower::with_service_version`).
+pub fn set_service_version(version: &str) {
+    fortis_runtime::tracing::set_service_version(version);
+}
 pub use shared::{drop_loan_payload, LoanPayload, AtomicBool, AtomicInt, Guard, IntoMaybeOwned, MaybeOwned, Mutex, Shared, WeakRef};
 pub use show::Show;
 
@@ -104,6 +127,8 @@ pub fn dynamic(message: &str) -> ! {
 #[inline]
 pub fn run_main(file: &str, main: impl FnOnce() -> Outcome<()>) -> i32 {
     let _output_drain = fortis_runtime::output::Drain;
+    // its records are text on a terminal and JSON lines otherwise, as `fortis run` writes them (LR 4.6, 13; X-1365)
+    fortis_runtime::records::write_as_text(std::io::IsTerminal::is_terminal(&std::io::stderr()));
     stack::init();
     records::set_file(file);
     // the telemetry adapter opens its channel before any frame completes (SP-09 design 3.1.5)
@@ -117,6 +142,7 @@ pub fn run_main(file: &str, main: impl FnOnce() -> Outcome<()>) -> i32 {
     };
     #[cfg(feature = "alloc-probe")]
     probe::report();
+    pool::report();
     test_capabilities::release();
     host::release_dev_root();
     records::flush();

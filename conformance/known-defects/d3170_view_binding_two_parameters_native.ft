@@ -1,0 +1,26 @@
+// D-3170 (batch H, 11 December 2026: stream H-OWN's D-3100 fixture, judged natively once stream H-INT's D-3068 fix
+// made the binding a `&str`): a `let mut` view given a view of a second parameter on a path that returns something
+// else, and returned as a loan of the first where it holds only the first's view, is accepted by both checkers (D-3100:
+// the returned binding holds only `a`'s loan) and runs on the interpreter and the VM (`[hello]`), but native code gives
+// the binding one lifetime, its result's, which `b`'s view does not have (rustc E0621, E-INT-002): native code refuses
+// it by name with E-INT-001 before generating Rust (X-1428). Workaround: give the binding only views of `a`, and return
+// `b`'s view where it is taken, or keep it in a binding of its own.
+// native-refusal: D-3170
+import fortis.host { Console }
+
+func earlyReturn(a: String, b: String, c: Bool) StringView from a {
+  let mut outer: StringView = ""
+  if c {
+    outer = b.trim()
+    return a.trim()
+  } else {
+    outer = a.trim()
+  }
+  return outer
+}
+
+func main(console: Console) {
+  let a = " hello " as String
+  let b = " world " as String
+  console.print("[${earlyReturn(alias a, b, true)}]")
+}

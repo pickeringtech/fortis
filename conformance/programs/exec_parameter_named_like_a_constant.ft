@@ -1,0 +1,31 @@
+// execute: 0 5 7 3|started
+// requires: runtime
+// covers: LANG-04-05
+// D-2903 (LR 4.5): a name resolves to the innermost block that declares it, then to the module, so a parameter named
+// like a module constant is the parameter wherever the body reads it, with its default when the call leaves it out.
+// An application head's `start` therefore takes a free port beside a constant `port`.
+import fortis.host { Console, Network }
+import fortis.http.server { PublicApi, get }
+
+const port: Int<0..10> = 1
+
+func defaulted(port: Int<0..10> = 0) Int => port
+
+func given(port: Int<0..10>) Int => port
+
+export class Box {
+  @get("/n")
+  export PublicApi func n(self) Int => 1
+}
+
+application App {
+  state: Box
+  routes: [Box.n]
+}
+
+try func main(network: Network, console: Console) {
+  console.print("${defaulted()} ${defaulted(port: 5)} ${defaulted(7)} ${given(3)}")
+  let server = App.start(network, state: Box()) or fail
+  discard server
+  console.print("started")
+}

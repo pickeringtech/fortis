@@ -1,0 +1,10 @@
+// accept — S14: after a literal's `[`, a `:` decides: `[:]` and `[k: v, …]` are map literals, `[]` and `[a, b]` list
+// literals; a key or value is any expression, a list literal or a record literal included, and a named argument's
+// `:` or a record's lies inside its own brackets (X-1415)
+func pick(xs: List[Int], k: Int, label: String) Int {
+  let lists: List[List[Int]] = [[1], [], [xs[0], k]]
+  let maps: Map[Int, Map[Int, Int]] = [k: [:], 2: [3: xs[k]]]
+  let keyed: Map[List[Int], { n: Int }] = [[1, 2]: { n: 1 }, []: { n: k }]
+  let named: Map[String, String] = [label: String.from(label), "b": String.from("c")]
+  return Int.wrappingAdd(Int.wrappingAdd(lists.count(), maps.count()), Int.wrappingAdd(keyed.count(), named.count()))
+}

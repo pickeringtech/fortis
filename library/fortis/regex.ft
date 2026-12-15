@@ -1,0 +1,86 @@
+// `fortis.regex` implementation (Language Reference 16.2; X-145, X-1405). Signatures equal `reference/library/regex.ft`.
+// Importing this module installs the `regex` binding. A block's pattern is checked with its module; the engine
+// (interpreter/patterns.py, fortis-runtime's regex.rs) compiles it once and matches it without backtracking.
+
+// A pattern checked with its module: `C` holds its named groups as fields, or is `Void` when it has none.
+export class Regex[C] {
+  pattern: String
+  holes: List[String]
+  build: dynamic pure fn(StringView, ListView[Int]) C
+
+  // Whether the whole text matches; O(n·m) for a text of n scalars and a pattern of m steps.
+  export pure func matches(self, text: StringView) Bool => Regex[C].search(self.pattern, self.holes, text, true) != null
+
+  // The groups of a match of the whole text, or null.
+  export pure func groups(self, text: StringView) C? {
+    let at = Regex[C].search(self.pattern, self.holes, text, true)
+    if at == null {
+      return null
+    }
+    let build = alias self.build
+    return build(text, at)
+  }
+
+  // The first match, or null.
+  export pure func find(self, text: StringView) Found[C]? {
+    let at = Regex[C].search(self.pattern, self.holes, text, false)
+    if at == null {
+      return null
+    }
+    return self.found(text, at)
+  }
+
+  // The matches left to right, none overlapping; an empty match where the previous match ended is skipped.
+  export pure func findAll(self, text: StringView) List[Found[C]] => Regex[C].searchAll(self.pattern, self.holes, text).map(fn(at) => self.found(text, at))
+
+  // The text between the matches of findAll, left to right, empty pieces kept.
+  export pure func split(self, text: StringView) List[String] => Regex[C].splitText(self.pattern, self.holes, text)
+
+  // A copy of the text with each match of findAll replaced by `new`, literally.
+  export pure func replace(self, text: StringView, new: StringView) String => Regex[C].replaceText(self.pattern, self.holes, text, new)
+
+  pure func found(self, text: StringView, at: ListView[Int]) Found[C] {
+    let build = alias self.build
+    return Found[C](start: Regex[C].fortisOffset(at, 0), end: Regex[C].fortisOffset(at, 1), text: Regex[C].fortisGroup(text, at, 0), groups: build(text, at))
+  }
+
+  // The elaboration of a block calls these; its generated code's mark is the only permission (3.8).
+  pure func fortisRegexBlock(pattern: owned String, holes: owned List[String], build: owned pure fn(StringView, ListView[Int]) C) Regex[C] => Regex[C](pattern: move pattern, holes: move holes, build: move build)
+
+  pure func fortisText[T](value: T) String where T implements Displayable => "${value}"
+
+  // intrinsic: the text of group k (0: the whole match) of a match's slots, which took part; allocates; O(n)
+  trusted pure func fortisGroup(text: StringView, at: ListView[Int], k: Int) String
+
+  // intrinsic: the text of group k of a match's slots, or null when it took no part; allocates; O(n)
+  trusted pure func fortisOptionalGroup(text: StringView, at: ListView[Int], k: Int) String?
+
+  // intrinsic: the number group k's ASCII digits spell, the group having taken part; the binding proved it one to 18 digits and T an integer type that admits every such number; O(n)
+  trusted pure func fortisDigits[T](text: StringView, at: ListView[Int], k: Int) T
+
+  // intrinsic: the number group k's ASCII digits spell, or null when it took no part; as fortisDigits; O(n)
+  trusted pure func fortisOptionalDigits[T](text: StringView, at: ListView[Int], k: Int) T?
+
+  // intrinsic: slot k of a match, a scalar offset; O(1)
+  trusted pure func fortisOffset(at: ListView[Int], k: Int) Int<0..>
+
+  // intrinsic: the slots of the first match (whole: of the whole text), or null: two per group, the whole match first, -1 for a group that took no part; compiled once per pattern and holes; allocates; O(n·m)
+  trusted pure func search(pattern: StringView, holes: ListView[String], text: StringView, whole: Bool) List[Int]?
+
+  // intrinsic: the slots of every match left to right, none overlapping, an empty match where the previous match ended skipped; allocates; O(n·m) for each match
+  trusted pure func searchAll(pattern: StringView, holes: ListView[String], text: StringView) List[List[Int]]
+
+  // intrinsic: the text between the matches of searchAll, empty pieces kept; allocates; O(n·m) for each match
+  trusted pure func splitText(pattern: StringView, holes: ListView[String], text: StringView) List[String]
+
+  // intrinsic: the text with each match of searchAll replaced by new, literally; allocates; O(n·m) for each match
+  trusted pure func replaceText(pattern: StringView, holes: ListView[String], text: StringView, new: StringView) String
+}
+
+// One match: its scalar offsets, its text and its named groups.
+export class Found[C] {
+  export start: Int<0..>
+  export end: Int<0..>
+  export text: String
+  export groups: C
+}

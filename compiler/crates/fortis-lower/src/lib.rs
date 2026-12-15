@@ -45,6 +45,10 @@ pub struct Audit {
     /// `impl Fn` result (Appendix C.1); each is `alloc` in the checker's summary of that closure (C.3; D-34)
     pub boxed_results: usize,
     pub records: Vec<Vec<(String, Type)>>,
+    /// (function, qualified as `Options::decl_files` names it; line; pool; reason): pool launches whose work runs on the
+    /// scheduler's thread natively, which the build reports with a warning in the function's own file (`E-INT-004`; 12.5;
+    /// X-1451; D-3045, D-3046, D-3098), as the checkers do where they can see it
+    pub scheduled: Vec<(String, u32, &'static str, String)>,
 }
 
 impl Audit {
@@ -59,6 +63,8 @@ impl Audit {
 pub struct Lowered {
     pub main_rs: String,
     pub cargo_toml: String,
+    /// `src/files.bin`, the content of every file the application serves (the head's `files:`; X-1366)
+    pub files: Option<std::sync::Arc<Vec<u8>>>,
     pub audit: Audit,
 }
 
@@ -72,6 +78,17 @@ pub struct Options {
     pub decl_files: Vec<(String, String)>,
     /// run the program's tests instead of `main`
     pub tests: bool,
+}
+
+/// The generated program with its package's version, which its traces name as `service.version` (Platform 6.6;
+/// X-1412): `main` sets it before anything runs. A program that is a single file has no version and is unchanged.
+pub fn with_service_version(mut lowered: Lowered, version: Option<&str>) -> Lowered {
+    const MAIN: &str = "\nfn main() {\n";
+    if let (Some(version), Some(at)) = (version, lowered.main_rs.rfind(MAIN)) {
+        let at = at + MAIN.len();
+        lowered.main_rs.insert_str(at, &format!("    rt::set_service_version({version:?});\n"));
+    }
+    lowered
 }
 
 /// `rt::records::set_decl_files` before the run, so a failure names the module that declares it.
@@ -316,7 +333,9 @@ pub fn visit_block_with(b: &Block, f: &mut dyn FnMut(&Expr), st: &mut dyn FnMut(
                     visit_expr_with(b, f, st);
                 }
             }
-            _ => {}
+            // no other kind holds an expression or a block (a `defer`'s block is among `b.defers`, visited above); every
+            // kind is named, so that one added to the MIR must be placed here (D-3160)
+            StmtKind::Return(None) | StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Defer(_) | StmtKind::Drop(_) => {}
         }
     }
 }
@@ -341,7 +360,8 @@ pub fn visit_expr_with(e: &Expr, f: &mut dyn FnMut(&Expr), st: &mut dyn FnMut(&S
         | ExprKind::Temp { value: a, .. }
         | ExprKind::Validate { value: a, .. }
         | ExprKind::Wrap { value: a, .. }
-        | ExprKind::ToDynamic { value: a, .. } => visit_expr_with(a, f, st),
+        | ExprKind::ToDynamic { value: a, .. }
+        | ExprKind::Codec { arg: a, .. } => visit_expr_with(a, f, st),
         ExprKind::Call { callee, args } => {
             if let Callee::Value(v) = callee {
                 visit_expr_with(v, f, st);
@@ -377,7 +397,10 @@ pub fn visit_expr_with(e: &Expr, f: &mut dyn FnMut(&Expr), st: &mut dyn FnMut(&S
             }
         }
         ExprKind::Block(b) => visit_block_with(b, f, st),
-        _ => {}
+        // no other kind holds an expression or a block. The match names every kind, with no default, so that a kind
+        // added to the MIR must be placed here before the lowering builds: the pool analyses (`pool.rs`) and the
+        // cancellation analysis read every expression through this walk (deep review of 11 December, P0-4; D-3160)
+        ExprKind::Const(_) | ExprKind::Place(..) | ExprKind::Global(_) | ExprKind::FuncRef(_) => {}
     }
 }
 
@@ -389,6 +412,12 @@ const BUILTIN_TYPES: &[&str] = &[
     // the HTTP kit's per-activation authorities, running server and client values are the runtime's (fortis-native
     // `http`)
     "Session", "CsrfToken", "Logger", "RequestContext", "RunningServer", "Client", "Response", "Header", "Tls",
+    // the mail kit's mailer and outbox are the runtime's (fortis-native `mail`; X-1419)
+    "Mailer", "Outbox",
+    // a test's own issuer, a test build's runtime value (fortis-native `security_testing`; X-1417)
+    "TestIssuer",
+    // the jobs kit's authorities (fortis-native `jobs`; Platform 5.5, X-1410)
+    "Queue", "TaskContext",
 ];
 
 /// The Rust name of each function: free functions by name, methods as `Type::method`, library members prefixed.
@@ -1277,7 +1306,7 @@ fn observed_table(prog: &Program) -> String {
         .iter()
         .filter(|f| f.has("async") && f.body.is_some())
         .filter(|f| !f.borrows_observation())
-        .filter_map(|f| f.observe.as_ref().map(|s| format!("({:?}, {s:?}, {})", gen::source_name(f), schema_version(prog, s))))
+        .filter_map(|f| f.observe.as_ref().map(|s| format!("({:?}, {:?}, {})", gen::source_name(f), fortis_mir::metrics::declared(s), schema_version(prog, s))))
         .collect();
     if rows.is_empty() {
         String::new()
@@ -1320,20 +1349,105 @@ fn schema_bounds(prog: &Program, schema: &str) -> Vec<(String, usize)> {
 /// tuple in a class field (`impl Fn…` is refused there, rustc E0562). A class's own function field is its hidden
 /// parameter instead (D-988). Boxing would allocate where the checkers charge no `alloc` (Appendix C), so such a
 /// type is not lowered: the place, described for the refusal.
-fn unrepresented_callable(t: &TypeDef, prog: &Program) -> Option<String> {
+///
+/// A collection or a cell of the standard library that holds a closure in a field or a payload (`fs: List[fn(Int)
+/// Int]`, `Map[String, fn() T]`, `Shared[fn() T]`, a list of classes that hold one) has no Rust type either, and is
+/// refused with the field's type written over `dynamic fn` (D-2305), which LR 8.4 asks for where the functions differ.
+/// Returns the place, described for the refusal, and the refusal's end: the defect and its correction.
+fn unrepresented_callable(t: &TypeDef, prog: &Program) -> Option<(String, String)> {
     fn holds(ty: &Type, prog: &Program) -> bool {
         match strip(ty) {
             Type::Fn { dynamic: false, .. } => true,
             Type::Optional(i) => holds(i, prog),
             Type::Tuple(ts) => ts.iter().any(|t| holds(t, prog)),
+            // a record holds its fields as a tuple does: `{ step: fn(Int) Int }` has no Rust type either (the outside
+            // review's follow-up)
+            Type::Record(fs) => fs.iter().any(|(_, t)| holds(t, prog)),
             _ => name_of(ty) == Some("Future") || holds_callable(ty, prog),
         }
     }
+    let user = |n: &fortis_types::types::NamedT| !fortis_types::decls::is_standard(&n.package) && user_type(&n.name, prog);
+    // a closure (not a future) a value holds directly, or through a class's hidden callable slot
+    fn closure(ty: &Type, prog: &Program) -> bool {
+        match strip(ty) {
+            Type::Fn { dynamic: false, .. } => true,
+            Type::Optional(i) => closure(i, prog),
+            Type::Tuple(ts) => ts.iter().any(|t| closure(t, prog)),
+            Type::Record(fs) => fs.iter().any(|(_, t)| closure(t, prog)),
+            Type::Named(_) if holds_callable(ty, prog) => prog.type_def(name_of(ty).unwrap_or_default()).is_some_and(|d| {
+                let subst: crate::callable::Subst = d.type_params.iter().cloned().zip(args_of(ty)).collect();
+                callable_slots(d, prog).iter().any(|s| name_of(&subst_tparams(s, &subst)) != Some("Future"))
+            }),
+            // a generic class of the program made over a closure (`Box[fn(Int) Int]`) holds it in a field of type `T`
+            Type::Named(n) if !fortis_types::decls::is_standard(&n.package) && user_type(&n.name, prog) => n.args.iter().any(|a| closure(a, prog)),
+            _ => false,
+        }
+    }
+    // a closure held by a standard collection or cell, at any depth: an element type Rust cannot name in a field
+    fn contained(ty: &Type, prog: &Program, user: &dyn Fn(&fortis_types::types::NamedT) -> bool) -> bool {
+        match strip(ty) {
+            Type::Named(n) if !user(n) && n.name != "Future" => n.args.iter().enumerate().any(|(i, a)| {
+                // a `VariantMap`'s function values are boxed, so entries of different closures share a type (D-1882)
+                let boxed = n.name == "VariantMap" && i == 1 && matches!(strip(a), Type::Fn { dynamic: false, .. });
+                !boxed && closure(a, prog) || contained(a, prog, user)
+            }),
+            Type::Named(n) => n.args.iter().any(|a| contained(a, prog, user)),
+            Type::Optional(i) => contained(i, prog, user),
+            Type::Tuple(ts) => ts.iter().any(|t| contained(t, prog, user)),
+            Type::Record(fs) => fs.iter().any(|(_, t)| contained(t, prog, user)),
+            _ => false,
+        }
+    }
+    // the field's type with each closure it holds made `dynamic`: what the refusal tells the program to write
+    fn dynamic_form(ty: &Type) -> Type {
+        let mut t = ty.clone();
+        fn go(t: &mut Type) {
+            match t {
+                Type::Fn { dynamic, params, ret, .. } => {
+                    *dynamic = true;
+                    params.iter_mut().for_each(go);
+                    go(ret);
+                }
+                Type::Named(n) | Type::Dynamic(n) => n.args.iter_mut().for_each(go),
+                Type::Refined { base, .. } => base.args.iter_mut().for_each(go),
+                Type::Optional(i) | Type::Loan { inner: i, .. } => go(i),
+                Type::Tuple(ts) => ts.iter_mut().for_each(go),
+                Type::Record(fs) => fs.iter_mut().for_each(|(_, t)| go(t)),
+                _ => {}
+            }
+        }
+        go(&mut t);
+        t
+    }
+    let collection = |ty: &Type| {
+        let fix = if strip(ty).show() == dynamic_form(ty).show() {
+            "make the closure field of the class it holds `dynamic fn`".to_string()
+        } else {
+            format!("declare it `{}`", dynamic_form(ty).show())
+        };
+        format!("native code has no type for a closure inside a collection or a cell without boxing it (D-2305); {fix}, as LR 8.4 asks where the functions differ")
+    };
+    const D1608: &str = "native code has no type for a closure there without boxing it (D-1608); hold the closure in a class field of its own";
     match &t.kind {
-        TypeKind::Enum { variants } => variants.iter().find_map(|v| v.fields.iter().find(|(_, ft)| holds(ft, prog))
-            .map(|(n, _)| format!("variant `{}` has a payload `{n}` that holds a closure", v.name))),
-        TypeKind::Class { fields } => fields.iter().find(|f| matches!(strip(&f.ty), Type::Optional(_) | Type::Tuple(_)) && holds(&f.ty, prog))
-            .map(|f| format!("field `{}` is {} that holds a closure", f.name, if matches!(strip(&f.ty), Type::Optional(_)) { "an optional" } else { "a tuple" })),
+        TypeKind::Enum { variants } => variants.iter().find_map(|v| v.fields.iter().find_map(|(n, ft)| {
+            if contained(ft, prog, &user) {
+                Some((format!("variant `{}` has a payload `{n}` of type `{}` that holds a closure", v.name, ft.show()), collection(ft)))
+            } else if holds(ft, prog) {
+                Some((format!("variant `{}` has a payload `{n}` that holds a closure", v.name), D1608.to_string()))
+            } else { None }
+        })),
+        TypeKind::Class { fields } => fields.iter().find_map(|f| {
+            if contained(&f.ty, prog, &user) {
+                Some((format!("field `{}` is a `{}` that holds a closure", f.name, f.ty.show()), collection(&f.ty)))
+            } else if matches!(strip(&f.ty), Type::Optional(_) | Type::Tuple(_) | Type::Record(_)) && holds(&f.ty, prog) {
+                let shape = match strip(&f.ty) { Type::Optional(_) => "an optional", Type::Tuple(_) => "a tuple", _ => "a record" };
+                Some((format!("field `{}` is {shape} that holds a closure", f.name), D1608.to_string()))
+            } else { None }
+        }),
+        // a newtype over a collection or a cell of closures: its representation has no Rust type (D-2305)
+        TypeKind::Newtype { repr } if contained(repr, prog, &user) => {
+            Some((format!("representation is a `{}` that holds a closure", repr.show()), collection(repr)))
+        }
         _ => None,
     }
 }
@@ -1341,10 +1455,10 @@ fn unrepresented_callable(t: &TypeDef, prog: &Program) -> Option<String> {
 /// Refuse every reachable use of a type with an unrepresented closure, naming the function and the place; drop
 /// such a type, and its own methods, when nothing else reaches it, so a declaration alone still builds (D-1608).
 fn payload_callables(prog: &Program, fns: &mut BTreeSet<String>, tys: &mut BTreeSet<String>) -> Vec<LowerError> {
-    let offending: Vec<(&TypeDef, String)> = prog.types.iter().filter(|t| tys.contains(&t.name) && is_user_module(&t.module))
+    let offending: Vec<(&TypeDef, (String, String))> = prog.types.iter().filter(|t| tys.contains(&t.name) && is_user_module(&t.module))
         .filter_map(|t| unrepresented_callable(t, prog).map(|why| (t, why))).collect();
     let mut errors = Vec::new();
-    for (t, why) in offending {
+    for (t, (why, refusal)) in offending {
         let own: BTreeSet<&String> = t.methods.iter().map(|(_, f)| f).chain(t.cleanup.iter()).collect();
         let mentions = |ty: &Type| { let mut seen = BTreeSet::new(); note_names(ty, &mut seen); seen.contains(&t.name) };
         let user = prog.functions.iter().filter(|f| fns.contains(&f.name) && !own.contains(&f.name)).find(|f| {
@@ -1364,8 +1478,7 @@ fn payload_callables(prog: &Program, fns: &mut BTreeSet<String>, tys: &mut BTree
         });
         match user {
             Some(f) => errors.push(LowerError { function: f.name.clone(), line: f.line, message: format!(
-                "`{}` uses `{}`, whose {why}: native code has no type for a closure there without boxing it (D-1608); hold the closure in a class field of its own",
-                f.label, shown_name(&t.name)) }),
+                "`{}` uses `{}`, whose {why}: {refusal}", f.label, shown_name(&t.name)) }),
             None if !held => {
                 tys.remove(&t.name);
                 for m in own { fns.remove(m); }
@@ -1453,6 +1566,259 @@ fn own_gives<'b>(b: &'b Block, out: &mut Vec<&'b Expr>) {
     }
 }
 
+// ---- the integrator's rule for 1.1.0 (X-1156): no known shape reaches rustc. Each shape below gave E-INT-002 (rustc's
+// own error); it is refused before any Rust is written, with E-INT-001 naming the function, the shape and the
+// workaround its defect record gives. The checkers accept each, and the interpreter and the VM run it.
+const DATA_NAMES: &[&str] = &["Database", "Db", "Tx"];
+
+/// An intrinsic of the data kit: its opening calls (`Sqlite.open`, `Postgres.open`) and the members of its types.
+fn data_intrinsic(n: &str) -> bool {
+    ["Sqlite.", "Postgres.", "kit:fortis.data", "fortis.data.", "Database.", "Db.", "Tx."].iter().any(|p| n.starts_with(p))
+}
+
+/// The name of a type that a value of this type is, through a loan, an optional and an outcome.
+fn value_name(t: &Type) -> Option<&str> {
+    match strip(t) {
+        Type::Loan { inner, .. } | Type::Optional(inner) => value_name(inner),
+        Type::Named(n) if n.name == "Outcome" => n.args.first().and_then(value_name),
+        Type::Named(n) => Some(n.name.as_str()),
+        _ => None,
+    }
+}
+
+/// Whether a type holds a future, through tuples, records, optionals and outcomes (D-1582).
+fn holds_future(t: &Type) -> bool {
+    match strip(t) {
+        Type::Named(n) if n.name == "Future" => true,
+        Type::Named(n) if n.name == "Outcome" => n.args.iter().any(holds_future),
+        Type::Optional(i) | Type::Loan { inner: i, .. } => holds_future(i),
+        Type::Tuple(ts) => ts.iter().any(holds_future),
+        Type::Record(fs) => fs.iter().any(|(_, t)| holds_future(t)),
+        _ => false,
+    }
+}
+
+/// Whether a type is a scope, or holds one (an optional, a tuple, a record, a loan of one) (D-2582).
+fn holds_scope(t: &Type, prog: &Program) -> bool {
+    match strip(t) {
+        Type::Named(n) => n.name == "Scope" && !user_type("Scope", prog),
+        Type::Optional(i) | Type::Loan { inner: i, .. } => holds_scope(i, prog),
+        Type::Tuple(ts) => ts.iter().any(|t| holds_scope(t, prog)),
+        Type::Record(fs) => fs.iter().any(|(_, t)| holds_scope(t, prog)),
+        _ => false,
+    }
+}
+
+/// A place of the launching function that a future made in `e` keeps a loan of, by its local's name (D-1582): an
+/// argument read, aliased or edited (not copied, not moved) by a call that makes a future, the cold future holding it;
+/// and, through a local moved or read into `e`, what that local's initialiser lends. A value computed from a place
+/// before the future is made (`compute(msg.byteCount())`) lends nothing.
+fn future_loan(e: &Expr, f: &Function, prog: &Program, inits: &std::collections::HashMap<LocalId, Expr>, depth: u32) -> Option<String> {
+    let mut found: Option<String> = None;
+    visit_expr(e, &mut |x| {
+        if found.is_some() {
+            return;
+        }
+        match &x.kind {
+            // an async function, an async method (a `dynamic` receiver's too) or an async function value: its cold
+            // future holds its arguments; a synchronous call's future cannot hold a loan its signature does not name
+            ExprKind::Call { callee, args } if match callee {
+                Callee::Func(n) => prog.function(n).is_some_and(|g| g.has("async")),
+                Callee::Virtual { .. } => name_of(strip(&x.ty)) == Some("Future"),
+                Callee::Value(h) => matches!(strip(&h.ty), Type::Fn { modifiers, .. } if modifiers.iter().any(|m| m == "async")),
+                Callee::Intrinsic(_) => false,
+            } => {
+                let lent = |a: &Expr| matches!(&a.kind, ExprKind::Place(_, Use::Read | Use::Alias | Use::Editable)) && !trivial(&a.ty, prog) && !loan_is_value(&a.ty, prog);
+                let head = match callee { Callee::Value(h) => Some(&**h), _ => None };
+                if let Some(a) = args.iter().map(|a| &a.value).chain(head).find(|a| lent(a)) {
+                    if let ExprKind::Place(p, _) = &a.kind {
+                        found = Some(f.locals[p.local as usize].name.clone());
+                    }
+                }
+            }
+            ExprKind::Place(p, Use::Move | Use::Read) if depth < 4 && holds_future(&x.ty) => {
+                if let Some(init) = inits.get(&p.local) {
+                    found = future_loan(init, f, prog, inits, depth + 1);
+                }
+            }
+            _ => {}
+        }
+    });
+    found
+}
+
+/// The first known shape each reachable function has, refused by name (D-2301, D-2356, D-2379, D-2582, D-1582).
+fn known_refusals(prog: &Program, fns: &BTreeSet<String>) -> Vec<LowerError> {
+    let mut errors = Vec::new();
+    let reachable = || prog.functions.iter().filter(|f| fns.contains(&f.name));
+    // D-2356: a type of the program named as a type of `fortis.data` whose values the program has (a `Database` from
+    // `Sqlite.open` or `Postgres.open`, a `Db` from `connect`, a `Tx` from `transaction`): native code gives the two one
+    // name. A program type named as a kit type the program never has (`class Db` beside `Sqlite.open` alone) builds.
+    let mut used: BTreeSet<String> = BTreeSet::new();
+    for f in reachable() {
+        if let Some(body) = &f.body {
+            visit_block(body, &mut |e| {
+                if let ExprKind::Call { callee: Callee::Intrinsic(n), args } = &e.kind {
+                    if data_intrinsic(n) {
+                        let prefix = n.split('.').next().unwrap_or("");
+                        let names = std::iter::once(prefix).chain(value_name(&e.ty)).chain(args.iter().filter_map(|a| value_name(&a.value.ty)));
+                        used.extend(names.filter(|x| DATA_NAMES.contains(x)).map(str::to_string));
+                    }
+                }
+            });
+        }
+    }
+    let clashing: Vec<&str> = DATA_NAMES.iter().copied()
+        .filter(|n| used.contains(*n))
+        .filter(|n| prog.types.iter().any(|t| t.name == *n && is_user_module(&t.module) && matches!(t.kind, TypeKind::Class { .. } | TypeKind::Enum { .. } | TypeKind::Newtype { .. })))
+        .collect();
+    for f in reachable() {
+        let mut why: Option<(u32, String)> = None;
+        let refuse = |why: &mut Option<(u32, String)>, line: u32, m: String| { why.get_or_insert((line, m)); };
+        // D-2582: a scope taken as a parameter, alone or in an optional, a tuple or a record, has no Rust type outside the
+        // body that declares it
+        for p in &f.params {
+            if holds_scope(&f.locals[p.local as usize].ty, prog) {
+                refuse(&mut why, f.line, format!("`{}` takes the scope `{}` as a parameter: native code has no type for a scope outside the body that declares it (D-2582); launch and abandon the tasks in the async function that declares the scope", f.label, p.name));
+            }
+        }
+        // D-2301: a codec interface as a bound names no trait the runtime has, and one function cannot encode or
+        // decode each instantiation by its own rule
+        for (p, i, _) in &f.bounds {
+            if iface_closure(prog, i).iter().any(|x| ["Encodable", "Decodable", "Codec"].iter().any(|n| is_core_iface(prog, x, n))) {
+                refuse(&mut why, f.line, format!("`{}` bounds its type parameter `{p}` by `{}`, a codec interface: native code has no trait for it, and one function cannot encode or decode each instantiation by its own rule (D-2301); encode or decode the value where its type is known (`Holder[Int].toText()`) and pass the text or the bytes to the generic function", f.label, shown_name(i)));
+            }
+        }
+        // D-1654: a map or a set whose key hashes a map or a set (`Map[Map[Int, Int], Int]`, `Set[FixedMap[…]]`, a key
+        // class with a map field): the checkers call every map `Hashable`, the runtime's maps have no hash, and the
+        // interpreter and the VM stop with a dynamic check where one is hashed
+        let mut keyed = f.locals.iter().map(|l| &l.ty).chain(std::iter::once(&f.ret)).find_map(|t| keyed_by_map(t, prog, &mut Vec::new()));
+        if keyed.is_none() {
+            if let Some(body) = &f.body {
+                visit_block(body, &mut |e| {
+                    if keyed.is_none() {
+                        keyed = keyed_by_map(&e.ty, prog, &mut Vec::new());
+                    }
+                });
+            }
+        }
+        if let Some((outer, map)) = keyed {
+            refuse(&mut why, f.line, format!("`{}` uses `{}`, whose key hashes a `{}`: native code has no hash for a map or a set (D-1654), and the interpreter and the VM stop with a dynamic check where one is hashed; key it by a value that identifies the entry, such as an `Int` or a `String`", f.label, outer.show(), map.show()));
+        }
+        // D-2379: an exclusive loan of a trivial class (or an optional one), or one of a number or a Boolean given by an
+        // `if` or a `match` expression
+        let ret = match &f.ret { Type::Optional(i) => &**i, t => t };
+        let returned_loan = match ret { Type::Loan { inner, mode, .. } if mode == "editable" && trivial(inner, prog) => Some(&**inner), _ => None };
+        if let Some(inner) = returned_loan.filter(|i| !scalar(i)) {
+            refuse(&mut why, f.line, format!("`{}` returns an exclusive loan of `{}`, a trivial type, which native code passes by value (D-2379); declare the type without `trivial`, or return the value", f.label, inner.show()));
+        }
+        let Some(body) = &f.body else {
+            if let Some((line, message)) = why { errors.push(LowerError { function: f.name.clone(), line, message }); }
+            continue;
+        };
+        // D-2573: different functions in one collection that no binding of a declared `fn` element type holds
+        if let Some((line, m)) = gen::closure_list_refusal(prog, f) {
+            refuse(&mut why, line, m);
+        }
+        // a function native code writes as a Rust `fn`, not an `async fn` (D-2582)
+        let sync = !(cancellation::function(f) && !f.label.starts_with("test "));
+        let mut inits: std::collections::HashMap<LocalId, Expr> = std::collections::HashMap::new();
+        visit_block_with(body, &mut |_| {}, &mut |s| {
+            if let StmtKind::Let { local, init } = &s.kind {
+                inits.insert(*local, init.clone());
+            }
+        });
+        let mut returned: Option<(u32, String)> = None;
+        visit_block_with(body, &mut |e| match &e.kind {
+            ExprKind::Call { callee: Callee::Intrinsic(n), args } => {
+                if sync && (n == "Task.abandon" || matches!(n.as_str(), "Map.add" | "OrderedMap.add") && args.get(2).is_some_and(|a| name_of(&a.value.ty) == Some("Task"))) {
+                    refuse(&mut why, e.line, format!("`{}` abandons a task, which waits for it to end, in a function that is not `async` (D-2582); abandon it in the async function that declares the scope", f.label));
+                }
+                // a task stored in a collection by a synchronous function: the task it holds lives for the call, and a
+                // collection's task names no scope (rustc's lifetime error; the outside review's follow-up)
+                let stores = matches!(n.as_str(), "Map.set" | "Map.replace" | "OrderedMap.set" | "OrderedMap.replace" | "List.push" | "List.set" | "List.insert");
+                if sync && stores && args.iter().skip(1).any(|a| name_of(strip(&a.value.ty)) == Some("Task")) {
+                    refuse(&mut why, e.line, format!("`{}` stores a task in a collection in a function that is not `async` (D-2582); launch, keep and abandon the tasks in the async function that declares the scope", f.label));
+                }
+                if data_intrinsic(n) {
+                    let prefix = n.split('.').next().unwrap_or("");
+                    let names: Vec<&str> = std::iter::once(prefix).chain(value_name(&e.ty)).chain(args.iter().filter_map(|a| value_name(&a.value.ty))).collect();
+                    if let Some(c) = clashing.iter().find(|c| names.contains(c)) {
+                        refuse(&mut why, e.line, format!("`{}` uses `fortis.data`'s `{c}` beside the program's own `{c}`, which native code gives the kit's type's name (D-2356); give the program's type another name", f.label));
+                    }
+                }
+                // D-1582: a task whose result is (or holds) a future that borrows a value of the launching function
+                if matches!(n.as_str(), "Scope.launch" | "Scope.launchParallel" | "Scope.launchBlocking") && args_of(&e.ty).first().is_some_and(holds_future) {
+                    // the launched work, not the scope it is launched on
+                    if let Some(place) = args.iter().skip(1).find_map(|a| future_loan(&a.value, f, prog, &inits, 0)) {
+                        refuse(&mut why, e.line, format!("`{}` launches a task whose result is a future that borrows `{place}`: a task's result outlives the borrow (D-1582); await the future inside the task (`return await f`) instead of returning it unpolled", f.label));
+                    }
+                }
+            }
+            // D-2650: an associated function (one without `self`) of a class that holds a closure or a future in a field:
+            // the class's Rust type takes the field's type as a hidden parameter, which a call through the type has
+            // nothing to infer from (rustc E0107 for a generic class, E0283 otherwise)
+            ExprKind::Call { callee: Callee::Func(n), args } => {
+                if let Some((owner, field)) = prog.function(n).and_then(|g| slotted_static(prog, g)) {
+                    let method = prog.function(n).map_or(String::new(), |g| g.label.trim_start_matches("method ").to_string());
+                    refuse(&mut why, e.line, format!("`{}` calls `{method}`, an associated function of `{}`, whose field `{field}` holds a closure of a function type: native code gives the class that closure's type as a hidden parameter, which a call through the type cannot name (D-2650); make the value with its constructor where the closure is made (`{}(…)`), or declare the field `dynamic` (`{field}: dynamic fn …`)", f.label, shown_name(&owner), shown_name(&owner)));
+                }
+                // D-1654 through a generic function: a type parameter bounded by `Hashable` (natively `Eq + Hash`) given a
+                // value that hashes a map or a set
+                if let Some(g) = prog.function(n) {
+                    for (i, a) in args.iter().enumerate() {
+                        let Some(p) = g.params.iter().find(|p| p.name == a.param).or_else(|| g.params.get(i)) else { continue };
+                        let Type::TypeParam(tp) = strip(&g.locals[p.local as usize].ty) else { continue };
+                        let hashed = g.bounds.iter().any(|(bp, iface, _)| bp == tp && iface_closure(prog, iface).iter().any(|x| is_core_iface(prog, x, "Hashable")));
+                        if let Some(map) = hashed.then(|| hashed_map(&a.value.ty, prog, &mut Vec::new())).flatten() {
+                            refuse(&mut why, e.line, format!("`{}` gives `{}`'s `{tp}`, which must be `Hashable`, a value that hashes a `{}`: native code has no hash for a map or a set (D-1654), and the interpreter and the VM stop with a dynamic check where one is hashed; pass a value that identifies the map, such as an `Int` or a `String`", f.label, g.label.trim_start_matches("function ").trim_start_matches("method "), map.show()));
+                        }
+                    }
+                }
+            }
+            // D-360 through a function value or a `dynamic` method, whose parameters the call's type names
+            ExprKind::Call { callee: Callee::Value(head), args } => {
+                if let Type::Fn { params, .. } = strip(&head.ty) {
+                    for (i, a) in args.iter().enumerate() {
+                        if let Some(m) = params.get(i).and_then(|pt| crate::gen::aggregate_loan_refusal(&f.label, "a function value", &format!("{}", i + 1), &a.value, pt, prog)) {
+                            refuse(&mut why, e.line, m);
+                        }
+                    }
+                }
+            }
+            ExprKind::Call { callee: Callee::Virtual { method }, args } => {
+                let receiver = args.first().map(|a| match strip(&a.value.ty) { Type::Loan { inner, .. } => (**inner).clone(), t => t.clone() });
+                let sig = match receiver.as_ref().map(strip) {
+                    Some(Type::Dynamic(n)) | Some(Type::Named(n)) => prog.type_def(&n.name).and_then(|d| d.sigs.iter().find(|s| &s.name == method)),
+                    _ => None,
+                };
+                if let Some(sig) = sig {
+                    for a in args.iter().skip(1) {
+                        if let Some(m) = sig.params.iter().find(|(name, _, _)| *name == a.param).and_then(|(name, _, pt)| crate::gen::aggregate_loan_refusal(&f.label, &format!("the method `{method}`"), &format!("`{name}`"), &a.value, pt, prog)) {
+                            refuse(&mut why, e.line, m);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }, &mut |s| {
+            // D-2379: an exclusive loan of a number or a Boolean returned from an `if` or a `match` expression
+            if let Some(inner) = returned_loan.filter(|i| scalar(i)) {
+                if let StmtKind::Return(Some(v)) = &s.kind {
+                    let v = match &v.kind { ExprKind::Temp { value, .. } => &**value, ExprKind::Present(value) => &**value, _ => v };
+                    if matches!(v.kind, ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::Block(_)) {
+                        refuse(&mut returned, s.line, format!("`{}` returns an exclusive loan of `{}` from an `if` or a `match` expression (D-2379); write `return editable …` in each branch of an `if` or a `match` statement", f.label, inner.show()));
+                    }
+                }
+            }
+        });
+        if let Some((line, message)) = why.or(returned) {
+            errors.push(LowerError { function: f.name.clone(), line, message });
+        }
+    }
+    errors
+}
+
 /// Every nominal type a type names.
 fn note_names(t: &Type, out: &mut BTreeSet<String>) {
     match t {
@@ -1494,6 +1860,8 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
     // that shape that no reachable code uses is not emitted
     let unrepresented = payload_callables(prog, &mut fns, &mut tys);
     if !unrepresented.is_empty() { return Err(unrepresented); }
+    let known = known_refusals(prog, &fns);
+    if !known.is_empty() { return Err(known); }
     let boxing_errors: Vec<_> = prog.functions.iter()
         .filter(|f| fns.contains(&f.name) && f.has("noalloc") && f.has(cancellation::ALLOCATES))
         .map(|f| LowerError { function: f.name.clone(), line: f.line,
@@ -1515,7 +1883,7 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
                 if let Some(f) = class.methods.iter().find(|(m, _)| m == &method.name).and_then(|(_, n)| prog.function(n)) {
                     if f.has(cancellation::MARKER) {
                         interface_errors.push(LowerError { function: f.name.clone(), line: f.line,
-                            message: format!("synchronous interface method `{}` reaches checkpoint and requires a cancellable trait calling convention", f.name) });
+                            message: format!("synchronous interface method `{}` reaches checkpoint and requires a cancellable trait calling convention (D-1575); call the method on a concrete receiver in checkpoint-reaching pool work, rather than through the interface", f.name) });
                     }
                 }
             }
@@ -1644,9 +2012,11 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
             };
             let wait = if is_async { ".await" } else { "" };
             let version = schema_version(prog, &schema);
+            // a frame names its schema as declared (LR 13; D-2370)
+            let declared = fortis_mir::metrics::declared(&schema);
             let source_name = format!("{}.{}", f.lexical_module(), f.label.strip_prefix("function ").or_else(|| f.label.strip_prefix("method ")).unwrap_or(&f.label).split('#').next().unwrap_or(""));
             format!(
-                "pub {inner_sig} {{\n{}\n}}\npub {outer_sig} {{\n    let mut __frame = rt::records::ObservationFrame::new({schema:?}, {version}, {:?}, {source_name:?}, &[{}]);\n    let __r = {prefix}__observed_{short}({}){wait};\n    __frame.finish({outcome});\n    __r\n}}\n",
+                "pub {inner_sig} {{\n{}\n}}\npub {outer_sig} {{\n    let mut __frame = rt::records::ObservationFrame::new({declared:?}, {version}, {:?}, {source_name:?}, &[{}]);\n    let __r = {prefix}__observed_{short}({}){wait};\n    __frame.finish({outcome});\n    __r\n}}\n",
                 indent(&body, 1),
                 gen::source_name(f),
                 schema_bounds(prog, &schema).iter().map(|(n, b)| format!("({n:?}, {b})")).collect::<Vec<_>>().join(", "),
@@ -1817,7 +2187,8 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
     if !errors.is_empty() {
         return Err(errors);
     }
-    Ok(Lowered { main_rs: out, cargo_toml: cargo_manifest(opts, &[]), audit })
+    let files = http::served(prog);
+    Ok(Lowered { main_rs: out, cargo_toml: cargo_manifest(opts, &[]), files, audit })
 }
 
 /// The generated crate's Cargo.toml, which names the runtime at `opts.runtime` with `runtime_features`: `http` for a
@@ -2324,7 +2695,8 @@ fn type_decl(prog: &Program, t: &TypeDef) -> String {
     let loans = |ty: &Type| matches!(ty, Type::Loan { .. }) || matches!(strip(ty), Type::Fn { .. }) || holds_callable(ty, prog);
     let mut declaration = match &t.kind {
         TypeKind::Class { fields } => {
-            let copyable = t.copyable && !fields.iter().any(|f| loans(&f.ty));
+            // `Clone` wherever `copy` may be asked for, at the declaration's arguments too (6.11; X-1381)
+            let copyable = (t.copyable || t.copyable_at_arguments) && !fields.iter().any(|f| loans(&f.ty) || holds_server(prog, &f.ty, &mut vec![t.name.clone()]));
             // Recursive key wrappers need the same field-wise Clone derive as generic keys (D-594).
             let generic_clone = (!t.type_params.is_empty() || recursive_class(prog, &t.name)) && fields.iter().all(|f| clone_capable(prog, &f.ty, &mut vec![t.name.clone()]));
             let mut derives = vec![];
@@ -2479,7 +2851,8 @@ fn type_decl(prog: &Program, t: &TypeDef) -> String {
             let eh = if derived_hash { ", Eq, Hash" } else { "" };
             let pe = format!("{}{}{}", if eq { ", PartialEq" } else { "" }, if eq || has_equals { ord } else { "" }, eh);
             let generic_clone = !t.type_params.is_empty() && variants.iter().all(|v| v.fields.iter().all(|(_, ft)| clone_capable(prog, ft, &mut vec![t.name.clone()])));
-            let derives = if triv { format!("Clone, Copy{pe}") } else if t.copyable || generic_clone { format!("Clone{pe}") } else { pe.trim_start_matches(", ").to_string() };
+            let copyable = (t.copyable || t.copyable_at_arguments) && !variants.iter().any(|v| v.fields.iter().any(|(_, ft)| holds_server(prog, ft, &mut vec![t.name.clone()])));
+            let derives = if triv { format!("Clone, Copy{pe}") } else if copyable || generic_clone { format!("Clone{pe}") } else { pe.trim_start_matches(", ").to_string() };
             let derive_attr = if derives.is_empty() { String::new() } else { format!("#[derive({derives})]\n") };
             // a hand-written `equals` is the enum's equality (D-82)
             let equality = if has_equals {
@@ -2720,53 +3093,6 @@ fn property_value(t: &Type, d: &fortis_diag::Json, value: &str, prog: &Program) 
 }
 fn fortis_runtime_domain_inhabited(d: &fortis_diag::Json) -> bool { fortis_types::testing::inhabited(d) }
 
-/// Whether a value of `ty` has `PartialEq` in the generated crate: a class derives it only when every field has it,
-/// so the decision follows field types into other classes (a class holding a class that cannot derive it cannot
-/// either); a class with its own `equals` implements it by hand.
-/// Whether the generated Rust type implements `Clone`. A recursive enum is boxed, but it derives `Clone` only
-/// when it is trivial or copyable, so a record that holds one cannot derive `Clone` itself (E0277). A string
-/// literal is a refinement of `$strlit`, and `rust_ty` lowers that to `String`, which is `Clone`.
-fn can_clone(prog: &Program, t: &Type, seen: &mut Vec<String>) -> bool {
-    if matches!(t, Type::Loan { .. }) || matches!(strip(t), Type::Fn { .. } | Type::Dynamic(_)) {
-        return false;
-    }
-    if trivial(t, prog) {
-        return true;
-    }
-    match strip(t) {
-        Type::Optional(i) => can_clone(prog, i, seen),
-        Type::Tuple(ts) => ts.iter().all(|x| can_clone(prog, x, seen)),
-        Type::Record(fs) => fs.iter().all(|(_, x)| can_clone(prog, x, seen)),
-        Type::Named(_) | Type::Refined { .. } => {
-            let n = name_of(t).unwrap_or("");
-            // `$strlit` and `$interp…` lower to `String` (types.rs `rust_ty`); a record of one is copied with `.clone()`
-            if is_string(t, prog) || matches!(n, "Bytes" | "BytesView" | "Failure") {
-                return true;
-            }
-            if matches!(n, "List" | "ListView" | "Array" | "FixedList" | "Map" | "OrderedMap" | "FixedMap" | "Set") {
-                return args_of(t).iter().all(|a| can_clone(prog, a, seen));
-            }
-            if seen.iter().any(|s| s == n) {
-                return true;
-            }
-            match prog.type_def(n) {
-                Some(d) => {
-                    seen.push(n.to_string());
-                    let r = match &d.kind {
-                        TypeKind::Class { .. } | TypeKind::Enum { .. } => d.trivial || d.copyable,
-                        TypeKind::Newtype { repr } => can_clone(prog, repr, seen),
-                        _ => false,
-                    };
-                    seen.pop();
-                    r
-                }
-                None => false,
-            }
-        }
-        _ => false,
-    }
-}
-
 /// A generic type's field can be cloned once the type's parameters can (`Clone` is in every parameter's fixed
 /// bound): a generic class or enum then derives `Clone`, which Rust bounds on its parameters, so it can instantiate a
 /// generic function (D-82). Loans, closures, `dynamic` values and the runtime's handles cannot.
@@ -2784,6 +3110,9 @@ fn clone_capable(prog: &Program, ty: &Type, seen: &mut Vec<String>) -> bool {
             if seen.iter().any(|x| x == n) {
                 return true;
             }
+            if holds_server(prog, t, &mut Vec::new()) {
+                return false;
+            }
             let args_ok = args_of(t).iter().all(|a| clone_capable(prog, a, seen));
             // the core types whose native forms are `Clone` (the runtime's handles, `Shared` among them, are not)
             const CLONE_CORE: &[&str] = &[
@@ -2794,8 +3123,9 @@ fn clone_capable(prog: &Program, ty: &Type, seen: &mut Vec<String>) -> bool {
                 return args_ok;
             }
             match prog.type_def(n) {
-                Some(d) if !is_user_module(&d.module) => (d.copyable || d.trivial) && args_ok,
-                Some(d) if d.copyable || d.trivial => args_ok,
+                // a library class (`Deque`, `SortedSet`) as a program's: copyable at its arguments, which must be (X-1381)
+                Some(d) if !is_user_module(&d.module) => (d.copyable || d.copyable_at_arguments || d.trivial) && args_ok,
+                Some(d) if d.copyable || d.copyable_at_arguments || d.trivial => args_ok,
                 Some(d) if !d.type_params.is_empty() => {
                     seen.push(n.to_string());
                     let ok = match &d.kind {
@@ -2813,6 +3143,136 @@ fn clone_capable(prog: &Program, ty: &Type, seen: &mut Vec<String>) -> bool {
     }
 }
 
+/// Whether a value of the type holds a `RunningServer`, at any depth. The kit declares that class with no field, so it
+/// counts as copyable, and the host's running server is one that no copy can be made of: what holds it derives no
+/// `Clone` (D-2347).
+fn holds_server(prog: &Program, ty: &Type, seen: &mut Vec<String>) -> bool {
+    match strip(ty) {
+        Type::Optional(inner) => holds_server(prog, inner, seen),
+        Type::Tuple(ts) => ts.iter().any(|x| holds_server(prog, x, seen)),
+        Type::Record(fs) => fs.iter().any(|(_, x)| holds_server(prog, x, seen)),
+        t => {
+            let n = name_of(t).unwrap_or("");
+            if n == "RunningServer" && !types::user_type(n, prog) {
+                return true;
+            }
+            if args_of(t).iter().any(|a| holds_server(prog, a, seen)) {
+                return true;
+            }
+            if seen.iter().any(|x| x == n) {
+                return false;
+            }
+            seen.push(n.to_string());
+            match prog.type_def(n).map(|d| &d.kind) {
+                Some(TypeKind::Class { fields }) => fields.iter().any(|f| holds_server(prog, &f.ty, seen)),
+                Some(TypeKind::Enum { variants }) => variants.iter().any(|v| v.fields.iter().any(|(_, ft)| holds_server(prog, ft, seen))),
+                _ => false,
+            }
+        }
+    }
+}
+
+/// The runtime's types with no equality: shared, task and text-building state, every authority and what one opens (no
+/// source program compares them). A class or an enum that holds one derives none (D-2347). A type that the program
+/// declares under one of these names is its own.
+const UNEQUAL: &[&str] = &[
+    "Shared", "Weak", "Mutex", "Failure", "Builder", "Task", "Future", "AtomicInt", "AtomicBool", "Capabilities", "Console", "Clock", "Random", "Network", "Process",
+    "Environment", "Supervisor", "SecretAccess", "RawSql", "FileSystem", "File", "RunningServer", "Tls", "TestIssuer", "Queue", "TaskContext",
+];
+
+/// The owner and the field of an associated function (a method without `self`) of a class whose field takes a hidden
+/// callable parameter (a closure or a future of a concrete type, `field_slots`), or None (D-2650).
+fn slotted_static(prog: &Program, g: &Function) -> Option<(String, String)> {
+    let m = g.label.strip_prefix("method ")?;
+    if g.params.iter().any(|p| g.locals[p.local as usize].kind == LocalKind::SelfParam) {
+        return None;
+    }
+    let owner = method_owner(prog, g, m.split('.').next()?);
+    let d = prog.type_def(&owner).filter(|d| matches!(d.kind, TypeKind::Class { .. }) && is_user_module(&d.module))?;
+    let field = field_slots(d, prog).into_iter().find(|(_, slots)| !slots.is_empty())?.0;
+    Some((owner, field))
+}
+
+/// The runtime's collections with no `Hash` (`OrderedMap`, `OrderedSet`, `SortedMap`, `FixedMap`), by their Fortis
+/// names (D-1654).
+const UNHASHED: &[&str] = &["Map", "Set", "OrderedMap", "FixedMap"];
+
+/// The map or set a key of type `t` hashes, through optionals, tuples, records, the standard lists, and the fields,
+/// payloads and representation of a program type that hashes by its parts (D-1654): native code has no hash for it,
+/// where the checkers call every map and set `Hashable`. A type that writes its own `hash` or `equals` hashes nothing.
+fn hashed_map(t: &Type, prog: &Program, seen: &mut Vec<String>) -> Option<Type> {
+    match strip(t) {
+        Type::Optional(i) => hashed_map(i, prog, seen),
+        Type::Tuple(ts) => ts.iter().find_map(|x| hashed_map(x, prog, seen)),
+        Type::Record(fs) => fs.iter().find_map(|(_, x)| hashed_map(x, prog, seen)),
+        s => {
+            let n = name_of(s)?;
+            if !types::user_type(n, prog) {
+                if UNHASHED.contains(&n) {
+                    return Some(s.clone());
+                }
+                return args_of(s).iter().find_map(|a| hashed_map(a, prog, seen));
+            }
+            let d = prog.type_def(n)?;
+            if seen.iter().any(|x| x == n) || d.methods.iter().any(|(m, _)| m == "hash" || m == "equals") {
+                return None;
+            }
+            seen.push(n.to_string());
+            let subst: BTreeMap<String, Type> = d.type_params.iter().cloned().zip(args_of(s)).collect();
+            let found = match &d.kind {
+                TypeKind::Class { fields } => fields.iter().find_map(|f| hashed_map(&subst_tparams(&f.ty, &subst), prog, seen)),
+                TypeKind::Enum { variants } => variants.iter().flat_map(|v| v.fields.iter()).find_map(|(_, ft)| hashed_map(&subst_tparams(ft, &subst), prog, seen)),
+                TypeKind::Newtype { repr } => hashed_map(repr, prog, seen),
+                _ => None,
+            };
+            seen.pop();
+            found
+        }
+    }
+}
+
+/// A map or a set whose key or member hashes a map or a set (D-1654), anywhere in `t`: in its arguments, its parts, and
+/// the fields, payloads and representation of the program types it names. Returns the keyed type and the map hashed.
+fn keyed_by_map(t: &Type, prog: &Program, seen: &mut Vec<String>) -> Option<(Type, Type)> {
+    let s = strip(t);
+    match s {
+        Type::Optional(i) => return keyed_by_map(i, prog, seen),
+        Type::Tuple(ts) => return ts.iter().find_map(|x| keyed_by_map(x, prog, seen)),
+        Type::Record(fs) => return fs.iter().find_map(|(_, x)| keyed_by_map(x, prog, seen)),
+        Type::Fn { params, ret, .. } => return params.iter().chain(std::iter::once(&**ret)).find_map(|x| keyed_by_map(x, prog, seen)),
+        _ => {}
+    }
+    let n = name_of(s)?;
+    let args = args_of(s);
+    if !types::user_type(n, prog) {
+        if matches!(n, "Map" | "Set") {
+            if let Some(m) = args.first().and_then(|k| hashed_map(k, prog, &mut Vec::new())) {
+                return Some((s.clone(), m));
+            }
+        }
+        return args.iter().find_map(|a| keyed_by_map(a, prog, seen));
+    }
+    if seen.iter().any(|x| x == n) {
+        return None;
+    }
+    if let Some(found) = args.iter().find_map(|a| keyed_by_map(a, prog, seen)) {
+        return Some(found);
+    }
+    let d = prog.type_def(n)?;
+    seen.push(n.to_string());
+    let found = match &d.kind {
+        TypeKind::Class { fields } => fields.iter().find_map(|f| keyed_by_map(&f.ty, prog, seen)),
+        TypeKind::Enum { variants } => variants.iter().flat_map(|v| v.fields.iter()).find_map(|(_, ft)| keyed_by_map(ft, prog, seen)),
+        TypeKind::Newtype { repr } => keyed_by_map(repr, prog, seen),
+        _ => None,
+    };
+    seen.pop();
+    found
+}
+
+/// Whether a value of `ty` has `PartialEq` in the generated crate: a class derives it only when every field has it,
+/// so the decision follows field types into other classes (a class holding a class that cannot derive it cannot
+/// either); a class with its own `equals` implements it by hand.
 fn has_eq(prog: &Program, ty: &Type, seen: &mut Vec<String>) -> bool {
     if matches!(ty, Type::Loan { .. }) || matches!(strip(ty), Type::Fn { .. } | Type::Dynamic(_)) {
         return false;
@@ -2825,7 +3285,7 @@ fn has_eq(prog: &Program, ty: &Type, seen: &mut Vec<String>) -> bool {
         Type::Tuple(ts) => ts.iter().all(|x| has_eq(prog, x, seen)),
         t => {
             let n = name_of(t).unwrap_or("");
-            if matches!(n, "Shared" | "Weak" | "Mutex" | "Failure" | "Builder" | "Capabilities" | "Console" | "Task" | "Future" | "AtomicInt" | "AtomicBool") {
+            if UNEQUAL.contains(&n) && !types::user_type(n, prog) {
                 return false;
             }
             if seen.iter().any(|x| x == n) {
@@ -2898,7 +3358,12 @@ fn has_hash(prog: &Program, ty: &Type, seen: &mut Vec<String>) -> bool {
         Type::Optional(inner) => has_hash(prog, inner, seen),
         t => {
             let n = name_of(t).unwrap_or("");
-            if matches!(n, "Shared" | "Weak" | "Mutex" | "Failure" | "Builder" | "Capabilities" | "Console" | "Task") {
+            if UNEQUAL.contains(&n) && !types::user_type(n, prog) {
+                return false;
+            }
+            // the runtime's maps and sets have no `Hash`, though the checkers call them `Hashable` (D-1654): a class
+            // that holds one derives no `Hash`, and a key that holds one is refused by name (`known_refusals`)
+            if UNHASHED.contains(&n) && !types::user_type(n, prog) {
                 return false;
             }
             if seen.iter().any(|x| x == n) {
@@ -2951,3 +3416,7 @@ fn capability_field(ty: &str) -> &'static str {
 mod closure_tests;
 
 mod web;
+// the mail kit's intrinsics (Platform 4.7; X-1419)
+mod mail;
+/// `fortis.security.issuers` and `fortis.security.testing` natively (X-1417).
+mod security;

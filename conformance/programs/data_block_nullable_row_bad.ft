@@ -1,0 +1,22 @@
+// reject: E-EMB-004
+// A nullable column read into a field that is not optional (LR 16.3; X-1406).
+import fortis.data { Query, Change }
+import fortis.data.sqlite { Sqlite }
+
+export type AccountId = Int<1..>
+export type OrderId = Int<1..>
+
+export model Order {
+  table: "orders"
+  key id: OrderId
+  owner: AccountId
+  quantity: Int<1..20>
+  note: String?
+}
+
+export class Noted derive Codec {
+  export id: OrderId
+  export note: String
+}
+
+pure func noted() Query[Noted] => ```sqlite SELECT id, note FROM orders``` // reject: E-EMB-004

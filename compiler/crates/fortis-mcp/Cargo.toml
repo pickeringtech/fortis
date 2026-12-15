@@ -9,3 +9,4 @@ description = "`fortis mcp` (v0.9 R10; Platform 11.4; X-347): the read-only MCP 
 fortis-diag = { path = "../fortis-diag" }
 fortis-names = { path = "../fortis-names" }
 fortis-query-db = { path = "../../query-db" }
+fortis-agents = { path = "../fortis-agents" }

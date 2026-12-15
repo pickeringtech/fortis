@@ -1,0 +1,23 @@
+[
+  {"name": "type_arguments", "input": {"before": "func f(a: ", "open": "List[", "inside": "Int", "close": "]", "after": ") {\n}\n"}, "expect": true},
+  {"name": "type_arguments_second", "input": {"before": "func f(a: ", "open": "Map[String, ", "inside": "Int", "close": "]", "after": ") {\n}\n"}, "expect": true},
+  {"name": "type_arguments_optional", "input": {"before": "func f(a: ", "open": "List[", "inside": "Int", "close": "?]", "after": ") {\n}\n"}, "expect": true},
+  {"name": "type_arguments_refined", "input": {"before": "func f(a: ", "open": "List[", "inside": "Int<0..9>", "close": "]", "after": ") {\n}\n"}, "expect": true},
+  {"name": "type_parentheses", "input": {"before": "func f(a: ", "open": "(", "inside": "Int", "close": ")", "after": ") {\n}\n"}, "expect": true},
+  {"name": "type_tuple_first", "input": {"before": "func f(a: ", "open": "(", "inside": "Int", "close": ", Int)", "after": ") {\n}\n"}, "expect": true},
+  {"name": "type_tuple_last", "input": {"before": "func f(a: ", "open": "(Int, ", "inside": "Int", "close": ")", "after": ") {\n}\n"}, "expect": true},
+  {"name": "type_record", "input": {"before": "func f(a: ", "open": "{ a: ", "inside": "Int", "close": " }", "after": ") {\n}\n"}, "expect": true},
+  {"name": "return_record", "input": {"before": "func f() ", "open": "{ a: ", "inside": "Int", "close": " }", "after": " {\n  return x\n}\n"}, "expect": true},
+  {"name": "conversion_type_arguments", "input": {"before": "func main() {\n  let x = a as ", "open": "List[", "inside": "Int", "close": "]", "after": "\n}\n"}, "expect": true},
+  {"name": "constructor_type_arguments", "input": {"before": "func main() {\n  let x = ", "open": "List[", "inside": "Int", "close": "]", "after": ".of(1)\n}\n"}, "expect": true},
+  {"name": "tuple_first", "input": {"before": "func main() {\n  let x = ", "open": "(", "inside": "1", "close": ", 1)", "after": "\n}\n"}, "expect": true},
+  {"name": "tuple_single", "input": {"before": "func main() {\n  let x = ", "open": "(", "inside": "1", "close": ",)", "after": "\n}\n"}, "expect": true},
+  {"name": "if_statement_or_fail", "input": {"before": "func main() {\n  ", "open": "if a { ", "inside": "g()", "close": " } else { g() } or fail", "after": "\n}\n"}, "expect": true},
+  {"name": "for_header_lambda", "input": {"before": "func main() {\n  ", "open": "for a in f(fn() { ", "inside": "g()", "close": " }) { }", "after": "\n}\n"}, "expect": true},
+  {"name": "for_header_move", "input": {"before": "func main() {\n  ", "open": "for a in move p(fn() { ", "inside": "g()", "close": " }) { }", "after": "\n}\n"}, "expect": true},
+  {"name": "aspect_argument", "input": {"before": "@a(", "open": "(", "inside": "1", "close": ", 1)", "after": ")\nfunc f() {\n}\n"}, "expect": true},
+  {"name": "labelled_body_after_or_fail", "input": {"before": "func main() {\n  ", "open": "if a or fail { b: loop { ", "inside": "g()", "close": " } }", "after": "\n}\n"}, "expect": true},
+  {"name": "type_not_closed", "input": {"before": "func f(a: List[", "open": "List[", "inside": "Int", "close": "]", "after": ") {\n}\n"}, "expect": false},
+  {"name": "tuple_not_closed", "input": {"before": "func main() {\n  let x = (", "open": "(", "inside": "1", "close": ", 1)", "after": " ]\n}\n"}, "expect": false},
+  {"name": "type_wrong_inside", "input": {"before": "func f(a: ", "open": "List[", "inside": "if", "close": "]", "after": ") {\n}\n"}, "expect": false}
+]

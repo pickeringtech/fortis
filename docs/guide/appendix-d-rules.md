@@ -57,6 +57,7 @@ rule text in the LR is the rule.
 | LANG-06-14 | Each as resolves to one conversion; identity is rejected and a newtype unwrap stays in its declaring module. | LR 6.13 | [Types](06-types.md) |
 | LANG-06-15 | Conversions are declared or explicitly derived, with one conversion per pair and the stated ownership mode. | LR 6.13 | [Types](06-types.md) |
 | LANG-06-16 | Collection and optional/outcome callbacks obey their signature modes, effects and copying bounds on every backend. | LR 6.7, LR 6.8, LR 10.2 | [Types](06-types.md) |
+| LANG-06-17 | A newtype has arithmetic only when it derives `Arithmetic`, only the unit table's operators, each the representation's operation then the newtype's construction, proved or checked in a region (X-1404). | LR 6.9 | [Types](06-types.md) |
 
 ## Ownership, functions and classes
 
@@ -82,6 +83,8 @@ rule text in the LR is the rule.
 | LANG-09-05 | A `match` on a closed type is exhaustive without `otherwise`, naming each missing variant; or-pattern alternatives each count, bind nothing, and take no guard. | LR 9.8 | [Classes, interfaces, mixins and enums](09-classes.md) |
 | LANG-09-06 | Pattern bindings own or borrow as LR 9.8 says. | LR 9.8 | [Classes, interfaces, mixins and enums](09-classes.md) |
 | LANG-09-07 | `dynamic I` requires dynamic eligibility and an implementing source type. | LR 9.5 | [Classes and interfaces](09-classes.md) |
+| LANG-09-08 | An `extend` block's target and members are those 9.9 admits, named apart from its target's members and from overlapping extensions. | LR 9.9 | [Classes and interfaces](09-classes.md) |
+| LANG-09-09 | A call reaches an extension only after the type's own members, only when imported by name, with a refined target proved of the receiver. | LR 9.9 | [Classes and interfaces](09-classes.md) |
 
 ## Failures, effects, concurrency, observation and tests
 

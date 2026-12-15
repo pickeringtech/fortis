@@ -19,7 +19,7 @@ fn int(j: &Json) -> i64 {
 
 fn routes() -> Vec<Route> {
     vec![Route {
-            limits: Default::default(), page: false,
+            limits: Default::default(), page: false, upload: false,
         method: "GET".into(),
         template: "/orders/{id}".into(),
         segments: vec![Segment::Literal("orders".into()), Segment::Param("id".into(), Domain::Int(Some(1), None))],
@@ -29,6 +29,7 @@ fn routes() -> Vec<Route> {
         responses: vec![],
         failures: vec![],
         auth: false,
+        scopes: vec![],
     }]
 }
 

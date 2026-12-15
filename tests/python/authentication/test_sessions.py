@@ -92,10 +92,14 @@ class Sessions(unittest.TestCase):
 
 def check_fields(test, case, expected):
     first = sessions.Request(test.config, [], 0)
-    headers = [('Cookie', sessions.CSRF + '=' + first.token), ('Content-Type', 'application/x-www-form-urlencoded')]
+    # a multipart form's `_csrf` part is read as a URL-encoded field is (Platform 4.2, 8.2; X-1408)
+    headers = [('Cookie', sessions.CSRF + '=' + first.token), ('Content-Type', case.get('contentType', 'application/x-www-form-urlencoded'))]
     if case['header']: headers.append(('X-CSRF-Token', first.token))
     request = sessions.Request(test.config, headers, 0)
-    test.assertEqual(request.check('POST', headers, case['body'].replace('TOKEN', first.token)), expected)
+    body = case['body'].replace('TOKEN', first.token)
+    test.assertEqual(request.check('POST', headers, body.encode() if 'contentType' in case else body), expected)
+    if not case['header']:
+        test.assertTrue(request.check('POST', headers, b'' if 'contentType' in case else '', head_only=True))
 
 
 from support import table_tests

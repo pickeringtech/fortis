@@ -1,0 +1,33 @@
+// reject: E-TYP-186 (at the marked lines)
+// covers: LANG-08-05
+// 8.5 (X-1413): `coerced by` names a function marked `coercion`, a free or associated function; it writes no mode;
+// an interface's member and an aspect coerce no parameter; an exported function's
+// coercions are exported.
+const limit = 10
+
+coercion func clamped(n: Int) Int<0..10> => Int.clamp(n, 0, 10)
+
+pure func halved(n: Int) Int => n / 2
+
+class Box {
+  export size: Int
+
+  export pure func grown(self, n: Int) Int => n
+  export coercion func of(n: Int) Int<0..10> => Int.clamp(n, 0, 10)
+}
+
+pure func a(n: Int coerced by halved) Int => n                             // reject: E-TYP-186 — not marked coercion
+pure func b(n: Int coerced by limit) Int => n                              // reject: E-TYP-186 — a constant
+pure func c(n: Int coerced by Box.grown) Int => n                          // reject: E-TYP-186 — a method
+pure func d(m: Int, n: Int coerced by m) Int => n                          // reject: E-TYP-186 — a parameter
+pure func e(n: owned Int<0..10> coerced by clamped) Int => n               // reject: E-TYP-186 — a written mode
+export pure func f(n: Int<0..10> coerced by clamped) Int => n              // reject: E-TYP-186 — not exported
+pure func g(n: Int<0..10> coerced by Box.of) Int => n
+
+interface Sized {
+  pure func size(self, n: Int<0..10> coerced by clamped) Int               // reject: E-TYP-186 — an interface member
+}
+
+aspect logged(n: Int<0..10> coerced by clamped) {                          // reject: E-TYP-186 — an aspect parameter
+  metadata
+}

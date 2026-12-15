@@ -64,9 +64,9 @@ pub fn load(vm: &mut Vm, a: &[Value]) -> R<Value> {
     let (Some(Value::Cap(env)), Some(Value::Cap(fs))) = (a.first().map(Value::deref), a.get(1).map(Value::deref)) else {
         return dynamic("Config.load needs an Environment and a FileSystem");
     };
-    // a test's Environment is empty (14, X-817)
+    // a test's Environment holds only what the test command passed with `--env` (14, X-817; P-Q4, X-1407)
     let test_env = matches!(env.state.borrow().get("test"), Some(Value::Bool(true)));
-    let environment = if test_env { vec![] } else { core::process_environment() };
+    let environment = if test_env { fortis_runtime::test_capabilities::test_variables() } else { core::process_environment() };
     let root = match fs.state.borrow().get("root") {
         Some(Value::Str(r)) => Some(r.to_string()),
         _ => None,
@@ -138,7 +138,7 @@ fn initialised(shape: &Shape, value: &Value, tree: &core::Tree, path: &mut Vec<S
 }
 
 fn initialiser(vm: &mut Vm, e: &fortis_mir::model::Expr) -> R<Value> {
-    let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: std::collections::HashSet::new(), owned: std::collections::HashSet::new(), ret_lent: true, live: Vec::new() };
+    let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: std::collections::HashSet::new(), owned: std::collections::HashSet::new(), ret_lent: true, live: Vec::new(), held: Default::default() };
     vm.eval(&mut fr, e)
 }
 

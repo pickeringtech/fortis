@@ -1,0 +1,20 @@
+// execute: 6|6
+// requires: runtime
+// covers: LANG-07-07
+// An element of a list of functions bound without a marker: the list still owns the function, so the end of the binding's
+// block destroys nothing that it captured (7.9). The interpreter and the VM stopped at its next use (D-2300). The cases
+// with a `cleanup` to see are in tests/cases/runtime/function_elements.json.
+import fortis.host { Console }
+
+func main(console: Console) {
+  let k = 5
+  let gs: List[fn(Int) Int] = List.of(fn[copy k](n: Int) Int => Int.wrappingAdd(n, k))
+  if 0 < gs.count() {
+    let f = gs[0]
+    console.print("${f(1)}")
+  }
+  if 0 < gs.count() {
+    let f = gs[0]
+    console.print("${f(1)}")
+  }
+}

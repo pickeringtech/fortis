@@ -1,4 +1,4 @@
-# what the toolchain needs to check, test and build, and nothing else of a checkout
+# what the commands need, and nothing else of a checkout: the same as a download (CONTENT in install/archive.py)
 *
 !.cargo
 !bin
@@ -6,11 +6,14 @@
 !compiler
 !conformance/generated
 !conformance/tools
+!docs/agent
+!docs/site
 !examples
 !interpreter
 !library
 !LICENSE
 !reference
+!skills
 !telemetry
 compiler/target
 compiler/experimental-lowering/target

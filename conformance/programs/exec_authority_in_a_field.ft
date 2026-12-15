@@ -1,0 +1,55 @@
+// execute: held|files 1|found here|no process|drawn 12|boxed|given 2
+// requires: runtime
+// covers: LANG-11-07, LANG-06-03
+// D-2347: a class with a field, or an enum with a payload, of an authority's type builds natively. Native code derived an
+// equality for it that the runtime's type has not, for each authority but `Console` and `Clock` (rustc E0369, E-INT-002).
+import fortis.host { Console, Environment, FileSystem, Network, Process, Random, SecretAccess, Supervisor }
+
+class Holder {
+  export network: Network
+}
+
+enum Reach {
+  Wide(holder: Holder)
+  Files(files: FileSystem, depth: Int)
+  Nowhere
+}
+
+class Box[T] {
+  export item: T
+}
+
+class Host {
+  export environment: Environment
+  export process: Process?
+  export reach: Reach
+  export drawn: (Random, Int)
+  export others: List[Reach]
+}
+
+func named(reach: Reach) String => match reach {
+  Wide(_) => "held"
+  Files(_, depth) => "files ${depth}"
+  Nowhere => "nowhere"
+}
+
+func given(pair: owned { a: SecretAccess, b: Int }) Int => pair.b
+
+func main(console: Console, network: Network, environment: Environment, files: FileSystem, random: Random, access: SecretAccess, supervisor: Supervisor) {
+  let holder = Holder(network: move network)
+  let wide = Reach.Wide(holder: move holder)
+  console.print(named(wide))
+  let host = Host(environment: move environment, process: null, reach: Files(files: move files, depth: 1), drawn: (move random, 12), others: List.of(move wide, Reach.Nowhere))
+  console.print(named(host.reach))
+  if host.environment.get("PATH") != null {
+    console.print("found here")
+  }
+  if host.process == null {
+    console.print("no process")
+  }
+  console.print("drawn ${host.drawn.1}")
+  let boxed = Box(item: Box(item: move supervisor))
+  discard boxed
+  console.print("boxed")
+  console.print("given ${given({ a: move access, b: host.others.count() })}")
+}

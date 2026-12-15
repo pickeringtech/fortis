@@ -1,0 +1,29 @@
+// execute: tea!|2|milk!|milk!
+// requires: runtime
+// covers: LANG-08-05, LANG-07-09
+// 8.5 (X-1413): a coercion that takes its parameter `owned` takes the caller's argument, so the caller writes `move`;
+// the function owns the coercion's owned result, and its body may move it on.
+import fortis.host { Console }
+
+// The text, shouted.
+coercion func shouted(text: owned String) String => "${text}!"
+
+pure func shown(word: String coerced by shouted) String => copy word
+
+pure func kept(word: String coerced by shouted) List[String] {
+  let mut out: List[String] = List.default()
+  out.push(copy word)
+  out.push(move word)
+  return out
+}
+
+func main(console: Console) {
+  let tea: String = "tea"
+  console.print(shown(move tea))
+  let milk: String = "milk"
+  let words = kept(move milk)
+  console.print("${words.count()}")
+  for word in words {
+    console.print(word)
+  }
+}

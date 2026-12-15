@@ -80,7 +80,20 @@ fortis_testkit::case_tests!("names/declarations.json", check;
     lr44_private_newtype_parameter,
     lr44_private_interface_result,
     lr44_private_interface_parameter,
-    lr95_orphan
+    lr95_orphan,
+    lr85_coercion,
+    lr85_associated,
+    lr85_two_parameters,
+    lr85_receiver,
+    lr85_async,
+    lr85_outcome,
+    lr85_no_result,
+    lr85_lambda,
+    lr85_not_marked,
+    lr85_constant,
+    lr85_written_mode,
+    lr85_interface,
+    lr85_unexported,
 );
 #[test]
 fn lr91_duplicate_field_constant() {

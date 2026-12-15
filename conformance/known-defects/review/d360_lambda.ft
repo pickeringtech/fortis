@@ -1,0 +1,13 @@
+// D-360's neighbour: the tuple given to a lambda.
+// Both checkers accept it and the interpreter and the VM run it; native code refuses it by name with E-INT-001 (it gave E-INT-002). The outside review's follow-up, 10 December 2026.
+// native-refusal: D-360
+import fortis.host { Console }
+class Token {
+  label: String
+}
+func main(console: Console) {
+  let mut xs: List[Token] = List.default()
+  xs.push(Token(label: "a"))
+  let show = fn(p: (Token?, Int)) Int => p.1
+  console.print("${show((xs.get(0), 1))}")
+}

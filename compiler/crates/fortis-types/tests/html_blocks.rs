@@ -138,3 +138,19 @@ fn bare_cr_source_cases() {
         assert!(check(row.input.as_str().unwrap()).is_empty(), "{}", row.name);
     }
 }
+
+/// D-2451: a module checked twice, as a package's check checks the pages module that an application `main` starts
+/// reaches, reads in the second check the elaboration the first one cached. A hole whose type the module does not
+/// import (`Html[Flow]` here, with `Flow` not imported) is named in it by a name the first check's table gave the
+/// type, and the second check's table gives that name the same type.
+#[test]
+fn a_cached_elaboration_reads_its_types_in_a_second_check() {
+    std::thread::Builder::new().stack_size(16 * 1024 * 1024).spawn(|| {
+        let source = "import fortis.web.ssr { Body, Html }\npure func page() Html[Body] {\n  let part = ```html <p>x</p>```\n  let body: Html[Body] = ```html <div>${part}</div>```\n  return body\n}\n";
+        let parsed = fortis_syntax::parse_module(source).unwrap();
+        for check in ["first", "second"] {
+            let records: Vec<_> = fortis_types::check::check_parsed(&parsed, "pages.ft").into_iter().filter(|r| r.severity != "warning").collect();
+            assert!(records.is_empty(), "{check} check: {records:?}");
+        }
+    }).unwrap().join().unwrap();
+}

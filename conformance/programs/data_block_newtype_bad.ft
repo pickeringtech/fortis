@@ -1,0 +1,17 @@
+// reject: E-EMB-004
+// A hole of one newtype compared with a column of another (LR 16.3; X-1406).
+import fortis.data { Query, Change }
+import fortis.data.sqlite { Sqlite }
+
+export type AccountId = Int<1..>
+export type OrderId = Int<1..>
+
+export model Order {
+  table: "orders"
+  key id: OrderId
+  owner: AccountId
+  quantity: Int<1..20>
+  note: String?
+}
+
+pure func mine(id: OrderId) Query[Order] => ```sqlite SELECT * FROM orders WHERE owner = ${id}``` // reject: E-EMB-004

@@ -280,7 +280,11 @@ pub fn source_text(path: &Path, text: String) -> String {
     let mut plans=vec![];
     if let Some(p)=prior {
         for o in &mut origins { *o=p.origins.get(o.saturating_sub(1)).copied().unwrap_or(*o); }
-        source_lines=p.source_lines; plans=p.plans;
+        // over an application's elaboration, the source keeps the lines the models insert ahead of it, as
+        // checker/heads.py's `elaborate` counts them, so the module's last line is not taken for generated code
+        // (D-3014)
+        let added = if text.contains(application::MARKER) { model.source_lines.saturating_sub(text.split('\n').count()) } else { 0 };
+        source_lines=p.source_lines + added; plans=p.plans;
     }
     reg.insert(key(path),Entry {origins,source_lines,records:vec![],plans});
     model.text
@@ -388,10 +392,13 @@ pub fn report_with(recs: &mut Vec<Record>, files: &[PathBuf], name: &dyn Fn(&Pat
     }
     di.sort_by(|a, b| (a.file.as_str(), a.line, a.column).cmp(&(b.file.as_str(), b.line, b.column)));
     let failed: std::collections::BTreeSet<String> = di.iter().map(|r| r.file.clone()).collect();
-    recs.retain(|r| !failed.contains(&r.file));
+    // `name` is a display spelling, not a path relative to the current directory. A package's module checked on its own is
+    // named by the command as it was spelt and by the core's records as the package names it, from the checkout or by its
+    // whole path: the two are one file (D-2364)
+    let file_of = |r: &Record| files.iter().find(|f| name(f) == r.file).or_else(|| files.iter().find(|f| !r.file.is_empty() && Path::new(&key(f)).ends_with(&r.file)));
+    recs.retain(|r| !failed.contains(&r.file) && !file_of(r).is_some_and(|f| failed.contains(&name(f))));
     for r in recs.iter_mut() {
-        // `name` is a display spelling, not a path relative to the current directory.
-        if let Some(file) = files.iter().find(|f| name(f) == r.file) {
+        if let Some(file) = file_of(r) {
             let named = std::mem::replace(&mut r.file, shown(file));
             remap(r);
             r.file = named;
@@ -400,11 +407,70 @@ pub fn report_with(recs: &mut Vec<Record>, files: &[PathBuf], name: &dyn Fn(&Pat
     recs.extend(di);
 }
 
+/// The fields of a record that name a place in its module as `LINE:COLUMN` (an obligation's origin: E-OBL, E-ERR-001).
+/// They move with the record (D-2800). conformance/tools/elaboration.py's `POSITION_FIELDS`.
+pub const POSITION_FIELDS: [&str; 1] = ["obligation_origin"];
+
+/// The source line of line `line` of an elaborated text whose lines come from `origins` (from 1): the one mapping every
+/// record's line, its correction's edits and its position fields go through (D-1735, D-2377, D-2800), as fortis-mir's
+/// `Program::source_line` is for runtime records. conformance/tools/elaboration.py's `source_line`.
+pub fn source_line(origins: &[usize], line: usize) -> usize {
+    line.checked_sub(1).and_then(|i| origins.get(i)).copied().unwrap_or(line)
+}
+
+/// A record's message with each place it names in its module's text (`at L:C`, a lambda's `@L:C`, `at line L`) moved
+/// to the source's line, as the record's own line is (D-1735, D-2800): the message and the record never disagree.
+/// conformance/tools/elaboration.py's `message_lines`.
+pub fn message_lines(message: &str, origins: &[usize]) -> String {
+    let chars: Vec<char> = message.chars().collect();
+    let word = |i: usize| i > 0 && (chars[i - 1].is_ascii_alphanumeric() || chars[i - 1] == '_');
+    let starts = |i: usize, s: &str| s.chars().enumerate().all(|(k, c)| chars.get(i + k) == Some(&c));
+    let digits = |i: usize| (i..chars.len()).take_while(|&k| chars[k].is_ascii_digit()).count();
+    let mut out = String::with_capacity(message.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let place = if !word(i) && starts(i, "at line ") && digits(i + 8) > 0 {
+            Some(("at line ", i + 8, false))
+        } else if !word(i) && starts(i, "at ") {
+            Some(("at ", i + 3, true))
+        } else if chars[i] == '@' {
+            Some(("@", i + 1, true))
+        } else {
+            None
+        };
+        if let Some((lead, at, column)) = place {
+            let n = digits(at);
+            let followed = !column || (chars.get(at + n) == Some(&':') && digits(at + n + 1) > 0);
+            if n > 0 && followed {
+                if let Ok(line) = chars[at..at + n].iter().collect::<String>().parse::<usize>() {
+                    out.push_str(lead);
+                    out.push_str(&source_line(origins, line).to_string());
+                    i = at + n;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
 /// A core record located in generated code moves to the declaration it was generated from, and keeps the
-/// generated line it was found on as `generated_line`.
+/// generated line it was found on as `generated_line`. Every field that names a line of the elaborated text moves with it.
 pub fn remap(r: &mut Record) {
     let reg = registry().lock().unwrap();
     let Some(e) = reg.get(&key(Path::new(&r.file))) else { return };
+    if !e.origins.is_empty() {
+        r.message = message_lines(&r.message, &e.origins);
+    }
+    for name in POSITION_FIELDS {
+        if let Some(Json::Str(at)) = r.fields.get_mut(name) {
+            if let Some((line, column)) = at.split_once(':').and_then(|(l, c)| Some((l.parse::<usize>().ok()?, c.to_string()))) {
+                *at = format!("{}:{column}", source_line(&e.origins, line));
+            }
+        }
+    }
     if r.line > e.source_lines {
         if let Some(&o) = e.origins.get(r.line - 1) {
             r.fields.insert("generated_line".into(), Json::Int(r.line as i64));
@@ -430,6 +496,46 @@ pub fn remap(r: &mut Record) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod source_line_tests {
+    use super::*;
+
+    #[test]
+    fn a_message_names_the_source_lines() {
+        let origins: Vec<usize> = [1, 1, 1, 1, 1].into_iter().chain(1..30).collect();
+        let said = ["made at 16:3 is", "first at 12:5: each", "at line 9 names", "lambda@10:11 and what 7:2", "Int<1..65535>", "pkg@1.2.0", "at 3:x", "at "];
+        let got: Vec<String> = said.iter().map(|m| message_lines(m, &origins)).collect();
+        assert_eq!(got, ["made at 11:3 is", "first at 7:5: each", "at line 4 names", "lambda@5:11 and what 7:2", "Int<1..65535>", "pkg@1.2.0", "at 3:x", "at "]);
+    }
+
+    #[test]
+    fn a_line_maps_through_its_origins_and_any_other_stays() {
+        let origins = [3, 3, 1, 2, 4];
+        assert_eq!((0..7).map(|n| source_line(&origins, n)).collect::<Vec<_>>(), [0, 3, 3, 1, 2, 4, 6]);
+    }
+
+    /// D-2800, D-2377: under an `application` head, a record's position field and its correction's edits move with it.
+    #[test]
+    fn every_line_of_a_record_moves_with_it() {
+        let folder = std::env::temp_dir().join(format!("fortis-di-lines-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("lines.ft");
+        let text = "import fortis.http.server { PublicApi, get }\nclass State {}\n@get(\"/ok\")\nexport PublicApi func ok() Int => 7\napplication Probe {\n  state: State\n  routes: [ok]\n}\n";
+        std::fs::write(&path, text).unwrap();
+        let elaborated = source(&path).unwrap();
+        assert!(elaborated.lines().nth(8) == Some("export PublicApi func ok() Int => 7"), "{elaborated}");
+        let file = shown(&path);
+        let mut r = Record::new("E-ERR-001", "m", "LANG-10-01", &file, 9, 3, Json::obj([("obligation_origin", Json::str("9:11"))]));
+        r.correction = Some(Json::obj([("kind", Json::str("k")), ("edits", Json::Arr(vec![Json::obj([("line", Json::Int(9)), ("end_line", Json::Int(9))])]))]));
+        remap(&mut r);
+        assert_eq!((r.line, r.fields.get("obligation_origin").and_then(Json::as_str)), (4, Some("4:11")));
+        let edit = r.correction.as_ref().and_then(|c| c.get("edits")).and_then(Json::as_arr).and_then(|e| e.first()).cloned().unwrap();
+        assert_eq!((edit.get("line").and_then(Json::as_i64), edit.get("end_line").and_then(Json::as_i64)), (Some(4), Some(4)));
+        forget(&path);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }
 

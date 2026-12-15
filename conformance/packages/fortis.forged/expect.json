@@ -1,0 +1,1 @@
+{"verdict": "reject", "codes": ["E-NAM-001", "E-EFF-001"], "covers": ["LANG-04-10", "LANG-11-03"], "at": ["fortis.forged/project.yaml:2", "fortis.forged/src/main.ft:7"]}

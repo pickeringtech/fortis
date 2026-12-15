@@ -1,0 +1,3 @@
+// The errors this package exports go here, each an `error` declaration with the stable `code` that callers, tests and
+// logs match on: a package keeps them in src/errors.ft, and a module that fails with one imports it. Write one without
+// its `code`, and `fortis check` suggests one that starts with the package's name.

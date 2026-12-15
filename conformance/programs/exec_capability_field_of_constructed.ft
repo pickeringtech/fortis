@@ -1,0 +1,135 @@
+// execute: via local a|via list b|via list c|via push d|via tuple e|via record f|via nested g|via match h|via if i|via match expression j|via method k|via closure l|via dynamic m|end
+// requires: runtime
+// covers: LANG-11-06
+// D-2970, 11.6: I/O through the capability field of a class the function builds in place from a retained authority
+// (`let h = Holder(out: out.retain())`, then `h.out.print(…)`), in a function that takes an Authority value
+// (`Shared[Console]`), and through such classes held in a list (made by `List.of` or filled by `push`), a tuple, a
+// record, an outer class and a `match` binding. Both checkers accept them and the interpreter ran them; the VM's IR
+// validation refused them (C1.capability: a value a constructor builds was not derived from the authority it holds),
+// and the native build reported that refusal as E-INT-001. The validator now derives a class, a record, a tuple or
+// a collection built from a derived value, as D-397 derived the value a function call makes from one. Found by the
+// outside review's triage (row 24). The outside review's follow-up: the same through an `if` and a `match` expression,
+// a method that stores the class (`store.add(…)`), a lambda and a `dynamic` method; and only a parameter whose type may
+// hold an authority supplies one, part by part (capability_holders.rs refuses a value built from a string parameter).
+import fortis.host { Console }
+
+class Holder {
+  label: String
+  out: Shared[Console]
+}
+
+class Outer {
+  inner: Holder
+}
+
+class Store {
+  hs: List[Holder]
+
+  func add(editable self, h: owned Holder) {
+    self.hs.push(move h)
+  }
+}
+
+interface Maker {
+  func make(self, out: Shared[Console]) Holder
+}
+
+class Plain implements Maker {
+  export tag: String
+
+  export func make(self, out: Shared[Console]) Holder => Holder(label: copy self.tag, out: out.retain())
+}
+
+func viaLocal(out: Shared[Console]) {
+  let h = Holder(label: "a", out: out.retain())
+  h.out.print("via local ${h.label}")
+}
+
+func viaList(out: Shared[Console]) {
+  let hs = List.of(Holder(label: "b", out: out.retain()), Holder(label: "c", out: out.retain()))
+  for h in hs {
+    h.out.print("via list ${h.label}")
+  }
+}
+
+func viaPush(out: Shared[Console]) {
+  let mut hs: List[Holder] = List.default()
+  hs.push(Holder(label: "d", out: out.retain()))
+  for h in hs {
+    h.out.print("via push ${h.label}")
+  }
+}
+
+func viaTuple(out: Shared[Console]) {
+  let pair = (out.retain(), "e")
+  pair.0.print("via tuple ${pair.1}")
+}
+
+func viaRecord(out: Shared[Console]) {
+  let r = { out: out.retain(), label: "f" }
+  r.out.print("via record ${r.label}")
+}
+
+func viaNested(out: Shared[Console]) {
+  let o = Outer(inner: Holder(label: "g", out: out.retain()))
+  o.inner.out.print("via nested ${o.inner.label}")
+}
+
+func viaMatch(out: Shared[Console]) {
+  let hs = List.of(Holder(label: "h", out: out.retain()))
+  match hs.get(0) {
+    present(h) => h.out.print("via match ${h.label}")
+    null => out.print("none")
+  }
+}
+
+func viaIf(out: Shared[Console], flag: Bool) {
+  let h = if flag { give Holder(label: "i", out: out.retain()) } else { give Holder(label: "none", out: out.retain()) }
+  h.out.print("via if ${h.label}")
+}
+
+func viaMatchExpression(out: Shared[Console], n: Int) {
+  let h = match n {
+    1 => Holder(label: "j", out: out.retain())
+    _ => Holder(label: "none", out: out.retain())
+  }
+  h.out.print("via match expression ${h.label}")
+}
+
+func viaMethod(out: Shared[Console]) {
+  let mut s = Store(hs: List.default())
+  s.add(Holder(label: "k", out: out.retain()))
+  for h in s.hs {
+    h.out.print("via method ${h.label}")
+  }
+}
+
+func viaClosure(out: Shared[Console]) {
+  let o = out.retain()
+  let make = fn[move o]() Holder => Holder(label: "l", out: o.retain())
+  let h = make()
+  h.out.print("via closure ${h.label}")
+}
+
+func viaDynamic(out: Shared[Console]) {
+  let m: dynamic Maker = Plain(tag: "m")
+  let h = m.make(out)
+  h.out.print("via dynamic ${h.label}")
+}
+
+func main(console: Console) {
+  let out = Shared.create(move console)
+  viaLocal(out)
+  viaList(out)
+  viaPush(out)
+  viaTuple(out)
+  viaRecord(out)
+  viaNested(out)
+  viaMatch(out)
+  viaIf(out, true)
+  viaMatchExpression(out, 1)
+  viaMethod(out)
+  viaClosure(out)
+  viaDynamic(out)
+  out.print("end")
+}

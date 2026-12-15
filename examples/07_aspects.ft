@@ -9,9 +9,11 @@ export error TooBig {
 
 export aspect logged(label: StringView) {
   needs console: Console
+
   before {
     console.print("enter ${label}")
   }
+
   after(result: Int) {
     console.print("leave ${label} with ${result}")
   }
@@ -19,11 +21,13 @@ export aspect logged(label: StringView) {
 
 export aspect guarded(limit: Int) {
   needs console: Console
+
   before {
     if limit > 100 {
       fail TooBig()
     }
   }
+
   on failure(f: Failure) Int {
     console.print("handled ${f.code}")
     report f
@@ -44,6 +48,7 @@ try func risky(console: Console, n: Int) Int => n
 recovers func main() {
   let caps = Host.capabilities()
   caps.console.print("result ${compute(caps.console, 7)}")
+
   let r = risky(caps.console, 1) or recover -2
   caps.console.print("risky gave ${r}")
 }

@@ -1,4 +1,5 @@
 """Model metadata keeps the declaring module's identities across imports."""
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,6 +67,25 @@ class ModelSources(unittest.TestCase):
         calls, problems = models.where_calls(importer.read_text(encoding='utf-8'), visible)
         self.assertEqual(problems, [])
         self.assertEqual([(name, fields) for name, fields, _ in calls], [('rows.Item', (1, 2))])
+
+    def test_a_module_named_from_the_checkout_is_found_from_its_own_folder(self):
+        # the interpreter's link names a module by its path from the checkout; a person's package is elsewhere, and
+        # they run it from its folder, so that path from the folder names nothing (D-2450)
+        source = 'import fortis.data\nexport model Item { table: "items"\nkey id: Int\nname: String\n}\n'
+        file = self.source('rows', source)
+        self.source('one', 'import shop.rows { Item }\nfunc use() { let q = Item.where(name: "tea") }\n')
+        named = os.path.relpath(file, ROOT)
+        # a folder deeper than the checkout, so that the path's `..` steps do not all stop at the file system's root
+        folder = self.root.joinpath(*['deep'] * (len(ROOT.resolve().parts) + 1))
+        folder.mkdir(parents=True)
+        before = os.getcwd()
+        os.chdir(folder)
+        self.addCleanup(os.chdir, before)
+        _, _, combinations = package_context(source, named)
+        self.assertEqual(combinations['Item'], {(1,)})
+        importer = os.path.relpath(self.root / 'src/one.ft', ROOT)
+        _, visible, _ = package_context((self.root / 'src/one.ft').read_text(encoding='utf-8'), importer)
+        self.assertEqual([m.name for m in visible], ['Item'])
 
     def test_unexported_or_shadowed_model_is_not_imported(self):
         self.source('rows', 'import fortis.data\nmodel Item { table: "items"\nkey id: Int\n}\n')

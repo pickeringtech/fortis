@@ -1,0 +1,33 @@
+// execute: code 'GBP' true|code '' false|code 'ABCDEFGHIJK' false|code 'gbp' false|code 'G1' false|account 'assets:bank' true|account 'a::b' false|account 'Assets' false|account 'expenses:food-2:x_y' true|account 'a:' false|amount '1,234.50' true|amount '-12' true|amount '+1234' true|amount '12,34' false|amount '1.' false|amount '.5' false|amount '1,234,567' true|id true false false|email 'a@b.co' true|email 'a@b' false|email 'a b@c.d' false|email '@b.c' false|email 'a@b@c.d' false
+// requires: runtime
+// covers: LANG-16-02
+// X-1405: whole-text matching (`matches`) with the design's validation examples: a commodity code, an account name,
+// the shape of an amount, a request identifier and a plausible email address (R1, R2, R5, R6, R13).
+import fortis.host { Console }
+import fortis.regex { Regex }
+
+export pure func isCommodityCode(text: StringView) Bool => ```regex [A-Z]{1,10}```.matches(text)
+
+export pure func isAccountName(text: StringView) Bool => ```regex [a-z][a-z0-9_-]*(:[a-z][a-z0-9_-]*)*```.matches(text)
+
+export pure func isAmount(text: StringView) Bool => ```regex [+-]?(\d{1,3}(,\d{3})*|\d+)(\.\d+)?```.matches(text)
+
+export pure func isRequestId(text: StringView) Bool => ```regex [!-~]{1,64}```.matches(text)
+
+export pure func looksLikeEmail(text: StringView) Bool => ```regex [^@ ]+@[^@ ]+\.[^@ ]+```.matches(text)
+
+func main(console: Console) {
+  for code in List[String].of("GBP", "", "ABCDEFGHIJK", "gbp", "G1") {
+    console.print("code '${code}' ${isCommodityCode(code)}")
+  }
+  for name in List[String].of("assets:bank", "a::b", "Assets", "expenses:food-2:x_y", "a:") {
+    console.print("account '${name}' ${isAccountName(name)}")
+  }
+  for amount in List[String].of("1,234.50", "-12", "+1234", "12,34", "1.", ".5", "1,234,567") {
+    console.print("amount '${amount}' ${isAmount(amount)}")
+  }
+  console.print("id ${isRequestId("abc-123")} ${isRequestId("a b")} ${isRequestId("")}")
+  for email in List[String].of("a@b.co", "a@b", "a b@c.d", "@b.c", "a@b@c.d") {
+    console.print("email '${email}' ${looksLikeEmail(email)}")
+  }
+}

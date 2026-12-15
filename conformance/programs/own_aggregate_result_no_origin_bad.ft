@@ -1,0 +1,47 @@
+// reject: E-OWN-053 (at the marked lines)
+// covers: LANG-07-06
+// D-2978: a tuple, record or outcome result with a loan-carrying part names its origin, as a bare `StringView` does;
+// without one nothing ties the views to what they borrow. Both checkers accepted these, and the interpreter and the
+// VM printed views of a String that `dangling` had destroyed, or of `text` after it changed.
+import fortis.host { Console }
+
+pure func dangling() (StringView, StringView) {                // reject: E-OWN-053
+  let s = "${123} abc "
+  let a = s.trimStart()
+  let b = s.trimEnd()
+  return (a, b)
+}
+
+pure func ends(line: StringView) { a: StringView, b: StringView } {   // reject: E-OWN-053
+  let a = line.trimStart()
+  let b = line.trimEnd()
+  return { a: a, b: b }
+}
+
+pure func first() Outcome[StringView] {                       // reject: E-OWN-053
+  let s = "${123} abc "
+  let a = s.trimStart()
+  return Outcome.success(a)
+}
+
+class Holder {
+  text: String
+}
+
+pure func both(h: Holder) (StringView from h, StringView from h) {
+  return (alias h.text, alias h.text)
+}
+
+func leak() (StringView, StringView) {                         // reject: E-OWN-053
+  let h = Holder(text: "hello ${1}")
+  return both(alias h)
+}
+
+func main(console: Console) {
+  let pair = dangling()
+  let mut text = " hello "
+  let r = ends(alias text)
+  text = " changed "
+  let l = leak()
+  console.print("[${pair.0}] [${r.a}] [${l.0}]")
+}

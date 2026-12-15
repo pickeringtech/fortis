@@ -4,7 +4,7 @@ These consume checked declarations and summaries. They never contribute typing f
 """
 from dataclasses import dataclass
 import diagnostics
-from tree import direct_tokens, find_all
+from tree import declarations, direct_tokens, find_all, tokens
 
 CLAIMS = ('pure', 'noalloc')
 EFFECTS = ('async', 'try', 'recovers')
@@ -61,14 +61,29 @@ def compare(old, new, file):
     return sorted(out, key=lambda r: (r['line'], r['column']))
 
 
+def generated_lines(tree) -> set:
+    """The lines of the class that a module's `application` head generates (Platform 2.3): nobody can write a claim or
+    a change there, since the code is not in the source, so no lint is reported on it (D-2411). fortis-types'
+    `generated_lines`."""
+    from checker.heads import heads_of_tree
+    names = {h.name for h, _ in heads_of_tree(tree)}
+    lines = set()
+    for d in declarations(tree) if names else ():
+        if d["kind"] == "class" and d["name"] in names:
+            ts = tokens(d["node"])
+            lines.update(range(ts[0].line, ts[-1].line + 1))
+    return lines
+
+
 def lints(ty, tree, strict=False, local=False):
     out = []
+    generated = generated_lines(tree) if strict or local else set()
     if strict and not any(r.get('severity') == 'error' for r in ty.records):
         from checker.effect_report import observed, supported
         marked = observed(ty)
         for name, sig, label in signatures(ty):
             summary = ty.summaries.get(label)
-            if sig.body is None or summary is None:
+            if sig.body is None or summary is None or position(sig)[0] in generated:
                 continue
             mods = ty.expanded_mods(sig)
             # the effect report's rule (R30): a dependent operation is not an unconditional proof for a new API
@@ -81,7 +96,7 @@ def lints(ty, tree, strict=False, local=False):
     if local:
         for node in find_all(tree, 'letStmt'):
             ts = direct_tokens(node)
-            if any(t.text == 'mut' for t in ts):
+            if any(t.text == 'mut' for t in ts) and ts[0].line not in generated:
                 tok = next(t for t in ts if t.text == 'let')
                 out.append(warning('E-EFF-080', '`let mut` warns under the no-local-mutation lint: bind a fresh name for each new value, or compute it with a fold (11.2; D-915)',
                                    'LANG-11-02', ty.dc.file, tok.line, tok.col, 'no-local-mutation', 'no-local-mutation', 'let mut'))

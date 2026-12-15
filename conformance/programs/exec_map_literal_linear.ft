@@ -1,0 +1,51 @@
+// execute: 1 failed probe.bad|2 2|Active 1|Closed -1|9 released|4 released|kept 0
+// requires: runtime
+// covers: LANG-10-02
+// X-1415: a map literal at a linear value is `Map.of` at one: every key is one the checker can see (a literal or a bare
+// variant of the key type), so no entry displaces another, and the map is drained by consuming each entry.
+import fortis.host { Console }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int {
+  fail Bad()
+}
+enum Status derive Hashable, Equatable, Displayable {
+  Active
+  Closed
+}
+class Lease {
+  must: Must
+  export id: Int
+  export func release(owned self, console: Console) {
+    let Lease(must: must, id: id) = move self
+    console.print("${id} released")
+    Must.discharge(move must)
+  }
+}
+recovers func main(console: Console) {
+  let results = [1: failer(), 2: Outcome.success(2)]
+  for entry in move results {
+    let (id, result) = move entry
+    let n = result catch e {
+      console.print("${id} failed ${e.code}")
+      recover -1
+    }
+    if n >= 0 {
+      console.print("${id} ${n}")
+    }
+  }
+  let pending: Map[Status, Outcome[Int]] = [Active: Outcome.success(1), Closed: failer()]
+  for entry in move pending {
+    let (state, result) = move entry
+    let n = result or recover -1
+    console.print("${state} ${n}")
+  }
+  let leases = [9: Lease(must: Must.create(), id: 9), 4: Lease(must: Must.create(), id: 4)]
+  for entry in move leases {
+    let (id, lease) = move entry
+    move lease.release(console)
+  }
+  let kept: Map[Int, Int] = [:]
+  console.print("kept ${kept.count()}")
+}

@@ -20,10 +20,12 @@ observation OrderProcessed {
 export try func process(order: Order) Money {
   capture orderId = copy order.id
   capture lineCount = order.lines.count()
+
   let mut total = Money.zero(GBP)
   for line in order.lines {
     total = Money.add(total, lineTotal(line) or fail) or fail
   }
+
   capture total = total.amount
   return total
 }

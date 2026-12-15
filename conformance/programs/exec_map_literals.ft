@@ -1,0 +1,59 @@
+// execute: stock {pear: 3, fig: 5, apple: 7}|tags 2 30|doors {Closed: 1, Open: 2}|nested 2 1 0|tally true true|empty 0 0|limits 0|scales 2 0|origin 1 2|marked {ada: 1, b: 1}
+// requires: runtime
+// covers: LANG-06-06, LANG-06-11
+// X-1415: a map literal is `Map.of(...)` written shorter, on every backend: its entries in order (M01); computed keys
+// equal by the type's own `equals`, the last value winning at the first key's place (M04); bare variant keys resolved
+// by the expected key type (M05); nested maps and the empty map `[:]` (M07); a literal compared with a map (M11);
+// `[:]` as an argument and a field's default (M09, M10); a constant map and a constant tuple (5.1); a marked key.
+import fortis.host { Console }
+
+const scales: Map[String, Int] = ["GBP": 2, "JPY": 0]
+const origin: (Int, Int) = (1, 2)
+
+enum Door derive Hashable, Equatable, Displayable {
+  Closed
+  Open
+}
+
+class Tag implements Equatable, Hashable {
+  export label: String
+  export weight: Int
+
+  export pure func equals(self, other: Tag) Bool => self.label == other.label
+
+  export pure func hash(self, into: editable Hasher) {
+  }
+}
+
+class Limits {
+  export perRoute: Map[String, Int] = [:]
+}
+
+func size(m: Map[String, Int]) Int => m.count()
+
+func main(console: Console) {
+  let stock: Map[String, Int] = ["pear": 3, "fig": 5, "apple": 7]
+  console.print("stock ${stock}")
+  let tags: Map[Tag, Int] = [
+    Tag(label: "red", weight: 1): 10,
+    Tag(label: "blue", weight: 2): 20,
+    Tag(label: "red", weight: 99): 30,
+  ]
+  console.print("tags ${tags.count()} ${tags.get(Tag(label: "red", weight: 0)) ?? -1}")
+  let doors: Map[Door, Int] = [Closed: 1, Open: 2]
+  console.print("doors ${doors}")
+  let nested: Map[Int, Map[String, Int]] = [1: ["a": 1], 2: [:]]
+  console.print("nested ${nested.count()} ${nested.get(1)?.count() ?? -1} ${nested.get(2)?.count() ?? -1}")
+  let mut counts: Map[String, Int] = Map.default()
+  counts.set("a", 2)
+  counts.set("b", 1)
+  let expected: Map[String, Int] = ["b": 1, "a": 2]
+  console.print("tally ${counts == expected} ${counts == ["a": 2, "b": 1]}")
+  console.print("empty ${size([:])} ${Limits().perRoute.count()}")
+  console.print("limits ${Limits().perRoute.get("x") ?? 0}")
+  console.print("scales ${scales.get("GBP") ?? -1} ${scales.get("JPY") ?? -1}")
+  console.print("origin ${origin.0} ${origin.1}")
+  let owner = String.from("ada")
+  let marked: Map[String, Int] = [move owner: 1, "b": size(["c": 3])]
+  console.print("marked ${marked}")
+}

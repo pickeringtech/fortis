@@ -1,0 +1,17 @@
+// execute: X-One=1|X-One=1|X-Two=2
+// requires: runtime
+// D-3011 (Antigravity): a `Header` built with a spread is the value its constructor makes, as one built by its fields
+// is (D-2376), on every backend: the interpreter once gave its fields as internal objects, and the typed IR's
+// validator refused it on the VM and native code.
+import fortis.host { Console }
+import fortis.http.client { Header }
+
+func main(console: Console) {
+  let h1 = Header(name: "X-One", value: "1")
+  console.print("${h1.name}=${h1.value}")
+  let h2 = Header(...copy h1)
+  console.print("${h2.name}=${h2.value}")
+  let h3 = Header.of("X-Two", "2")
+  let h4 = Header(...copy h3)
+  console.print("${h4.name}=${h4.value}")
+}

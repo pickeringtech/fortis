@@ -1,0 +1,88 @@
+// reject: E-OWN-001, E-TYP-040, E-REF-002 (at the marked lines)
+// covers: LANG-07-01, LANG-06-02
+// D-2545: an element at a variable index takes the marker rule of an element at a literal one (LR 7.5, X-1380): an
+// owned position asks `copy ts[i]` or `alias ts[i]` of it, an `editable` parameter `editable ts[i]`, and an
+// `editable self` call a list that can change. The index of a marked place is proved as a read's is, and is a
+// binding's name (`ts[i % 2]` is no place: bind the index first); an assignment and a capture take a literal index.
+class Tag {
+  export n: Int
+  export name: String
+}
+
+class Cup {
+  export n: Int
+
+  export func drink(owned self) Int => self.n
+
+  export func fill(editable self) {
+    self.n = 1
+  }
+}
+
+func keep(t: owned Tag) Int => t.n
+
+func bump(t: editable Tag) {
+  t.n = 7
+}
+
+func pick(ts: List[Tag], i: Int) Tag {
+  if 0 <= i && i < ts.count() {
+    return ts[i]                       // reject: E-OWN-001
+  }
+  return Tag(n: 0, name: "")
+}
+
+func positions(ts: List[Tag], opts: List[Tag?], pairs: List[(Tag, Int)], grid: List[List[Tag]]) Int {
+  let mut sum = 0
+  for i in 0..<ts.count() {
+    let t = ts[i]                      // reject: E-OWN-001
+    let nm = ts[i].name                // reject: E-OWN-001
+    sum = Int.wrappingAdd(sum, keep(ts[i]))  // reject: E-OWN-001
+    let l = List.of(ts[i])             // reject: E-OWN-001
+    let tup = (ts[i], 1)               // reject: E-OWN-001
+    let mut m = Tag(n: 2, name: "")
+    m = ts[i]                          // reject: E-OWN-001
+    discard t
+    discard nm
+    discard l
+    discard tup
+    discard m
+  }
+  for i in 0..<opts.count() {
+    let o = opts[i] ?? Tag(n: 0, name: "")  // reject: E-OWN-001
+    discard o
+  }
+  for i in 0..<pairs.count() {
+    let (a, k) = pairs[i]              // reject: E-OWN-001
+    sum = Int.wrappingAdd(sum, k)
+    discard a
+  }
+  for i in 0..<grid.count() {
+    let row = grid[i]                  // reject: E-OWN-001
+    discard row
+  }
+  return sum
+}
+
+func edit(ts: editable List[Tag], cs: List[Cup], i: Int) Int {
+  if 0 <= i && i < ts.count() && i < cs.count() {
+    bump(ts[i])                        // reject: E-OWN-001
+    cs[i].fill()                       // reject: E-OWN-001
+    return cs[i].drink()               // reject: E-OWN-001
+  }
+  return 0
+}
+
+func indexes(ts: editable List[Tag], arr: Array[Tag, 2], i: Int) {
+  if 0 <= i {
+    let a = arr[i % 2]                 // reject: E-OWN-001
+    discard a
+  }
+  let b = alias ts[i]                  // reject: E-REF-002
+  discard b
+  if 0 <= i && i < ts.count() {
+    ts[i] = Tag(n: 3, name: "")        // reject: E-TYP-040
+    let g = fn[copy ts[i]]() Int => 1  // reject: E-OWN-001
+    discard g
+  }
+}

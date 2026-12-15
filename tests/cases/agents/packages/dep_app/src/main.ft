@@ -1,0 +1,14 @@
+// A service whose state and schedule its dependency declares, beside a function of the schedule's name of its own.
+import fortis.host { Clock, FileSystem, Network }
+import dep.store { DepStore }
+import dep.worker { work }
+
+application App {
+  state: DepStore
+  routes: [DepStore.now]
+  jobs: [work]
+}
+
+try func main(network: Network, clock: Clock, files: FileSystem) {
+  App.run(network, clock, state: DepStore(fs: move files)) or fail
+}

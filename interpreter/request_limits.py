@@ -18,6 +18,7 @@ class Limits:
     body_bytes: int | None = None
     timeout_ns: int | None = None
     rate: Rate | None = None
+    file_bytes: int | None = None      # an upload form's largest file (Platform 4.2, Uploads; X-1408)
 
     def valid(self):
         return (self.timeout_ns is None or self.timeout_ns > 0) and (self.rate is None or self.rate.requests > 0 and self.rate.per_ns > 0)
@@ -114,7 +115,7 @@ def activate(deadline):
 
 def effective(route, server):
     def smaller(a,b): return b if a is None else a if b is None else min(a,b)
-    return Limits(smaller(route.body_bytes, server.body_bytes), smaller(route.timeout_ns, server.timeout_ns)), [r for r in (route.rate, server.rate) if r is not None]
+    return Limits(smaller(route.body_bytes, server.body_bytes), smaller(route.timeout_ns, server.timeout_ns), None, smaller(route.file_bytes, server.file_bytes)), [r for r in (route.rate, server.rate) if r is not None]
 
 
 def from_value(value):
@@ -124,4 +125,4 @@ def from_value(value):
     rf = rate.fields if isinstance(rate, Instance) else rate if isinstance(rate, dict) else {}
     timeout = fields.get('timeout')
     return Limits(fields.get('bodyBytes'), timeout.ns if timeout is not None else None,
-                  Rate(rf['requests'], rf['per'].ns) if rf else None)
+                  Rate(rf['requests'], rf['per'].ns) if rf else None, fields.get('fileBytes'))

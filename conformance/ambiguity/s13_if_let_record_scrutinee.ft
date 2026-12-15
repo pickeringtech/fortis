@@ -1,0 +1,18 @@
+// accept: S13: the `{` that follows an `if let` test's expression opens the block, as after an `if` condition,
+// though the expression holds a record literal; a record literal after `=` in the test is the expression's (X-1414)
+func lookup(r: { low: Int, high: Int }) Int? {
+  if r.low < r.high {
+    return r.high
+  }
+  return null
+}
+
+func pick(n: Int) Int {
+  if let present(x) = lookup({ low: 0, high: n }) {
+    return x
+  }
+  if lookup({ low: n, high: 0 }) == null {
+    return 0
+  }
+  return -1
+}

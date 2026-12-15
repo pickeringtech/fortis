@@ -1,0 +1,6 @@
+// X-1403 (LR 9.9): a braced import of `slug` brings both the module's function `slug` and its extension method `slug`.
+export pure func slug(title: StringView) String => title.asciiLower().replace(" ", "-")
+
+extend StringView {
+  export pure func slug(self) String => self.asciiLower().replace(" ", "_")
+}

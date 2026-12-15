@@ -1,0 +1,15 @@
+// reject: E-OWN-002 (at the marked lines)
+// covers: LANG-07-01, LANG-14-04
+// D-3078: a test's issuer owns its running server, which its end stops, so it is never Copyable: a copy's end would stop
+// the server the original still serves (Antigravity's review, finding 2).
+import fortis.host { Clock, Network }
+import fortis.security.testing { TestClaims, TestIssuer }
+
+test "a test issuer is not copied" (network: Network, clock: Clock) {
+  let a = TestIssuer.start(network, clock)
+  if true {
+    let b = copy a   // reject: E-OWN-002: TestIssuer is not Copyable
+    expect b.url == a.url
+  }
+  expect a.token(TestClaims.of("alice", "orders")).startsWith("eyJ")
+}

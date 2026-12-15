@@ -6,6 +6,8 @@ import fortis.http.server { LocalPath }
 import fortis.security { Authenticator }
 
 export class Sessions {
+  // private (4.4), so only the kit makes one (9.2; D-2330); a `Void` holds nothing
+  handle: Void
   /// A cookie authenticator backed by database; the application head fixes C.
   export trusted func cookie[C](database: Database, key: Secret[String], sessionLifetime: Duration, loginPage: LocalPath) Authenticator[C]
   /// Creates the session table; blocks, fails data.busy or data.unavailable.

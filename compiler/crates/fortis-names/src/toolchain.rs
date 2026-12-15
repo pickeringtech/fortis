@@ -75,6 +75,28 @@ pub fn identity_of(f: &mut std::fs::File) -> Option<(String, u64)> {
     None
 }
 
+/// One of Rust's tools (`rustc`, `cargo`), started in `folder`, which is the toolchain's root or a folder it made below that:
+/// never the project's, nor the one the command runs in (D-2430). Rust's tools obey files that they find in their working
+/// directory and above it. rustup runs the compiler that a `rust-toolchain.toml` there names, which can be a program of the
+/// project's own, and Cargo takes a compiler, a wrapper and a linker from `.cargo/config.toml`. Every start of one goes through
+/// here (tests/python/native_build/test_hostile_project.py).
+pub fn rust_tool(program: impl AsRef<std::ffi::OsStr>, folder: &Path) -> std::process::Command {
+    let mut c = std::process::Command::new(program);
+    c.current_dir(folder);
+    c
+}
+
+/// Where Rust is asked which one it is, so that the answer is the Rust that a build then runs: the toolchain's root. A fortisc
+/// with no toolchain around it asks in its own folder.
+pub fn rust_folder() -> PathBuf {
+    let root = crate::library::repo_root();
+    if root != Path::new(".") {
+        return root;
+    }
+    let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    exe.unwrap_or_else(|| PathBuf::from(std::path::MAIN_SEPARATOR_STR))
+}
+
 /// What a run does with the digest cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DigestMode {

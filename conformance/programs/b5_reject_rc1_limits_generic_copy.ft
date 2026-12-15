@@ -1,5 +1,6 @@
 // reject: E-OWN-002
-// B5 verified D-548 on both checkers and all three backends.
+// B5 verified D-548 on both checkers and all three backends. Since X-1381 a generic class is judged at its type
+// arguments (6.11), so D-548's own case, a `Bin[String]`, is copyable; a `Bin` of shared handles is not.
 class Bin[T] { values: List[T] }
-func main() { let b = Bin(values: List.of("x" as String))
+func main() { let b = Bin(values: List.of(Shared.create(1)))
   let c = copy b }

@@ -1,0 +1,33 @@
+// accept
+// covers: PLAT-04-01
+// D-2402 (Platform 2.3): a request whose answer is still being sent at the shutdown deadline, to a client that reads
+// none of it, is still in flight, as one whose handler is still running is (http_deadline_served.ft): the host reports
+// it, `run` fails with `runtime.shutdown_deadline` and the process exits 1, at the deadline, on every backend, and the
+// answer is never cut short as if it were whole. tests/cases/http/serve.json serves it on each backend.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, RequestContext, get, operations }
+
+export class Store {
+  doublings: Int
+
+  // 8 bytes doubled 21 times, 16 MiB: far more than a loopback connection holds unread on any host
+  @get("/large")
+  export PublicApi func large(self, request: RequestContext) String {
+    let mut body: String = "abcdefgh"
+    for _ in 1..self.doublings {
+      body = "${body}${body}"
+    }
+    request.log.info("answering")
+    return body
+  }
+}
+
+application Large {
+  state: Store
+  routes: [Store.large, operations]
+  shutdownDeadline: 2s
+}
+
+try func main(network: Network) {
+  Large.run(network, state: Store(doublings: 21)) or fail
+}

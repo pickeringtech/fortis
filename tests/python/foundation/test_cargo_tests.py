@@ -19,7 +19,7 @@ import cargo_tests as ct
 
 # the step's former command (gate.py STEPS, cargo-test, until 3 Dec 2026): the tool runs exactly these
 FORMER = ("cd compiler && cargo test --release && cargo test --release -p fortis-query-db --test alloc -- --test-threads=1"
-          " && cargo test --release -p fortis-runtime --features http --test server --test client"
+          " && cargo test --release -p fortis-runtime --features http --test server --test client --test smtp"
           " && cargo test --release -p fortis-native --features data --test data_adapters"
           " && cargo test --release -p fortis-native --features http,data --lib")
 
@@ -65,7 +65,9 @@ class Invocations(unittest.TestCase):
             self.assertEqual(ct.feature_problems(ct.invocations(part=part)[0][0]), [])
         bare = tuple(a for a in ct.invocations(part=2)[0][0] if a not in ("--features", ct.FEATURES))
         lost = ct.feature_problems(bare)
-        self.assertTrue(any(p.startswith("fortis-runtime ") and "data,http,tokens" in p for p in lost), lost)
+        # the whole run's features of fortis-runtime: data, http, postgres (X-1407) and tokens, and `testing` since X-1417's
+        # local issuer
+        self.assertTrue(any(p.startswith("fortis-runtime ") and "data,http,postgres,testing,tokens" in p for p in lost), lost)
         self.assertTrue(any(p.startswith("fortis-vm ") for p in lost), lost)
         with patch.object(ct, "feature_problems", return_value=["x is built without y"]), redirect_stdout(io.StringIO()) as out:
             self.assertEqual(ct.main(["--part", "2/2"]), 1)

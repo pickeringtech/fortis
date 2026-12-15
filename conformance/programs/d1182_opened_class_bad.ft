@@ -1,0 +1,13 @@
+// reject: E-NAM-004 (at the marked line)
+// covers: LANG-09-02
+// 4.4, 9.2 (D-1182): `Sqlite` is a factory-only class: its declaration has a field that is not exported, so its
+// constructor is callable only in its own module, and a program opens a database with `Sqlite.open`, which gives a
+// `Database`. The construction is one finding, E-NAM-004, whose correction writes `Sqlite.open(…)` with the arguments
+// as written; its value is unknown, so the `or fail` on it is not a second finding.
+import fortis.data { Database }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { FileSystem }
+
+try func notes(files: FileSystem) Database {
+  return Sqlite(files, "notes.db") or fail        // reject: E-NAM-004 — Sqlite.open(files, "notes.db")
+}

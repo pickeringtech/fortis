@@ -1,0 +1,20 @@
+// execute: x true
+// requires: runtime
+// covers: LANG-11-06
+// D-2356: a class of the program named as a type of `fortis.data` (`Database`), beside `fortis.data.sqlite`'s own
+// `Database`, which `Sqlite.open` gives. Native code gives the two one name, so it refuses the build with E-INT-001
+// naming main and the class (it gave E-INT-002, rustc E0308). The interpreter and the VM print `x true`. Workaround:
+// give the class another name.
+// native-refusal: D-2356
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+class Database {
+  export name: String
+}
+
+try func main(console: Console, files: FileSystem) {
+  let d = Database(name: "x")
+  let db = Sqlite.open(files, "k.db") or fail
+  console.print("${d.name} ${db.reachable()}")
+}

@@ -1,0 +1,71 @@
+// execute: 3|o5 Coffee 5|o4 Tea 3|o2 Tea 3|first o5|none|page o4 o2|0
+// requires: runtime
+import fortis.data { Db, Query }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export type AccountId = Int<1..>
+export type OrderId = Int<1..>
+
+export enum Product derive Equatable {
+  Tea
+  Coffee
+  Cocoa
+}
+
+export model Order {
+  table: "orders"
+  key id: OrderId
+  owner: AccountId
+  product: Product
+  quantity: Int<1..20>
+}
+
+try func latest(db: Db, who: AccountId, count: Int<0..>) List[Order] {
+  let rows: Query[Order] = ```sqlite
+  SELECT * FROM orders WHERE owner = ${who} ORDER BY id DESC LIMIT ${count}
+  ```
+  return rows.all(db) or fail
+}
+
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "block_query.db") or fail
+  let mut db = database.connect() or fail
+  Order.createTable(editable db) or fail
+  discard Order.create(editable db, owner: AccountId(1), product: Product.Cocoa, quantity: 1) or fail
+  discard Order.create(editable db, owner: AccountId(7), product: Product.Tea, quantity: 3) or fail
+  discard Order.create(editable db, owner: AccountId(2), product: Product.Tea, quantity: 9) or fail
+  discard Order.create(editable db, owner: AccountId(7), product: Product.Tea, quantity: 3) or fail
+  discard Order.create(editable db, owner: AccountId(7), product: Product.Coffee, quantity: 5) or fail
+  let mine = latest(db, AccountId(7), 10) or fail
+  console.print("${mine.count()}")
+  for o in mine {
+    let name = match o.product {
+      Tea => "Tea"
+      Coffee => "Coffee"
+      Cocoa => "Cocoa"
+    }
+    console.print("o${o.id} ${name} ${o.quantity}")
+  }
+  let newest: Query[Order] = ```sqlite SELECT * FROM orders WHERE owner = ${AccountId(7)} ORDER BY id DESC```
+  let first = newest.first(db) or fail
+  match first {
+    present(o) => console.print("first o${o.id}")
+    null => console.print("none")
+  }
+  let nobody: Query[Order] = ```sqlite SELECT * FROM orders WHERE owner = ${AccountId(99)}```
+  let missing = nobody.first(db) or fail
+  console.print(if missing == null { give "none" } else { give "some" })
+  let size: Int<1..100> = 2
+  let skipped: Int<0..> = 1
+  let page: Query[OrderId] = ```sqlite
+  SELECT id FROM orders WHERE owner = ${AccountId(7)} ORDER BY id DESC LIMIT ${size} OFFSET ${skipped}
+  ```
+  let ids = page.all(db) or fail
+  let a = ids.at(0) or fail
+  let b = ids.at(1) or fail
+  console.print("page o${a} o${b}")
+  let none: Query[Order] = ```sqlite SELECT * FROM orders WHERE quantity > ${20} ORDER BY id```
+  let empty = none.all(db) or fail
+  console.print("${empty.count()}")
+}

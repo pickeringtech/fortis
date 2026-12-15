@@ -7,12 +7,36 @@ from typing import Dict, List, Optional, Tuple
 INT_TYPES = {"Int": (-(2 ** 63), 2 ** 63 - 1), "Int64": (-(2 ** 63), 2 ** 63 - 1), "Int32": (-(2 ** 31), 2 ** 31 - 1),
              "Int16": (-(2 ** 15), 2 ** 15 - 1), "Int8": (-128, 127), "UInt": (0, 2 ** 64 - 1), "UInt64": (0, 2 ** 64 - 1),
              "UInt32": (0, 2 ** 32 - 1), "UInt16": (0, 65535), "UInt8": (0, 255), "Byte": (0, 255)}
+# The integer types that declare the checked, wrapping and saturating families, whose operators a checked region makes
+# the checked operation (6.4; X-345, X-1377). `Byte`, which names `UInt8` (6.2), declares none (X-1377, for review).
+FAMILY_TYPES = ("Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "UInt")
 FLOAT_TYPES = {"Float", "Float32"}
 TRIVIAL_BUILTINS = {"Void", "Never", "Bool", "Float32", "Float", "Decimal", "Byte", "Duration", "Instant", "Timestamp", "Scalar", "Ordering"} | set(INT_TYPES)
 COPYABLE_HEAP = {"String", "Bytes", "BigInt"}
 COPYABLE_CONTAINERS = {"List", "Array", "Map", "OrderedMap", "Set", "FixedList", "FixedMap"}
+# The library's single-owner handles: each holds a resource outside the program that its end releases (a file it closes,
+# a task set it joins, a server or a test issuer it stops), so a copy's end would release what the original still uses,
+# and none is copyable whatever its signature declares (6.11; D-2984, D-3078, D-3113). Every other library handle is
+# shared, and a copy is another owner of the same value on every backend: `Client` and `Mailer` (their settings; the
+# connection pool and the transport are the runtime's), `Outbox`, `Issuer` and `OpenIdProvider` (reference-counted
+# registries), `Tls` (one immutable server context), `Path`, `Secret` and `Html` (values); native code has `Clone` for
+# each. `Authenticator` is not copyable by its own fields (a closure). One table for both copyability judgements, kept
+# with fortis-types' types.rs `SINGLE_OWNER_HANDLES`; a program's own class of the same name is judged as itself.
+SINGLE_OWNER_HANDLES = {("fortis.host", "File"), ("fortis.prelude", "Scope"), ("fortis.runtime", "RunningServer"),
+                        ("fortis.security.testing", "TestIssuer")}
 NOT_COPYABLE = {"Shared", "Weak", "Mutex", "MutexGuard", "AtomicInt", "AtomicBool", "Future", "Task", "Outcome", "Failure", "Must", "StringView", "BytesView", "ListView"}
 LINEAR_BUILTINS = {"Outcome", "Failure", "Future", "Task", "Must"}
+# A generic class, enum or newtype is copyable or shareable at its type arguments (6.11, 12.7; X-1381, D-2556). The two
+# answers the owner may still change, each kept here and in fortis-types' types.rs:
+# Q2.1: a type that reaches the same instantiation again through its own fields (`enum Tree { Leaf, Node(left: Tree,
+# right: Tree) }`) is not copyable, as v1.0 judged it; True would judge it co-inductively.
+SELF_HOLDING_COPYABLE = False
+# Q2.2: `Shareable` is judged at the type arguments too; False keeps generic types unshareable, a declaration's own
+# parameter in a field never shareable, which still closes D-2556's capture.
+SHAREABLE_AT_ARGUMENTS = True
+# The deepest chain of instantiations a judgement follows (6.10's instantiation budget, X-134): a type that holds
+# itself at an ever larger argument (`Chain[T]` holding `Chain[List[T]]`) is not copyable or shareable.
+INSTANTIATION_BUDGET = 32
 
 
 @dataclass(frozen=True)
@@ -199,6 +223,41 @@ def int_bounds(t: Type) -> Optional[Tuple[Optional[int], Optional[int]]]:
 
 def strip_loan(t: Type) -> Type:
     return t.inner if isinstance(t, LoanT) else t
+
+
+def type_size(t: Type) -> int:
+    """How many types a type is built of (`Int` 1, `List[Int]` 2, `Chain[Int?]` 3): an instantiation that holds a
+    larger argument is larger, through an optional and a refinement too. fortis-types' `type_size`; the drop analyses and the interface proof both count with it (D-3051)."""
+    if isinstance(t, LoanT):
+        t = t.inner
+    if isinstance(t, OptionalT):
+        return 1 + type_size(t.inner)
+    if isinstance(t, Refined):
+        return 1 + type_size(t.base)
+    if isinstance(t, Named):
+        return 1 + sum(type_size(a) for a in t.args)
+    if isinstance(t, TupleT):
+        return 1 + sum(type_size(i) for i in t.items)
+    if isinstance(t, RecordT):
+        return 1 + sum(type_size(v) for _, v in t.fields)
+    if isinstance(t, FnT):
+        return 1 + sum(type_size(x) for x in (*t.params, t.ret))
+    return 1
+
+
+def past_budget(s: "Named", path) -> bool:
+    """Whether a walk of a type's parts at its type arguments, following one path, has met INSTANTIATION_BUDGET smaller
+    instantiations of `s`'s declaration on the way to it: a type that holds itself at an ever larger argument
+    (`Chain[T]` holding `Chain[List[T]]`, `Chain[T?]` or `Chain[List[T]<length: 0..10>]`) meets them, and a written
+    type never does, however deep it nests, since each instantiation inside it is smaller than the one that holds it
+    (6.10, X-134; D-2562, D-3051). `path` holds the types the walk has entered (other entries are ignored). The one
+    guard every such walk takes, the drop analyses' and the declaration walks' alike (D-3110). fortis-types'
+    `past_budget`."""
+    same = [x for x in path if isinstance(x, Named) and x.name == s.name and x.package == s.package]
+    if len(same) < INSTANTIATION_BUDGET:
+        return False                # sizes are compared only on a path that long
+    size = type_size(s)
+    return sum(1 for x in same if type_size(x) < size) >= INSTANTIATION_BUDGET
 
 
 def core_name(t: Type) -> Optional[str]:

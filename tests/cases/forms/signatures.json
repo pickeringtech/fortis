@@ -1,0 +1,191 @@
+[
+ {
+  "name": "png",
+  "input": {
+   "hex": "89504e470d0a1a0a0000000d49484452"
+  },
+  "expect": {
+   "type": "image/png"
+  }
+ },
+ {
+  "name": "png_short",
+  "input": {
+   "hex": "89504e470d0a1a"
+  },
+  "expect": {
+   "type": null
+  }
+ },
+ {
+  "name": "jpeg",
+  "input": {
+   "hex": "ffd8ffe000104a464946"
+  },
+  "expect": {
+   "type": "image/jpeg"
+  }
+ },
+ {
+  "name": "jpeg_two_bytes",
+  "input": {
+   "hex": "ffd8"
+  },
+  "expect": {
+   "type": null
+  }
+ },
+ {
+  "name": "gif87a",
+  "input": {
+   "hex": "474946383761"
+  },
+  "expect": {
+   "type": "image/gif"
+  }
+ },
+ {
+  "name": "gif89a",
+  "input": {
+   "hex": "474946383961"
+  },
+  "expect": {
+   "type": "image/gif"
+  }
+ },
+ {
+  "name": "gif_other_version",
+  "input": {
+   "hex": "474946383861"
+  },
+  "expect": {
+   "type": null
+  }
+ },
+ {
+  "name": "webp",
+  "input": {
+   "hex": "52494646240000005745425056503820"
+  },
+  "expect": {
+   "type": "image/webp"
+  }
+ },
+ {
+  "name": "riff_wave",
+  "input": {
+   "hex": "52494646240000005741564566"
+  },
+  "expect": {
+   "type": null
+  }
+ },
+ {
+  "name": "avif",
+  "input": {
+   "hex": "0000001c667479706176696600000000"
+  },
+  "expect": {
+   "type": "image/avif"
+  }
+ },
+ {
+  "name": "avif_sequence",
+  "input": {
+   "hex": "0000001c667479706176697300000000"
+  },
+  "expect": {
+   "type": "image/avif"
+  }
+ },
+ {
+  "name": "heic",
+  "input": {
+   "hex": "0000001c667479706865696300000000"
+  },
+  "expect": {
+   "type": null
+  }
+ },
+ {
+  "name": "pdf",
+  "input": {
+   "hex": "255044462d312e370a"
+  },
+  "expect": {
+   "type": "application/pdf"
+  }
+ },
+ {
+  "name": "pdf_without_dash",
+  "input": {
+   "hex": "25504446"
+  },
+  "expect": {
+   "type": null
+  }
+ },
+ {
+  "name": "zip",
+  "input": {
+   "hex": "504b0304140000000800"
+  },
+  "expect": {
+   "type": "application/zip"
+  }
+ },
+ {
+  "name": "zip_empty",
+  "input": {
+   "hex": "504b0506000000000000"
+  },
+  "expect": {
+   "type": "application/zip"
+  }
+ },
+ {
+  "name": "svg_never",
+  "input": {
+   "hex": "3c3f786d6c2076657273696f6e3d22312e30223f3e3c737667"
+  },
+  "expect": {
+   "type": null
+  }
+ },
+ {
+  "name": "svg_bare_never",
+  "input": {
+   "hex": "3c737667206f6e6c6f61643d22616c657274283129223e"
+  },
+  "expect": {
+   "type": null
+  }
+ },
+ {
+  "name": "html_never",
+  "input": {
+   "hex": "3c21646f63747970652068746d6c3e"
+  },
+  "expect": {
+   "type": null
+  }
+ },
+ {
+  "name": "text_never",
+  "input": {
+   "hex": "416e6e2c616e6e406578616d706c652e636f6d"
+  },
+  "expect": {
+   "type": null
+  }
+ },
+ {
+  "name": "empty",
+  "input": {
+   "hex": ""
+  },
+  "expect": {
+   "type": null
+  }
+ }
+]

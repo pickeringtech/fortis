@@ -46,10 +46,14 @@ That is the form for people, `fortis check --format text basket.ft`. An agent or
 line of JSON, with `--format json`:
 
 ```json
-{"class": "Ownership", "code": "E-OWN-020", "column": 11, "fields": {"conflict": "use after move", "loan_region": "", "place": "items", "spans": "items"}, "file": "basket.ft", "line": 8, "message": "`items` was moved and is used again (read)", "rule": "LANG-07-04", "severity": "error", "status": "violated"}
+{"class":"Ownership","code":"E-OWN-020","column":11,"fields":{"conflict":"use after move","loan_region":"","place":"items","spans":"items"},"file":"basket.ft","line":8,"message":"`items` was moved and is used again (read)","rule":"LANG-07-04","severity":"error","status":"violated"}
 ```
 
-Without `--format` you get text on a terminal and JSON on a pipe.
+The line has no space after its commas and colons, which saves an agent's tokens; a program reads it as JSON and
+never matches its text. Without `--format` you get text on a terminal and JSON on a pipe. `fortis check --format json
+--short` saves more: it leaves out each field at the default its schema publishes, here `severity`, `status` and
+the empty `loan_region`, and a reader that puts them back from `reference/schemas/diagnostic.schema.json` has the
+whole record again ([short records](../agent/records.md#short-records)).
 
 Three habits help:
 
@@ -60,7 +64,7 @@ Three habits help:
   refuse something sensible, the entry says which shape to use instead.
 
 A warning leaves the check successful. An error does not, and the program is not run. In an editor with `fortis lsp`, the
-same records appear where you type ([Editors](scale.md#editors-fortis-lsp)).
+same records appear where you type ([Fortis in your editor](editors.md)).
 
 ## Ownership and closures
 
@@ -114,6 +118,11 @@ A value, a call or a declaration is not what its place expects. [The whole page]
 | [E-TYP-182](errors-types.md#e-typ-182-one-conversion-is-declared-twice-lr-613) | one conversion is declared twice | LR 6.13 |
 | [E-TYP-183](errors-types.md#e-typ-183-this-conversion-already-exists-lr-613) | this conversion already exists | LR 6.13 |
 | [E-TYP-184](errors-types.md#e-typ-184-a-conversion-cannot-be-declared-for-this-kind-of-type-lr-613) | a conversion cannot be declared for this kind of type | LR 6.13 |
+| [E-TYP-185](errors-types.md#e-typ-185-this-function-cannot-be-a-coercion-lr-85) | this function cannot be a coercion | LR 8.5 |
+| [E-TYP-186](errors-types.md#e-typ-186-this-parameter-cannot-be-coerced-by-that-name-lr-85) | this parameter cannot be coerced by that name | LR 8.5 |
+| [E-TYP-187](errors-types.md#e-typ-187-a-programs-function-cannot-be-variadic-lr-62) | a program's function cannot be variadic | LR 6.2 |
+| [E-TYP-190](errors-types.md#e-typ-190-this-type-cannot-be-extended-lr-99) | this type cannot be extended | LR 9.9 |
+| [E-TYP-191](errors-types.md#e-typ-191-an-extension-adds-methods-only-lr-99) | an extension adds methods only | LR 9.9 |
 | [E-MIX-001](errors-types.md#e-mix-001-two-sources-give-one-method-lr-96) | two sources give one method | LR 9.6 |
 
 ## Ranges and patterns
@@ -125,11 +134,13 @@ Numbers that must stay in range, and a `match` that must cover every case. [The 
 | [E-REF-001](errors-refinements.md#e-ref-001-the-value-may-be-outside-the-allowed-range-lr-63) | the value may be outside the allowed range | LR 6.3 |
 | [E-REF-002](errors-refinements.md#e-ref-002-the-checker-cannot-show-that-this-is-safe-lr-64) | the checker cannot show that this is safe | LR 6.4 |
 | [E-REF-003](errors-refinements.md#e-ref-003-a-list-with-a-promised-length-cannot-be-changed-lr-63) | a list with a promised length cannot be changed | LR 6.3 |
+| [E-REF-004](errors-refinements.md#e-ref-004-the-checker-already-proves-this-cannot-fail-lr-64) | the checker already proves this cannot fail | LR 6.4 |
 | [E-MAT-001](errors-refinements.md#e-mat-001-the-match-does-not-cover-every-case-lr-98) | the `match` does not cover every case | LR 9.8 |
 | [E-MAT-002](errors-refinements.md#e-mat-002-a-catch-all-hides-cases-that-can-be-listed-lr-98) | a catch-all hides cases that can be listed | LR 9.8 |
 | [E-MAT-003](errors-refinements.md#e-mat-003-alternatives-in-one-arm-bind-a-name-or-have-a-guard-lr-98) | alternatives in one arm bind a name or have a guard | LR 9.8 |
 | [E-MAT-004](errors-refinements.md#e-mat-004-a-let-pattern-might-not-match-lr-51) | a `let` pattern might not match | LR 5.1 |
 | [E-MAT-005](errors-refinements.md#e-mat-005-a-range-pattern-has-no-valid-range-lr-98) | a range pattern has no valid range | LR 9.8 |
+| [E-MAT-006](errors-refinements.md#e-mat-006-an-if-let-pattern-is-not-presentname-lr-52) | an `if let` pattern is not `present(name)` | LR 5.2 |
 
 ## Outcomes and obligations
 
@@ -162,6 +173,9 @@ What a name means, who may use it, and how files and packages fit together. [The
 | [E-NAM-008](errors-names.md#e-nam-008-a-source-file-is-ignored-lr-42) | a source file is ignored | LR 4.2 |
 | [E-NAM-010](errors-names.md#e-nam-010-an-import-path-could-mean-two-packages-lr-43) | an import path could mean two packages | LR 4.3 |
 | [E-NAM-011](errors-names.md#e-nam-011-two-files-are-the-same-module-lr-42) | two files are the same module | LR 4.2 |
+| [E-NAM-012](errors-names.md#e-nam-012-two-errors-have-the-same-code-lr-103) | two errors have the same code | LR 10.3 |
+| [E-NAM-013](errors-names.md#e-nam-013-an-errors-code-is-empty-lr-103) | an error's code is empty | LR 10.3 |
+| [E-NAM-014](errors-names.md#e-nam-014-a-backslash-that-is-not-an-escape-lr-36) | a backslash that is not an escape | LR 3.6 |
 | [E-NAM-020](errors-names.md#e-nam-020-the-lockfile-and-the-manifests-disagree-lr-41) | the lockfile and the manifests disagree | LR 4.1 |
 | [E-NAM-021](errors-names.md#e-nam-021-something-the-lockfile-pins-has-changed-lr-41) | something the lockfile pins has changed | LR 4.1 |
 | [E-NAM-030](errors-names.md#e-nam-030-the-target-does-not-have-this-module-lr-41) | the target does not have this module | LR 4.1 |
@@ -237,7 +251,7 @@ What records must hold, and what a test may use. [The whole page](errors-testing
 
 ## Kits
 
-Web services, stored data, dependency injection and telemetry plans. [The whole page](errors-kits.md).
+Web services, background jobs, stored data, dependency injection and telemetry plans. [The whole page](errors-kits.md).
 
 | Code | What went wrong | Rule |
 |---|---|---|
@@ -246,10 +260,14 @@ Web services, stored data, dependency injection and telemetry plans. [The whole 
 | [E-HTTP-003](errors-kits.md#e-http-003-the-routes-path-template-is-not-valid-platform-41) | the route's path template is not valid | Platform 4.1 |
 | [E-HTTP-004](errors-kits.md#e-http-004-the-path-names-a-value-that-only-the-server-supplies-platform-41) | the path names a value that only the server supplies | Platform 4.1 |
 | [E-HTTP-005](errors-kits.md#e-http-005-a-routes-limit-is-not-a-usable-constant-platform-41) | a route's limit is not a usable constant | Platform 4.1 |
+| [E-HTTP-006](errors-kits.md#e-http-006-the-openapi-document-cannot-describe-a-route-platform-44) | the OpenAPI document cannot describe a route | Platform 4.4 |
 | [E-APP-001](errors-kits.md#e-app-001-the-application-block-is-not-well-formed-platform-23) | the `application` block is not well formed | Platform 2.3 |
 | [E-APP-002](errors-kits.md#e-app-002-an-application-entry-names-the-wrong-kind-of-thing-platform-23) | an `application` entry names the wrong kind of thing | Platform 2.3 |
 | [E-APP-003](errors-kits.md#e-app-003-a-readiness-check-has-the-wrong-shape-platform-23) | a readiness check has the wrong shape | Platform 2.3 |
 | [E-APP-004](errors-kits.md#e-app-004-a-counted-schema-has-a-label-with-too-many-values-platform-23) | a counted schema has a label with too many values | Platform 2.3 |
+| [E-APP-005](errors-kits.md#e-app-005-a-queue-names-no-job-the-application-runs-platform-23) | a queue names no job the application runs | Platform 2.3 |
+| [E-JOB-001](errors-kits.md#e-job-001-a-jobs-or-schedules-value-is-not-usable-platform-55) | a job's or schedule's value is not usable | Platform 5.5 |
+| [E-JOB-002](errors-kits.md#e-job-002-a-job-takes-or-returns-the-wrong-things-platform-55) | a job takes or returns the wrong things | Platform 5.5 |
 | [E-FORM-001](errors-kits.md#e-form-001-a-form-field-must-be-named-by-a-literal-platform-41) | a form field must be named by a literal | Platform 4.1 |
 | [E-DATA-001](errors-kits.md#e-data-001-the-models-table-is-missing-or-badly-named-platform-51) | the model's table is missing or badly named | Platform 5.1 |
 | [E-DATA-002](errors-kits.md#e-data-002-the-models-key-is-missing-repeated-or-optional-platform-51) | the model's key is missing, repeated or optional | Platform 5.1 |
@@ -275,10 +293,17 @@ Web services, stored data, dependency injection and telemetry plans. [The whole 
 | [E-TEL-005](errors-kits.md#e-tel-005-the-plan-uses-a-field-that-its-privacy-rules-hide-platform-64) | the plan uses a field that its privacy rules hide | Platform 6.4 |
 | [E-TEL-006](errors-kits.md#e-tel-006-a-changed-metric-keeps-its-old-name-platform-64) | a changed metric keeps its old name | Platform 6.4 |
 | [E-TEL-007](errors-kits.md#e-tel-007-a-fields-privacy-rule-changed-after-records-were-taken-platform-64) | a field's privacy rule changed after records were taken | Platform 6.4 |
+| [E-TEL-008](errors-kits.md#e-tel-008-a-query-names-a-metric-the-program-does-not-have-platform-68) | a query names a metric the program does not have | Platform 6.8 |
+| [E-TEL-009](errors-kits.md#e-tel-009-a-query-names-a-label-its-metric-does-not-have-platform-68) | a query names a label its metric does not have | Platform 6.8 |
+| [E-TEL-010](errors-kits.md#e-tel-010-a-query-names-a-value-its-label-never-takes-platform-68) | a query names a value its label never takes | Platform 6.8 |
+| [E-TEL-011](errors-kits.md#e-tel-011-the-query-or-the-file-cannot-be-read-platform-68) | the query or the file cannot be read | Platform 6.8 |
+| [E-TEL-012](errors-kits.md#e-tel-012-a-generated-file-is-out-of-date-platform-68) | a generated file is out of date | Platform 6.8 |
+| [E-TEL-013](errors-kits.md#e-tel-013-the-program-serves-nothing-to-watch-platform-68) | the program serves nothing to watch | Platform 6.8 |
 
 ## Limits, tracing and the toolchain
 
-Inputs that are too large, links to a specification, and faults of the toolchain itself. [The whole page](errors-tools.md).
+Inputs that are too large, links to a specification, documentation that no longer fits its code, and faults of the
+toolchain itself. [The whole page](errors-tools.md).
 
 | Code | What went wrong | Rule |
 |---|---|---|
@@ -286,6 +311,10 @@ Inputs that are too large, links to a specification, and faults of the toolchain
 | [E-TRC-002](errors-tools.md#e-trc-002-nothing-implements-this-item-lr-41) | nothing implements this item | LR 4.1 |
 | [E-TRC-003](errors-tools.md#e-trc-003-this-exported-declaration-implements-nothing-lr-41) | this exported declaration implements nothing | LR 4.1 |
 | [E-TRC-004](errors-tools.md#e-trc-004-a-link-or-a-feature-is-in-the-wrong-place-lr-41) | a link or a feature is in the wrong place | LR 4.1 |
+| [E-DOC-001](errors-tools.md#e-doc-001-a-name-in-the-documentation-names-nothing-lr-37) | a name in the documentation names nothing | LR 3.7 |
+| [E-DOC-002](errors-tools.md#e-doc-002-the-documentation-claims-a-failure-the-function-cannot-have-lr-37) | the documentation claims a failure the function cannot have | LR 3.7 |
+| [E-DOC-003](errors-tools.md#e-doc-003-a-fortis-block-in-the-documentation-does-not-parse-lr-37) | a `fortis` block in the documentation does not parse | LR 3.7 |
+| [E-DOC-004](errors-tools.md#e-doc-004-a-word-in-backticks-names-nothing-lr-37) | a word in backticks names nothing | LR 3.7 |
 | [E-LIM-001](errors-tools.md#e-lim-001-a-generic-function-never-stops-growing-lr-610) | a generic function never stops growing | LR 6.10 |
 | [E-LIM-002](errors-tools.md#e-lim-002-a-source-file-is-too-large-or-too-deeply-nested-lr-31) | a source file is too large or too deeply nested | LR 3.1 |
 | [E-LIM-003](errors-tools.md#e-lim-003-the-manifest-is-too-large-lr-41) | the manifest is too large | LR 4.1 |
@@ -294,6 +323,7 @@ Inputs that are too large, links to a specification, and faults of the toolchain
 | [E-INT-001](errors-tools.md#e-int-001-the-toolchain-met-a-defect-of-its-own-lr-41) | the toolchain met a defect of its own | LR 4.1 |
 | [E-INT-002](errors-tools.md#e-int-002-the-generated-rust-does-not-compile-lr-41) | the generated Rust does not compile | LR 4.1 |
 | [E-INT-003](errors-tools.md#e-int-003-the-native-build-cannot-find-a-tool-lr-41) | the native build cannot find a tool | LR 4.1 |
+| [E-INT-004](errors-tools.md#e-int-004-pool-work-runs-on-the-schedulers-thread-lr-41-125) | pool work runs on the scheduler's thread | LR 4.1, 12.5 |
 
 ## Codes that no tool reports yet (Platform 4.5, Platform 5.1)
 

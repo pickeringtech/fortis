@@ -1,0 +1,46 @@
+// parallel: together
+// order: a arrives|a leaves
+// order: b arrives|b leaves
+// result: met 2
+// Two `launchBlocking` tasks that capture `Shared` handles: each counts itself in through a `Mutex`, then waits,
+// without yielding, until both have, so neither leaves unless both run at once (LR 12.5, 12.7). Tasks running at once
+// would take the lock, and change the count, in another order than the interpreter's, so natively work holding a
+// handle stays on the scheduler's thread, and the build names each launch with the warning `E-INT-004` (review findings
+// of 11 December; D-3048, D-3049). Every backend runs meet_blocking_shared_in_turn.ft.
+import fortis.host { Console }
+
+// The arrivals so far, after counting this one in when `arriving`.
+func arrivals(arrived: Shared[Mutex[Int]], arriving: Bool) Int {
+  let g = arrived.lockBlocking() catch e {
+    report e
+    return 0
+  }
+  if arriving {
+    g.set(Int.wrappingAdd(g.get(), 1))
+  }
+  return g.get()
+}
+
+func meet(out: owned Shared[Console], name: String, arrived: owned Shared[Mutex[Int]]) Int {
+  out.print("${name} arrives")
+  discard arrivals(arrived, true)
+  while arrivals(arrived, false) < 2 {
+  }
+  out.print("${name} leaves")
+  return 1
+}
+
+async func main(console: Console) {
+  let out = Shared.create(move console)
+  let arrived = Shared.create(Mutex.create(0))
+  let outA = out.retain()
+  let arrivedA = arrived.retain()
+  let outB = out.retain()
+  let arrivedB = arrived.retain()
+  scope tasks {
+    let first = tasks.launchBlocking(fn once[move outA, move arrivedA]() Int => meet(move outA, "a", move arrivedA))
+    let second = tasks.launchBlocking(fn once[move outB, move arrivedB]() Int => meet(move outB, "b", move arrivedB))
+    let met = Int.wrappingAdd(await first, await second)
+    out.print("met ${met}")
+  }
+}

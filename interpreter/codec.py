@@ -391,6 +391,8 @@ def _sized(d, v):
 
 def _build_text(d, t, it, wire: bool = False, lenient: bool = False):
     I, Scalar = _kinds()
+    if d[0] == "lazy":
+        d = it.type_desc(d[1], d[2])          # a type reached again through an indirection, described where read (D-2720)
     k = d[0]
     if k == "sized":
         return _sized(d, _build_text(d[1], t, it, wire, lenient))
@@ -669,6 +671,8 @@ def from_bytes(d, data: bytes, it):
 
 def _dec(d, r: _Bin, it):
     I, Scalar = _kinds()
+    if d[0] == "lazy":
+        d = it.type_desc(d[1], d[2])          # a type reached again through an indirection, described where read (D-2720)
     k = d[0]
     if k == "sized":
         return _sized(d, _dec(d[1], r, it))

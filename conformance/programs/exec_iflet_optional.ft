@@ -1,0 +1,117 @@
+// execute: credit 3 1 2|sorted 3 1|welcome ada|unknown|refused|fig 2 (your price)|pear 3|kiwi not sold|lookups 5|value 7 0|limit 4|limit none|limit not configured|after 2
+// requires: runtime
+// covers: LANG-05-03, LANG-06-08, LANG-09-06
+// X-1414: `if let present(x) = e` is the `match` over the optional `e` whose `null` arm runs the `else`, on every
+// backend: a lookup's loan ends with the statement, so the map is written on the next line (E01); a call's result is
+// bound only in its block (E02); both cases do work (E04); `else if let` makes its lookup only when the one before
+// found nothing (E12); an `if let` gives a value; and `present` removes one layer of a nested optional (E13).
+import fortis.host { Console }
+
+class Calls {
+  export n: Int
+}
+
+func credit(counts: editable Map[Int, List[Int]], key: Int, n: Int) {
+  let mut updated: List[Int] = []
+  if let present(existing) = counts.get(key) {
+    for x in existing {
+      updated.push(x)
+    }
+  }
+  updated.push(n)
+  counts.set(key, move updated)
+}
+
+func sortedBy(items: Map[String, Int], order: ListView[String]) List[Int] {
+  let mut out: List[Int] = []
+  for k in order {
+    if let present(item) = items.get(k) {
+      out.push(item)
+    }
+  }
+  return out
+}
+
+func signIn(accounts: Map[String, String], email: StringView, password: StringView) String {
+  if let present(stored) = accounts.get(email as String) {
+    if stored == password {
+      return "welcome ${email}"
+    }
+  } else {
+    return "unknown"
+  }
+  return "refused"
+}
+
+func find(prices: Map[String, Int], sku: StringView, calls: editable Calls) Int? {
+  calls.n = Int.wrappingAdd(calls.n, 1)
+  return prices.get(sku as String)
+}
+
+func price(overrides: Map[String, Int], catalogue: Map[String, Int], sku: StringView, calls: editable Calls) String {
+  if let present(p) = find(overrides, sku, editable calls) {
+    return "${sku} ${p} (your price)"
+  } else if let present(p) = find(catalogue, sku, editable calls) {
+    return "${sku} ${p}"
+  } else {
+    return "${sku} not sold"
+  }
+}
+
+func limit(limits: Map[String, Int?], name: StringView) String {
+  if let present(l) = limits.get(name as String) {
+    if let present(n) = l {
+      return "limit ${n}"
+    }
+    return "limit none"
+  }
+  return "limit not configured"
+}
+
+func main(console: Console) {
+  let mut counts: Map[Int, List[Int]] = Map.default()
+  credit(editable counts, 1, 3)
+  credit(editable counts, 1, 1)
+  credit(editable counts, 1, 2)
+  let mut line = String.from("credit")
+  if let present(xs) = counts.get(1) {
+    for x in xs {
+      line = "${line} ${x}"
+    }
+  }
+  console.print(line)
+  let mut items: Map[String, Int] = Map.default()
+  items.set("a", 1)
+  items.set("b", 3)
+  let order: List[String] = ["b", "z", "a"]
+  let sorted = sortedBy(items, order)
+  console.print("sorted ${sorted.get(0) ?? -1} ${sorted.get(1) ?? -1}")
+  let mut accounts: Map[String, String] = Map.default()
+  accounts.set("ada", "pw")
+  console.print(signIn(accounts, "ada", "pw"))
+  console.print(signIn(accounts, "bob", "pw"))
+  console.print(signIn(accounts, "ada", "no"))
+  let mut overrides: Map[String, Int] = Map.default()
+  overrides.set("fig", 2)
+  let mut catalogue: Map[String, Int] = Map.default()
+  catalogue.set("fig", 5)
+  catalogue.set("pear", 3)
+  let mut calls = Calls(n: 0)
+  console.print(price(overrides, catalogue, "fig", editable calls))
+  console.print(price(overrides, catalogue, "pear", editable calls))
+  console.print(price(overrides, catalogue, "kiwi", editable calls))
+  console.print("lookups ${calls.n}")
+  let found = if let present(v) = items.get("b") { give Int.wrappingAdd(v, 4) } else { give 0 }
+  let missing = if let present(v) = items.get("q") { give v } else { give 0 }
+  console.print("value ${found} ${missing}")
+  let mut limits: Map[String, Int?] = Map.default()
+  limits.set("cpu", 4)
+  limits.set("disk", null)
+  console.print(limit(limits, "cpu"))
+  console.print(limit(limits, "disk"))
+  console.print(limit(limits, "net"))
+  if let present(a) = items.get("a") {
+    items.set("c", Int.wrappingAdd(a, 1))
+  }
+  console.print("after ${items.get("c") ?? 0}")
+}

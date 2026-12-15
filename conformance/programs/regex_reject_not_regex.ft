@@ -1,0 +1,5 @@
+// reject: E-EMB-004
+// X-1405: a regex block's value is a `Regex[C]` (LR 16.2).
+import fortis.regex { Regex }
+
+export pure func pattern() String => ```regex [a-z]+``` // reject: E-EMB-004

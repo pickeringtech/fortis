@@ -1,0 +1,14 @@
+// Greets whoever you name: `fortis run . Ada`.
+import fortis.host { Console }
+
+export pure func greeting(name: StringView) String => "Hello, ${name}!"
+
+func main(console: Console, args: List[String]) {
+  let name = args.get(0) ?? "world"
+
+  console.print(greeting(name))
+}
+
+test "a greeting names who it is for" {
+  expect greeting("Ada") == "Hello, Ada!"
+}

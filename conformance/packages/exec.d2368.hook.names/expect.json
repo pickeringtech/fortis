@@ -1,0 +1,1 @@
+{"verdict": "execute", "expected": "five|5|five|5|1 100", "covers": ["LANG-11-09", "LANG-04-08"]}

@@ -1,0 +1,32 @@
+// reject: E-TYP-090 (at the marked lines)
+// covers: LANG-06-10, LANG-13-04
+// D-3066: a derived codec is judged by its fields with its type arguments, at each use. `ApiKey` implements no codec,
+// so its author keeps it off the wire; `Box[ApiKey]` of a derived `Box[T]` wrote it on every backend, and a generic
+// body without `where T implements Encodable` passed any `T` through `toText`.
+class ApiKey {
+  key: String
+}
+
+class Box[T] derive Codec {
+  export value: T
+}
+
+func texted(key: owned ApiKey) String {
+  return Box(value: move key).toText()              // reject: E-TYP-090 — Box[ApiKey] is not Encodable
+}
+
+func logged(key: owned ApiKey) {
+  log.info("loaded", box: Box(value: move key))     // reject: E-TYP-090 — nor a log field
+}
+
+func emit[T](b: Box[T]) String {
+  return b.toText()                              // reject: E-TYP-090 — T has no Encodable bound
+}
+
+func bounded[T](b: Box[T]) String where T implements Encodable {
+  return b.toText()
+}
+
+func main() {
+  discard bounded(Box(value: 3))
+}

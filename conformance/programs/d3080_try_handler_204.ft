@@ -1,0 +1,31 @@
+// execute: 204
+// requires: runtime
+// covers: PLAT-04-06
+// D-3080: a `try` handler with `status: 204` that returns nothing answers 204 with no body on the interpreter, the VM
+// and native code alike (it was 500 on the interpreter: `Void is not Encodable`).
+import fortis.host { Console, Network }
+import fortis.http.server { PublicApi, post }
+
+export error Negative {
+  code: "d3080.negative"
+}
+
+export class Svc {
+  @post("/send", status: 204)
+  export PublicApi try func send(self, id: Int) {
+    if id < 0 {
+      fail Negative()
+    }
+  }
+}
+
+application App {
+  state: Svc
+  routes: [Svc.send]
+}
+
+try func main(network: Network, console: Console) {
+  let server = App.start(network, state: Svc()) or fail
+  let r = server.client().post("/send", "{\"id\":1}") or fail
+  console.print("${r.status}")
+}

@@ -72,7 +72,7 @@ STEPS = Steps()
 def options(args=(), command='fortis test'):
     o = SimpleNamespace(test=None, case=None, seed=None, cases=100, shrink_budget=2000,
                         fuzz=False, budget=10000, corpus=None, replay=None, command=command,
-                        coverage=False, coverage_min=None, coverage_out=None, update_snapshots=False)
+                        coverage=False, coverage_min=None, coverage_out=None, update_snapshots=False, env=[])
     remaining = []
     it = iter(args)
     for arg in it:
@@ -95,6 +95,13 @@ def options(args=(), command='fortis test'):
             o.fuzz = True
         elif arg == '--update-snapshots':
             o.update_snapshots = True
+        elif arg == '--env':
+            # a variable every test's Environment passes on, as a secret (LR 14; X-1407)
+            # a name of ASCII letters, digits and `_`, not starting with a digit, as fortisc takes (env_name)
+            name = next(it, None)
+            if not name or not name.isascii() or name[0].isdigit() or not all(c.isalnum() or c == '_' for c in name):
+                raise ValueError('--env takes a variable\'s name (ASCII letters, digits and `_`, not starting with a digit)')
+            o.env.append(name)
         elif arg in ('--test', '--case', '--seed', '--cases', '--budget', '--shrink-budget', '--corpus', '--replay'):
             value = next(it, None)
             if value is None:

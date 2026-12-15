@@ -8,9 +8,11 @@ with the batch command that defines it:
 1. **Packages at open**: one module of every package of conformance/packages, the showcases, examples/apps and the
    acceptance applications is opened. The records the server then publishes over every file (each
    diagnostic carries its record as `data`) are `fortisc check --format json DIR`'s, as a multiset, except that the
-   open module shows `fortisc check --format json FILE`'s (`shown_for`, D-1742); closing the module clears them all.
+   open module shows `fortisc check --format json FILE`'s (`shown_for`, D-1742), and beside them the `E-DOC` records
+   `fortisc doc --model --private DIR` gives for it (X-1411); closing the module clears them all.
 2. **Files at open**: each .ft file of conformance/corpus, conformance/corrections, examples and examples/showcase,
-   and every tenth of conformance/programs, opened alone, shows `fortisc check --format json FILE`'s records.
+   and every tenth of conformance/programs, opened alone, shows `fortisc check --format json FILE`'s records and the
+   `E-DOC` records of `fortisc doc --model --private FILE`.
 3. **Edits**: in a copy of conformance/packages under build/lsp-check, scripted edits of an open module's buffer (a
    name that is not declared, a syntax error, the text restored), of a dependency's module open beside it, and a
    module added and removed on disk, each compared with the batch check of the copy with those texts saved. The
@@ -29,6 +31,12 @@ with the batch command that defines it:
    is not checked.
 9. **Malformed input** (D-1744): a session sent a header that is not UTF-8, a length that is not one, a body that is not
    UTF-8 and a body that is not JSON answers each with a parse error, then `shutdown` and `exit` with status 0.
+11. **Hover** (X-1411): over the name of every entry of conformance/doc/drift's modules, hover shows the entry's head in
+   a `fortis` block, its card's authority row when it has a card, and its documentation's first line, as `fortisc doc
+   --model --private` gives them; over a local binding, nothing.
+10. **The editors' own clients** (X-1369): the Visual Studio Code extension, run by Node (editors/vscode/test.js), and the
+   configuration for Neovim 0.11 or later (editors/vim/test.lua) show a diagnostic, apply its quick fix and format, against this
+   server. Each is left out, and says so, where its program is not installed.
 
 `--sample N` (the quick tier) opens every Nth package and file, and edits every Nth of the edited packages; the three
 named in EDITED, the dependency edit and the conformance/corrections fixtures are always run.
@@ -219,7 +227,10 @@ class Client:
                 return m
             left = deadline - time.time()
             if left <= 0:
-                raise Failure(f"no message from the server within {DEADLINE} s (alive: {self.proc.poll() is None})")
+                # what the server's threads are doing tells a hang from slow work, as the MCP check's does
+                alive = self.proc.poll() is None
+                raise Failure(f"no message from the server within {DEADLINE} s (alive: {alive})"
+                              + (f"; its threads (name, state, CPU, waiting in): {'; '.join(hostcmd.threads(self.proc.pid))}" if alive else ""))
             chunk = self.reader.read(left)
             if chunk is None:
                 continue
@@ -292,6 +303,18 @@ def batch_records(target):
     if status not in (0, 1):
         raise Failure(f"fortisc check {target}: exit {status}: {err[-300:]}")
     return [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+
+
+def doc_records(target, file):
+    """The `E-DOC` records `fortisc doc --model --private TARGET` gives for `file`: what the server publishes beside the
+    check's for an open module (X-1411). None when the target does not check, as the server shows none then."""
+    if file is None:
+        return []
+    status, out, _ = batch(["doc", "--model", "--private", target])
+    if status != 0:
+        return []
+    records = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+    return [r for r in records if "kind" not in r and record_path(r["file"]) == os.path.normpath(file)]
 
 
 def parallel(fn, items):
@@ -489,6 +512,46 @@ def unjudged(c, failures, counts):
         failures.append({"what": "closing the scratch package left records shown", "left": show(c.records())})
 
 
+def hover(c, failures, counts):
+    """Section 11 (X-1411): hover over each entry's name shows its head, its card and its documentation's first line, as
+    `fortisc doc --model --private` gives them; over a local binding, nothing."""
+    case = os.path.join("conformance", "doc", "drift")
+    status, out, err = batch(["doc", "--model", "--private", case])
+    if status != 0:
+        failures.append({"what": "fortisc doc --model --private on the hover case", "status": status, "error": err[-300:]})
+        return
+    entries = [json.loads(l) for l in out.splitlines() if '"kind":"doc-entry"' in l]
+    for file in sorted({e["file"] for e in entries}):
+        path = os.path.join(ROOT, file)
+        text = read(path)
+        c.open(path, text)
+        c.barrier()
+        for e in (e for e in entries if e["file"] == file):
+            line = text.split("\n")[e["line"] - 1]
+            r = c.request("textDocument/hover", {"textDocument": {"uri": uri(path)}, "position": {"line": e["line"] - 1, "character": utf16_units(line[:e["column"] - 1])}})
+            value = ((r.get("result") or {}).get("contents") or {}).get("value", "")
+            want = [f"```fortis\n{e['head']}\n```"]
+            if e["card"]:
+                want.append("**authority** ")
+            if e["doc"] and e["doc"]["text"].split("\n")[0].strip() and not e["doc"]["text"].startswith("```"):
+                want.append(e["doc"]["text"].split("\n")[0])
+            if all(w in value for w in want) and value.startswith(want[0]):
+                counts["hovers equal"] += 1
+            else:
+                failures.append({"what": f"hover over {e['declaration']}", "server": value[:300], "want": want})
+        # a local binding: `let first = ...` in cheapestLine
+        lines = text.split("\n")
+        at = next((i for i, l in enumerate(lines) if "let first = " in l), None)
+        if at is not None:
+            r = c.request("textDocument/hover", {"textDocument": {"uri": uri(path)}, "position": {"line": at, "character": lines[at].index("first") + 1}})
+            if r.get("result") is not None:
+                failures.append({"what": "hover over a local binding shows something", "server": str(r)[:300]})
+            else:
+                counts["hovers over a local binding, empty"] += 1
+        c.close(path)
+        c.barrier()
+
+
 def malformed(failures, counts):
     """Section 9 (D-1744): broken frames and bodies, each answered with a parse error; the session goes on."""
     proc = subprocess.Popen([FORTISC, "lsp"], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -497,7 +560,7 @@ def malformed(failures, counts):
     data += b"Content-Length: 5\xff\r\n\r\n{oops"
     data += b"Content-Length: many\r\n\r\n{}"
     data += b"Content-Length: %d\r\n\r\n" % len(body) + body
-    data += frame({"jsonrpc": "2.0", "id": 3, "method": "textDocument/hover", "params": {}})
+    data += frame({"jsonrpc": "2.0", "id": 3, "method": "textDocument/references", "params": {}})
     data += b"Content-Length: 5\r\n\r\n{oops"
     data += frame({"jsonrpc": "2.0", "id": 4, "method": "shutdown"}) + frame({"jsonrpc": "2.0", "method": "exit"})
     try:
@@ -521,6 +584,27 @@ def malformed(failures, counts):
         failures.append({"what": "malformed input is answered and the session goes on", "errors": errors, "status": proc.returncode})
 
 
+def editors(failures, counts):
+    """Section 10: each editor's client, where its program is."""
+    folder = os.path.join(WORK, "editors")
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    at = lambda *parts: os.path.join(ROOT, "editors", *parts)                    # noqa: E731
+    has = lambda program, feature: subprocess.run([program, "--headless", "--clean", "+if !has('%s') | cquit | endif" % feature, "+qall"],        # noqa: E731
+                                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=DEADLINE).returncode == 0
+    node, nvim = shutil.which("node"), shutil.which("nvim")
+    env = dict(os.environ, FORTIS_TEST_COMMAND=FORTISC, FORTIS_TEST_FOLDER=folder, **{f"XDG_{k}_HOME": os.path.join(folder, k.lower()) for k in ("CONFIG", "DATA", "STATE", "CACHE")})
+    for name, command in (("the Visual Studio Code extension", node and [node, at("vscode", "test.js"), FORTISC, folder]),
+                          ("Neovim", nvim and has(nvim, "nvim-0.11") and [nvim, "--headless", "--clean", "-i", "NONE", "-n", "-u", at("vim", "test.lua")])):
+        if not command:
+            print(f"{name}: left out, its program is not installed")
+            continue
+        r = subprocess.run(command, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", timeout=2 * DEADLINE)
+        counts["editors' clients"] += 1
+        if r.returncode:
+            failures.append({"what": name, "status": r.returncode, "said": r.stdout[-1000:]})
+
+
 def main(argv):
     started = time.time()
     sample = int(argv[argv.index("--sample") + 1]) if "--sample" in argv else 1
@@ -541,9 +625,14 @@ def main(argv):
         caps = init["result"]["capabilities"]
         if caps.get("positionEncoding") != "utf-16" or caps.get("textDocumentSync", {}).get("change") != 1:
             failures.append({"what": "initialize", "capabilities": caps})
-        for absent in ("hoverProvider", "definitionProvider"):
+        # hover (a declaration's card, X-1411; a coerced parameter, LR 8.5, X-1413) and the definition of a coerced
+        # parameter; references and renaming are not served
+        for served in ("hoverProvider", "definitionProvider"):
+            if caps.get(served) is not True:
+                failures.append({"what": f"initialize does not offer {served}, which a coerced parameter has (LR 8.5)"})
+        for absent in ("referencesProvider", "renameProvider"):
             if absent in caps:
-                failures.append({"what": f"initialize offers {absent}, which v0.9 does not serve (Q3)"})
+                failures.append({"what": f"initialize offers {absent}, which is not served (Q3)"})
         c.notify("initialized", {})
 
         # 1. packages at open
@@ -551,6 +640,8 @@ def main(argv):
         want = parallel(batch_records, pkgs)
         modules = {p: first_module(p) for p in pkgs}
         want_module = parallel(batch_records, [m for m in modules.values() if m is not None])
+        # the documentation's records of the open module, beside its check's (X-1411)
+        want_doc = parallel(lambda p: doc_records(p, modules[p]), pkgs)
         for pkg in pkgs:
             module = modules[pkg]
             if module is None:
@@ -559,7 +650,7 @@ def main(argv):
             counts["packages"] += 1
             c.open(module, read(module))
             c.barrier()
-            if compare(failures, f"package {named(pkg)}", c.records(), merged_shown(shown_for(want[pkg], {module: want_module[module]}))):
+            if compare(failures, f"package {named(pkg)}", c.records(), merged_shown(shown_for(want[pkg], {module: want_module[module] + want_doc[pkg]}))):
                 counts["packages equal"] += 1
             for d in (d for ds in c.shown.values() for d in ds):
                 if "data" not in d:
@@ -580,6 +671,7 @@ def main(argv):
         files = standalone_files()
         files = [f for i, f in enumerate(files) if i % sample == 0 or os.sep + "corrections" + os.sep in f]
         want = parallel(batch_records, files)
+        want_doc = parallel(lambda f: doc_records(f, f), files)
         fmt = parallel(lambda f: batch(["fmt", f]), files)
         decls = parallel(lambda f: batch(["view", "--decls", "--json", f]), files)
         for f in files:
@@ -588,7 +680,7 @@ def main(argv):
             counts["files"] += 1
             c.open(f, text)
             c.barrier()
-            if compare(failures, f"file {name}", c.records(), collections.Counter(canonical(r) for r in want[f])):
+            if compare(failures, f"file {name}", c.records(), collections.Counter(canonical(r) for r in want[f] + want_doc[f])):
                 counts["files equal"] += 1
             check_quick_fixes(c, failures, counts, f)
             # formatting
@@ -663,7 +755,8 @@ def main(argv):
                 c.barrier()
                 with open(module, "w", encoding="utf-8", newline="") as out:
                     out.write(text)
-                expected = merged_shown(shown_for(batch_records(pkg), {module: batch_records(module)}))
+                # the documentation's records of the edited module beside its check's, as at open (X-1411)
+                expected = merged_shown(shown_for(batch_records(pkg), {module: batch_records(module) + doc_records(pkg, module)}))
                 with open(module, "w", encoding="utf-8", newline="") as out:
                     out.write(original)
                 counts["edits"] += 1
@@ -717,6 +810,9 @@ def main(argv):
         # 8. modules the package check does not judge, unsaved modules, deleted files and refusals
         unjudged(c, failures, counts)
         phase("modules the package check does not judge")
+        # 11. hover
+        hover(c, failures, counts)
+        phase("hover")
     except Failure as e:
         failures.append({"what": "the session", "error": str(e)})
     finally:
@@ -735,6 +831,12 @@ def main(argv):
         malformed(failures, counts)
     except Failure as e:
         failures.append({"what": "the malformed-input session", "error": str(e)})
+    phase("malformed input")
+    try:
+        editors(failures, counts)
+    except (OSError, subprocess.SubprocessError) as e:
+        failures.append({"what": "an editor's client", "error": str(e)[:600]})
+    phase("the editors' clients")
     for l in c.logged:
         failures.append({"what": "the server logged an internal defect", "message": l[:300]})
     seconds = round(time.time() - started)

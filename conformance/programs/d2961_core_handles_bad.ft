@@ -1,0 +1,22 @@
+// reject: E-NAM-004 (at the marked lines)
+// covers: LANG-09-02
+// 4.4, 9.2 (D-2961): the standard library's own handles are factory-only classes, each with a field that is not
+// exported, so a program makes one with its factory and never writes one from nothing: `Shared.create(move value)`,
+// `Mutex.create(value)`, `Path.parse(text)`, a file from `files.open(path)` and a secret from `environment.get(name)`.
+// Each construction is one finding, E-NAM-004, naming the factory where the class has one; an authority inside a
+// `Shared` is refused by the same rule.
+import fortis.host { File, Network, Path, Secret }
+
+func shared() Shared[Int] => Shared[Int](5)              // reject: E-NAM-004 — Shared.create(5)
+
+func forged() Shared[Network] => Shared[Network]()       // reject: E-NAM-004 — no Network behind it
+
+func guarded() Mutex[Int] => Mutex[Int](0)               // reject: E-NAM-004 — Mutex.create(0)
+
+func weak() Weak[Int] => Weak[Int]()                     // reject: E-NAM-004 — a shared value's downgrade() makes one
+
+func file() File => File()                               // reject: E-NAM-004 — files.open(path) or files.create(path)
+
+func path() Path => Path()                               // reject: E-NAM-004 — Path.parse(text)
+
+func secret() Secret[String] => Secret[String]()         // reject: E-NAM-004 — environment.get(name)

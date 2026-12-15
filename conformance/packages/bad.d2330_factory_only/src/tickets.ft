@@ -1,0 +1,14 @@
+// LR 4.4, 9.2 (D-1182, D-2330): a factory-only class. Its field is not exported, so only this module constructs a
+// `Ticket`; every other module makes one with `Ticket.issue`, which keeps each ticket's number in range. The kits'
+// handles (`Client`, `Sqlite`, `Tls`) are declared the same way.
+
+/// A numbered ticket, made only by `issue`.
+export class Ticket {
+  number: Int<1..999>
+
+  /// A ticket with the number `n`.
+  export func issue(n: Int<1..999>) Ticket => Ticket(number: n)
+
+  /// The number on the ticket.
+  export func value(self) Int => self.number
+}

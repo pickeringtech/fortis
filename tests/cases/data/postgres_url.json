@@ -1,0 +1,364 @@
+[
+ {
+  "name": "plain",
+  "input": "postgres://ann@db.example/shop",
+  "expect": {
+   "user": "ann",
+   "password": null,
+   "host": "db.example",
+   "port": 5432,
+   "database": "shop",
+   "tls": true
+  }
+ },
+ {
+  "name": "postgresql_scheme",
+  "input": "postgresql://ann@db.example/shop",
+  "expect": {
+   "user": "ann",
+   "password": null,
+   "host": "db.example",
+   "port": 5432,
+   "database": "shop",
+   "tls": true
+  }
+ },
+ {
+  "name": "password_and_port",
+  "input": "postgres://ann:s3cret@db.example:6543/shop",
+  "expect": {
+   "user": "ann",
+   "password": "s3cret",
+   "host": "db.example",
+   "port": 6543,
+   "database": "shop",
+   "tls": true
+  }
+ },
+ {
+  "name": "database_defaults_to_user",
+  "input": "postgres://ann:pw@db.example",
+  "expect": {
+   "user": "ann",
+   "password": "pw",
+   "host": "db.example",
+   "port": 5432,
+   "database": "ann",
+   "tls": true
+  }
+ },
+ {
+  "name": "empty_database_defaults_to_user",
+  "input": "postgres://ann:pw@db.example/",
+  "expect": {
+   "user": "ann",
+   "password": "pw",
+   "host": "db.example",
+   "port": 5432,
+   "database": "ann",
+   "tls": true
+  }
+ },
+ {
+  "name": "empty_password",
+  "input": "postgres://ann:@db.example/x",
+  "expect": {
+   "user": "ann",
+   "password": "",
+   "host": "db.example",
+   "port": 5432,
+   "database": "x",
+   "tls": true
+  }
+ },
+ {
+  "name": "percent_decoded",
+  "input": "postgres://a%40b:p%3Aw%2F%25@127.0.0.1/sh%C3%B6p",
+  "expect": {
+   "user": "a@b",
+   "password": "p:w/%",
+   "host": "127.0.0.1",
+   "port": 5432,
+   "database": "shöp",
+   "tls": true
+  }
+ },
+ {
+  "name": "password_with_colon",
+  "input": "postgres://ann:a:b@db.example/x",
+  "expect": {
+   "user": "ann",
+   "password": "a:b",
+   "host": "db.example",
+   "port": 5432,
+   "database": "x",
+   "tls": true
+  }
+ },
+ {
+  "name": "ipv4",
+  "input": "postgres://ann@10.0.0.7:5433/x",
+  "expect": {
+   "user": "ann",
+   "password": null,
+   "host": "10.0.0.7",
+   "port": 5433,
+   "database": "x",
+   "tls": true
+  }
+ },
+ {
+  "name": "ipv6",
+  "input": "postgres://ann@[::1]:5433/x",
+  "expect": {
+   "user": "ann",
+   "password": null,
+   "host": "::1",
+   "port": 5433,
+   "database": "x",
+   "tls": true
+  }
+ },
+ {
+  "name": "ipv6_default_port",
+  "input": "postgres://ann@[2001:db8::7]/x",
+  "expect": {
+   "user": "ann",
+   "password": null,
+   "host": "2001:db8::7",
+   "port": 5432,
+   "database": "x",
+   "tls": true
+  }
+ },
+ {
+  "name": "sslmode_disable",
+  "input": "postgres://ann@localhost/x?sslmode=disable",
+  "expect": {
+   "user": "ann",
+   "password": null,
+   "host": "localhost",
+   "port": 5432,
+   "database": "x",
+   "tls": false
+  }
+ },
+ {
+  "name": "sslmode_verify_full",
+  "input": "postgres://ann@localhost/x?sslmode=verify-full",
+  "expect": {
+   "user": "ann",
+   "password": null,
+   "host": "localhost",
+   "port": 5432,
+   "database": "x",
+   "tls": true
+  }
+ },
+ {
+  "name": "sslmode_last_wins",
+  "input": "postgres://ann@localhost/x?sslmode=disable&sslmode=verify-full",
+  "expect": {
+   "user": "ann",
+   "password": null,
+   "host": "localhost",
+   "port": 5432,
+   "database": "x",
+   "tls": true
+  }
+ },
+ {
+  "name": "empty_query",
+  "input": "postgres://ann@localhost/x?",
+  "expect": {
+   "user": "ann",
+   "password": null,
+   "host": "localhost",
+   "port": 5432,
+   "database": "x",
+   "tls": true
+  }
+ },
+ {
+  "name": "not_postgres",
+  "input": "mysql://ann@localhost/x",
+  "expect": {
+   "failure": "the URL is not a PostgreSQL URL"
+  }
+ },
+ {
+  "name": "no_scheme",
+  "input": "ann@localhost/x",
+  "expect": {
+   "failure": "the URL is not a PostgreSQL URL"
+  }
+ },
+ {
+  "name": "no_user",
+  "input": "postgres://localhost/x",
+  "expect": {
+   "failure": "the URL has no user"
+  }
+ },
+ {
+  "name": "empty_user",
+  "input": "postgres://:pw@localhost/x",
+  "expect": {
+   "failure": "the URL has no user"
+  }
+ },
+ {
+  "name": "at_after_slash_is_no_user",
+  "input": "postgres://localhost/a@b",
+  "expect": {
+   "failure": "the URL has no user"
+  }
+ },
+ {
+  "name": "empty_host",
+  "input": "postgres://ann@/x",
+  "expect": {
+   "failure": "the URL's host is not valid"
+  }
+ },
+ {
+  "name": "bad_host",
+  "input": "postgres://ann@db_example/x",
+  "expect": {
+   "failure": "the URL's host is not valid"
+  }
+ },
+ {
+  "name": "numeric_host_name",
+  "input": "postgres://ann@127.1/x",
+  "expect": {
+   "failure": "the URL's host is not valid"
+  }
+ },
+ {
+  "name": "unbracketed_ipv6",
+  "input": "postgres://ann@::1/x",
+  "expect": {
+   "failure": "the URL's host is not valid"
+  }
+ },
+ {
+  "name": "bracketed_name",
+  "input": "postgres://ann@[localhost]/x",
+  "expect": {
+   "failure": "the URL's host is not valid"
+  }
+ },
+ {
+  "name": "several_hosts",
+  "input": "postgres://ann@a.example,b.example/x",
+  "expect": {
+   "failure": "the URL names several hosts"
+  }
+ },
+ {
+  "name": "bad_port",
+  "input": "postgres://ann@localhost:http/x",
+  "expect": {
+   "failure": "the URL's port is not valid"
+  }
+ },
+ {
+  "name": "port_zero",
+  "input": "postgres://ann@localhost:0/x",
+  "expect": {
+   "failure": "the URL's port is not valid"
+  }
+ },
+ {
+  "name": "port_too_big",
+  "input": "postgres://ann@localhost:65536/x",
+  "expect": {
+   "failure": "the URL's port is not valid"
+  }
+ },
+ {
+  "name": "empty_port",
+  "input": "postgres://ann@localhost:/x",
+  "expect": {
+   "failure": "the URL's port is not valid"
+  }
+ },
+ {
+  "name": "signed_port",
+  "input": "postgres://ann@localhost:+5432/x",
+  "expect": {
+   "failure": "the URL's port is not valid"
+  }
+ },
+ {
+  "name": "sslmode_require",
+  "input": "postgres://ann@localhost/x?sslmode=require",
+  "expect": {
+   "failure": "sslmode must be verify-full or disable"
+  }
+ },
+ {
+  "name": "sslmode_prefer",
+  "input": "postgres://ann@localhost/x?sslmode=prefer",
+  "expect": {
+   "failure": "sslmode must be verify-full or disable"
+  }
+ },
+ {
+  "name": "unix_socket_parameter",
+  "input": "postgres://ann@localhost/x?host=/var/run/postgresql",
+  "expect": {
+   "failure": "the URL's parameter host is not supported"
+  }
+ },
+ {
+  "name": "other_parameter",
+  "input": "postgres://ann@localhost/x?application_name=shop",
+  "expect": {
+   "failure": "the URL's parameter application_name is not supported"
+  }
+ },
+ {
+  "name": "parameter_key_not_named",
+  "input": "postgres://ann@localhost/x?Secret%20Value=1",
+  "expect": {
+   "failure": "the URL has a parameter that is not supported"
+  }
+ },
+ {
+  "name": "bad_percent",
+  "input": "postgres://ann:%zz@localhost/x",
+  "expect": {
+   "failure": "the URL is not valid"
+  }
+ },
+ {
+  "name": "short_percent",
+  "input": "postgres://ann@localhost/x%4",
+  "expect": {
+   "failure": "the URL is not valid"
+  }
+ },
+ {
+  "name": "not_utf8",
+  "input": "postgres://ann@localhost/%ff",
+  "expect": {
+   "failure": "the URL is not valid"
+  }
+ },
+ {
+  "name": "nul",
+  "input": "postgres://ann:a%00b@localhost/x",
+  "expect": {
+   "failure": "the URL is not valid"
+  }
+ },
+ {
+  "name": "fragment",
+  "input": "postgres://ann@localhost/x#frag",
+  "expect": {
+   "failure": "the URL is not valid"
+  }
+ }
+]

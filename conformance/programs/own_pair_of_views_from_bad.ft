@@ -1,0 +1,18 @@
+// reject: E-OWN-051 (at the marked line)
+// covers: LANG-07-06
+// LR 7.6, 7.7: a `from` result must lend. A tuple built in the function is a value of the function's own, whatever
+// its parts, so a pair of views of the parameter, each a loan of `line`, is refused at the return on both checkers;
+// return each view from a function of its own.
+import fortis.host { Console }
+
+pure func ends(line: StringView) (StringView, StringView) from line {
+  let a = line.trimStart()
+  let b = line.trimEnd()
+  return (a, b)                          // reject: E-OWN-051
+}
+
+func main(console: Console) {
+  let text = " x "
+  let pair = ends(alias text)
+  console.print("[${pair.0}] [${pair.1}]")
+}

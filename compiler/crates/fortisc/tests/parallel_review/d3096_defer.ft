@@ -1,0 +1,55 @@
+// The review finding of 11 December (agy, High): pooled work with a `defer` went on past its checkpoint ahead of its
+// turn, so when the scope cancelled it there the run was dropped with the `defer` block's record. Work that does not
+// unwind silently now never goes ahead of its turn, and unwinds at the checkpoint as on the interpreter (LR 12.4;
+// D-3096). It shares no value: the race needs three workers, one for each task.
+import fortis.host { Console }
+
+error Boom {
+  code: "demo.boom"
+}
+
+func mix(seed: Int, rounds: Int) Int {
+  let mut x = seed
+  let mut i = 0
+  while i < rounds {
+    x = Int.wrappingAdd(Int.wrappingMul(x, 6364136223846793005), 1442695040888963407)
+    i = Int.wrappingAdd(i, 1)
+  }
+  return x
+}
+
+async func spin(seed: Int) Int => mix(seed, 20000000)
+
+async func tidy(seed: Int) Int {
+  defer {
+    log.info("tidy left")
+  }
+  checkpoint()
+  return mix(seed, 1000)
+}
+
+async try func boom() Int {
+  fail Boom()
+}
+
+async try func run() Int {
+  scope tasks {
+    let a = tasks.launchParallel(spin(1))
+    let b = tasks.launchParallel(spin(2))
+    let c = tasks.launchParallel(tidy(3))
+    let d = tasks.launch(boom())
+    let x = await d or fail
+    let va = await a
+    let vb = await b
+    let vc = await c
+    return Int.wrappingAdd(Int.wrappingAdd(x, va), Int.wrappingAdd(vb, vc))
+  }
+}
+
+async func main(console: Console) {
+  let r = await run() catch e {
+    report e
+    recover 0
+  }
+  console.print("done ${r}")
+}

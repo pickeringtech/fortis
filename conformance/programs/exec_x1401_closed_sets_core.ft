@@ -1,0 +1,298 @@
+// accept
+// execute: 3|div overflow|div by zero|0|rem by zero|int8 overflow|uint8 by zero|uint8 overflow|int16 shift|int16 overflow|uint32 shift|abs overflow|pow overflow|decimal by zero|decimal rem by zero|decimal overflow|slice 2..9|scalar 9|index 5|set 3|full list|full map|added a|duplicate a|duplicate 1|duration overflow|timestamp overflow|currency mismatch|money overflow|sum overflow|stated overflow|stated by zero|by zero again|not listed: by zero
+// requires: runtime
+// covers: LANG-10-03, LANG-06-04
+// The core's closed failure sets (8.1; X-1401, D-58.10): each fallible operation of the prelude and fortis.money
+// lists the kinds it raises with `fails`, so a `match` over its failure names every kind with no catch-all, and a
+// function that calls it states its own set. Every backend fails only with the listed kinds, at their edges:
+// `Int.rem(MIN, -1)` is 0, not an overflow, and an unsigned division never overflows.
+import fortis.host { Console }
+import fortis.money { Currency, CurrencyMismatch, Money }
+
+recovers func divided(a: Int, b: Int) String {
+  return match Int.div(a, b) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericDivideByZero => "div by zero"
+      is NumericOverflow => "div overflow"
+    }
+  }
+}
+
+recovers func remainder(a: Int, b: Int) String {
+  return match Int.rem(a, b) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericDivideByZero => "rem by zero"
+    }
+  }
+}
+
+recovers func sized() List[String] {
+  let mut out: List[String] = []
+  out.push(match Int8.div(-128, -1) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericDivideByZero => "int8 by zero"
+      is NumericOverflow => "int8 overflow"
+    }
+  })
+  out.push(match UInt8.div(1, 0) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericDivideByZero => "uint8 by zero"
+    }
+  })
+  out.push(match UInt8.sub(0, 1) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericOverflow => "uint8 overflow"
+    }
+  })
+  out.push(match Int16.shiftLeft(1, 16) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericShiftRange => "int16 shift"
+      is NumericOverflow => "int16 overflow"
+    }
+  })
+  out.push(match Int16.shiftLeft(16384, 1) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericShiftRange => "int16 shift"
+      is NumericOverflow => "int16 overflow"
+    }
+  })
+  out.push(match UInt32.shiftRight(1, 32) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericShiftRange => "uint32 shift"
+    }
+  })
+  out.push(match Int.abs(-9223372036854775807 - 1) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericOverflow => "abs overflow"
+    }
+  })
+  out.push(match Int64.pow(2, 63) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericOverflow => "pow overflow"
+    }
+  })
+  return move out
+}
+
+recovers func decimals() List[String] {
+  let mut out: List[String] = []
+  out.push(match Decimal.div(1d, 0d) {
+    success(d) => "${d}"
+    failure(f) => match move f {
+      is NumericDivideByZero => "decimal by zero"
+      is NumericOverflow => "decimal overflow"
+    }
+  })
+  out.push(match Decimal.rem(1d, 0d) {
+    success(d) => "${d}"
+    failure(f) => match move f {
+      is NumericDivideByZero => "decimal rem by zero"
+    }
+  })
+  out.push(match Decimal.mul(79228162514264337593543950335d, 10d) {
+    success(d) => "${d}"
+    failure(f) => match move f {
+      is NumericOverflow => "decimal overflow"
+    }
+  })
+  return move out
+}
+
+recovers func texts() List[String] {
+  let text: StringView = "abc"
+  let mut out: List[String] = []
+  out.push(match text.slice(2, 9) {
+    success(v) => "${v}"
+    failure(f) => match move f {
+      is TextSliceBounds(start: s, end: e) => "slice ${s}..${e}"
+    }
+  })
+  out.push(match text.scalarAt(9) {
+    success(c) => "${c}"
+    failure(f) => match move f {
+      is TextIndex(index: i) => "scalar ${i}"
+    }
+  })
+  return move out
+}
+
+try func fillList() fails CollectionFull {
+  let mut xs: FixedList[Int, 1] = FixedList.default()
+  xs.push(1) or fail
+  xs.push(2) or fail
+}
+
+try func fillMap() fails CollectionFull {
+  let mut m: FixedMap[Int, Int, 1] = FixedMap.default()
+  m.set(1, 1) or fail
+  m.set(2, 2) or fail
+}
+
+try func track(counts: editable Map[String, Int], name: owned String, n: Int) fails CollectionDuplicateKey {
+  counts.add(move name, n) or fail
+}
+
+try func setList() fails CollectionIndex {
+  let mut xs = [1, 2, 3]
+  xs.set(3, 9) or fail
+}
+
+recovers func collections() List[String] {
+  let xs = [1, 2, 3]
+  let mut out: List[String] = []
+  out.push(match xs.at(5) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is CollectionIndex(index: i) => "index ${i}"
+    }
+  })
+  out.push(match setList() {
+    success(_) => "set"
+    failure(f) => match move f {
+      is CollectionIndex(index: i) => "set ${i}"
+    }
+  })
+  out.push(match fillList() {
+    success(_) => "filled"
+    failure(f) => match move f {
+      is CollectionFull => "full list"
+    }
+  })
+  out.push(match fillMap() {
+    success(_) => "filled"
+    failure(f) => match move f {
+      is CollectionFull => "full map"
+    }
+  })
+  let mut counts: Map[String, Int] = Map.default()
+  for attempt in [1, 2] {
+    out.push(match track(editable counts, "a", attempt) {
+      success(_) => "added a"
+      failure(f) => match move f {
+        is CollectionDuplicateKey => "duplicate a"
+      }
+    })
+  }
+  let mut ordered: OrderedMap[Int, String] = OrderedMap.default()
+  ordered.add(1, "x") or recover Void
+  out.push(match ordered.add(1, "y") {
+    success(_) => "added 1"
+    failure(f) => match move f {
+      is CollectionDuplicateKey => "duplicate 1"
+    }
+  })
+  return move out
+}
+
+recovers func timeAndMoney() List[String] {
+  let max = 9223372036854775807
+  let mut out: List[String] = []
+  out.push(match Duration.multiply(Duration.seconds(1), max) {
+    success(d) => "${d.nanoseconds()}"
+    failure(f) => match move f {
+      is NumericOverflow => "duration overflow"
+    }
+  })
+  let far = Duration.multiply(Duration.seconds(1), 9223372036) or recover Duration.seconds(0)
+  let later = Timestamp.add(Timestamp.epoch(), far) or recover Timestamp.epoch()
+  out.push(match Timestamp.add(later, far) {
+    success(_) => "later"
+    failure(f) => match move f {
+      is NumericOverflow => "timestamp overflow"
+    }
+  })
+  let pounds = Money.of(Currency.GBP, 1d)
+  let euros = Money.of(Currency.EUR, 1d)
+  out.push(match Money.add(pounds, euros) {
+    success(m) => "${m.amount}"
+    failure(f) => match move f {
+      is CurrencyMismatch => "currency mismatch"
+      is NumericOverflow => "money overflow"
+    }
+  })
+  out.push(match Money.multiply(Money.of(Currency.GBP, 79228162514264337593543950335d), 2) {
+    success(m) => "${m.amount}"
+    failure(f) => match move f {
+      is NumericOverflow => "money overflow"
+    }
+  })
+  let values = [max, 1]
+  out.push(match values.sumOf(fn(n) => n) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericOverflow => "sum overflow"
+    }
+  })
+  return move out
+}
+
+// a function states the set of the operations it calls; a caller names every kind of it
+pure try func total(a: Int, b: Int) Int fails NumericOverflow {
+  return Int.add(a, b) or fail
+}
+
+pure try func quotient(a: Int, b: Int) Int fails NumericDivideByZero, NumericOverflow {
+  return Int.div(a, b) or fail
+}
+
+recovers func stated() List[String] {
+  let mut out: List[String] = []
+  out.push(match total(9223372036854775807, 1) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericOverflow => "stated overflow"
+    }
+  })
+  out.push(match quotient(1, 0) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericDivideByZero => "stated by zero"
+      is NumericOverflow => "stated overflow"
+    }
+  })
+  // a catch-all over a closed set stays accepted (10.5); it runs for no kind the set names
+  out.push(match Int.rem(1, 0) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericDivideByZero => "by zero again"
+      otherwise(other) => {
+        report other
+        give "other"
+      }
+    }
+  })
+  // an `is` arm naming a kind the set does not list stays accepted and never matches (4.8)
+  out.push(match Int.rem(1, 0) {
+    success(n) => "${n}"
+    failure(f) => match move f {
+      is NumericOverflow => "not listed: overflow"
+      is NumericDivideByZero => "not listed: by zero"
+    }
+  })
+  return move out
+}
+
+recovers func main(console: Console) {
+  let min = -9223372036854775807 - 1
+  console.print(divided(7, 2))
+  console.print(divided(min, -1))
+  console.print(divided(1, 0))
+  console.print(remainder(min, -1))
+  console.print(remainder(1, 0))
+  for line in sized() { console.print(line) }
+  for line in decimals() { console.print(line) }
+  for line in texts() { console.print(line) }
+  for line in collections() { console.print(line) }
+  for line in timeAndMoney() { console.print(line) }
+  for line in stated() { console.print(line) }
+}

@@ -1,0 +1,67 @@
+// Kit module `fortis.security.openid` (Platform 8.4; X-1418, for review): signing people in through an OpenID Connect
+// issuer, by the authorisation code flow with PKCE. The program writes two handlers, one calling `begin` and one
+// calling `complete`, and maps the `SignIn` it gets to its own caller, then starts its session as after a password.
+// Sign-ins in progress are rows of the application's database, as sessions are, so it requires the data kit.
+import fortis.data { Database, Db }
+import fortis.host { Secret }
+import fortis.http.server { LocalPath, RequestContext }
+import fortis.security { Algorithm, Claims }
+import fortis.security.issuers { Issuer }
+import fortis.web.ssr { Page }
+
+/// This application as a client of one issuer (OpenID Connect Core 1.0, 3.1): registered there as `clientId` with
+/// `clientSecret`, at `site`, the application's public origin (`https://shop.example`). Each sign-in returns to `site`
+/// joined with the local path its `begin` names, and those URLs are registered at the issuer.
+export class OpenIdProvider {
+  handle: String
+
+  /// Fails `auth.client` when `clientId` is blank, `site` is not an origin (`https://` and a host, with a port or
+  /// not, or `http://` and a loopback host), `scopes` lacks `openid` or holds a text that is not a scope,
+  /// `algorithms` is empty or names an HMAC algorithm, or the issuer's metadata lacks an authorisation or token
+  /// endpoint, lists PKCE methods without `S256`, or lists client authentication methods with neither
+  /// `client_secret_basic` nor `client_secret_post`; and `network.not_allowed` with the host when the issuer's client
+  /// may not reach its token endpoint (nothing is sent).
+  export trusted try func create(issuer: Issuer, database: Database, clientId: StringView, clientSecret: Secret[String], site: StringView, scopes: List[String] = List.of("openid", "email", "profile"), algorithms: List[Algorithm] = List.of(Algorithm.RS256)) OpenIdProvider
+  /// Starts a sign-in that returns to `returnTo`, then to `next` when it is a local path (anything else is dropped):
+  /// records the sign-in, binds it to this browser with the `__Host-fortis-openid` cookie, set again for this sign-in's
+  /// 10 minutes, and answers 303 to the issuer's authorisation endpoint. `returnTo` may carry a query, which the issuer
+  /// returns with the code; a return is matched by its path and that query's values. Blocks; fails `data.busy` or
+  /// `data.unavailable`.
+  export trusted try func begin(self, request: RequestContext, returnTo: LocalPath, next: StringView? = null) Page
+  /// Completes the sign-in this request returns from: checks its state against this browser's sign-in in progress,
+  /// exchanges the code at the token endpoint and checks the ID token. Blocks; io through the issuer's client. Fails
+  /// `auth.cancelled` (`SignInCancelled`) when the person declined at the issuer, `auth.sign_in` (`SignInFailed`) for
+  /// any other reason, which the request's log record names, and `data.busy` or `data.unavailable`.
+  export trusted try func complete(self, request: RequestContext) SignIn
+  /// A 303 that signs the person out at the issuer too, back to `then` (RP-Initiated Logout 1.0), or to `then` when
+  /// the issuer names no end-session endpoint. It does not end this application's session: call
+  /// `request.session.end()` first.
+  export trusted pure func signOut(self, then: LocalPath) Page
+  /// Creates the table of sign-ins in progress, `fortis_openid_flows`; blocks, fails `data.busy` or
+  /// `data.unavailable`.
+  export trusted try func createTable(conn: editable Db)
+}
+
+/// A completed sign-in: whom the issuer says signed in, and where the person was going.
+export class SignIn {
+  /// The issuer's identifier; with `subject`, the identity of this person at this issuer, which never changes.
+  export issuer: String<scalars: 1..255>
+  export subject: String<scalars: 1..255>
+  /// The ID token's verified claims.
+  export claims: Claims
+  /// The `next` that `begin` was given, when it was a local path.
+  export next: LocalPath?
+
+  /// The `email` claim when `email_verified` is `true`, else null.
+  export trusted pure func verifiedEmail(self) String?
+}
+
+/// The person declined at the issuer.
+export error SignInCancelled {
+  code: "auth.cancelled"
+}
+
+/// A sign-in refused for any other reason; the reason is in the request's log record, never here.
+export error SignInFailed {
+  code: "auth.sign_in"
+}

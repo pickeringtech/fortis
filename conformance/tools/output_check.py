@@ -87,7 +87,7 @@ def check(root=ROOT, binary=None):
                         expected = lambda data: data.count(b'x' * 512) == 512 and len(data) > 256 * 1024
                     else:
                         record = dict(function='flood', kind='log', level='info', message='x' * 512, rule='LANG-13-04')
-                        expected = ((json.dumps(record, sort_keys=True) + '\n') * 512).encode()
+                        expected = ((json.dumps(record, sort_keys=True, separators=(',', ':')) + '\n') * 512).encode()
                 elif variant == 'telemetry':
                     policy = state / 'policy'
                     policy.write_text('fortis-telemetry-policy 1\nchannel /dev/stdout\nkey k1 ' + '00' * 32 +

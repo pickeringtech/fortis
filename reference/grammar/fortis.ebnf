@@ -21,11 +21,13 @@ identList       = ident { "," ident } [ "," ] ;
 declaration     = { aspectUse NL } [ "export" ]
                   ( ( constDecl | typeDecl | classDecl | enumDecl | errorDecl | interfaceDecl
                   | mixinDecl | contractDecl | aspectDecl | observationDecl | funcDecl ) [ [ NL ] examplesBlock ]
-                | implementDecl | testDecl | propertyDecl | headBlock ) ;
+                | implementDecl | testDecl | propertyDecl | headBlock )
+                | extendDecl ;                                      (* an extension has no `export` and no aspect of its own:
+                                                                       each member is exported as a class member is (LR 9.9) *)
 aspectUse       = "@" lowerIdent [ "(" [ argList ] ")" ] ;         (* the only use of "@"; `@name` alone when the aspect needs no arguments: @ignorable *)
 
 constDecl       = "const" lowerIdent [ ":" type ] "=" constExpr ;
-typeDecl        = "type" upperIdent "=" type ;                     (* always nominal *)
+typeDecl        = "type" upperIdent "=" type [ "derive" upperIdent ] ; (* always nominal; `derive Arithmetic` on a number (LR 6.9, X-1404) *)
 
 (* ---------- Classes, enums, errors ---------- *)
 
@@ -69,6 +71,16 @@ implementDecl   = "implement" type "for" type [ whereClause ] "{" { NL } [ imple
 implementMember = [ "export" ] methodHead funcBody
                 | "const" lowerIdent "=" constExpr ;
 
+extendDecl      = "extend" type "{" { NL } [ extendMember { NL { NL } extendMember } { NL } ] "}" ;
+                                                                    (* "extend" is a contextual word: a lowerIdent with that text, read
+                                                                       so only as the first word of a top-level declaration (LR 9.9) *)
+extendMember    = { aspectUse NL } [ "export" ] ( fieldDecl | ( constDecl | funcHead [ funcBody ] | convertDecl ) [ [ NL ] examplesBlock ] )
+                | [ "export" ] injectDecl | cleanupDecl ;
+                                                                    (* parsed as a class member is, so the checkers can name what is
+                                                                       wrong: a member that is not a method with a body is E-TYP-191; a
+                                                                       member's name is a funcHead's, never a keyword, since only an
+                                                                       import can bring it into scope (LR 9.9) *)
+
 mixinDecl       = "mixin" upperIdent "{" { NL } [ mixinMember { NL { NL } mixinMember } { NL } ] "}" ;
 mixinMember     = "requires" methodHead | [ "export" ] methodHead funcBody ;
 
@@ -99,10 +111,11 @@ observationItem = "version" ":" INTEGER
 (* ---------- Functions ---------- *)
 
 funcDecl        = funcHead [ funcBody ] ;                           (* the body is absent exactly when the head is trusted *)
-modifiers       = { upperIdent } { "trusted" | "pure" | "noalloc" | "async" | "try" | "recovers" } ;
+modifiers       = { upperIdent } { "trusted" | "pure" | "noalloc" | "async" | "try" | "recovers" | "coercion" } ;
                                                                    (* leading upperIdents are named contracts; the words in
                                                                       any order, each once: another order is E-SYN-014,
-                                                                      which `fortis fmt` fixes (LR 8.1, D-59.4) *)
+                                                                      which `fortis fmt` fixes (LR 8.1, D-59.4); `coercion` is a
+                                                                      contextual word, written last, directly before `func` (LR 8.5, X-1413) *)
 funcHead        = modifiers "func" lowerIdent funcSignature ;              (* a free function: its name is never a keyword *)
 methodHead      = modifiers "func" memberName funcSignature ;              (* a method or associated function: LR 3.4 admits a keyword *)
 funcSignature   = [ typeParams ] "(" [ paramList ] ")" ( returnType [ failureClause ] [ whereClause ] | [ failureClause ] [ whereClause ] ) ;
@@ -112,7 +125,10 @@ failureClause   = "fails" typeRef { "," typeRef } ;
                                                                       and a body `{` that is not a record type is the body *)
 returnType      = type ;                                          (* a loan result is written as a loan type: editable Cell from c *)
 paramList       = param { "," param } [ "," ] ;
-param           = selfParam | restParam | [ "..." ] lowerIdent ":" paramType [ "=" constExpr ] ;   (* "...": variadic last parameter of a trusted signature (6.7, X-90) *)
+param           = selfParam | restParam | [ "..." ] lowerIdent ":" paramType [ coercedBy ] [ "=" constExpr ] ;   (* "...": variadic last parameter of a trusted signature (6.7, X-90) *)
+coercedBy       = "coerced" "by" coercionName ;                     (* a coerced parameter (LR 8.5, X-1413): `coerced` and `by` are
+                                                                      contextual words; the name is the coercion's, as a call names its callee *)
+coercionName    = lowerIdent [ "." lowerIdent ] | typeRef "." memberName ;   (* clampWidth, widths.clamp, Text.lower, text.Text.lower *)
 restParam       = "..." lowerIdent ;                               (* the rest of an aspect's arguments (11.8); only in aspect parameter lists *)
 selfParam       = [ "editable" | "owned" ] "self" ;
 paramType       = [ "editable" | "owned" ] type ;
@@ -136,7 +152,8 @@ headBlock       = [ "server" | "client" | "hybrid" ] headWord ( upperIdent | low
                 | "model" upperIdent "{" { NL } [ modelMember { NL { NL } modelMember } { NL } ] "}" ;
                                                                     (* the Runtime host kit's head has a body of entries in the core
                                                                        grammar; the kit validates their keys and values (LR 16, X-891) *)
-headEntry       = lowerIdent ":" ( headList | constExpr ) ;      (* state: OrderBook   shutdownDeadline: 20s *)
+headEntry       = lowerIdent ":" ( headList | constExpr ) ;      (* state: OrderBook   shutdownDeadline: 20s; P3: a "[" is the
+                                                                       head's list, tried before a constant list literal (X-1379) *)
 headList        = "[" [ constExpr { "," constExpr } [ "," ] ] "]" ;   (* routes: [OrderBook.getOrder, operations] *)
 modelMember     = modelTable | modelKey | fieldDecl | modelMethod ;
 modelTable      = "table" ":" STRING ;
@@ -166,8 +183,10 @@ destructurePattern = upperIdent "(" patternFields ")"
                 | "(" pattern { "," pattern } ")"
                 | "{" lowerIdent ":" pattern { "," lowerIdent ":" pattern } "}" ;
 assignStmt      = place ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) expr ;
-ifStmt          = "if" expr block { "else" "if" expr block } [ "else" block ] ;
-whileStmt       = [ label ] "while" expr block ;
+ifStmt          = "if" ( "let" pattern "=" expr | expr ) block { "else" "if" ( "let" pattern "=" expr | expr ) block } [ "else" block ] ;
+                  (* `if let present(x) = e`: the test of an optional, read as the `match` it means (LR 5.2, X-1414) *)
+whileStmt       = [ label ] "while" ( "let" pattern "=" expr | expr ) block ;
+                  (* `while let present(x) = e`: a `loop` over that `match`, whose `null` arm breaks (LR 5.3, X-1414) *)
 forStmt         = [ label ] "for" lowerIdent "in" ( "move" place | rangeExpr | expr ) block ;
 loopStmt        = [ label ] "loop" block ;
 label           = lowerIdent ":" ;
@@ -219,13 +238,18 @@ arg             = [ lowerIdent ":" ] expr
 primaryExpr     = BLOCK | literal | lowerIdent | "self"
                 | typeRef [ "." ( upperIdent | memberName ) ] [ "(" [ argList ] ")" ]
                                                                    (* Type.assoc(...), Enum.Variant(...), Name(fields), Int<0..9>.validate(x), String.from(v) *)
-                | "(" expr ")" | tupleLit | recordLit | lambda | matchExpr | ifExpr
+                | "(" expr ")" | tupleLit | recordLit | listLit | lambda | matchExpr | ifExpr
                 | "present" "(" expr ")" | "null"
                 | "fail" expr ;                                    (* type Never; usable as a match arm *)
 typeRef         = [ lowerIdent "." ] upperIdent [ typeArgs ] [ refinement ] ;
 rangeExpr       = additiveExpr ( ".." | "..<" ) additiveExpr ;
 tupleLit        = "(" expr "," [ expr { "," expr } ] ")" ;
 recordLit       = "{" { NL } ident ":" expr { "," ident ":" expr } [ "," ] { NL } "}" ;   (* uppercase keys: a variant map *)
+listLit         = "[" [ ":" | expr ( ":" expr { "," expr ":" expr } | { "," expr } ) [ "," ] ] "]" ;
+                                                                   (* a list literal: `[a, b]` is `List.of(a, b)`, markers and all;
+                                                                      a "[" after an operand is an index or type arguments (LR 6.2, X-1379);
+                                                                      a map literal: `[k: v, j: w]` is `Map.of((k, v), (j, w))`, its first
+                                                                      element's ":" deciding, and `[:]` is `Map.of()` (LR 6.2, X-1415) *)
 
 lambda          = modifiers "fn" [ "mut" | "once" ] [ "[" captureList "]" ] "(" [ lambdaParams ] ")"
                   ( type [ failureClause ] funcBody | [ failureClause ] ( "=>" expr | lambdaBlock ) ) ;                (* P3: try a written result type first; a bare block returns Void (LR 8.2, X-580) *)
@@ -239,7 +263,7 @@ matchExpr       = "match" [ "move" ] expr "{" { NL } [ matchArm { NL { NL } matc
 matchArm        = pattern { "|" pattern } [ "when" expr ] "=>" ( expr | block ) ;
                                                                    (* block arms end in give; "|" separates the alternatives
                                                                       of an or-pattern, which bind no names (LR 9.8, X-345) *)
-ifExpr          = "if" expr block "else" ( ifExpr | block ) ;      (* every block ends in give *)
+ifExpr          = "if" ( "let" pattern "=" expr | expr ) block "else" ( ifExpr | block ) ;      (* every block ends in give *)
 
 pattern         = rangePattern                                      (* tried first (P3, LR 3.2): a parenthesised range
                                                                        bound is not a tuple pattern, and a const bound is
@@ -260,7 +284,11 @@ rangePattern    = constExpr ( ".." | "..<" ) [ constExpr ] | ( ".." | "..<" ) co
 patternFields   = patternField { "," patternField } ;
 patternField    = [ lowerIdent ":" ] pattern ;
 
-place           = ( lowerIdent | "self" ) { "." memberName | "[" INTEGER "]" } ;
+place           = ( lowerIdent | "self" ) { "." memberName | "[" INTEGER "]" | "[" lowerIdent "]" } ;
+                                                                    (* a list's element whose index is a binding's name is a
+                                                                       place for a marker (`alias ts[i]`, LR 7.2; D-2545,
+                                                                       X-1380); an assignment and a capture still take a
+                                                                       literal index, which the checkers judge *)
 
 (* ---------- Types ---------- *)
 
@@ -282,10 +310,14 @@ fnType          = [ "dynamic" ] modifiers "fn" [ "mut" | "once" ]
                      loans the closure may hold *)
 
 constExpr       = constTerm { ( "+" | "-" | "*" | "/" | "%" ) constTerm } ;
-constTerm       = literal | "null" | "-" constTerm | "(" constExpr ")" | lowerIdent { "." memberName }   (* a const or declaration name, possibly module-qualified *)
+constTerm       = literal | "null" | "-" constTerm | "(" constExpr [ "," constExpr { "," constExpr } [ "," ] ] ")" | lowerIdent { "." memberName }   (* a const or declaration name, possibly module-qualified *)
                 | typeRef [ "." ( upperIdent | memberName ) ] [ "(" [ constArgList ] ")" ]
                                                                    (* Enum.Variant, Name(fields), Type.of(...), Type.default() *)
-                | "{" { NL } ident ":" constExpr { "," ident ":" constExpr } [ "," ] { NL } "}" ;   (* record or variant-map literal *)
+                | "{" { NL } ident ":" constExpr { "," ident ":" constExpr } [ "," ] { NL } "}"     (* record or variant-map literal *)
+                | constListLit ;
+constListLit    = "[" [ ":" | constExpr ( ":" constExpr { "," constExpr ":" constExpr } | { "," constExpr } ) [ "," ] ] "]" ;
+                                                                   (* a list literal, `List.of(...)` of constants (LR 4.2, 6.2, X-1379), or a map
+                                                                      literal, `Map.of((k, v), ...)` of constants (LR 5.1, 6.2, X-1415) *)
 constArgList    = constArg { "," constArg } [ "," ] ;
 constArg        = [ lowerIdent ":" ] constExpr ;
                   (* which names are consts, which calls are the Type.of intrinsic or a derived default, and
@@ -321,7 +353,9 @@ NL              = ? newline not suppressed by the continuation rules ? ;
       "as" is a type name, so `n as Int<0..100>` is a refinement and `a as Decimal < b` is not a comparison:
       a converted value is compared in parentheses, `(a as Decimal) < b` (LR 5.6, X-475).
    3. "[" after an upperIdent is a type-argument list; after a lowercase-rooted postfix expression it is an
-      index; after "fn", "fn mut" or "fn once" it is a capture list.
+      index; after "fn", "fn mut" or "fn once" it is a capture list; where an expression begins it opens a list
+      literal (X-1379). A "[" that begins a line is not a continuation token, so after a line that ends in an
+      operand it begins a new statement, never an index.
    4. A ";" token anywhere outside strings, comments and raw template regions (LR 16) is E-SYN-001.
    5. Comments: "//" to end of line is the only comment form; a run of "//" lines directly above a
       declaration is its documentation.

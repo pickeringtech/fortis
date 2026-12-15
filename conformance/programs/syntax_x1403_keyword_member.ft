@@ -1,0 +1,7 @@
+// reject: E-SYN-002
+// covers: LANG-03-04, LANG-09-08
+// X-1403 (LR 9.9): an extension method's name is never a keyword, since only a braced import, which lists names, can
+// bring it into scope.
+extend Int {
+  pure func match(self) Int => 0
+}

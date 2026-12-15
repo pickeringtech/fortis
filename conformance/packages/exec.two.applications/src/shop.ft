@@ -1,0 +1,21 @@
+// The program's second application (D-2401), whose endpoint `release` the entry module's application routes to as well.
+import fortis.http.server { PublicApi, get }
+
+export class Shelf {
+  export items: Int
+
+  @get("/items")
+  export PublicApi func count(self) Int => self.items
+
+  @get("/items/{n}")
+  export PublicApi func item(self, n: Int) String => "item ${n} of ${self.items}"
+}
+
+@get("/release")
+export PublicApi func release() String => "shop 1"
+
+export application Shop {
+  state: Shelf
+  routes: [Shelf.count, Shelf.item, release]
+  files: "shop-files"
+}

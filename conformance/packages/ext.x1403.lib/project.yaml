@@ -1,0 +1,6 @@
+schema: fortis.project/v1
+name: ext.x1403.lib
+version: 1.0.0
+exports: [calendar, text]
+dependencies:
+  fortis: "1.0"

@@ -19,5 +19,5 @@ fn two_modules_constructing_pages_build_natively() {
     let native_text = format!("{}{}", String::from_utf8_lossy(&native.stdout), String::from_utf8_lossy(&native.stderr));
     assert!(native.status.success() && native_text.contains("observed: 1 passed, 0 failed"), "native: {native_text}");
     let vm_text = String::from_utf8_lossy(&vm.stdout);
-    assert!(vm.status.success() && vm_text.contains("{\"failed\": 0, \"kind\": \"test-summary\", \"passed\": 1,"), "vm: {vm_text}");
+    assert!(vm.status.success() && vm_text.contains("{\"failed\":0,\"kind\":\"test-summary\",\"passed\":1,"), "vm: {vm_text}");
 }

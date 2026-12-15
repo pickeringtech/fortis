@@ -64,6 +64,7 @@ from interpreter.values import MapVal
 class SetVal:
     items: Dict[Any, Any] = field(default_factory=dict)
     custom_seq: int = 0
+    removed: int = field(default=0, repr=False, compare=False)    # removals since `items` was compacted (D-543)
 
     def display(self) -> str:
         """`{item, …}` in first-insertion order (6.7, X-850; D-945)."""
@@ -157,6 +158,8 @@ def type_name(v) -> Optional[str]:
     if isinstance(v, RunningVal): return "RunningServer"
     if isinstance(v, TlsVal): return "Tls"
     if isinstance(v, ClientVal): return "Client"
+    if isinstance(v, MailerVal): return "Mailer"
+    if isinstance(v, OutboxVal): return "Outbox"
     if isinstance(v, Instance) and getattr(v.cls, "intrinsic", None): return v.cls.intrinsic
     n = type(v).__name__
     return {"Scalar": "Scalar", "SharedVal": "Shared", "WeakVal": "Weak", "ScopeVal": "Scope", "TaskVal": "Task"}.get(n)
@@ -234,67 +237,86 @@ def fail(code: str, **payload) -> Failure:
     return Failure(code, dict(payload))
 
 
-# ---------------------------------------------------------------- Int (6.4)
-def _check(r: int, op: str):
-    return fail("numeric.overflow", operation=op) if r < INT_MIN or r > INT_MAX else r
+# ---------------------------------------------------------------- Int and the sized integer types (6.4)
+# Every integer type that declares the families has the same operations with its own bounds (X-1377); the table
+# that generates their declarations is conformance/tools/integer_families.py. A value is a Python int whichever its
+# type, so each operation is made for its type's width and signedness.
+INTEGER_FAMILIES = {"Int": (64, True), "Int8": (8, True), "Int16": (16, True), "Int32": (32, True), "Int64": (64, True),
+                    "UInt8": (8, False), "UInt16": (16, False), "UInt32": (32, False), "UInt64": (64, False), "UInt": (64, False)}
 
 
-@assoc("Int", "add")
-def int_add(it, p): return _check(p[0] + p[1], "add")
+def integer_family(width: int, signed: bool) -> dict:
+    """The operations of one integer type, by name: each takes the interpreter and its argument list."""
+    lo, hi = (-(1 << (width - 1)), (1 << (width - 1)) - 1) if signed else (0, (1 << width) - 1)
+
+    def check(r: int, op: str):
+        return fail("numeric.overflow", operation=op) if r < lo or r > hi else r
+
+    def div(it, p):
+        a, b = p
+        if b == 0: return fail("numeric.divide_by_zero")
+        q = abs(a) // abs(b)
+        return check(q if (a >= 0) == (b >= 0) else -q, "div")
+
+    def rem(it, p):
+        a, b = p
+        if b == 0: return fail("numeric.divide_by_zero")
+        r = abs(a) % abs(b)
+        return r if a >= 0 else -r
+
+    def shl(it, p):
+        a, b = p
+        if not 0 <= b < width: return fail("numeric.shift_range", bits=b)
+        return check(a << b, "shiftLeft")
+
+    def shr(it, p):
+        a, b = p
+        if not 0 <= b < width: return fail("numeric.shift_range", bits=b)
+        return a >> b                                      # the floor: arithmetic on a signed type, logical on an unsigned
+
+    def wrap(r: int) -> int:
+        return (r - lo) % (1 << width) + lo
+
+    def sat(r: int) -> int:
+        return max(lo, min(hi, r))
+
+    def power(it, p):
+        base, exponent = p
+        if exponent < 0: return fail("numeric.overflow", operation="pow")   # the refined exponent rules it out
+        if abs(base) >= 2 and exponent >= width: return fail("numeric.overflow", operation="pow")  # |base|^e >= 2^width
+        return check(base ** exponent, "pow")
+
+    # the integer functions (X-1378): `abs` on a signed type only; `clamp`'s bounds are proved ordered by the checker,
+    # and it is the nearer bound otherwise, as on the VM and native code
+    functions = {
+        "min": lambda it, p: min(p[0], p[1]),
+        "max": lambda it, p: max(p[0], p[1]),
+        "clamp": lambda it, p: min(max(p[0], p[1]), p[2]),
+        "pow": power,
+    }
+    if signed:
+        functions["abs"] = lambda it, p: check(abs(p[0]), "abs")
+    return functions | {
+        "add": lambda it, p: check(p[0] + p[1], "add"),
+        "sub": lambda it, p: check(p[0] - p[1], "sub"),
+        "mul": lambda it, p: check(p[0] * p[1], "mul"),
+        "div": div, "rem": rem, "shiftLeft": shl, "shiftRight": shr,
+        "wrappingAdd": lambda it, p: wrap(p[0] + p[1]),
+        "wrappingSub": lambda it, p: wrap(p[0] - p[1]),
+        "wrappingMul": lambda it, p: wrap(p[0] * p[1]),
+        "saturatingAdd": lambda it, p: sat(p[0] + p[1]),
+        "saturatingSub": lambda it, p: sat(p[0] - p[1]),
+        "saturatingMul": lambda it, p: sat(p[0] * p[1]),
+    }
 
 
-@assoc("Int", "sub")
-def int_sub(it, p): return _check(p[0] - p[1], "sub")
-
-
-@assoc("Int", "mul")
-def int_mul(it, p): return _check(p[0] * p[1], "mul")
-
-
-@assoc("Int", "div")
-def int_div(it, p):
-    a, b = p
-    if b == 0: return fail("numeric.divide_by_zero")
-    q = abs(a) // abs(b)
-    return _check(q if (a >= 0) == (b >= 0) else -q, "div")
-
-
-@assoc("Int", "rem")
-def int_rem(it, p):
-    a, b = p
-    if b == 0: return fail("numeric.divide_by_zero")
-    r = abs(a) % abs(b)
-    return r if a >= 0 else -r
-
-
-@assoc("Int", "shiftLeft")
-def int_shl(it, p):
-    a, b = p
-    if not 0 <= b < 64: return fail("numeric.shift_range", bits=b)
-    return _check(a << b, "shiftLeft")
-
-
-@assoc("Int", "shiftRight")
-def int_shr(it, p):
-    a, b = p
-    if not 0 <= b < 64: return fail("numeric.shift_range", bits=b)
-    return a >> b
-
-
-def _wrap(r: int) -> int:
-    return (r + 2 ** 63) % 2 ** 64 - 2 ** 63
-
-
-def _sat(r: int) -> int:
-    return max(INT_MIN, min(INT_MAX, r))
-
-
-ASSOC[("Int", "wrappingAdd")] = lambda it, p: _wrap(p[0] + p[1])
-ASSOC[("Int", "wrappingSub")] = lambda it, p: _wrap(p[0] - p[1])
-ASSOC[("Int", "wrappingMul")] = lambda it, p: _wrap(p[0] * p[1])
-ASSOC[("Int", "saturatingAdd")] = lambda it, p: _sat(p[0] + p[1])
-ASSOC[("Int", "saturatingSub")] = lambda it, p: _sat(p[0] - p[1])
-ASSOC[("Int", "saturatingMul")] = lambda it, p: _sat(p[0] * p[1])
+for _type, (_width, _signed) in INTEGER_FAMILIES.items():
+    for _op, _fn in integer_family(_width, _signed).items():
+        ASSOC[(_type, _op)] = _fn
+int_add, int_sub, int_mul = ASSOC[("Int", "add")], ASSOC[("Int", "sub")], ASSOC[("Int", "mul")]
+int_div, int_rem = ASSOC[("Int", "div")], ASSOC[("Int", "rem")]
+int_shl, int_shr = ASSOC[("Int", "shiftLeft")], ASSOC[("Int", "shiftRight")]
+CHECKED_OPERATIONS = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "rem", "<<": "shiftLeft", ">>": "shiftRight"}
 ASSOC[("Int", "validate")] = lambda it, p: p[0]          # unrefined Int: every value; a refinement is checked by the caller's bounds
 
 
@@ -324,6 +346,7 @@ for _t in ("String", "StringView"):
     METHODS[(_t, "byteCount")] = lambda it, v, p: len(v.encode("utf-8"))
 
 
+@method("String", "slice")
 @method("StringView", "slice")
 def sv_slice(it, v, p):
     a, b = p
@@ -331,6 +354,7 @@ def sv_slice(it, v, p):
     return fail("text.slice_bounds", start=a, end=b)
 
 
+@method("String", "scalarAt")
 @method("StringView", "scalarAt")
 def sv_scalar_at(it, v, p):
     from interpreter.eval import Scalar
@@ -421,6 +445,87 @@ WORD = re.compile("[^" + "".join(re.escape(c) for c in WHITE_SPACE) + "]+")
 ASSOC[("Text", "words")] = lambda it, p: ListVal(WORD.findall(p[0]))
 
 
+# ---------------------------------------------------------------- fortis.regex (16.2; X-1405)
+# interpreter/patterns.py's engine. A slot is a scalar offset, -1 for a group that took no part; the checker proved
+# every pattern, so a refusal here, or a group it proved present that took no part, is a defect.
+def _regex_program(p):
+    from interpreter import patterns
+    try:
+        return patterns.program(p[0], tuple(p[1].items))
+    except ValueError as e:
+        raise FortisError(f"defect: {e}")
+
+
+def _regex_group(p):
+    at, k = list(p[1].items), p[2]
+    if not 0 <= 2 * k + 1 < len(at):
+        raise FortisError("defect: a group outside the match's slots")
+    s, e = at[2 * k], at[2 * k + 1]
+    return None if s < 0 else p[0][s:e]
+
+
+def _regex_required(p):
+    found = _regex_group(p)
+    if found is None:
+        raise FortisError("defect: a group the checker proved present took no part")
+    return found
+
+
+def _regex_offset(p):
+    at, k = list(p[0].items), p[1]
+    if not 0 <= k < len(at) or at[k] < 0:
+        raise FortisError("defect: a slot outside the match")
+    return at[k]
+
+
+def _regex_search(p):
+    from interpreter import patterns
+    found = patterns.search(_regex_program(p), p[2], 0, bool(p[3]))
+    return None if found is None else ListVal(list(found))
+
+
+def _regex_all(p):
+    from interpreter import patterns
+    return ListVal([ListVal(list(m)) for m in patterns.find_all(_regex_program(p), p[2])])
+
+
+ASSOC[("Regex", "search")] = lambda it, p: _regex_search(p)
+ASSOC[("Regex", "searchAll")] = lambda it, p: _regex_all(p)
+def _regex_split(p):
+    from interpreter import patterns
+    return ListVal(patterns.split(_regex_program(p), p[2]))
+
+
+def _regex_replace(p):
+    from interpreter import patterns
+    return patterns.replace(_regex_program(p), p[2], p[3])
+
+
+ASSOC[("Regex", "splitText")] = lambda it, p: _regex_split(p)
+ASSOC[("Regex", "replaceText")] = lambda it, p: _regex_replace(p)
+ASSOC[("Regex", "fortisGroup")] = lambda it, p: _regex_required(p)
+ASSOC[("Regex", "fortisOptionalGroup")] = lambda it, p: _regex_group(p)
+ASSOC[("Regex", "fortisOffset")] = lambda it, p: _regex_offset(p)
+
+
+def _regex_digits(p):
+    found = _regex_group(p)
+    if found is not None and not (1 <= len(found) <= 18 and found.isascii() and found.isdigit()):
+        raise FortisError("defect: a digit group the checker proved took other text")
+    return None if found is None else int(found)
+
+
+def _regex_required_digits(p):
+    found = _regex_digits(p)
+    if found is None:
+        raise FortisError("defect: a group the checker proved present took no part")
+    return found
+
+
+ASSOC[("Regex", "fortisDigits")] = lambda it, p: _regex_required_digits(p)
+ASSOC[("Regex", "fortisOptionalDigits")] = lambda it, p: _regex_digits(p)
+
+
 def _unicode_text(name):
     # Unicode 15.1 case mapping and normalisation from the shared tables, never the host's unicodedata (LR 6.6;
     # v0.8 R2 to R4); the tables load on first use
@@ -432,19 +537,18 @@ def _unicode_text(name):
 
 for _name in ("upper", "lower", "nfc", "nfd"):
     ASSOC[("Text", _name)] = _unicode_text(_name)
+# `Text.trim`, a coercion (8.5, X-1413): the view without leading and trailing White_Space, as the method `trim`
+ASSOC[("Text", "trim")] = lambda it, p: p[0].strip(WHITE_SPACE)
 
 
 # ---------------------------------------------------------------- time (6.2; the full module is DEL-27)
 _UNITS = {"days": 86_400_000_000_000, "hours": 3_600_000_000_000, "minutes": 60_000_000_000, "seconds": 1_000_000_000, "milliseconds": 1_000_000}
 def _duration_of(ns):
-    """`Duration.days` and the other unit constructors are total, so a count whose nanoseconds leave the signed 64-bit
-    range is a defect, as natively, never a `Failure` kept as the duration's value (10.8; D-1684)."""
+    """`Duration.days` and the other unit constructors are total and saturate: a count whose nanoseconds leave the
+    signed 64-bit range gives the largest `Duration` (the smallest below it), as the VM and native code do (15; the
+    owner's decision of 10 December 2026, review Q8; D-1684)."""
     def make(it, p):
-        n = p[0] * ns
-        if not INT_MIN <= n <= INT_MAX:
-            from interpreter.executor import DefectSignal
-            raise DefectSignal("numeric.overflow")
-        return numeric.Dur(n)
+        return numeric.Dur(max(INT_MIN, min(INT_MAX, p[0] * ns)))
     return make
 
 
@@ -496,7 +600,14 @@ for _t in ("List", "ListView"):
     METHODS[(_t, "get")] = lambda it, v, p: optional_present(v.items[p[0]]) if 0 <= p[0] < len(v.items) else None
 METHODS[("List", "push")] = lambda it, v, p: (v.items.append(p[0]), VOID)[1]
 METHODS[("List", "pop")] = lambda it, v, p: optional_present(v.items.pop()) if v.items else None
-METHODS[("List", "at")] = lambda it, v, p: v.items[p[0]] if 0 <= p[0] < len(v.items) else fail("collection.index", index=p[0])
+
+
+# a copy of the element, never the element itself (6.11; D-2980): the checkers require a Copyable element type, and a
+# change to the copy never reaches the list, as on the VM and natively
+@method("List", "at")
+def list_at(it, v, p):
+    from interpreter.values import deep_copy
+    return deep_copy(v.items[p[0]]) if 0 <= p[0] < len(v.items) else fail("collection.index", index=p[0])
 
 
 @method("List", "set")
@@ -593,6 +704,55 @@ def map_set(it, v, p):
     return VOID
 
 
+def entry_parts(entry):
+    """The key and value of a `(key, value)` entry argument (6.7)."""
+    return entry[0], entry[1]
+
+
+@assoc("Map", "of")
+def map_of(it, p):
+    """The entries in argument order, as `default()` followed by `set` of each: a key given twice keeps its first
+    position and its last value, the earlier value and the later key dropped (6.7; X-1160). The checkers allow a
+    repeated key only at a non-linear value."""
+    v = MapVal()
+    for entry in p:
+        map_set(it, v, entry_parts(entry))
+    return v
+
+
+def map_add(it, v, key, value, present: bool, store):
+    """A map's `add`: a key already present fails `collection.duplicate_key` (no payload) and leaves the map unchanged;
+    else `store` puts the entry in (6.7; X-1160). The rejected value and key are the call's: the evaluator disposes of
+    them when the failure comes back (eval.py REJECTED_ON_FAILURE and `dispose_unadded`, as for `FixedMap.set`)."""
+    if present:
+        return Failure("collection.duplicate_key", {})
+    store()
+    return VOID
+
+
+@method("Map", "add")
+def map_add_method(it, v, p):
+    return map_add(it, v, p[0], p[1], _map_slot(it, v, p[0]) is not None, lambda: map_set(it, v, p))
+
+
+@method("Map", "replace")
+def map_replace(it, v, p):
+    """Puts the value under the key and hands back the one it replaced, now the caller's, or null when the key had no
+    entry; replacing keeps the stored key and its position and drops the key given, as `set` does (6.7; X-1160)."""
+    slot = _map_slot(it, v, p[0])
+    if slot is None:
+        if own_equality(it, p[0]):
+            v.entries[("custom", v.custom_seq)] = (p[0], p[1])
+            v.custom_seq += 1
+        else:
+            v.entries[freeze(p[0])] = (p[0], p[1])
+        return None
+    stored, old = v.entries[slot]
+    v.entries[slot] = (stored, p[1])
+    it.destroy(p[0])                                  # the key given is not stored (D-1001)
+    return optional_present(old)
+
+
 METHODS[("Map", "count")] = lambda it, v, p: len(v.entries)
 
 
@@ -612,13 +772,29 @@ def map_contains_key(it, v, p):
     return _map_slot(it, v, p[0]) is not None
 
 
+def removed_one(holder, store: dict):
+    """After a removal from a `Map`'s entries or a `Set`'s items (D-543). The dict keeps first-insertion order, and a
+    removal leaves its place a hole that the dict skips when it is walked and keeps until it grows, so removal is
+    amortised O(1) and no other entry moves. When the removals since the last compaction outnumber the entries left,
+    the dict is rebuilt in place in the same order, once for at least as many removals as there are entries, so a walk
+    stays O(count): the holes and compaction of fortis-native's OrderedMap."""
+    holder.removed += 1
+    if holder.removed > len(store):
+        kept = list(store.items())
+        store.clear()
+        store.update(kept)
+        holder.removed = 0
+
+
 @method("Map", "remove")
 def map_remove(it, v, p):
-    """The removed entry's value, now the caller's; the key it held is dropped. The rest keep their order (6.7)."""
+    """The removed entry's value, now the caller's; the key it held is dropped. The rest keep their order, and the cost
+    is amortised O(1) (6.7; D-543)."""
     slot = _map_slot(it, v, p[0])
     if slot is None:
         return None
     k, x = v.entries.pop(slot)
+    removed_one(v, v.entries)
     it.destroy(k)
     return optional_present(x)
 
@@ -682,6 +858,17 @@ def ordered_set(it, v, key, value):
 
 
 ASSOC[("OrderedMap", "default")] = lambda it, p: OrderedMapVal()
+
+
+@assoc("OrderedMap", "of")
+def ordered_map_of(it, p):
+    """The entries in key order, as `default()` followed by `set` of each: a key given twice keeps its last value
+    (6.7; X-1160)."""
+    v = OrderedMapVal()
+    for entry in p:
+        k, x = entry_parts(entry)
+        ordered_set(it, v, k, x)
+    return v
 METHODS[("OrderedMap", "count")] = lambda it, v, p: len(v.entries)
 METHODS[("OrderedMap", "containsKey")] = lambda it, v, p: ordered_find(it, v, p[0])[1] is not None
 
@@ -696,6 +883,24 @@ def ordered_map_get(it, v, p):
 def ordered_map_set(it, v, p):
     ordered_set(it, v, p[0], p[1])
     return VOID
+
+
+@method("OrderedMap", "add")
+def ordered_map_add(it, v, p):
+    return map_add(it, v, p[0], p[1], ordered_find(it, v, p[0])[1] is not None, lambda: ordered_set(it, v, p[0], p[1]))
+
+
+@method("OrderedMap", "replace")
+def ordered_map_replace(it, v, p):
+    """As `Map.replace`, in key order: the replaced value, now the caller's, or null for a new key (6.7; X-1160)."""
+    _, slot = ordered_find(it, v, p[0])
+    if slot is None:
+        ordered_set(it, v, p[0], p[1])
+        return None
+    stored, old = v.entries[slot]
+    v.entries[slot] = (stored, p[1])
+    it.destroy(p[0])
+    return optional_present(old)
 
 
 @method("OrderedMap", "remove")
@@ -720,6 +925,16 @@ def variant_map_get(it, v, p):
 ASSOC[("Set", "default")] = lambda it, p: SetVal()
 
 
+@assoc("Set", "of")
+def set_of(it, p):
+    """The items in argument order, as `default()` followed by `add` of each: an item given twice keeps the first,
+    the later one destroyed (6.7; X-1160). The checkers allow that only at a member type that is not linear."""
+    v = SetVal()
+    for item in p:
+        set_add(it, v, [item])
+    return v
+
+
 @method("Set", "add")
 def set_add(it, v, p):
     if own_equality(it, p[0]):
@@ -735,6 +950,44 @@ def set_add(it, v, p):
         return False
     v.items[k] = p[0]
     return True
+
+
+def set_slot(it, v, item):
+    """The dict key of the member equal to `item`, or None: by its own equality when the type writes one."""
+    if own_equality(it, item):
+        return next((fk for fk, x in v.items.items() if it.equal(x, item)), None)
+    k = freeze(item)
+    return k if k in v.items else None
+
+
+@method("Set", "replace")
+def set_replace(it, v, p):
+    """Puts the item in and hands back the equal member it replaced, now the caller's, or null; the new member takes
+    the old one's place in first-insertion order (6.7; X-1160)."""
+    item = p[0]
+    slot = set_slot(it, v, item)
+    if slot is None:
+        if own_equality(it, item):
+            v.items[("custom", v.custom_seq)] = item
+            v.custom_seq += 1
+        else:
+            v.items[freeze(item)] = item
+        return None
+    old = v.items[slot]
+    v.items[slot] = item
+    return optional_present(old)
+
+
+@method("Set", "take")
+def set_take(it, v, p):
+    """Takes the member equal to the item out and hands it back, now the caller's, or null; the rest keep their order,
+    and the cost is amortised O(1) (6.7; X-1160; D-543). The item is only read."""
+    slot = set_slot(it, v, p[0])
+    if slot is None:
+        return None
+    item = v.items.pop(slot)
+    removed_one(v, v.items)
+    return optional_present(item)
 
 
 def set_has(it, v, item) -> bool:
@@ -755,7 +1008,9 @@ def set_remove(it, v, p):
         slot = k if k in v.items else None
     if slot is None:
         return False
-    it.destroy(v.items.pop(slot))
+    item = v.items.pop(slot)
+    removed_one(v, v.items)
+    it.destroy(item)
     return True
 
 
@@ -908,7 +1163,7 @@ def atomic_compare_exchange(it, v, p):
 def atomic_fetch_add(it, v, p):
     with v.lock:
         old = v.value
-        v.value = _wrap(old + p[0])
+        v.value = ASSOC[("Int", "wrappingAdd")](it, [old, p[0]])
         return old
 
 
@@ -1075,7 +1330,7 @@ def _host_program(it, authenticate, state, clock=None, limits=None):
     host = ProgramHost(it, state, authenticate, clock)
     host.host.limits = rl.from_value(limits)
     from interpreter import tracing
-    tracing.configure(host.head.name.split("@", 1)[0])
+    tracing.configure(host.head.name.split("@", 1)[0], getattr(it, "package_version", None))
     return server.ProgramBackend(host)
 
 
@@ -1097,8 +1352,16 @@ def listen_address(network, address: str = "127.0.0.1") -> Optional[str]:
 
 @dataclass
 class TlsVal:
-    """`Tls` (X-942): the server context an HTTPS listener presents; the key stays in it, never a program value."""
+    """`Tls` (X-942): the server context an HTTPS listener presents; the key stays in it, never a program value. A copy
+    shares the context, as the VM's kept identity and native code's `Arc<ServerConfig>` are shared: nothing in it
+    changes, and no copy's end closes it (6.11; D-3113)."""
     context: Any
+
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
 
 
 @assoc("Tls", "load")
@@ -1212,6 +1475,47 @@ def running_port(it, v, p):
     return v.running.port()
 
 
+# ---------------------------------------------------------------- jobs and schedules (`fortis.jobs`; Platform 5.5, X-1410)
+
+def _kit_type(table, name: str):
+    """A class or enum of the kit by its name, under the key the program's table holds it."""
+    if name in table:
+        return name
+    return next((k for k in table if k.split("@", 1)[0] == name), None)
+
+
+def _job_runs(it, reports):
+    """What a test's `runJobs()` or `advance(by:)` ran, as the kit's `JobRun` values."""
+    from interpreter import jobs
+    if isinstance(reports, str):
+        return fail(reports)
+    # the kit's own declarations when the program imports neither name, as it need not to call `runJobs` (D-2911; D-3082 its duplicate)
+    key = _kit_type(it.classes, "JobRun")
+    cls = it.classes[key] if key is not None else it.jobs_kit["JobRun"]
+    enum = _kit_type(it.enums, "JobOutcome") or it.jobs_kit["JobOutcome"].name
+    return ListVal([Instance(cls, {"job": r.name, "attempt": r.attempt, "outcome": EnumValue(enum, jobs.VARIANTS[r.outcome]),
+                                   "code": r.code}) for r in reports])
+
+
+@method("RunningServer", "runJobs")
+def running_run_jobs(it, v, p):
+    """`server.runJobs()`: every run due at the server's job time, one at a time on this thread (X-1410)."""
+    return _job_runs(it, v.running.server.backend.ph.drive(None))
+
+
+@method("RunningServer", "advance")
+def running_advance(it, v, p):
+    """`server.advance(by: d)`: job time moves by `d`, and what falls due on the way runs, in time order (X-1410)."""
+    return _job_runs(it, v.running.server.backend.ph.drive(p[0].ns))
+
+
+@method("Queue", "enqueue")
+def queue_enqueue(it, v, p):
+    """`queue.enqueue(payload)`: the payload's wire text into its job's queue; fails job.full or job.stopping."""
+    code = v.host.enqueue(v.job, p[0])
+    return fail(code) if code is not None else VOID
+
+
 # ---------------------------------------------------------------- the HTTP client (`fortis.http.client`; v0.3 R6, R13)
 # `Client.create(network)` and a running server's client (X-932, X-940); the transport is interpreter/http_client.py.
 
@@ -1232,7 +1536,22 @@ RESPONSE = ClassInfo("Response", {"status": None, "headers": None, "body": None}
 RESPONSE.intrinsic = "Response"            # its methods are intrinsics (type_name)
 # the kit classes a program constructs from their fields, by (module, name)
 HTML = ClassInfo("Html", {"content": None}, {"content": False}, {})
-KIT_CLASSES = {("fortis.http.client", "Header"): HEADER, ("fortis.web.ssr", "Html"): HTML}
+# `fortis.security`'s `Anonymous`, the caller of an application whose head names none: a class with no fields, which the
+# library loader takes for an intrinsic type, so a program constructs it here, as the VM and native code do (D-2875)
+ANONYMOUS = ClassInfo("Anonymous", {}, {}, {})
+KIT_CLASSES = {("fortis.http.client", "Header"): HEADER, ("fortis.web.ssr", "Html"): HTML, ("fortis.security", "Anonymous"): ANONYMOUS}
+# one part of the multipart form `postForm` sends (Platform 4.6; X-1408)
+FORM_PART = ClassInfo("FormPart", {"name": None, "fileName": None, "mediaType": None, "bytes": None}, {"name": False, "fileName": False, "mediaType": False, "bytes": False}, {})
+
+
+@assoc("FormPart", "text")
+def form_part_text(it, p):
+    return Instance(FORM_PART, {"name": p[0], "fileName": None, "mediaType": "", "bytes": BytesVal(p[1].encode("utf-8"))})
+
+
+@assoc("FormPart", "file")
+def form_part_file(it, p):
+    return Instance(FORM_PART, {"name": p[0], "fileName": p[1], "mediaType": p[2], "bytes": BytesVal(bytes(p[3].data))})
 
 
 @assoc("Header", "of")
@@ -1272,6 +1591,10 @@ def _with(name: str, convert):
 method("Client", "withTimeout")(_with("timeout_ns", lambda d: d.ns))
 method("Client", "withMaxBody")(_with("max_body", int))
 method("Client", "withMaxRedirects")(_with("max_redirects", int))
+# the connections a client keeps (Platform 4.6.1; X-1420): the interpreter keeps none, and writes `Connection: close`
+# only when the idle timeout is zero or less
+method("Client", "withIdleTimeout")(_with("idle_timeout_ns", lambda d: d.ns))
+method("Client", "withMaxConnections")(_with("max_connections", int))
 
 
 @method("Client", "trusting")
@@ -1291,6 +1614,20 @@ def _exchange(v: ClientVal, method_: str, path: str, headers, body: str):
     try:
         with server.outside():            # a started server's handler may answer meanwhile (D-1126)
             status, got, text = http_client.request(v.settings, method_, path, headers, body)
+    except http_client.Refused as r:
+        return fail(r.code, **r.payload)
+    hs = ListVal([Instance(HEADER, {"name": k, "value": val}) for k, val in got])
+    return Instance(RESPONSE, {"status": status, "headers": hs, "body": text})
+
+
+@method("Client", "postForm")
+def client_post_form(it, v, p):
+    """`postForm(target, parts)`: POST with a multipart form body, the same bytes on every backend (X-1408)."""
+    from interpreter import http_client, server
+    parts = [(f.fields["name"], f.fields["fileName"], f.fields["mediaType"], f.fields["bytes"].data) for f in p[1].items]
+    try:
+        with server.outside():
+            status, got, text = http_client.post_form(v.settings, p[0], parts)
     except http_client.Refused as r:
         return fail(r.code, **r.payload)
     hs = ListVal([Instance(HEADER, {"name": k, "value": val}) for k, val in got])
@@ -1523,19 +1860,27 @@ def _fs_open_read(resolved: str, not_a_file: str = "fs.not_a_file") -> int:
         raise _Refused(not_a_file)
     fd = _fs_walk(names[:-1])
     try:
-        try:
-            handle = os.open(names[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY, dir_fd=fd)
-        except OSError:
-            mode = _fs_kind(fd, names[-1])
-            raise _Refused("fs.not_found" if mode is None or stat.S_ISREG(mode)
-                           else "fs.outside_root" if stat.S_ISLNK(mode) else not_a_file) from None
-        if not stat.S_ISREG(os.fstat(handle).st_mode):
-            os.close(handle)
-            raise _Refused(not_a_file)
-        os.set_blocking(handle, True)
-        return handle
+        return _fs_open_at(fd, names[-1], not_a_file)
     finally:
         os.close(fd)
+
+
+def _fs_open_at(fd: int, name: str, not_a_file: str = "fs.not_a_file") -> int:
+    """A descriptor for the regular file `name` in the directory `fd`, opened for reading through no link, as `_fs_open_read`
+    opens a path's last name (interpreter/files.py reads a served folder by it; X-1366)."""
+    import os
+    import stat
+    try:
+        handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY, dir_fd=fd)
+    except OSError:
+        mode = _fs_kind(fd, name)
+        raise _Refused("fs.not_found" if mode is None or stat.S_ISREG(mode)
+                       else "fs.outside_root" if stat.S_ISLNK(mode) else not_a_file) from None
+    if not stat.S_ISREG(os.fstat(handle).st_mode):
+        os.close(handle)
+        raise _Refused(not_a_file)
+    os.set_blocking(handle, True)
+    return handle
 
 
 def _fs_read_directory(resolved: str, select) -> list:
@@ -1796,10 +2141,13 @@ def net_allow_hosts(it, v, p):
 
 @method("Network", "resolve")
 def net_resolve(it, v, p):
-    from interpreter import egress
-    if not egress.permits(v.state.get("hosts"), p[0]):
-        return fail(egress.NOT_ALLOWED, host=egress.shown(p[0]))
-    return "127.0.0.1" if p[0] == "localhost" else fail("network.unreachable", host=p[0])
+    """`network.resolve(host)` (Platform 2.2; D-1062, X-1420): the first address the system's resolver gives that the
+    `Network`'s rules permit, looked up on a helper thread within 10 seconds or the enclosing request's deadline."""
+    from interpreter import connect, request_limits
+    left = request_limits.remaining_ns()
+    timeout = connect.RESOLVE_TIMEOUT_NS if left is None else min(connect.RESOLVE_TIMEOUT_NS, left)
+    address, refused = connect.resolve(v.state.get("hosts"), _loopback(v), p[0], timeout)
+    return address if refused is None else fail(refused[0], host=refused[1])
 
 
 @method("Clock", "sleep")
@@ -1948,9 +2296,145 @@ def tokens_same_key(it, p):
     return auth.same_key(p[0], p[1].value)
 
 
+@assoc("Tokens", "claimTexts")
+def tokens_claim_texts(it, p):
+    from interpreter import auth
+    return ListVal(auth.claim_texts(p[0], p[1]))
+
+
+@assoc("Tokens", "claimScopes")
+def tokens_claim_scopes(it, p):
+    from interpreter import auth
+    return ListVal(auth.claim_scopes(p[0]))
+
+
+# ---------------------------------------------------------------- an issuer's keys (`fortis.security.issuers`; X-1417)
+# interpreter/issuers.py holds each issuer, by a handle its `Issuer` value and its verifiers keep; fortis-runtime's
+# issuers.rs is the VM's and native code's peer. A failure carries its code alone.
+ISSUER = ClassInfo("Issuer", {"handle": None}, {"handle": False}, {})
+ISSUER.intrinsic = "Issuer"
+
+
+@assoc("Tokens", "verifyIssued")
+def tokens_verify_issued(it, p):
+    from interpreter import issuers
+    token, handle, audience, algorithms, now = p
+    status, value = issuers.held(handle).verify(token, audience, list(algorithms.items), now.ns // 1_000_000_000)
+    return value if status == "ok" else fail(value)
+
+
+@assoc("Tokens", "refreshIssued")
+def tokens_refresh_issued(it, p):
+    from interpreter import auth, issuers
+    # a bearer token: one over 8 KiB, which its check refuses, names no `kid` to fetch for (D-3145)
+    code = issuers.held(p[1]).refresh(p[0], auth.MAX_TOKEN)
+    return fail(code) if code is not None else VOID
+
+
+def issuer_warning(it):
+    """How an issuer whose key set could not be fetched again says so: one `warn` record, the failure's code alone."""
+    from interpreter import issuers, records
+    def warn(reason: str):
+        it.emit(records.validate({"kind": "log", "level": "warn", "message": issuers.NOT_REFRESHED, "function": "host",
+                                  "rule": "LANG-13-04", "fields": {"reason": reason}}))
+    return warn
+
+
+@assoc("Issuer", "create")
+def issuer_create(it, p):
+    """`Issuer.create(client, url)`: the issuer's metadata and key set, each fetched once through the client."""
+    from interpreter import issuers
+    state, value = issuers.create(p[0].settings, p[1], issuer_warning(it))
+    if state != "ok":
+        code, payload = value
+        return fail(code, **payload)
+    return Instance(ISSUER, {"handle": value})
+
+
+@method("Issuer", "url")
+def issuer_url(it, v, p):
+    from interpreter import issuers
+    return issuers.held(v.fields["handle"]).meta.issuer
+
+
+# ---------------------------------------------------------------- a test's own issuer (`fortis.security.testing`; X-1417)
+# interpreter/test_issuer.py runs it; fortis-runtime's test_issuer.rs is the VM's and native code's peer.
+TEST_CLAIMS = ClassInfo("TestClaims", {"claims": None}, {"claims": False}, {})
+TEST_CLAIMS.intrinsic = "TestClaims"
+TEST_ISSUER = ClassInfo("TestIssuer", {"url": None, "handle": None}, {"url": True, "handle": False}, {})
+TEST_ISSUER.intrinsic = "TestIssuer"
+
+
+@assoc("TestClaims", "of")
+def test_claims_of(it, p):
+    from interpreter import test_issuer
+    return Instance(TEST_CLAIMS, {"claims": test_issuer.claims_of(p[0], p[1] if len(p) > 1 else None)})
+
+
+def _claim(build):
+    def call(it, v, p):
+        from interpreter import test_issuer
+        return Instance(TEST_CLAIMS, {"claims": build(test_issuer, v.fields["claims"], p)})
+    return call
+
+
+method("TestClaims", "text")(_claim(lambda ti, c, p: ti.with_claim(c, p[0], p[1])))
+method("TestClaims", "flag")(_claim(lambda ti, c, p: ti.with_claim(c, p[0], bool(p[1]))))
+method("TestClaims", "integer")(_claim(lambda ti, c, p: ti.with_claim(c, p[0], int(p[1]))))
+method("TestClaims", "texts")(_claim(lambda ti, c, p: ti.with_claim(c, p[0], list(p[1].items))))
+method("TestClaims", "email")(_claim(lambda ti, c, p: ti.with_claim(ti.with_claim(c, "email", p[0]), "email_verified", bool(p[1]))))
+method("TestClaims", "scopes")(_claim(lambda ti, c, p: ti.with_claim(c, "scope", " ".join(p[0].items))))
+
+
+@assoc("TestIssuer", "start")
+def test_issuer_start(it, p):
+    """`TestIssuer.start(network, clock, algorithm)`: an issuer on the test's loopback network."""
+    from interpreter import test_issuer
+    clock, algorithm = p[1], p[2].variant if len(p) > 2 else "RS256"      # an intrinsic's defaults are its own
+    if algorithm not in test_issuer.SIGNS_WITH:
+        return fail("auth.algorithm")                                      # RS256 or EdDSA alone (D-2874)
+    now = lambda: it.invoke_method(clock, "now", []).ns // 1_000_000_000
+    try:
+        handle, url = test_issuer.start(algorithm, now)
+    except OSError:
+        return fail("network.unreachable")
+    return Instance(TEST_ISSUER, {"url": url, "handle": handle})
+
+
+@method("TestIssuer", "token")
+def test_issuer_token(it, v, p):
+    from interpreter import test_issuer
+    valid_for = p[1].ns // 1_000_000_000 if len(p) > 1 else 3600
+    return test_issuer.running(v.fields["handle"]).token(p[0].fields["claims"], valid_for)
+
+
+@method("TestIssuer", "rotate")
+def test_issuer_rotate(it, v, p):
+    from interpreter import test_issuer
+    test_issuer.running(v.fields["handle"]).rotate()
+    return VOID
+
+
+@method("Issuer", "verifier")
+def issuer_verifier(it, v, p):
+    """`issuer.verifier(audience, identify, algorithms)`: an `Authenticator` whose token verifier is this issuer's,
+    for `audience`, by `algorithms` (never empty, never HMAC)."""
+    audience, identify = p[0], p[1]
+    labels = [a.variant for a in p[2].items] if len(p) > 2 else ["RS256"]
+    if not labels or any(a.startswith("HS") for a in labels):
+        return fail("auth.algorithm")
+    if not audience.strip():
+        return fail("auth.audience")
+    check = Instance(it.classes["IssuerCheck"], {"handle": v.fields["handle"], "audience": audience, "algorithms": ListVal(labels)})
+    return Instance(it.classes["Authenticator"], {"session": None, "token": None, "identify": identify, "keys": ListVal([]), "issuer": check})
+
+
 # fortis.data: the adapter owns path authority, values and structured cleanup reporting.
 def data_failure(e):
     if e.kind == "MigrationMismatch": return fail("data.migration_mismatch")
+    # a database host the `Network` does not reach, as its HTTP client names it (X-1359, X-1407)
+    if e.kind == "NotAllowed": return fail("network.not_allowed", host=e.detail)
+    if e.kind == "Unreachable": return fail("network.unreachable", host=e.detail)
     payload = {"message": e.detail}
     if e.kind == "BadRow": payload["column"] = e.column
     f = fail({"Busy":"data.busy", "Conflict":"data.conflict", "BadRow":"data.bad_row", "Unavailable":"data.unavailable"}[e.kind], **payload)
@@ -1981,6 +2465,19 @@ def data_open(it, p):
     return data_call(it, lambda: data.open(full))
 
 
+@assoc("Postgres", "open")
+def data_open_postgres(it, p):
+    """`Postgres.open(network, url:, poolSize:, certificates:)` (X-1407): the URL a secret, read here and never shown;
+    the `Network`'s `allowHosts` list and a test's loopback limit apply before anything is looked up."""
+    network, url = p[0], p[1]
+    # the defaulted parameters a call leaves out are absent (by_declaration): an Int is `poolSize` and text or null is
+    # `certificates`, whose types differ
+    rest = list(p[2:])
+    size = rest.pop(0) if rest and type(rest[0]) is int else 10
+    certificates = rest[0] if rest else None
+    return data_call(it, lambda: data.open_postgres(url.value, size, certificates, network.state.get("hosts"), _loopback(network)))
+
+
 @method("Database", "connect")
 def data_connect(it, v, p): return data_call(it, v.connect)
 
@@ -2003,18 +2500,84 @@ def data_rollback(it, v, p):
     return data_call(it, v.abandon, v)
 
 
+def data_statement(conn, p):
+    """The statement of the call for the connection's engine: one text, or one per engine (X-1407)."""
+    return (p[1], p[2].items) if len(p) == 3 else (conn.choose(p[1], p[2]), p[3].items)
+
+
 @func("fortis.data.execute")
 def data_execute(it, p):
     if not isinstance(p[0], (data.Db, data.Tx)):
         return data_failure(data.DataError('Unavailable', 'connection has no database adapter'))
-    return data_call(it, lambda: p[0].execute(p[1], p[2].items))
+    return data_call(it, lambda: p[0].execute(*data_statement(p[0], p)))
 
 
 @func("fortis.data.query")
 def data_query(it, p):
     if not isinstance(p[0], (data.Db, data.Tx)):
         return data_failure(data.DataError('Unavailable', 'connection has no database adapter'))
-    return data_call(it, lambda: ListVal(p[0].query(p[1], p[2].items)))
+    return data_call(it, lambda: ListVal(p[0].query(*data_statement(p[0], p))))
+
+
+# The values of `sqlite` blocks (LR 16.3, Platform 5.1; X-1406). The kit's Fortis bodies run on the VM and in
+# native code; here the same steps are intrinsics: run the statement, decode each row with the block's decoder, and a
+# row that does not decode fails BadRow (its cause is consumed in the kit, which writes no record, as on the VM).
+def _block_class(name, decoded):
+    fields = {"statement": None, "params": None, **({"decode": None} if decoded else {})}
+    info = ClassInfo(name, fields, {k: False for k in fields}, {})
+    info.intrinsic = name
+    return info
+
+
+BLOCK_CLASSES = {name: _block_class(name, decoded) for name, decoded in
+                 (("Query", True), ("Change", False), ("ChangeReturning", True), ("RawQuery", True), ("RawChange", False))}
+KIT_CLASSES.update({("fortis.data", name): info for name, info in BLOCK_CLASSES.items()})
+
+
+def _block_run(it, v, conn, query):
+    if not isinstance(conn, (data.Db, data.Tx)):
+        return data_failure(data.DataError('Unavailable', 'connection has no database adapter'))
+    run = conn.query if query else conn.execute
+    return data_call(it, lambda: ListVal(run(v.fields["statement"], v.fields["params"].items)) if query else run(v.fields["statement"], v.fields["params"].items))
+
+
+def _block_decode(it, v, row):
+    item = it.call_value(v.fields["decode"], [(None, row)])
+    if isinstance(item, Failure):
+        return data_failure(data.DataError('BadRow', 'a row does not decode', ''))
+    return outcome_value(item)
+
+
+def block_all(it, v, p):
+    rows = _block_run(it, v, p[0], True)
+    if isinstance(rows, Failure):
+        return rows
+    out = []
+    for row in rows.items:
+        item = _block_decode(it, v, row)
+        if isinstance(item, Failure):
+            return item
+        out.append(item)
+    return ListVal(out)
+
+
+def block_first(it, v, p):
+    rows = _block_run(it, v, p[0], True)
+    if isinstance(rows, Failure) or not rows.items:
+        return rows if isinstance(rows, Failure) else None
+    item = _block_decode(it, v, rows.items[0])
+    return item if isinstance(item, Failure) else optional_present(item)
+
+
+def block_change(it, v, p):
+    return _block_run(it, v, p[0], False)
+
+
+for _name in ("Query", "ChangeReturning", "RawQuery"):
+    METHODS[(_name, "all")] = block_all
+    METHODS[(_name, "first")] = block_first
+for _name in ("Change", "RawChange"):
+    METHODS[(_name, "run")] = block_change
 
 
 # v0.4 B1 seed: these signatures are present before their runtime streams land. The refusal is deliberately
@@ -2034,7 +2597,7 @@ for _module, _owner, _members, _receiver in (
         (METHODS if _receiver else ASSOC)[(_owner, _member)] = _unavailable_seed(_module, _owner)
 
 # Page and form operations share the checked URL rule with the session adapter.
-from interpreter import web, web_adapter
+from interpreter import multipart, web, web_adapter
 ASSOC[("LocalPath", "parse")] = lambda it, p: web_adapter.parse(it, "LocalPath", p[0])
 ASSOC[("SafeUrl", "parse")] = lambda it, p: web_adapter.parse(it, "SafeUrl", p[0])
 ASSOC[("Page", "html")] = web_adapter.page_html
@@ -2042,6 +2605,11 @@ ASSOC[("Page", "redirect")] = web_adapter.page_redirect
 METHODS[("Shown", "text")] = lambda it, v, p: web.shown_get(v.fields["state"], p[0])
 METHODS[("Shown", "error")] = lambda it, v, p: web.shown_get(v.fields["state"], p[0], True)
 METHODS[("Shown", "input")] = web_adapter.shown_input
+# a handler's file answer (Platform 4.2, Downloads; X-1408)
+ASSOC[("Download", "of")] = lambda it, p: Instance(it.http_policy_classes["Download"], {"bytes": BytesVal(bytes(p[0].data)), "mediaType": p[1], "name": p[2] if len(p) > 2 else None})
+# an upload's size and the type its first bytes show (Platform 4.2, Uploads; X-1408)
+METHODS[("Upload", "size")] = lambda it, v, p: len(v.fields["bytes"].data)
+METHODS[("Upload", "detectedType")] = lambda it, v, p: multipart.detected_type(v.fields["bytes"].data)
 
 
 @assoc("Passwords", "hash")
@@ -2081,13 +2649,13 @@ def sessions_cookie(it, p):
     from interpreter import sessions
     try: handle = sessions.configure(p[0], p[1].value, p[2].ns, p[3].fields["value"])
     except ValueError as e: raise FortisError(str(e)) from e
-    return Instance(it.classes["Authenticator"], {"session": handle, "token": None, "identify": None, "keys": ListVal([])})
+    return Instance(it.classes["Authenticator"], {"session": handle, "token": None, "identify": None, "keys": ListVal([]), "issuer": None})
 
 
 @assoc("Sessions", "createTable")
 def sessions_create(it, p):
     from interpreter import sessions
-    result = data_call(it, lambda: p[0].execute(sessions.TABLE, []))
+    result = data_call(it, lambda: p[0].create_sessions())
     return result if isinstance(result, Failure) else VOID
 
 
@@ -2111,3 +2679,267 @@ def session_end(it, v, p):
 def csrf_markup(it, v, p):
     from interpreter import sessions
     return sessions.markup(v.fields["value"])
+
+
+# ---------------------------------------------------------------- mail (`fortis.mail`; Platform 4.7; X-1419)
+# Addresses, the message's checks and its writing, and the outbox are interpreter/mail.py; a mailer keeps the
+# authority of the `Network` and the `Clock` it was made from, as a client keeps its `Network`'s.
+
+@dataclass
+class MailerVal:
+    """`Mailer`: its settings (a `mail.Settings`; an outbox's mailer keeps the outbox) and the `Clock` that dates its
+    messages."""
+    settings: Any
+    clock: Any
+
+
+@dataclass
+class OutboxVal:
+    """`Outbox`: what the host keeps for it (a `mail.Outbox`)."""
+    outbox: Any
+
+
+# the kit's failures' messages, as fortis.mail declares them
+MAIL_MESSAGES = {"mail.bad_message": "the message's ${field} cannot be sent", "mail.bad_settings": "the mailer's ${field} cannot be used",
+                 "mail.too_large": "the message is longer than ${limit} bytes", "mail.rejected": "the server refused the ${stage} (${reply} ${status})",
+                 "mail.deferred": "the server deferred the ${stage} (${reply} ${status})", "mail.login_failed": "the server refused the login (${reply})"}
+
+
+def mail_failure(r) -> Failure:
+    f = fail(r.code, **r.payload)
+    if r.code in MAIL_MESSAGES:
+        f.message = MAIL_MESSAGES[r.code]
+    return f
+
+
+def _unopt(v):
+    return v.value if isinstance(v, OptionalPresent) else v
+
+
+def _mailbox(v):
+    from interpreter import mail
+    return mail.Mailbox(address=v.fields["address"], name=_unopt(v.fields["name"]))
+
+
+def _draft(m):
+    """A `Message`'s fields as interpreter/mail.py reads them."""
+    from interpreter import mail
+    f = m.fields
+    reply = _unopt(f["replyTo"])
+    html = _unopt(f["html"])
+    return mail.Draft(sender=_mailbox(f["sender"]), to=[_mailbox(a) for a in f["to"].items], cc=[_mailbox(a) for a in f["cc"].items],
+                      bcc=[_mailbox(a) for a in f["bcc"].items], reply_to=_mailbox(reply) if reply is not None else None,
+                      subject=f["subject"], text=f["text"], html=html.fields["content"] if html is not None else None,
+                      attachments=[mail.File(name=a.fields["name"], content_type=a.fields["contentType"], content=bytes(a.fields["content"].data))
+                                   for a in f["attachments"].items],
+                      headers=[(h.fields["name"], h.fields["value"]) for h in f["headers"].items])
+
+
+@assoc("Address", "parse")
+def mail_address_parse(it, p):
+    from interpreter import mail
+    try:
+        text = mail.parse_address(p[0])
+    except mail.Refused as r:
+        return mail_failure(r)
+    return Instance(it.mail_classes["Address"], {"address": text, "name": None})
+
+
+@method("Address", "withName")
+def mail_address_with_name(it, v, p):
+    return Instance(it.mail_classes["Address"], {"address": v.fields["address"], "name": p[0]})
+
+
+@assoc("SmtpLogin", "of")
+def mail_login_of(it, p):
+    """`SmtpLogin.of(user, password, access)`: writes the `secret.reveal` audit record for this call, as `reveal` does
+    (Platform 8.1); the password stays a Secret inside the kit."""
+    it.emit({"kind": "audit", "event": "secret.reveal", "secret": p[1].display(),
+             "at": getattr(it, "intrinsic_at", f"{it.file}:0")})
+    return Instance(it.mail_classes["SmtpLogin"], {"user": p[0], "password": SecretVal(p[1].value)})
+
+
+@assoc("Mailer", "create")
+def mail_create(it, p):
+    """`Mailer.create(network, clock, server)`: a test's `Network` reaches loopback only, and one `allowHosts` narrowed
+    its hosts only, as a client's does."""
+    from interpreter import mail
+    s = p[2].fields
+    login = _unopt(s["login"])
+    try:
+        settings = mail.create(s["host"], s["port"], s["security"].variant, login.fields["user"] if login is not None else None,
+                               login.fields["password"].value if login is not None else None, s["hello"], _loopback(p[0]), p[0].state.get("hosts"))
+    except mail.Refused as r:
+        return mail_failure(r)
+    return MailerVal(settings, p[1])
+
+
+method("Mailer", "withTimeout")(lambda it, v, p: MailerVal(__import__("dataclasses").replace(v.settings, timeout_ns=p[0].ns), v.clock))
+method("Mailer", "withMaxSize")(lambda it, v, p: MailerVal(__import__("dataclasses").replace(v.settings, max_size=int(p[0])), v.clock))
+
+
+@method("Mailer", "trusting")
+def mail_trusting(it, v, p):
+    import dataclasses
+    from interpreter import mail
+    try:
+        pem = mail.check_trust(p[0])
+    except mail.Refused as r:
+        return mail_failure(r)
+    return MailerVal(dataclasses.replace(v.settings, trust=v.settings.trust + (pem,)), v.clock)
+
+
+@method("Mailer", "send")
+def mail_send(it, v, p):
+    """Checks and writes the message, then keeps it in the outbox or submits it to the server."""
+    from interpreter import mail, server
+    now = lookup_method(v.clock, "now")(it, v.clock, [])
+    try:
+        with server.outside():            # a started server's handler may answer meanwhile (D-1126)
+            mail.send(v.settings, _draft(p[0]), now.ns // 1_000_000_000)
+    except mail.Refused as r:
+        return mail_failure(r)
+    return VOID
+
+
+@assoc("Outbox", "create")
+def mail_outbox_create(it, p):
+    from interpreter import mail
+    return OutboxVal(mail.Outbox())
+
+
+@method("Outbox", "mailer")
+def mail_outbox_mailer(it, v, p):
+    from interpreter import mail
+    return MailerVal(mail.Settings(outbox=v.outbox), p[0])
+
+
+@method("Outbox", "sent")
+def mail_outbox_sent(it, v, p):
+    with v.outbox.lock:
+        kept = list(v.outbox.sent)
+    cls = it.mail_classes["Sent"]
+    return ListVal([Instance(cls, {"sender": w.sender, "recipients": ListVal(list(w.recipients)), "subject": w.subject, "text": w.text,
+                                   "html": w.html, "attachments": ListVal(list(w.attachments)), "data": w.data}) for w in kept])
+
+
+# ---------------------------------------------------------------- sign-in (`fortis.security.openid`; X-1418)
+# interpreter/openid.py holds each provider by a handle; fortis-runtime's openid.rs is the VM's and native code's peer.
+# `begin` and `complete` read the request they run for (its cookies, query and path, the application's clock), which
+# the dispatcher records; a refusal is one of the kit's two declared errors, its reason the request's `warn` record.
+OPENID_PROVIDER = ClassInfo("OpenIdProvider", {"handle": None}, {"handle": False}, {})
+OPENID_PROVIDER.intrinsic = "OpenIdProvider"
+SIGN_IN = ClassInfo("SignIn", {"issuer": None, "subject": None, "claims": None, "next": None},
+                    {"issuer": True, "subject": True, "claims": True, "next": True}, {})
+SIGN_IN.intrinsic = "SignIn"
+
+
+def _current_request(what):
+    from interpreter import dispatch
+    req, host = getattr(dispatch.CURRENT, "request", None), getattr(dispatch.CURRENT, "host", None)
+    if req is None or host is None:
+        raise FortisError(f"OpenIdProvider.{what} outside a request's handler")
+    cookies = [v for k, v in req.headers if k.lower() == "cookie"]
+    from interpreter import sessions
+    session = sessions.current()
+    return req, cookies, session.id if session is not None else None, host.now().ns // 1_000_000_000
+
+
+def _page(it, location, cookie=None):
+    return Instance(it.web_classes["Page"], {"body": "", "title": None, "location": location, "cookie": cookie})
+
+
+@assoc("OpenIdProvider", "create")
+def openid_create(it, p):
+    from interpreter import issuers, openid
+    issuer = issuers.held(p[0].fields["handle"])
+    scopes = list(p[5].items) if len(p) > 5 else ["openid", "email", "profile"]
+    algorithms = [a.variant for a in p[6].items] if len(p) > 6 else ["RS256"]
+    try:
+        provider = openid.create(p[0].fields["handle"], issuer.settings, p[1], p[2], p[3].value, p[4], scopes, algorithms)
+    except openid.Refusal as e:
+        return fail(e.code, **e.payload)
+    return Instance(OPENID_PROVIDER, {"handle": openid.register(provider)})
+
+
+@assoc("OpenIdProvider", "createTable")
+def openid_create_table(it, p):
+    from interpreter import openid
+    result = data_call(it, lambda: openid.create_table(p[0]))
+    return result if isinstance(result, Failure) else VOID
+
+
+@method("OpenIdProvider", "begin")
+def openid_begin(it, v, p):
+    from interpreter import openid
+    _, cookies, session, now = _current_request("begin")
+    provider = openid.held(v.fields["handle"])
+    nxt = p[2] if len(p) > 2 else None
+    try:
+        location, cookie = openid.begin(provider, cookies, session, p[1].fields["value"], nxt, now)
+    except data.DataError as e:
+        return data_failure(e)
+    # the kit's redirect to an issuer sets the binding cookie every time (D-3146), and the dispatcher sends
+    # `Cache-Control: no-store` with every one (Platform 4.2; D-2878)
+    return _page(it, location, cookie)
+
+
+@method("OpenIdProvider", "complete")
+def openid_complete(it, v, p):
+    from interpreter import dispatch, http_client, issuers, openid, records
+    req, cookies, session, now = _current_request("complete")
+    provider = openid.held(v.fields["handle"])
+    path, _, query = req.target.split("#", 1)[0].partition("?")
+    pairs = dispatch.query_pairs(query) or []
+
+    def exchange(form, headers):
+        try:
+            status, _, body = issuers.get_or_post(issuers.fetch_settings(provider.settings), "POST", provider.issuer.meta.token_endpoint,
+                                                  headers, form, max_body=openid.TOKEN_BODY_MAX)
+        except http_client.Refused as r:
+            raise openid.Refusal(openid.FAILED, r.code)
+        return status, body
+    try:
+        got = openid.complete(provider, pairs, path, cookies, session, now, exchange)
+    except openid.Refusal as e:
+        context = p[0]
+        it.emit(records.request_log("warn", openid.REFUSED, "host", {"reason": e.reason}, context.fields["id"], context.fields["route"]))
+        return fail(e.code)
+    except data.DataError as e:
+        return data_failure(e)
+    nxt = web_adapter.parse(it, "LocalPath", got.next) if got.next is not None else None
+    return Instance(SIGN_IN, {"issuer": got.issuer, "subject": got.subject, "claims": Instance(it.classes["Claims"], {"payload": got.payload}),
+                              "next": nxt})
+
+
+@method("OpenIdProvider", "signOut")
+def openid_sign_out(it, v, p):
+    from interpreter import openid
+    return _page(it, openid.sign_out(openid.held(v.fields["handle"]), p[0].fields["value"]))
+
+
+@method("SignIn", "verifiedEmail")
+def sign_in_verified_email(it, v, p):
+    from interpreter import openid
+    return openid.verified_email(v.fields["claims"].fields["payload"])
+
+
+def _browse(it, v, client, start, user):
+    """`signIn` and `declineSignIn`: the test issuer plays a browser through the application's client."""
+    import dataclasses
+    from interpreter import http_client, server, test_issuer
+    settings = dataclasses.replace(client.settings, max_redirects=0)
+
+    def request(method_, target, headers):
+        with server.outside():               # the application's handlers answer meanwhile (D-1126)
+            return http_client.request(settings, method_, target, headers, "")
+    try:
+        status, got, text = test_issuer.sign_in(v.fields["handle"], request, start, user)
+    except http_client.Refused as r:
+        return fail(r.code, **r.payload)
+    hs = ListVal([Instance(HEADER, {"name": k, "value": val}) for k, val in got])
+    return Instance(RESPONSE, {"status": status, "headers": hs, "body": text})
+
+
+method("TestIssuer", "signIn")(lambda it, v, p: _browse(it, v, p[0], p[1], p[2].fields["claims"]))
+method("TestIssuer", "declineSignIn")(lambda it, v, p: _browse(it, v, p[0], p[1], None))

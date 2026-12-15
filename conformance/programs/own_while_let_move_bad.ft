@@ -1,0 +1,16 @@
+// reject: E-OWN-020 (at the marked lines)
+// covers: LANG-05-03, LANG-07-04
+// X-1414: `while let present(x) = move p` moves `p` on every evaluation, so a body that leaves `p` without a value on
+// a path back to the test is E-OWN-020 at the next evaluation's `move p`, as the `loop` over a `match move p` it means
+// is.
+func drain(words: editable List[String]) Int {
+  let mut slot: String? = words.pop()
+  let mut n = 0
+  while let present(w) = move slot {    // reject: E-OWN-020
+    n = Int.wrappingAdd(n, w.scalarCount())
+  }
+  return n
+}
+
+func main() {
+}

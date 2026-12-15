@@ -1,0 +1,882 @@
+// execute: Int.add numeric.overflow numeric.overflow -9223372036854775808 -1 numeric.overflow -2 -1 9223372036854775806 -9223372036854775808 -1 0 9223372036854775807 -1 9223372036854775806 9223372036854775807 numeric.overflow|Int.sub 0 -9223372036854775807 -9223372036854775808 numeric.overflow 9223372036854775807 0 -1 -9223372036854775808 numeric.overflow 1 0 -9223372036854775807 numeric.overflow numeric.overflow 9223372036854775807 0|Int.mul numeric.overflow numeric.overflow 0 numeric.overflow numeric.overflow 1 0 -9223372036854775807 0 0 0 0 numeric.overflow -9223372036854775807 0 numeric.overflow|Int.div 1 numeric.overflow numeric.divide_by_zero -1 0 1 numeric.divide_by_zero 0 0 0 numeric.divide_by_zero 0 0 -9223372036854775807 numeric.divide_by_zero 1|Int.rem 0 0 numeric.divide_by_zero -1 -1 0 numeric.divide_by_zero -1 0 0 numeric.divide_by_zero 0 9223372036854775807 0 numeric.divide_by_zero 0|Int.shiftLeft numeric.shift_range -9223372036854775808 numeric.overflow numeric.overflow numeric.shift_range numeric.shift_range -1 -2 -9223372036854775808 numeric.shift_range numeric.shift_range 0 0 0 numeric.shift_range numeric.shift_range 9223372036854775807 numeric.overflow numeric.overflow numeric.shift_range|Int.shiftRight numeric.shift_range -9223372036854775808 -4611686018427387904 -1 numeric.shift_range numeric.shift_range -1 -1 -1 numeric.shift_range numeric.shift_range 0 0 0 numeric.shift_range numeric.shift_range 9223372036854775807 4611686018427387903 0 numeric.shift_range|Int.wrappingAdd 0 9223372036854775807 -9223372036854775808 -1 9223372036854775807 -2 -1 9223372036854775806 -9223372036854775808 -1 0 9223372036854775807 -1 9223372036854775806 9223372036854775807 -2|Int.wrappingSub 0 -9223372036854775807 -9223372036854775808 1 9223372036854775807 0 -1 -9223372036854775808 -9223372036854775808 1 0 -9223372036854775807 -1 -9223372036854775808 9223372036854775807 0|Int.wrappingMul 0 -9223372036854775808 0 -9223372036854775808 -9223372036854775808 1 0 -9223372036854775807 0 0 0 0 -9223372036854775808 -9223372036854775807 0 1|Int.saturatingAdd -9223372036854775808 -9223372036854775808 -9223372036854775808 -1 -9223372036854775808 -2 -1 9223372036854775806 -9223372036854775808 -1 0 9223372036854775807 -1 9223372036854775806 9223372036854775807 9223372036854775807|Int.saturatingSub 0 -9223372036854775807 -9223372036854775808 -9223372036854775808 9223372036854775807 0 -1 -9223372036854775808 9223372036854775807 1 0 -9223372036854775807 9223372036854775807 9223372036854775807 9223372036854775807 0|Int.saturatingMul 9223372036854775807 9223372036854775807 0 -9223372036854775808 9223372036854775807 1 0 -9223372036854775807 0 0 0 0 -9223372036854775808 -9223372036854775807 0 9223372036854775807|Int8.add numeric.overflow numeric.overflow -128 -1 numeric.overflow -2 -1 126 -128 -1 0 127 -1 126 127 numeric.overflow|Int8.sub 0 -127 -128 numeric.overflow 127 0 -1 -128 numeric.overflow 1 0 -127 numeric.overflow numeric.overflow 127 0|Int8.mul numeric.overflow numeric.overflow 0 numeric.overflow numeric.overflow 1 0 -127 0 0 0 0 numeric.overflow -127 0 numeric.overflow|Int8.div 1 numeric.overflow numeric.divide_by_zero -1 0 1 numeric.divide_by_zero 0 0 0 numeric.divide_by_zero 0 0 -127 numeric.divide_by_zero 1|Int8.rem 0 0 numeric.divide_by_zero -1 -1 0 numeric.divide_by_zero -1 0 0 numeric.divide_by_zero 0 127 0 numeric.divide_by_zero 0|Int8.shiftLeft numeric.shift_range -128 numeric.overflow numeric.overflow numeric.shift_range numeric.shift_range -1 -2 -128 numeric.shift_range numeric.shift_range 0 0 0 numeric.shift_range numeric.shift_range 127 numeric.overflow numeric.overflow numeric.shift_range|Int8.shiftRight numeric.shift_range -128 -64 -1 numeric.shift_range numeric.shift_range -1 -1 -1 numeric.shift_range numeric.shift_range 0 0 0 numeric.shift_range numeric.shift_range 127 63 0 numeric.shift_range|Int8.wrappingAdd 0 127 -128 -1 127 -2 -1 126 -128 -1 0 127 -1 126 127 -2|Int8.wrappingSub 0 -127 -128 1 127 0 -1 -128 -128 1 0 -127 -1 -128 127 0|Int8.wrappingMul 0 -128 0 -128 -128 1 0 -127 0 0 0 0 -128 -127 0 1|Int8.saturatingAdd -128 -128 -128 -1 -128 -2 -1 126 -128 -1 0 127 -1 126 127 127|Int8.saturatingSub 0 -127 -128 -128 127 0 -1 -128 127 1 0 -127 127 127 127 0|Int8.saturatingMul 127 127 0 -128 127 1 0 -127 0 0 0 0 -128 -127 0 127|Int16.add numeric.overflow numeric.overflow -32768 -1 numeric.overflow -2 -1 32766 -32768 -1 0 32767 -1 32766 32767 numeric.overflow|Int16.sub 0 -32767 -32768 numeric.overflow 32767 0 -1 -32768 numeric.overflow 1 0 -32767 numeric.overflow numeric.overflow 32767 0|Int16.mul numeric.overflow numeric.overflow 0 numeric.overflow numeric.overflow 1 0 -32767 0 0 0 0 numeric.overflow -32767 0 numeric.overflow|Int16.div 1 numeric.overflow numeric.divide_by_zero -1 0 1 numeric.divide_by_zero 0 0 0 numeric.divide_by_zero 0 0 -32767 numeric.divide_by_zero 1|Int16.rem 0 0 numeric.divide_by_zero -1 -1 0 numeric.divide_by_zero -1 0 0 numeric.divide_by_zero 0 32767 0 numeric.divide_by_zero 0|Int16.shiftLeft numeric.shift_range -32768 numeric.overflow numeric.overflow numeric.shift_range numeric.shift_range -1 -2 -32768 numeric.shift_range numeric.shift_range 0 0 0 numeric.shift_range numeric.shift_range 32767 numeric.overflow numeric.overflow numeric.shift_range|Int16.shiftRight numeric.shift_range -32768 -16384 -1 numeric.shift_range numeric.shift_range -1 -1 -1 numeric.shift_range numeric.shift_range 0 0 0 numeric.shift_range numeric.shift_range 32767 16383 0 numeric.shift_range|Int16.wrappingAdd 0 32767 -32768 -1 32767 -2 -1 32766 -32768 -1 0 32767 -1 32766 32767 -2|Int16.wrappingSub 0 -32767 -32768 1 32767 0 -1 -32768 -32768 1 0 -32767 -1 -32768 32767 0|Int16.wrappingMul 0 -32768 0 -32768 -32768 1 0 -32767 0 0 0 0 -32768 -32767 0 1|Int16.saturatingAdd -32768 -32768 -32768 -1 -32768 -2 -1 32766 -32768 -1 0 32767 -1 32766 32767 32767|Int16.saturatingSub 0 -32767 -32768 -32768 32767 0 -1 -32768 32767 1 0 -32767 32767 32767 32767 0|Int16.saturatingMul 32767 32767 0 -32768 32767 1 0 -32767 0 0 0 0 -32768 -32767 0 32767|Int32.add numeric.overflow numeric.overflow -2147483648 -1 numeric.overflow -2 -1 2147483646 -2147483648 -1 0 2147483647 -1 2147483646 2147483647 numeric.overflow|Int32.sub 0 -2147483647 -2147483648 numeric.overflow 2147483647 0 -1 -2147483648 numeric.overflow 1 0 -2147483647 numeric.overflow numeric.overflow 2147483647 0|Int32.mul numeric.overflow numeric.overflow 0 numeric.overflow numeric.overflow 1 0 -2147483647 0 0 0 0 numeric.overflow -2147483647 0 numeric.overflow|Int32.div 1 numeric.overflow numeric.divide_by_zero -1 0 1 numeric.divide_by_zero 0 0 0 numeric.divide_by_zero 0 0 -2147483647 numeric.divide_by_zero 1|Int32.rem 0 0 numeric.divide_by_zero -1 -1 0 numeric.divide_by_zero -1 0 0 numeric.divide_by_zero 0 2147483647 0 numeric.divide_by_zero 0|Int32.shiftLeft numeric.shift_range -2147483648 numeric.overflow numeric.overflow numeric.shift_range numeric.shift_range -1 -2 -2147483648 numeric.shift_range numeric.shift_range 0 0 0 numeric.shift_range numeric.shift_range 2147483647 numeric.overflow numeric.overflow numeric.shift_range|Int32.shiftRight numeric.shift_range -2147483648 -1073741824 -1 numeric.shift_range numeric.shift_range -1 -1 -1 numeric.shift_range numeric.shift_range 0 0 0 numeric.shift_range numeric.shift_range 2147483647 1073741823 0 numeric.shift_range|Int32.wrappingAdd 0 2147483647 -2147483648 -1 2147483647 -2 -1 2147483646 -2147483648 -1 0 2147483647 -1 2147483646 2147483647 -2|Int32.wrappingSub 0 -2147483647 -2147483648 1 2147483647 0 -1 -2147483648 -2147483648 1 0 -2147483647 -1 -2147483648 2147483647 0|Int32.wrappingMul 0 -2147483648 0 -2147483648 -2147483648 1 0 -2147483647 0 0 0 0 -2147483648 -2147483647 0 1|Int32.saturatingAdd -2147483648 -2147483648 -2147483648 -1 -2147483648 -2 -1 2147483646 -2147483648 -1 0 2147483647 -1 2147483646 2147483647 2147483647|Int32.saturatingSub 0 -2147483647 -2147483648 -2147483648 2147483647 0 -1 -2147483648 2147483647 1 0 -2147483647 2147483647 2147483647 2147483647 0|Int32.saturatingMul 2147483647 2147483647 0 -2147483648 2147483647 1 0 -2147483647 0 0 0 0 -2147483648 -2147483647 0 2147483647|Int64.add numeric.overflow numeric.overflow -9223372036854775808 -1 numeric.overflow -2 -1 9223372036854775806 -9223372036854775808 -1 0 9223372036854775807 -1 9223372036854775806 9223372036854775807 numeric.overflow|Int64.sub 0 -9223372036854775807 -9223372036854775808 numeric.overflow 9223372036854775807 0 -1 -9223372036854775808 numeric.overflow 1 0 -9223372036854775807 numeric.overflow numeric.overflow 9223372036854775807 0|Int64.mul numeric.overflow numeric.overflow 0 numeric.overflow numeric.overflow 1 0 -9223372036854775807 0 0 0 0 numeric.overflow -9223372036854775807 0 numeric.overflow|Int64.div 1 numeric.overflow numeric.divide_by_zero -1 0 1 numeric.divide_by_zero 0 0 0 numeric.divide_by_zero 0 0 -9223372036854775807 numeric.divide_by_zero 1|Int64.rem 0 0 numeric.divide_by_zero -1 -1 0 numeric.divide_by_zero -1 0 0 numeric.divide_by_zero 0 9223372036854775807 0 numeric.divide_by_zero 0|Int64.shiftLeft numeric.shift_range -9223372036854775808 numeric.overflow numeric.overflow numeric.shift_range numeric.shift_range -1 -2 -9223372036854775808 numeric.shift_range numeric.shift_range 0 0 0 numeric.shift_range numeric.shift_range 9223372036854775807 numeric.overflow numeric.overflow numeric.shift_range|Int64.shiftRight numeric.shift_range -9223372036854775808 -4611686018427387904 -1 numeric.shift_range numeric.shift_range -1 -1 -1 numeric.shift_range numeric.shift_range 0 0 0 numeric.shift_range numeric.shift_range 9223372036854775807 4611686018427387903 0 numeric.shift_range|Int64.wrappingAdd 0 9223372036854775807 -9223372036854775808 -1 9223372036854775807 -2 -1 9223372036854775806 -9223372036854775808 -1 0 9223372036854775807 -1 9223372036854775806 9223372036854775807 -2|Int64.wrappingSub 0 -9223372036854775807 -9223372036854775808 1 9223372036854775807 0 -1 -9223372036854775808 -9223372036854775808 1 0 -9223372036854775807 -1 -9223372036854775808 9223372036854775807 0|Int64.wrappingMul 0 -9223372036854775808 0 -9223372036854775808 -9223372036854775808 1 0 -9223372036854775807 0 0 0 0 -9223372036854775808 -9223372036854775807 0 1|Int64.saturatingAdd -9223372036854775808 -9223372036854775808 -9223372036854775808 -1 -9223372036854775808 -2 -1 9223372036854775806 -9223372036854775808 -1 0 9223372036854775807 -1 9223372036854775806 9223372036854775807 9223372036854775807|Int64.saturatingSub 0 -9223372036854775807 -9223372036854775808 -9223372036854775808 9223372036854775807 0 -1 -9223372036854775808 9223372036854775807 1 0 -9223372036854775807 9223372036854775807 9223372036854775807 9223372036854775807 0|Int64.saturatingMul 9223372036854775807 9223372036854775807 0 -9223372036854775808 9223372036854775807 1 0 -9223372036854775807 0 0 0 0 -9223372036854775808 -9223372036854775807 0 9223372036854775807|UInt8.add 0 1 255 1 2 numeric.overflow 255 numeric.overflow numeric.overflow|UInt8.sub 0 numeric.overflow numeric.overflow 1 0 numeric.overflow 255 254 0|UInt8.mul 0 0 0 0 1 255 0 255 numeric.overflow|UInt8.div numeric.divide_by_zero 0 0 numeric.divide_by_zero 1 0 numeric.divide_by_zero 255 1|UInt8.rem numeric.divide_by_zero 0 0 numeric.divide_by_zero 0 1 numeric.divide_by_zero 0 0|UInt8.shiftLeft 0 0 0 numeric.shift_range 1 2 128 numeric.shift_range 255 numeric.overflow numeric.overflow numeric.shift_range|UInt8.shiftRight 0 0 0 numeric.shift_range 1 0 0 numeric.shift_range 255 127 1 numeric.shift_range|UInt8.wrappingAdd 0 1 255 1 2 0 255 0 254|UInt8.wrappingSub 0 255 1 1 0 2 255 254 0|UInt8.wrappingMul 0 0 0 0 1 255 0 255 1|UInt8.saturatingAdd 0 1 255 1 2 255 255 255 255|UInt8.saturatingSub 0 0 0 1 0 0 255 254 0|UInt8.saturatingMul 0 0 0 0 1 255 0 255 255|UInt16.add 0 1 65535 1 2 numeric.overflow 65535 numeric.overflow numeric.overflow|UInt16.sub 0 numeric.overflow numeric.overflow 1 0 numeric.overflow 65535 65534 0|UInt16.mul 0 0 0 0 1 65535 0 65535 numeric.overflow|UInt16.div numeric.divide_by_zero 0 0 numeric.divide_by_zero 1 0 numeric.divide_by_zero 65535 1|UInt16.rem numeric.divide_by_zero 0 0 numeric.divide_by_zero 0 1 numeric.divide_by_zero 0 0|UInt16.shiftLeft 0 0 0 numeric.shift_range 1 2 32768 numeric.shift_range 65535 numeric.overflow numeric.overflow numeric.shift_range|UInt16.shiftRight 0 0 0 numeric.shift_range 1 0 0 numeric.shift_range 65535 32767 1 numeric.shift_range|UInt16.wrappingAdd 0 1 65535 1 2 0 65535 0 65534|UInt16.wrappingSub 0 65535 1 1 0 2 65535 65534 0|UInt16.wrappingMul 0 0 0 0 1 65535 0 65535 1|UInt16.saturatingAdd 0 1 65535 1 2 65535 65535 65535 65535|UInt16.saturatingSub 0 0 0 1 0 0 65535 65534 0|UInt16.saturatingMul 0 0 0 0 1 65535 0 65535 65535|UInt32.add 0 1 4294967295 1 2 numeric.overflow 4294967295 numeric.overflow numeric.overflow|UInt32.sub 0 numeric.overflow numeric.overflow 1 0 numeric.overflow 4294967295 4294967294 0|UInt32.mul 0 0 0 0 1 4294967295 0 4294967295 numeric.overflow|UInt32.div numeric.divide_by_zero 0 0 numeric.divide_by_zero 1 0 numeric.divide_by_zero 4294967295 1|UInt32.rem numeric.divide_by_zero 0 0 numeric.divide_by_zero 0 1 numeric.divide_by_zero 0 0|UInt32.shiftLeft 0 0 0 numeric.shift_range 1 2 2147483648 numeric.shift_range 4294967295 numeric.overflow numeric.overflow numeric.shift_range|UInt32.shiftRight 0 0 0 numeric.shift_range 1 0 0 numeric.shift_range 4294967295 2147483647 1 numeric.shift_range|UInt32.wrappingAdd 0 1 4294967295 1 2 0 4294967295 0 4294967294|UInt32.wrappingSub 0 4294967295 1 1 0 2 4294967295 4294967294 0|UInt32.wrappingMul 0 0 0 0 1 4294967295 0 4294967295 1|UInt32.saturatingAdd 0 1 4294967295 1 2 4294967295 4294967295 4294967295 4294967295|UInt32.saturatingSub 0 0 0 1 0 0 4294967295 4294967294 0|UInt32.saturatingMul 0 0 0 0 1 4294967295 0 4294967295 4294967295|UInt64.add 0 1 18446744073709551615 1 2 numeric.overflow 18446744073709551615 numeric.overflow numeric.overflow|UInt64.sub 0 numeric.overflow numeric.overflow 1 0 numeric.overflow 18446744073709551615 18446744073709551614 0|UInt64.mul 0 0 0 0 1 18446744073709551615 0 18446744073709551615 numeric.overflow|UInt64.div numeric.divide_by_zero 0 0 numeric.divide_by_zero 1 0 numeric.divide_by_zero 18446744073709551615 1|UInt64.rem numeric.divide_by_zero 0 0 numeric.divide_by_zero 0 1 numeric.divide_by_zero 0 0|UInt64.shiftLeft 0 0 0 numeric.shift_range 1 2 9223372036854775808 numeric.shift_range 18446744073709551615 numeric.overflow numeric.overflow numeric.shift_range|UInt64.shiftRight 0 0 0 numeric.shift_range 1 0 0 numeric.shift_range 18446744073709551615 9223372036854775807 1 numeric.shift_range|UInt64.wrappingAdd 0 1 18446744073709551615 1 2 0 18446744073709551615 0 18446744073709551614|UInt64.wrappingSub 0 18446744073709551615 1 1 0 2 18446744073709551615 18446744073709551614 0|UInt64.wrappingMul 0 0 0 0 1 18446744073709551615 0 18446744073709551615 1|UInt64.saturatingAdd 0 1 18446744073709551615 1 2 18446744073709551615 18446744073709551615 18446744073709551615 18446744073709551615|UInt64.saturatingSub 0 0 0 1 0 0 18446744073709551615 18446744073709551614 0|UInt64.saturatingMul 0 0 0 0 1 18446744073709551615 0 18446744073709551615 18446744073709551615|UInt.add 0 1 18446744073709551615 1 2 numeric.overflow 18446744073709551615 numeric.overflow numeric.overflow|UInt.sub 0 numeric.overflow numeric.overflow 1 0 numeric.overflow 18446744073709551615 18446744073709551614 0|UInt.mul 0 0 0 0 1 18446744073709551615 0 18446744073709551615 numeric.overflow|UInt.div numeric.divide_by_zero 0 0 numeric.divide_by_zero 1 0 numeric.divide_by_zero 18446744073709551615 1|UInt.rem numeric.divide_by_zero 0 0 numeric.divide_by_zero 0 1 numeric.divide_by_zero 0 0|UInt.shiftLeft 0 0 0 numeric.shift_range 1 2 9223372036854775808 numeric.shift_range 18446744073709551615 numeric.overflow numeric.overflow numeric.shift_range|UInt.shiftRight 0 0 0 numeric.shift_range 1 0 0 numeric.shift_range 18446744073709551615 9223372036854775807 1 numeric.shift_range|UInt.wrappingAdd 0 1 18446744073709551615 1 2 0 18446744073709551615 0 18446744073709551614|UInt.wrappingSub 0 18446744073709551615 1 1 0 2 18446744073709551615 18446744073709551614 0|UInt.wrappingMul 0 0 0 0 1 18446744073709551615 0 18446744073709551615 1|UInt.saturatingAdd 0 1 18446744073709551615 1 2 18446744073709551615 18446744073709551615 18446744073709551615 18446744073709551615|UInt.saturatingSub 0 0 0 1 0 0 18446744073709551615 18446744073709551614 0|UInt.saturatingMul 0 0 0 0 1 18446744073709551615 0 18446744073709551615 18446744073709551615
+// requires: runtime
+// covers: LANG-06-04
+// Generated by conformance/tools/integer_families.py (6.4; X-1377): do not edit. Every operation of the checked,
+// wrapping and saturating families of `Int` and of each sized integer type, on the type's bound values (MIN, -1,
+// 0 and MAX, an unsigned type taking 1 for its -1) and the shift amounts at the limits (-1, 0, 1, width - 1 and
+// width); the expected results are Python's unbounded integers', so the interpreter, the VM and native code
+// agree with them and with each other.
+import fortis.host { Console }
+
+try func checkedInt(op: Int, a: Int, b: Int) Int {
+  if op == 0 {
+    return Int.add(a, b) or fail
+  }
+  if op == 1 {
+    return Int.sub(a, b) or fail
+  }
+  if op == 2 {
+    return Int.mul(a, b) or fail
+  }
+  if op == 3 {
+    return Int.div(a, b) or fail
+  }
+  if op == 4 {
+    return Int.rem(a, b) or fail
+  }
+  if op == 5 {
+    return Int.shiftLeft(a, b) or fail
+  }
+  return Int.shiftRight(a, b) or fail
+}
+
+func totalInt(op: Int, a: Int, b: Int) Int {
+  if op == 0 {
+    return Int.wrappingAdd(a, b)
+  }
+  if op == 1 {
+    return Int.wrappingSub(a, b)
+  }
+  if op == 2 {
+    return Int.wrappingMul(a, b)
+  }
+  if op == 3 {
+    return Int.saturatingAdd(a, b)
+  }
+  if op == 4 {
+    return Int.saturatingSub(a, b)
+  }
+  return Int.saturatingMul(a, b)
+}
+
+recovers func shownInt(op: Int, a: Int, b: Int) String {
+  let v = checkedInt(op, a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func checkedRowInt(label: StringView, op: Int, values: List[Int], seconds: List[Int]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in seconds {
+      line = "${line} ${shownInt(op, a, b)}"
+    }
+  }
+  return line
+}
+
+func totalRowInt(label: StringView, op: Int, values: List[Int]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in values {
+      line = "${line} ${totalInt(op, a, b)}"
+    }
+  }
+  return line
+}
+
+try func checkedInt8(op: Int, a: Int8, b: Int8) Int8 {
+  if op == 0 {
+    return Int8.add(a, b) or fail
+  }
+  if op == 1 {
+    return Int8.sub(a, b) or fail
+  }
+  if op == 2 {
+    return Int8.mul(a, b) or fail
+  }
+  if op == 3 {
+    return Int8.div(a, b) or fail
+  }
+  if op == 4 {
+    return Int8.rem(a, b) or fail
+  }
+  if op == 5 {
+    return Int8.shiftLeft(a, b) or fail
+  }
+  return Int8.shiftRight(a, b) or fail
+}
+
+func totalInt8(op: Int, a: Int8, b: Int8) Int8 {
+  if op == 0 {
+    return Int8.wrappingAdd(a, b)
+  }
+  if op == 1 {
+    return Int8.wrappingSub(a, b)
+  }
+  if op == 2 {
+    return Int8.wrappingMul(a, b)
+  }
+  if op == 3 {
+    return Int8.saturatingAdd(a, b)
+  }
+  if op == 4 {
+    return Int8.saturatingSub(a, b)
+  }
+  return Int8.saturatingMul(a, b)
+}
+
+recovers func shownInt8(op: Int, a: Int8, b: Int8) String {
+  let v = checkedInt8(op, a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func checkedRowInt8(label: StringView, op: Int, values: List[Int8], seconds: List[Int8]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in seconds {
+      line = "${line} ${shownInt8(op, a, b)}"
+    }
+  }
+  return line
+}
+
+func totalRowInt8(label: StringView, op: Int, values: List[Int8]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in values {
+      line = "${line} ${totalInt8(op, a, b)}"
+    }
+  }
+  return line
+}
+
+try func checkedInt16(op: Int, a: Int16, b: Int16) Int16 {
+  if op == 0 {
+    return Int16.add(a, b) or fail
+  }
+  if op == 1 {
+    return Int16.sub(a, b) or fail
+  }
+  if op == 2 {
+    return Int16.mul(a, b) or fail
+  }
+  if op == 3 {
+    return Int16.div(a, b) or fail
+  }
+  if op == 4 {
+    return Int16.rem(a, b) or fail
+  }
+  if op == 5 {
+    return Int16.shiftLeft(a, b) or fail
+  }
+  return Int16.shiftRight(a, b) or fail
+}
+
+func totalInt16(op: Int, a: Int16, b: Int16) Int16 {
+  if op == 0 {
+    return Int16.wrappingAdd(a, b)
+  }
+  if op == 1 {
+    return Int16.wrappingSub(a, b)
+  }
+  if op == 2 {
+    return Int16.wrappingMul(a, b)
+  }
+  if op == 3 {
+    return Int16.saturatingAdd(a, b)
+  }
+  if op == 4 {
+    return Int16.saturatingSub(a, b)
+  }
+  return Int16.saturatingMul(a, b)
+}
+
+recovers func shownInt16(op: Int, a: Int16, b: Int16) String {
+  let v = checkedInt16(op, a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func checkedRowInt16(label: StringView, op: Int, values: List[Int16], seconds: List[Int16]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in seconds {
+      line = "${line} ${shownInt16(op, a, b)}"
+    }
+  }
+  return line
+}
+
+func totalRowInt16(label: StringView, op: Int, values: List[Int16]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in values {
+      line = "${line} ${totalInt16(op, a, b)}"
+    }
+  }
+  return line
+}
+
+try func checkedInt32(op: Int, a: Int32, b: Int32) Int32 {
+  if op == 0 {
+    return Int32.add(a, b) or fail
+  }
+  if op == 1 {
+    return Int32.sub(a, b) or fail
+  }
+  if op == 2 {
+    return Int32.mul(a, b) or fail
+  }
+  if op == 3 {
+    return Int32.div(a, b) or fail
+  }
+  if op == 4 {
+    return Int32.rem(a, b) or fail
+  }
+  if op == 5 {
+    return Int32.shiftLeft(a, b) or fail
+  }
+  return Int32.shiftRight(a, b) or fail
+}
+
+func totalInt32(op: Int, a: Int32, b: Int32) Int32 {
+  if op == 0 {
+    return Int32.wrappingAdd(a, b)
+  }
+  if op == 1 {
+    return Int32.wrappingSub(a, b)
+  }
+  if op == 2 {
+    return Int32.wrappingMul(a, b)
+  }
+  if op == 3 {
+    return Int32.saturatingAdd(a, b)
+  }
+  if op == 4 {
+    return Int32.saturatingSub(a, b)
+  }
+  return Int32.saturatingMul(a, b)
+}
+
+recovers func shownInt32(op: Int, a: Int32, b: Int32) String {
+  let v = checkedInt32(op, a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func checkedRowInt32(label: StringView, op: Int, values: List[Int32], seconds: List[Int32]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in seconds {
+      line = "${line} ${shownInt32(op, a, b)}"
+    }
+  }
+  return line
+}
+
+func totalRowInt32(label: StringView, op: Int, values: List[Int32]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in values {
+      line = "${line} ${totalInt32(op, a, b)}"
+    }
+  }
+  return line
+}
+
+try func checkedInt64(op: Int, a: Int64, b: Int64) Int64 {
+  if op == 0 {
+    return Int64.add(a, b) or fail
+  }
+  if op == 1 {
+    return Int64.sub(a, b) or fail
+  }
+  if op == 2 {
+    return Int64.mul(a, b) or fail
+  }
+  if op == 3 {
+    return Int64.div(a, b) or fail
+  }
+  if op == 4 {
+    return Int64.rem(a, b) or fail
+  }
+  if op == 5 {
+    return Int64.shiftLeft(a, b) or fail
+  }
+  return Int64.shiftRight(a, b) or fail
+}
+
+func totalInt64(op: Int, a: Int64, b: Int64) Int64 {
+  if op == 0 {
+    return Int64.wrappingAdd(a, b)
+  }
+  if op == 1 {
+    return Int64.wrappingSub(a, b)
+  }
+  if op == 2 {
+    return Int64.wrappingMul(a, b)
+  }
+  if op == 3 {
+    return Int64.saturatingAdd(a, b)
+  }
+  if op == 4 {
+    return Int64.saturatingSub(a, b)
+  }
+  return Int64.saturatingMul(a, b)
+}
+
+recovers func shownInt64(op: Int, a: Int64, b: Int64) String {
+  let v = checkedInt64(op, a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func checkedRowInt64(label: StringView, op: Int, values: List[Int64], seconds: List[Int64]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in seconds {
+      line = "${line} ${shownInt64(op, a, b)}"
+    }
+  }
+  return line
+}
+
+func totalRowInt64(label: StringView, op: Int, values: List[Int64]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in values {
+      line = "${line} ${totalInt64(op, a, b)}"
+    }
+  }
+  return line
+}
+
+try func checkedUInt8(op: Int, a: UInt8, b: UInt8) UInt8 {
+  if op == 0 {
+    return UInt8.add(a, b) or fail
+  }
+  if op == 1 {
+    return UInt8.sub(a, b) or fail
+  }
+  if op == 2 {
+    return UInt8.mul(a, b) or fail
+  }
+  if op == 3 {
+    return UInt8.div(a, b) or fail
+  }
+  if op == 4 {
+    return UInt8.rem(a, b) or fail
+  }
+  if op == 5 {
+    return UInt8.shiftLeft(a, b) or fail
+  }
+  return UInt8.shiftRight(a, b) or fail
+}
+
+func totalUInt8(op: Int, a: UInt8, b: UInt8) UInt8 {
+  if op == 0 {
+    return UInt8.wrappingAdd(a, b)
+  }
+  if op == 1 {
+    return UInt8.wrappingSub(a, b)
+  }
+  if op == 2 {
+    return UInt8.wrappingMul(a, b)
+  }
+  if op == 3 {
+    return UInt8.saturatingAdd(a, b)
+  }
+  if op == 4 {
+    return UInt8.saturatingSub(a, b)
+  }
+  return UInt8.saturatingMul(a, b)
+}
+
+recovers func shownUInt8(op: Int, a: UInt8, b: UInt8) String {
+  let v = checkedUInt8(op, a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func checkedRowUInt8(label: StringView, op: Int, values: List[UInt8], seconds: List[UInt8]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in seconds {
+      line = "${line} ${shownUInt8(op, a, b)}"
+    }
+  }
+  return line
+}
+
+func totalRowUInt8(label: StringView, op: Int, values: List[UInt8]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in values {
+      line = "${line} ${totalUInt8(op, a, b)}"
+    }
+  }
+  return line
+}
+
+try func checkedUInt16(op: Int, a: UInt16, b: UInt16) UInt16 {
+  if op == 0 {
+    return UInt16.add(a, b) or fail
+  }
+  if op == 1 {
+    return UInt16.sub(a, b) or fail
+  }
+  if op == 2 {
+    return UInt16.mul(a, b) or fail
+  }
+  if op == 3 {
+    return UInt16.div(a, b) or fail
+  }
+  if op == 4 {
+    return UInt16.rem(a, b) or fail
+  }
+  if op == 5 {
+    return UInt16.shiftLeft(a, b) or fail
+  }
+  return UInt16.shiftRight(a, b) or fail
+}
+
+func totalUInt16(op: Int, a: UInt16, b: UInt16) UInt16 {
+  if op == 0 {
+    return UInt16.wrappingAdd(a, b)
+  }
+  if op == 1 {
+    return UInt16.wrappingSub(a, b)
+  }
+  if op == 2 {
+    return UInt16.wrappingMul(a, b)
+  }
+  if op == 3 {
+    return UInt16.saturatingAdd(a, b)
+  }
+  if op == 4 {
+    return UInt16.saturatingSub(a, b)
+  }
+  return UInt16.saturatingMul(a, b)
+}
+
+recovers func shownUInt16(op: Int, a: UInt16, b: UInt16) String {
+  let v = checkedUInt16(op, a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func checkedRowUInt16(label: StringView, op: Int, values: List[UInt16], seconds: List[UInt16]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in seconds {
+      line = "${line} ${shownUInt16(op, a, b)}"
+    }
+  }
+  return line
+}
+
+func totalRowUInt16(label: StringView, op: Int, values: List[UInt16]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in values {
+      line = "${line} ${totalUInt16(op, a, b)}"
+    }
+  }
+  return line
+}
+
+try func checkedUInt32(op: Int, a: UInt32, b: UInt32) UInt32 {
+  if op == 0 {
+    return UInt32.add(a, b) or fail
+  }
+  if op == 1 {
+    return UInt32.sub(a, b) or fail
+  }
+  if op == 2 {
+    return UInt32.mul(a, b) or fail
+  }
+  if op == 3 {
+    return UInt32.div(a, b) or fail
+  }
+  if op == 4 {
+    return UInt32.rem(a, b) or fail
+  }
+  if op == 5 {
+    return UInt32.shiftLeft(a, b) or fail
+  }
+  return UInt32.shiftRight(a, b) or fail
+}
+
+func totalUInt32(op: Int, a: UInt32, b: UInt32) UInt32 {
+  if op == 0 {
+    return UInt32.wrappingAdd(a, b)
+  }
+  if op == 1 {
+    return UInt32.wrappingSub(a, b)
+  }
+  if op == 2 {
+    return UInt32.wrappingMul(a, b)
+  }
+  if op == 3 {
+    return UInt32.saturatingAdd(a, b)
+  }
+  if op == 4 {
+    return UInt32.saturatingSub(a, b)
+  }
+  return UInt32.saturatingMul(a, b)
+}
+
+recovers func shownUInt32(op: Int, a: UInt32, b: UInt32) String {
+  let v = checkedUInt32(op, a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func checkedRowUInt32(label: StringView, op: Int, values: List[UInt32], seconds: List[UInt32]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in seconds {
+      line = "${line} ${shownUInt32(op, a, b)}"
+    }
+  }
+  return line
+}
+
+func totalRowUInt32(label: StringView, op: Int, values: List[UInt32]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in values {
+      line = "${line} ${totalUInt32(op, a, b)}"
+    }
+  }
+  return line
+}
+
+try func checkedUInt64(op: Int, a: UInt64, b: UInt64) UInt64 {
+  if op == 0 {
+    return UInt64.add(a, b) or fail
+  }
+  if op == 1 {
+    return UInt64.sub(a, b) or fail
+  }
+  if op == 2 {
+    return UInt64.mul(a, b) or fail
+  }
+  if op == 3 {
+    return UInt64.div(a, b) or fail
+  }
+  if op == 4 {
+    return UInt64.rem(a, b) or fail
+  }
+  if op == 5 {
+    return UInt64.shiftLeft(a, b) or fail
+  }
+  return UInt64.shiftRight(a, b) or fail
+}
+
+func totalUInt64(op: Int, a: UInt64, b: UInt64) UInt64 {
+  if op == 0 {
+    return UInt64.wrappingAdd(a, b)
+  }
+  if op == 1 {
+    return UInt64.wrappingSub(a, b)
+  }
+  if op == 2 {
+    return UInt64.wrappingMul(a, b)
+  }
+  if op == 3 {
+    return UInt64.saturatingAdd(a, b)
+  }
+  if op == 4 {
+    return UInt64.saturatingSub(a, b)
+  }
+  return UInt64.saturatingMul(a, b)
+}
+
+recovers func shownUInt64(op: Int, a: UInt64, b: UInt64) String {
+  let v = checkedUInt64(op, a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func checkedRowUInt64(label: StringView, op: Int, values: List[UInt64], seconds: List[UInt64]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in seconds {
+      line = "${line} ${shownUInt64(op, a, b)}"
+    }
+  }
+  return line
+}
+
+func totalRowUInt64(label: StringView, op: Int, values: List[UInt64]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in values {
+      line = "${line} ${totalUInt64(op, a, b)}"
+    }
+  }
+  return line
+}
+
+try func checkedUInt(op: Int, a: UInt, b: UInt) UInt {
+  if op == 0 {
+    return UInt.add(a, b) or fail
+  }
+  if op == 1 {
+    return UInt.sub(a, b) or fail
+  }
+  if op == 2 {
+    return UInt.mul(a, b) or fail
+  }
+  if op == 3 {
+    return UInt.div(a, b) or fail
+  }
+  if op == 4 {
+    return UInt.rem(a, b) or fail
+  }
+  if op == 5 {
+    return UInt.shiftLeft(a, b) or fail
+  }
+  return UInt.shiftRight(a, b) or fail
+}
+
+func totalUInt(op: Int, a: UInt, b: UInt) UInt {
+  if op == 0 {
+    return UInt.wrappingAdd(a, b)
+  }
+  if op == 1 {
+    return UInt.wrappingSub(a, b)
+  }
+  if op == 2 {
+    return UInt.wrappingMul(a, b)
+  }
+  if op == 3 {
+    return UInt.saturatingAdd(a, b)
+  }
+  if op == 4 {
+    return UInt.saturatingSub(a, b)
+  }
+  return UInt.saturatingMul(a, b)
+}
+
+recovers func shownUInt(op: Int, a: UInt, b: UInt) String {
+  let v = checkedUInt(op, a, b) catch e {
+    return "${e.code}"
+  }
+  return "${v}"
+}
+
+recovers func checkedRowUInt(label: StringView, op: Int, values: List[UInt], seconds: List[UInt]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in seconds {
+      line = "${line} ${shownUInt(op, a, b)}"
+    }
+  }
+  return line
+}
+
+func totalRowUInt(label: StringView, op: Int, values: List[UInt]) String {
+  let mut line = "${label}"
+  for a in values {
+    for b in values {
+      line = "${line} ${totalUInt(op, a, b)}"
+    }
+  }
+  return line
+}
+
+recovers func runInt(console: Console) {
+  let values: List[Int] = List.of(-9223372036854775808, -1, 0, 9223372036854775807)
+  let shifts: List[Int] = List.of(-1, 0, 1, 63, 64)
+  console.print(checkedRowInt("Int.add", 0, values, values))
+  console.print(checkedRowInt("Int.sub", 1, values, values))
+  console.print(checkedRowInt("Int.mul", 2, values, values))
+  console.print(checkedRowInt("Int.div", 3, values, values))
+  console.print(checkedRowInt("Int.rem", 4, values, values))
+  console.print(checkedRowInt("Int.shiftLeft", 5, values, shifts))
+  console.print(checkedRowInt("Int.shiftRight", 6, values, shifts))
+  console.print(totalRowInt("Int.wrappingAdd", 0, values))
+  console.print(totalRowInt("Int.wrappingSub", 1, values))
+  console.print(totalRowInt("Int.wrappingMul", 2, values))
+  console.print(totalRowInt("Int.saturatingAdd", 3, values))
+  console.print(totalRowInt("Int.saturatingSub", 4, values))
+  console.print(totalRowInt("Int.saturatingMul", 5, values))
+}
+
+recovers func runInt8(console: Console) {
+  let values: List[Int8] = List.of(-128, -1, 0, 127)
+  let shifts: List[Int8] = List.of(-1, 0, 1, 7, 8)
+  console.print(checkedRowInt8("Int8.add", 0, values, values))
+  console.print(checkedRowInt8("Int8.sub", 1, values, values))
+  console.print(checkedRowInt8("Int8.mul", 2, values, values))
+  console.print(checkedRowInt8("Int8.div", 3, values, values))
+  console.print(checkedRowInt8("Int8.rem", 4, values, values))
+  console.print(checkedRowInt8("Int8.shiftLeft", 5, values, shifts))
+  console.print(checkedRowInt8("Int8.shiftRight", 6, values, shifts))
+  console.print(totalRowInt8("Int8.wrappingAdd", 0, values))
+  console.print(totalRowInt8("Int8.wrappingSub", 1, values))
+  console.print(totalRowInt8("Int8.wrappingMul", 2, values))
+  console.print(totalRowInt8("Int8.saturatingAdd", 3, values))
+  console.print(totalRowInt8("Int8.saturatingSub", 4, values))
+  console.print(totalRowInt8("Int8.saturatingMul", 5, values))
+}
+
+recovers func runInt16(console: Console) {
+  let values: List[Int16] = List.of(-32768, -1, 0, 32767)
+  let shifts: List[Int16] = List.of(-1, 0, 1, 15, 16)
+  console.print(checkedRowInt16("Int16.add", 0, values, values))
+  console.print(checkedRowInt16("Int16.sub", 1, values, values))
+  console.print(checkedRowInt16("Int16.mul", 2, values, values))
+  console.print(checkedRowInt16("Int16.div", 3, values, values))
+  console.print(checkedRowInt16("Int16.rem", 4, values, values))
+  console.print(checkedRowInt16("Int16.shiftLeft", 5, values, shifts))
+  console.print(checkedRowInt16("Int16.shiftRight", 6, values, shifts))
+  console.print(totalRowInt16("Int16.wrappingAdd", 0, values))
+  console.print(totalRowInt16("Int16.wrappingSub", 1, values))
+  console.print(totalRowInt16("Int16.wrappingMul", 2, values))
+  console.print(totalRowInt16("Int16.saturatingAdd", 3, values))
+  console.print(totalRowInt16("Int16.saturatingSub", 4, values))
+  console.print(totalRowInt16("Int16.saturatingMul", 5, values))
+}
+
+recovers func runInt32(console: Console) {
+  let values: List[Int32] = List.of(-2147483648, -1, 0, 2147483647)
+  let shifts: List[Int32] = List.of(-1, 0, 1, 31, 32)
+  console.print(checkedRowInt32("Int32.add", 0, values, values))
+  console.print(checkedRowInt32("Int32.sub", 1, values, values))
+  console.print(checkedRowInt32("Int32.mul", 2, values, values))
+  console.print(checkedRowInt32("Int32.div", 3, values, values))
+  console.print(checkedRowInt32("Int32.rem", 4, values, values))
+  console.print(checkedRowInt32("Int32.shiftLeft", 5, values, shifts))
+  console.print(checkedRowInt32("Int32.shiftRight", 6, values, shifts))
+  console.print(totalRowInt32("Int32.wrappingAdd", 0, values))
+  console.print(totalRowInt32("Int32.wrappingSub", 1, values))
+  console.print(totalRowInt32("Int32.wrappingMul", 2, values))
+  console.print(totalRowInt32("Int32.saturatingAdd", 3, values))
+  console.print(totalRowInt32("Int32.saturatingSub", 4, values))
+  console.print(totalRowInt32("Int32.saturatingMul", 5, values))
+}
+
+recovers func runInt64(console: Console) {
+  let values: List[Int64] = List.of(-9223372036854775808, -1, 0, 9223372036854775807)
+  let shifts: List[Int64] = List.of(-1, 0, 1, 63, 64)
+  console.print(checkedRowInt64("Int64.add", 0, values, values))
+  console.print(checkedRowInt64("Int64.sub", 1, values, values))
+  console.print(checkedRowInt64("Int64.mul", 2, values, values))
+  console.print(checkedRowInt64("Int64.div", 3, values, values))
+  console.print(checkedRowInt64("Int64.rem", 4, values, values))
+  console.print(checkedRowInt64("Int64.shiftLeft", 5, values, shifts))
+  console.print(checkedRowInt64("Int64.shiftRight", 6, values, shifts))
+  console.print(totalRowInt64("Int64.wrappingAdd", 0, values))
+  console.print(totalRowInt64("Int64.wrappingSub", 1, values))
+  console.print(totalRowInt64("Int64.wrappingMul", 2, values))
+  console.print(totalRowInt64("Int64.saturatingAdd", 3, values))
+  console.print(totalRowInt64("Int64.saturatingSub", 4, values))
+  console.print(totalRowInt64("Int64.saturatingMul", 5, values))
+}
+
+recovers func runUInt8(console: Console) {
+  let values: List[UInt8] = List.of(0, 1, 255)
+  let shifts: List[UInt8] = List.of(0, 1, 7, 8)
+  console.print(checkedRowUInt8("UInt8.add", 0, values, values))
+  console.print(checkedRowUInt8("UInt8.sub", 1, values, values))
+  console.print(checkedRowUInt8("UInt8.mul", 2, values, values))
+  console.print(checkedRowUInt8("UInt8.div", 3, values, values))
+  console.print(checkedRowUInt8("UInt8.rem", 4, values, values))
+  console.print(checkedRowUInt8("UInt8.shiftLeft", 5, values, shifts))
+  console.print(checkedRowUInt8("UInt8.shiftRight", 6, values, shifts))
+  console.print(totalRowUInt8("UInt8.wrappingAdd", 0, values))
+  console.print(totalRowUInt8("UInt8.wrappingSub", 1, values))
+  console.print(totalRowUInt8("UInt8.wrappingMul", 2, values))
+  console.print(totalRowUInt8("UInt8.saturatingAdd", 3, values))
+  console.print(totalRowUInt8("UInt8.saturatingSub", 4, values))
+  console.print(totalRowUInt8("UInt8.saturatingMul", 5, values))
+}
+
+recovers func runUInt16(console: Console) {
+  let values: List[UInt16] = List.of(0, 1, 65535)
+  let shifts: List[UInt16] = List.of(0, 1, 15, 16)
+  console.print(checkedRowUInt16("UInt16.add", 0, values, values))
+  console.print(checkedRowUInt16("UInt16.sub", 1, values, values))
+  console.print(checkedRowUInt16("UInt16.mul", 2, values, values))
+  console.print(checkedRowUInt16("UInt16.div", 3, values, values))
+  console.print(checkedRowUInt16("UInt16.rem", 4, values, values))
+  console.print(checkedRowUInt16("UInt16.shiftLeft", 5, values, shifts))
+  console.print(checkedRowUInt16("UInt16.shiftRight", 6, values, shifts))
+  console.print(totalRowUInt16("UInt16.wrappingAdd", 0, values))
+  console.print(totalRowUInt16("UInt16.wrappingSub", 1, values))
+  console.print(totalRowUInt16("UInt16.wrappingMul", 2, values))
+  console.print(totalRowUInt16("UInt16.saturatingAdd", 3, values))
+  console.print(totalRowUInt16("UInt16.saturatingSub", 4, values))
+  console.print(totalRowUInt16("UInt16.saturatingMul", 5, values))
+}
+
+recovers func runUInt32(console: Console) {
+  let values: List[UInt32] = List.of(0, 1, 4294967295)
+  let shifts: List[UInt32] = List.of(0, 1, 31, 32)
+  console.print(checkedRowUInt32("UInt32.add", 0, values, values))
+  console.print(checkedRowUInt32("UInt32.sub", 1, values, values))
+  console.print(checkedRowUInt32("UInt32.mul", 2, values, values))
+  console.print(checkedRowUInt32("UInt32.div", 3, values, values))
+  console.print(checkedRowUInt32("UInt32.rem", 4, values, values))
+  console.print(checkedRowUInt32("UInt32.shiftLeft", 5, values, shifts))
+  console.print(checkedRowUInt32("UInt32.shiftRight", 6, values, shifts))
+  console.print(totalRowUInt32("UInt32.wrappingAdd", 0, values))
+  console.print(totalRowUInt32("UInt32.wrappingSub", 1, values))
+  console.print(totalRowUInt32("UInt32.wrappingMul", 2, values))
+  console.print(totalRowUInt32("UInt32.saturatingAdd", 3, values))
+  console.print(totalRowUInt32("UInt32.saturatingSub", 4, values))
+  console.print(totalRowUInt32("UInt32.saturatingMul", 5, values))
+}
+
+recovers func runUInt64(console: Console) {
+  let values: List[UInt64] = List.of(0, 1, 18446744073709551615)
+  let shifts: List[UInt64] = List.of(0, 1, 63, 64)
+  console.print(checkedRowUInt64("UInt64.add", 0, values, values))
+  console.print(checkedRowUInt64("UInt64.sub", 1, values, values))
+  console.print(checkedRowUInt64("UInt64.mul", 2, values, values))
+  console.print(checkedRowUInt64("UInt64.div", 3, values, values))
+  console.print(checkedRowUInt64("UInt64.rem", 4, values, values))
+  console.print(checkedRowUInt64("UInt64.shiftLeft", 5, values, shifts))
+  console.print(checkedRowUInt64("UInt64.shiftRight", 6, values, shifts))
+  console.print(totalRowUInt64("UInt64.wrappingAdd", 0, values))
+  console.print(totalRowUInt64("UInt64.wrappingSub", 1, values))
+  console.print(totalRowUInt64("UInt64.wrappingMul", 2, values))
+  console.print(totalRowUInt64("UInt64.saturatingAdd", 3, values))
+  console.print(totalRowUInt64("UInt64.saturatingSub", 4, values))
+  console.print(totalRowUInt64("UInt64.saturatingMul", 5, values))
+}
+
+recovers func runUInt(console: Console) {
+  let values: List[UInt] = List.of(0, 1, 18446744073709551615)
+  let shifts: List[UInt] = List.of(0, 1, 63, 64)
+  console.print(checkedRowUInt("UInt.add", 0, values, values))
+  console.print(checkedRowUInt("UInt.sub", 1, values, values))
+  console.print(checkedRowUInt("UInt.mul", 2, values, values))
+  console.print(checkedRowUInt("UInt.div", 3, values, values))
+  console.print(checkedRowUInt("UInt.rem", 4, values, values))
+  console.print(checkedRowUInt("UInt.shiftLeft", 5, values, shifts))
+  console.print(checkedRowUInt("UInt.shiftRight", 6, values, shifts))
+  console.print(totalRowUInt("UInt.wrappingAdd", 0, values))
+  console.print(totalRowUInt("UInt.wrappingSub", 1, values))
+  console.print(totalRowUInt("UInt.wrappingMul", 2, values))
+  console.print(totalRowUInt("UInt.saturatingAdd", 3, values))
+  console.print(totalRowUInt("UInt.saturatingSub", 4, values))
+  console.print(totalRowUInt("UInt.saturatingMul", 5, values))
+}
+
+recovers func main(console: Console) {
+  runInt(console)
+  runInt8(console)
+  runInt16(console)
+  runInt32(console)
+  runInt64(console)
+  runUInt8(console)
+  runUInt16(console)
+  runUInt32(console)
+  runUInt64(console)
+  runUInt(console)
+}

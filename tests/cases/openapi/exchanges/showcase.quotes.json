@@ -1,0 +1,78 @@
+{
+  "about": "The v0.7.0 quotes showcase against its OpenAPI document: two loopback upstreams, the south one slower than the route's 2 s deadline on /slow (as the showcase's own check.py has it).",
+  "package": "examples/showcase/v0.7.0-quotes",
+  "document": "tests/cases/openapi/samples/showcase.quotes.json",
+  "upstreams": {
+    "north": {
+      "body": "north 17"
+    },
+    "south": {
+      "body": "south 19",
+      "delays": {
+        "/slow": 4
+      }
+    }
+  },
+  "environment": {
+    "APP__NORTH": "${upstream:north}",
+    "APP__SOUTH": "${upstream:south}",
+    "OTEL_SDK_DISABLED": "true"
+  },
+  "steps": [
+    {
+      "method": "GET",
+      "path": "/health",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/ready",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/quotes/fast",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/requests",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/quotes/slow",
+      "status": 503
+    },
+    {
+      "method": "GET",
+      "path": "/quotes/fast?page=2",
+      "status": 422
+    },
+    {
+      "method": "GET",
+      "path": "/quotes/fast?a=%zz",
+      "status": 400
+    },
+    {
+      "method": "GET",
+      "path": "/quotes/%zz",
+      "status": 400
+    },
+    {
+      "method": "GET",
+      "path": "/nothing/here",
+      "status": 404
+    },
+    {
+      "method": "DELETE",
+      "path": "/requests",
+      "status": 405
+    },
+    {
+      "method": "GET",
+      "path": "/metrics",
+      "status": 200
+    }
+  ]
+}

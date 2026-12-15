@@ -28,6 +28,7 @@ use std::time::Instant;
 use fortis_diag::paths::shown;
 use fortis_diag::{Json, Record};
 use fortis_mir::model::{Callee, ExprKind, Program};
+use fortis_names::toolchain::rust_tool;
 
 pub const SCHEMA: &str = "fortis.build/v1";
 
@@ -230,7 +231,7 @@ pub fn build_script_record(package: &Path, script: &Path) -> Record {
 pub fn toolchain_record(file: &str, what: &str) -> Record {
     Record::new(
         "E-INT-003",
-        format!("the native toolchain could not run ({what}): `fortisc build` needs cargo and rustc of the supported Rust release, and the C linker driver, on PATH"),
+        format!("the native toolchain could not run ({what}): `fortisc build` needs cargo and rustc of the supported Rust release, and the C linker driver, on PATH (https://rustup.rs installs the first two)"),
         "PROG-CMP-05",
         file,
         1,
@@ -254,6 +255,56 @@ pub fn tokens_without_http_record(file: &str) -> Record {
     )
 }
 
+/// Where an executable goes without `--out`: `build/bin` in the package's own folder, or, for a module file in no package,
+/// in the file's folder (D-2410), whether the toolchain is a checkout or a download. The executable is never among the
+/// toolchain's own files, so two packages of one name do not write one executable over the other; the crate it is
+/// compiled from still is, in the toolchain's `build/native-build` (`run_build`), which a toolchain the user cannot
+/// write to refuses (D-3018).
+/// The folder's `build` and `build/bin` may have come with the project, and one that is a symbolic link could put the
+/// program among the user's own commands, so it is refused (D-2431).
+pub fn default_out(program: &Path, stem: &str) -> Result<PathBuf, String> {
+    let folder = if program.is_dir() { program.to_path_buf() } else { program.parent().map(Path::to_path_buf).unwrap_or_default() };
+    for link in [folder.join("build"), folder.join("build").join("bin")] {
+        if std::fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(format!("{} is a symbolic link, so the program would go to another folder than this one: name the file with --out", shown(&link)));
+        }
+    }
+    Ok(folder.join("build").join("bin").join(executable_name(stem)))
+}
+
+/// Write `bytes` to a file that this makes: whatever has the name already is removed, and a symbolic link there is not followed
+/// to the file it names (D-2431).
+pub fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    std::fs::OpenOptions::new().write(true).create_new(true).open(path)?.write_all(bytes)
+}
+
+/// The target a native build makes, which is this machine's Rust's own host. `host_target` is the target fortisc itself
+/// was built for, and on Linux the two can differ: a downloaded fortisc is linked with musl, to run on every
+/// distribution, and a program it builds has the C library of the machine's Rust (X-1368). Without a Rust that answers
+/// it is `host_target`, and the build then stops with E-INT-003.
+pub fn native_host() -> &'static str {
+    static HOST: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    HOST.get_or_init(|| {
+        let own = fortis_names::features::host_target();
+        if !own.ends_with("-musl") {
+            return own;
+        }
+        let asked = rust_tool("rustc", &fortis_names::toolchain::rust_folder()).arg("-vV").output().ok().filter(|o| o.status.success());
+        asked.and_then(|o| rust_host(&String::from_utf8_lossy(&o.stdout))).unwrap_or(own)
+    })
+}
+
+/// The host that `rustc -vV` names, when it is a target this toolchain knows.
+fn rust_host(verbose: &str) -> Option<&'static str> {
+    let host = verbose.lines().find_map(|l| l.strip_prefix("host: "))?.trim();
+    fortis_names::features::TARGETS.iter().map(|(t, _)| *t).find(|t| *t == host)
+}
+
 /// The path flags every native compilation gets: the toolchain root and Cargo's home remapped (PROG-NFR-22).
 pub fn remap_flags(root: &Path) -> Vec<String> {
     let home = std::env::var("CARGO_HOME").unwrap_or_else(|_| format!("{}/.cargo", std::env::var("HOME").unwrap_or_default()));
@@ -274,19 +325,20 @@ pub enum RuntimeError {
 /// against the vendored tree.
 pub const HTTP_BUILD_SCRIPTS: &[&str] = &["httparse", "libc", "ring", "rustls"];
 pub const DATA_BUILD_SCRIPTS: &[&str] = &["libsqlite3-sys"];
+/// The build scripts PostgreSQL's wire client adds to the data runtime (X-1407): ring's, and those rustls and libc run.
+pub const POSTGRES_BUILD_SCRIPTS: &[&str] = &["libc", "ring", "rustls"];
 
 /// Where the runtime is prebuilt: one directory for every program, and another for the programs that import
 /// `fortis.http`, whose runtime has the `http` feature and the vendored HTTP stack (X-898). Each keeps its own Cargo
 /// cache, so building one never rebuilds the other, and a program that imports no `fortis.http` is compiled against
 /// a directory that holds none of the vendored crates.
-pub fn runtime_dir(root: &Path, http: bool) -> PathBuf {
-    runtime_dir_with_data(root, http, false)
-}
-
-pub fn runtime_dir_with_data(root: &Path, http: bool, data: bool) -> PathBuf {
-    root.join("build").join(match (http, data) {
-        (false, false) => "native-runtime", (true, false) => "native-runtime-http",
-        (false, true) => "native-runtime-data", (true, true) => "native-runtime-http-data",
+/// With PostgreSQL (X-1407), the data runtime with the `postgres` feature is apart from the SQLite one, so a SQLite
+/// program's runtime is unchanged.
+pub fn runtime_dir_for(root: &Path, http: bool, data: bool, postgres: bool) -> PathBuf {
+    root.join("build").join(match (http, data || postgres, postgres) {
+        (false, false, _) => "native-runtime", (true, false, _) => "native-runtime-http",
+        (false, true, false) => "native-runtime-data", (true, true, false) => "native-runtime-http-data",
+        (false, true, true) => "native-runtime-data-postgres", (true, true, true) => "native-runtime-http-data-postgres",
     })
 }
 
@@ -294,27 +346,24 @@ pub fn runtime_dir_with_data(root: &Path, http: bool, data: bool) -> PathBuf {
 /// dependencies, after checking their crate graph: the toolchain's path crates with no build script and, only with
 /// `http`, the crates of compiler/vendor, of which only HTTP_BUILD_SCRIPTS have build scripts. Cargo runs from the
 /// repository's root, whose .cargo/config.toml replaces crates.io with compiler/vendor.
-pub fn prebuilt_runtime(root: &Path, http: bool) -> Result<(PathBuf, PathBuf), RuntimeError> {
-    prebuilt_runtime_with_data(root, http, false)
-}
-
-pub fn prebuilt_runtime_with_data(root: &Path, http: bool, data: bool) -> Result<(PathBuf, PathBuf), RuntimeError> {
+pub fn prebuilt_runtime_with_data(root: &Path, http: bool, data: bool, postgres: bool) -> Result<(PathBuf, PathBuf), RuntimeError> {
+    let data = data || postgres;
     let manifest = root.join("compiler").join("crates").join("fortis-native").join("Cargo.toml");
-    let (problems, graph) = runtime_graph_with_data(root, &manifest, http, data).map_err(|e| RuntimeError::Tool(format!("cargo metadata: {e}")))?;
+    let (problems, graph) = runtime_graph_with_data(root, &manifest, http, data, postgres).map_err(|e| RuntimeError::Tool(format!("cargo metadata: {e}")))?;
     if !problems.is_empty() {
         return Err(RuntimeError::Graph(problems.join("; ")));
     }
-    let target = runtime_dir_with_data(root, http, data);
+    let target = runtime_dir_for(root, http, data, postgres);
     // an isolated root may take the runtime another isolated root built from the same inputs (D-2263)
     let Some(store) = crate::runtime_store::Store::for_build(root, http, data) else {
-        return cargo_runtime(root, &manifest, &target, http, data).map(|a| a.paths(&target));
+        return cargo_runtime(root, &manifest, &target, http, data, postgres).map(|a| a.paths(&target));
     };
-    store.runtime(root, &graph, &target, || cargo_runtime(root, &manifest, &target, http, data)).map(|a| a.paths(&target))
+    store.runtime(root, &graph, &target, || cargo_runtime(root, &manifest, &target, http, data, postgres)).map(|a| a.paths(&target))
 }
 
 /// The runtime as `cargo build` makes it in `target`, installed there for rustc (`install_artifacts`).
-fn cargo_runtime(root: &Path, manifest: &Path, target: &Path, http: bool, data: bool) -> Result<Artifacts, RuntimeError> {
-    let mut cargo = std::process::Command::new("cargo");
+fn cargo_runtime(root: &Path, manifest: &Path, target: &Path, http: bool, data: bool, postgres: bool) -> Result<Artifacts, RuntimeError> {
+    let mut cargo = rust_tool("cargo", root);
     // the artifact messages say where cargo put each library; its directory layout is not an interface (D-2182)
     cargo.args(["build", "--release", "--offline", "--quiet", "--message-format", "json-render-diagnostics", "-p", "fortis-native", "--manifest-path"]).arg(&manifest);
     if http {
@@ -328,14 +377,13 @@ fn cargo_runtime(root: &Path, manifest: &Path, target: &Path, http: bool, data: 
             cargo.env("CC_SHELL_ESCAPED_FLAGS", "1");
             cargo.env("CFLAGS", format!("{} \"{}\"", std::env::var("CFLAGS").unwrap_or_default(), flag));
         }
-        cargo.args(["--features", "fortis-native/data"]);
+        cargo.args(["--features", if postgres { "fortis-native/postgres" } else { "fortis-native/data" }]);
         for (key, _) in std::env::vars_os() {
             let name = key.to_string_lossy();
             if name.starts_with("LIBSQLITE3_") || name.starts_with("SQLITE_MAX_") { cargo.env_remove(key); }
         }
     }
     let o = cargo
-        .current_dir(root)
         .env("CARGO_TARGET_DIR", target)
         .env("RUSTFLAGS", remap_flags(root).join(" "))
         .output()
@@ -362,15 +410,21 @@ pub struct Artifacts {
 impl Artifacts {
     /// The rlib and the directory of the other libraries in `target`, as rustc takes them (`install_artifacts`).
     pub fn paths(&self, target: &Path) -> (PathBuf, PathBuf) {
-        (self.rlib.clone(), target.join("release").join("fortis-deps"))
+        (installed_rlib(target), target.join("release").join("fortis-deps"))
     }
+}
+
+/// Where `install_artifacts` puts the `fortis_native` rlib for rustc.
+fn installed_rlib(target: &Path) -> PathBuf {
+    target.join("release").join("fortis-native").join("libfortis_native.rlib")
 }
 
 /// `parse_artifacts` and `install_artifacts`: the rlib and the directory of the other libraries.
 #[cfg(test)]
 pub fn runtime_artifacts(target: &Path, messages: &str) -> Result<(PathBuf, PathBuf), String> {
     let artifacts = parse_artifacts(messages)?;
-    Ok((artifacts.rlib.clone(), install_artifacts(target, &artifacts)?))
+    install_artifacts(target, &artifacts)?;
+    Ok(artifacts.paths(target))
 }
 
 /// The prebuilt runtime as cargo's artifact messages report it, rather than its directory layout, which is not an
@@ -419,7 +473,9 @@ pub fn parse_artifacts(messages: &str) -> Result<Artifacts, String> {
 /// library the build produced besides `fortis_native`, so that rustc reads them through one `-L dependency=`; a file
 /// there that this build did not produce is removed, since two builds of one crate would be ambiguous. Links are only
 /// added and stale ones removed, never the directory, so that native builds running at once over one runtime (the
-/// gate's steps) see it whole. `release/fortis-runtime.json` names the runtime's crates, the packages whose build
+/// gate's steps) see it whole. The `fortis_native` rlib goes into a folder of its own in the same way: on macOS every
+/// `cargo build`, also one with nothing to do, removes the rlib it reported and copies it there again, and a native build that
+/// read it at that moment failed (D-2435). `release/fortis-runtime.json` names the runtime's crates, the packages whose build
 /// scripts ran (which conformance/tools/build_check.py checks) and the `fortis_native` rlib. Returns the directory.
 pub fn install_artifacts(target: &Path, artifacts: &Artifacts) -> Result<PathBuf, String> {
     let Artifacts { rlib, libraries, crates, scripts } = artifacts;
@@ -429,24 +485,12 @@ pub fn install_artifacts(target: &Path, artifacts: &Artifacts) -> Result<PathBuf
     for library in libraries {
         let Some(file) = library.file_name() else { continue };
         names.insert(file.to_os_string());
-        let to = dir.join(file);
-        // cargo names a library by its build unit, not by its content: one it builds again (its sources changed) has
-        // the name of the one linked here before, so a link is kept only while it is that library as it is now; else
-        // the library is linked (or copied) beside it and renamed over it, so a build reading the directory sees the
-        // old library or the new one whole (D-2224)
-        if current(library, &to) {
-            continue;
-        }
-        let part = dir.join(format!(".{}.{}", file.to_string_lossy(), std::process::id()));
-        let _ = std::fs::remove_file(&part);
-        std::fs::hard_link(library, &part)
-            .or_else(|_| std::fs::copy(library, &part).and_then(|_| keep_time(library, &part)))
-            .and_then(|_| std::fs::rename(&part, &to))
-            .map_err(|e| {
-                let _ = std::fs::remove_file(&part);
-                format!("{}: {e}", shown(&to))
-            })?;
+        install_library(library, &dir.join(file))?;
     }
+    let native = installed_rlib(target);
+    let folder = native.parent().unwrap_or(target);
+    std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", shown(folder)))?;
+    install_library(rlib, &native)?;
     for entry in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", shown(&dir)))?.flatten() {
         let file = entry.file_name();
         if !names.contains(&file) && !file.to_string_lossy().starts_with('.') {
@@ -458,6 +502,31 @@ pub fn install_artifacts(target: &Path, artifacts: &Artifacts) -> Result<PathBuf
     let part = target.join("release").join(format!(".fortis-runtime.json.{}", std::process::id()));
     std::fs::write(&part, record.to_line() + "\n").and_then(|_| std::fs::rename(&part, &manifest)).map_err(|e| format!("{}: {e}", shown(&manifest)))?;
     Ok(dir)
+}
+
+/// Put `library` at `to`, where native builds read it. Cargo names a library by its build unit, not by its content: one it builds
+/// again (its sources changed) has the name of the one linked here before, so a link is kept only while it is that library
+/// as it is now; else the library is linked (or copied) beside it and renamed over it, so a build reading it sees the old
+/// library or the new one whole (D-2224). Another build's cargo may be putting the library in its own place at this moment
+/// (D-2435), so one that is missing is looked for again, for ten seconds at most.
+fn install_library(library: &Path, to: &Path) -> Result<(), String> {
+    let part = to.with_file_name(format!(".{}.{}", to.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        if current(library, to) {
+            return Ok(());
+        }
+        let _ = std::fs::remove_file(&part);
+        let put = std::fs::hard_link(library, &part)
+            .or_else(|_| std::fs::copy(library, &part).and_then(|_| keep_time(library, &part)))
+            .and_then(|_| std::fs::rename(&part, to));
+        let Err(e) = put else { return Ok(()) };
+        let _ = std::fs::remove_file(&part);
+        if e.kind() != std::io::ErrorKind::NotFound || std::time::Instant::now() >= until {
+            return Err(format!("{}: {e}", shown(to)));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 /// Whether `link` is `library` as it is now: the same file (a hard link of it, on a host whose standard library names
@@ -493,30 +562,25 @@ fn package_name(id: &str) -> String {
     }
 }
 
-/// The problems of `fortis-native`'s crate graph on this host (from `cargo metadata --offline`, with the `http`
-/// feature when `http`); empty when the graph is clean. `cargo metadata` resolves the whole workspace, so the
-/// workspace members' default features are left out (`fortisc`'s default `http`, X-931, would otherwise show the HTTP
-/// stack in every program's runtime graph); `cargo build -p fortis-native` never selects them.
-pub fn runtime_graph_problems(root: &Path, manifest: &Path, http: bool) -> Result<Vec<String>, String> {
-    runtime_graph_with_data(root, manifest, http, false).map(|(problems, _)| problems)
-}
-
-/// `runtime_graph_problems` with `data` too, and the graph: the workspace's root and the directory of every package
-/// reachable from `fortis-native` (the runtime store's inputs, D-2263).
-pub fn runtime_graph_with_data(root: &Path, manifest: &Path, http: bool, data: bool) -> Result<(Vec<String>, Graph), String> {
-    let mut cargo = std::process::Command::new("cargo");
-    cargo.args(["metadata", "--offline", "--format-version", "1", "--no-default-features", "--filter-platform", fortis_names::features::host_target(), "--manifest-path"]).arg(manifest);
+/// The problems of `fortis-native`'s crate graph on this host (from `cargo metadata --offline`, with the `http` and
+/// `data` features as given), empty when the graph is clean; and the graph: the workspace's root and the directory of
+/// every package reachable from `fortis-native` (the runtime store's inputs, D-2263). `cargo metadata` resolves the
+/// whole workspace, so the workspace members' default features are left out (`fortisc`'s default `http`, X-931, would
+/// otherwise show the HTTP stack in every program's runtime graph); `cargo build -p fortis-native` never selects them.
+pub fn runtime_graph_with_data(root: &Path, manifest: &Path, http: bool, data: bool, postgres: bool) -> Result<(Vec<String>, Graph), String> {
+    let mut cargo = rust_tool("cargo", root);
+    cargo.args(["metadata", "--offline", "--format-version", "1", "--no-default-features", "--filter-platform", native_host(), "--manifest-path"]).arg(manifest);
     if http {
         cargo.args(["--features", "fortis-native/http"]);
     }
-    if data { cargo.args(["--features", "fortis-native/data"]); }
-    let o = cargo.current_dir(root).output().map_err(|e| e.to_string())?;
+    if data { cargo.args(["--features", if postgres { "fortis-native/postgres" } else { "fortis-native/data" }]); }
+    let o = cargo.output().map_err(|e| e.to_string())?;
     if !o.status.success() {
         return Err(String::from_utf8_lossy(&o.stderr).lines().find(|l| l.contains("error")).unwrap_or("cargo metadata failed").to_string());
     }
     let j = Json::parse(&String::from_utf8_lossy(&o.stdout)).map_err(|e| format!("cargo metadata: {e}"))?;
     let crates_dir = manifest.parent().and_then(|p| p.parent()).map(|p| p.to_path_buf()).unwrap_or_default();
-    Ok((graph_problems_with_data(&j, &crates_dir, &root.join("compiler").join("vendor"), http, data)?, graph(&j)))
+    Ok((graph_problems_for(&j, &crates_dir, &root.join("compiler").join("vendor"), http, data, postgres)?, graph(&j)))
 }
 
 /// The packages a runtime build compiles: the workspace's root, and the directory of every package reachable from
@@ -563,11 +627,9 @@ pub fn graph(j: &Json) -> Graph {
 /// What breaks PROG-CMP-06 in a `cargo metadata` graph walked from `fortis-native`: a crate that is not one of the
 /// toolchain's path crates (under `crates_dir`), or a crate with a build script. With `http` (X-930), a crates.io
 /// crate vendored under `vendor_dir` is allowed, and so is the build script of one that HTTP_BUILD_SCRIPTS names.
-pub fn graph_problems(j: &Json, crates_dir: &Path, vendor_dir: &Path, http: bool) -> Result<Vec<String>, String> {
-    graph_problems_with_data(j, crates_dir, vendor_dir, http, false)
-}
-
-pub fn graph_problems_with_data(j: &Json, crates_dir: &Path, vendor_dir: &Path, http: bool, data: bool) -> Result<Vec<String>, String> {
+/// With `data` the crates of DATA_BUILD_SCRIPTS may run their scripts too, and with `postgres` (X-1407) those of
+/// POSTGRES_BUILD_SCRIPTS.
+pub fn graph_problems_for(j: &Json, crates_dir: &Path, vendor_dir: &Path, http: bool, data: bool, postgres: bool) -> Result<Vec<String>, String> {
     let s = |v: Option<&Json>| match v {
         Some(Json::Str(x)) => x.clone(),
         _ => String::new(),
@@ -605,7 +667,7 @@ pub fn graph_problems_with_data(j: &Json, crates_dir: &Path, vendor_dir: &Path, 
             out.push(format!("{name}: outside the toolchain's crates"));
         }
         if let Some(Json::Arr(ts)) = p.get("targets") {
-            if ts.iter().any(|t| matches!(t.get("kind"), Some(Json::Arr(k)) if k.contains(&Json::str("custom-build")))) && !(vendored && ((http && HTTP_BUILD_SCRIPTS.contains(&name.as_str())) || (data && DATA_BUILD_SCRIPTS.contains(&name.as_str())))) {
+            if ts.iter().any(|t| matches!(t.get("kind"), Some(Json::Arr(k)) if k.contains(&Json::str("custom-build")))) && !(vendored && ((http && HTTP_BUILD_SCRIPTS.contains(&name.as_str())) || (data && DATA_BUILD_SCRIPTS.contains(&name.as_str())) || (postgres && POSTGRES_BUILD_SCRIPTS.contains(&name.as_str())))) {
                 out.push(format!("{name}: has a build script"));
             }
         }
@@ -634,7 +696,7 @@ pub fn publish_executable(out: &Path, bytes: &[u8]) -> Result<(), String> {
     let name = out.file_name().and_then(|n| n.to_str()).unwrap_or("fortis-out");
     let parent = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
     let tmp = parent.join(format!(".{name}.tmp"));
-    if let Err(e) = std::fs::write(&tmp, bytes) {
+    if let Err(e) = write_new(&tmp, bytes) {
         let _ = std::fs::remove_file(&tmp);
         return Err(format!("the executable could not be written to {} ({e})", shown(&out)));
     }
@@ -841,7 +903,10 @@ mod tests {
         std::fs::create_dir_all(&deps).unwrap();
         std::fs::write(deps.join("libfortis_runtime-0.rlib"), "a stale build").unwrap();
         let (rlib, dir) = super::runtime_artifacts(&root, &lines.join("\n")).unwrap();
-        assert_eq!((rlib, dir.clone()), (PathBuf::from(&native), deps.clone()));
+        // rustc reads a copy in a folder of its own, never the file that cargo puts in place again at each build (D-2435)
+        let own = root.join("release").join("fortis-native").join("libfortis_native.rlib");
+        assert_eq!((rlib, dir.clone()), (own.clone(), deps.clone()));
+        assert_eq!(std::fs::read_to_string(&own).unwrap(), "libfortis_native-1.rlib");
         let mut held: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         held.sort();
         assert_eq!(held, ["libfortis_runtime-2.rlib", "libfortis_runtime-2.rmeta"]);
@@ -862,6 +927,19 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("libfortis_runtime-2.rlib")).unwrap(), "libfortis_runtime-2.rlib, built again");
         assert!(super::current(Path::new(&runtime), &dir.join("libfortis_runtime-2.rlib")));
         assert!(!super::current(Path::new(&meta), &dir.join("libfortis_runtime-2.rlib")));
+        // another build's cargo takes the rlib away and puts it back while this one installs it
+        std::fs::remove_file(&native).unwrap();
+        let back = std::thread::spawn({
+            let native = native.clone();
+            move || {
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                std::fs::write(&native, "libfortis_native-1.rlib, built again").unwrap();
+            }
+        });
+        assert!(super::runtime_artifacts(&root, &lines.join("\n")).is_ok());
+        back.join().unwrap();
+        assert!(std::fs::read_to_string(&own).unwrap().starts_with("libfortis_native-1.rlib"));
+        assert_eq!(std::fs::read_dir(own.parent().unwrap()).unwrap().count(), 1);
         let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         left.sort();
         assert_eq!(left, ["libfortis_runtime-2.rlib", "libfortis_runtime-2.rmeta"]);
@@ -869,6 +947,68 @@ mod tests {
     }
 
     use super::*;
+
+    /// A program goes into its package's build/bin, or beside a module file in no package, never into the toolchain's
+    /// folder, a checkout's or a download's (D-2410).
+    #[test]
+    fn a_program_goes_into_its_own_folder() {
+        let top = std::env::temp_dir().join(format!("fortis-default-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let package = top.join("shop");
+        std::fs::create_dir_all(package.join("src")).unwrap();
+        std::fs::write(package.join("project.yaml"), "name: shop\n").unwrap();
+        std::fs::write(top.join("hello.ft"), "").unwrap();
+        assert_eq!(default_out(&package, "shop"), Ok(package.join("build").join("bin").join(executable_name("shop"))));
+        assert_eq!(default_out(&top.join("hello.ft"), "hello"), Ok(top.join("build").join("bin").join(executable_name("hello"))));
+        // a file named by its bare name is in the folder the command runs in
+        assert_eq!(default_out(Path::new("hello.ft"), "hello"), Ok(Path::new("build").join("bin").join(executable_name("hello"))));
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    /// A project's own links lead neither the program nor its manifest out of the project (D-2431).
+    #[cfg(unix)]
+    #[test]
+    fn a_link_of_the_project_is_not_followed() {
+        use std::os::unix::fs::symlink;
+        let top = std::env::temp_dir().join(format!("fortis-linked-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let (project, home) = (top.join("project"), top.join("home"));
+        for d in [&project, &home] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        symlink(&home, project.join("build")).unwrap();
+        assert!(default_out(&project, "git").unwrap_err().contains("build is a symbolic link"));
+        std::fs::remove_file(project.join("build")).unwrap();
+        std::fs::create_dir(project.join("build")).unwrap();
+        symlink(&home, project.join("build").join("bin")).unwrap();
+        assert!(default_out(&project, "git").unwrap_err().contains("--out"));
+        std::fs::remove_file(project.join("build").join("bin")).unwrap();
+        let out = default_out(&project, "git").unwrap();
+        // the name the bytes are staged under, the program's own and the manifest's: each a link to a file of the user's
+        std::fs::create_dir(out.parent().unwrap()).unwrap();
+        let mine = home.join("mine");
+        std::fs::write(&mine, "mine").unwrap();
+        for link in [out.clone(), out.with_file_name(".git.tmp")] {
+            symlink(&mine, link).unwrap();
+        }
+        publish_executable(&out, b"program").unwrap();
+        let manifest = out.with_file_name("git.build.json");
+        symlink(&mine, &manifest).unwrap();
+        write_new(&manifest, b"{}").unwrap();
+        assert_eq!((std::fs::read(&mine).unwrap(), std::fs::read(&out).unwrap(), std::fs::read(&manifest).unwrap()), (b"mine".to_vec(), b"program".to_vec(), b"{}".to_vec()));
+        assert!(!std::fs::symlink_metadata(&out).unwrap().file_type().is_symlink());
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    /// fortisc linked with musl builds for the C library of the machine's Rust (X-1368); a host it does not know is none.
+    #[test]
+    fn the_native_host_is_the_one_rustc_names() {
+        let said = |host: &str| format!("rustc 1.100.1 (0123 2026-11-20)\nbinary: rustc\nhost: {host}\nrelease: 1.100.1\n");
+        assert_eq!(rust_host(&said("x86_64-unknown-linux-gnu")), Some("x86_64-unknown-linux-gnu"));
+        assert_eq!(rust_host(&said("aarch64-unknown-linux-musl")), Some("aarch64-unknown-linux-musl"));
+        assert_eq!(rust_host(&said("riscv64gc-unknown-linux-gnu")), None);
+        assert_eq!(rust_host(""), None);
+    }
 
     #[test]
     fn this_executable_has_a_text_section() {
@@ -912,7 +1052,7 @@ mod tests {
     }
 
     fn problems(crates: &[(&str, Option<&str>, &str, bool)], http: bool) -> Vec<String> {
-        graph_problems(&graph(crates), Path::new("/r/compiler/crates"), Path::new("/r/compiler/vendor"), http).unwrap()
+        graph_problems_for(&graph(crates), Path::new("/r/compiler/crates"), Path::new("/r/compiler/vendor"), http, false, false).unwrap()
     }
 
     const REGISTRY: Option<&str> = Some("registry+https://github.com/rust-lang/crates.io-index");
@@ -933,15 +1073,29 @@ mod tests {
         for name in DATA_BUILD_SCRIPTS {
             let j = graph(&[(*name, REGISTRY, "/r/compiler/vendor/x", true)]);
             for http in [false, true] {
-                let check = |data| graph_problems_with_data(&j, Path::new("/r/compiler/crates"), Path::new("/r/compiler/vendor"), http, data).unwrap();
+                let check = |data| graph_problems_for(&j, Path::new("/r/compiler/crates"), Path::new("/r/compiler/vendor"), http, data, false).unwrap();
                 assert!(check(true).is_empty());
                 assert!(!check(false).is_empty());
             }
         }
         let j = graph(&[("ring", REGISTRY, "/r/compiler/vendor/x", true)]);
-        assert_eq!(graph_problems_with_data(&j, Path::new("/r/compiler/crates"), Path::new("/r/compiler/vendor"), false, true).unwrap(), vec!["ring: has a build script"]);
-        assert_eq!(runtime_dir_with_data(Path::new("/r"), false, true), Path::new("/r/build/native-runtime-data"));
-        assert_eq!(runtime_dir_with_data(Path::new("/r"), true, true), Path::new("/r/build/native-runtime-http-data"));
+        assert_eq!(graph_problems_for(&j, Path::new("/r/compiler/crates"), Path::new("/r/compiler/vendor"), false, true, false).unwrap(), vec!["ring: has a build script"]);
+        assert_eq!(runtime_dir_for(Path::new("/r"), false, true, false), Path::new("/r/build/native-runtime-data"));
+        assert_eq!(runtime_dir_for(Path::new("/r"), true, true, false), Path::new("/r/build/native-runtime-http-data"));
+    }
+
+    /// X-1407: PostgreSQL's runtime may run ring's, rustls's and libc's build scripts beside SQLite's, and only it;
+    /// it is built apart from the SQLite runtime.
+    #[test]
+    fn postgres_scripts_are_allowed_only_with_postgres_and_its_runtime_is_apart() {
+        for name in POSTGRES_BUILD_SCRIPTS {
+            let j = graph(&[(*name, REGISTRY, "/r/compiler/vendor/x", true)]);
+            let check = |postgres| graph_problems_for(&j, Path::new("/r/compiler/crates"), Path::new("/r/compiler/vendor"), false, true, postgres).unwrap();
+            assert!(check(true).is_empty(), "{name}");
+            assert!(!check(false).is_empty(), "{name}");
+        }
+        assert_eq!(runtime_dir_for(Path::new("/r"), false, true, true), Path::new("/r/build/native-runtime-data-postgres"));
+        assert_eq!(runtime_dir_for(Path::new("/r"), true, true, true), Path::new("/r/build/native-runtime-http-data-postgres"));
     }
 
     #[test]
@@ -960,8 +1114,8 @@ mod tests {
 
     #[test]
     fn the_two_runtimes_are_built_apart() {
-        assert_eq!(runtime_dir(Path::new("/r"), false), Path::new("/r/build/native-runtime"));
-        assert_eq!(runtime_dir(Path::new("/r"), true), Path::new("/r/build/native-runtime-http"));
+        assert_eq!(runtime_dir_for(Path::new("/r"), false, false, false), Path::new("/r/build/native-runtime"));
+        assert_eq!(runtime_dir_for(Path::new("/r"), true, false, false), Path::new("/r/build/native-runtime-http"));
     }
 
     #[test]

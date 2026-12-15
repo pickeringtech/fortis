@@ -25,7 +25,7 @@ fortis_testkit::case_tests!("http/credentials.json", check;
 
 fn route(path: &str, auth: bool) -> Route {
     Route {
-            limits: Default::default(), page: false,
+            limits: Default::default(), page: false, upload: false,
         method: "GET".into(),
         template: format!("/{path}"),
         segments: vec![Segment::Literal(path.into())],
@@ -35,6 +35,7 @@ fn route(path: &str, auth: bool) -> Route {
         responses: vec![],
         failures: vec![],
         auth,
+        scopes: vec![],
     }
 }
 

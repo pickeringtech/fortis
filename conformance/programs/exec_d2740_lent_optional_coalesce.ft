@@ -1,0 +1,35 @@
+// execute: a 1 a|- 0 -|b
+// requires: runtime
+// covers: LANG-05-07, LANG-07-05
+// D-2740: `x.code ?? "-"`, where `x` is a loan (a `for` loop's element, a read parameter) and `code` an optional
+// field, lends the present value of the field: natively it is matched as a loan of the place, where it was moved out
+// of the loan (rustc E0507, E-INT-002). Text and a class alike.
+import fortis.host { Console }
+
+class Item {
+  export n: Int
+}
+
+class R {
+  export code: String?
+  export item: Item?
+}
+
+func label(r: R) String {
+  let c = r.code ?? "-"
+  return String.from(c)
+}
+
+func main(console: Console) {
+  let mut rs: List[R] = List.default()
+  rs.push(R(code: "a", item: Item(n: 1)))
+  rs.push(R(code: null, item: null))
+  let fallback = Item(n: 0)
+  for r in rs {
+    let c = r.code ?? "-"
+    let i = r.item ?? fallback
+    console.print("${c} ${i.n} ${label(r)}")
+  }
+  let kept = R(code: "b", item: null)
+  console.print("${kept.code ?? "-"}")
+}

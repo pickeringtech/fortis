@@ -63,13 +63,20 @@ impl Fb {
         id
     }
 
-    /// Declare a local of the innermost open block and bind its name.
+    /// Declare a local of the innermost open block and bind its name. `_` is a name like any other (LR 2's identifiers;
+    /// a value is discarded with `discard`): `let _ = seven()` binds it, and a later read of `_` reads it, as the
+    /// interpreter does (D-3150).
     pub fn declare(&mut self, name: &str, ty: Type, mutable: bool, kind: LocalKind) -> LocalId {
+        let id = self.declare_unbound(name, ty, mutable, kind);
+        self.bind(name, id);
+        id
+    }
+
+    /// Declare a local of the innermost open block without binding its name: the element of a consuming `for _ in`
+    /// loop, which the loop holds and the body cannot name (a `for _` binds nothing, D-3150).
+    pub fn declare_unbound(&mut self, name: &str, ty: Type, mutable: bool, kind: LocalKind) -> LocalId {
         let id = self.add_local(name, ty, mutable, kind);
         self.block_locals.last_mut().unwrap().push(id);
-        if name != "_" {
-            self.bind(name, id);
-        }
         id
     }
 

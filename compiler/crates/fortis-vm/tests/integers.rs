@@ -106,3 +106,36 @@ fortis_testkit::case_tests!("runtime/integers.json", check;
     reading_shift_right_negative_bits,
     reading_shift_right_large_bits
 );
+
+/// LR 6.4 (X-1377): every family operation of `Int` and each sized integer type on the shared table, whose
+/// expectations conformance/tools/integer_families.py computes with Python's unbounded integers. Every row runs in
+/// this one test: the table is generated, and its rows are not named one by one.
+#[test]
+fn x1377_integer_families_equal_unbounded_integers() {
+    fn shown(v: Value) -> String {
+        match v {
+            Value::Int(n) => n.to_string(),
+            Value::Failure(f) => {
+                let f = f.borrow();
+                let mut parts = vec![f.code.to_string()];
+                let mut payload: Vec<_> = f.payload.iter().map(|(k, v)| format!("{k}={}", v.as_int().map_or_else(|| v.as_str().map(|s| s.to_string()).unwrap_or_default(), |n| n.to_string()))).collect();
+                payload.sort();
+                parts.extend(payload);
+                parts.join(" ")
+            }
+            other => panic!("unexpected value {}", other.type_name()),
+        }
+    }
+    let prog = Program::default();
+    let mut vm = Vm::new(&prog, "unit");
+    let rows = fortis_testkit::read_cases("runtime/integer_families.json");
+    assert!(rows.len() > 1000);
+    for row in rows {
+        let input = &row.input;
+        let name = format!("{}.{}", input.get("type").and_then(Json::as_str).unwrap(), input.get("op").and_then(Json::as_str).unwrap());
+        // every argument is an integer: an integer function's `pow` exponent too (X-1378)
+        let args = input.get("args").and_then(Json::as_arr).unwrap().iter().map(|a| Value::Int(a.as_str().unwrap().parse::<i128>().unwrap())).collect();
+        let actual = shown(intrinsics::call(&mut vm, &name, args).unwrap());
+        assert_eq!(Some(actual.as_str()), row.expect.as_str(), "{}: {name}", row.name);
+    }
+}

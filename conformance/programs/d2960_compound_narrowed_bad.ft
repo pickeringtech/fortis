@@ -1,0 +1,23 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-06-01
+// 6.13 (D-2960): a refined integer whose interval another integer type's range does not contain converts only with
+// `as`, wherever it stands: as an optional's value, a tuple's element, a record's or a class's field, a list's
+// element (Grok's and Antigravity's reviews of 10 December). One that the range contains widens there too.
+class Hold {
+  export n: UInt8?
+}
+
+func optional(a: Int<0..1000>) UInt8? => a                  // reject: E-TYP-040
+
+func pair(a: Int<0..1000>) (UInt8, Int) => (a, 1)           // reject: E-TYP-040
+
+func fields(a: Int<0..1000>) { x: UInt8 } => { x: a }        // reject: E-TYP-040
+
+func held(a: Int<0..1000>) Hold => Hold(n: a)                // reject: E-TYP-040
+
+func list() List[UInt8] {
+  let xs: List[Int<0..1000>] = [500]
+  return move xs                                            // reject: E-TYP-040
+}
+
+func widened(a: Int<0..200>) UInt8? => a                    // accepted: [0, 200] widens

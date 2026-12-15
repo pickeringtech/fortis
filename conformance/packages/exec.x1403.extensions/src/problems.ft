@@ -1,0 +1,6 @@
+// X-1403 (LR 9.9): an extension method named as one of another module's, for a target no receiver of that one reaches.
+import exec.x1403.extensions.ledger { Problem }
+
+extend Problem {
+  export pure func label(self) StringView from static => "late"
+}

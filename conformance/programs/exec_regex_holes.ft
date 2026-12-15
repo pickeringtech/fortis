@@ -1,0 +1,44 @@
+// execute: reference true false false|dot true false|atom true false|hostile true false|nul true|number true|empty hole true|mentions true false|big true 65536|fold true
+// requires: runtime
+// covers: LANG-16-02
+// X-1405: a hole's display text is matched literally, as one atom: an order reference with a configured prefix
+// (R10), a word that repeats whole under `+`, metacharacters, `$`, `\`, `]` and NUL that never become pattern
+// syntax, a number's display text, and a 64 KiB value. Holes are evaluated once, left to right.
+import fortis.host { Console }
+import fortis.text { Builder }
+import fortis.regex { Regex }
+
+export pure func isReference(text: StringView, prefix: StringView) Bool => ```regex ${prefix}-\d+```.matches(text)
+
+export pure func mentions(text: StringView, word: String<scalars: 1..>) Bool => ```regex (^|\s)${word}(\s|$)```.find(text) != null
+
+func main(console: Console) {
+  console.print("reference ${isReference("ORD-1042", "ORD")} ${isReference("ORD-", "ORD")} ${isReference("XORD-1", "ORD")}")
+  console.print("dot ${isReference("A.B-1", "A.B")} ${isReference("AxB-1", "A.B")}")
+  let word = "ab"
+  let words = ```regex ${word}+```
+  console.print("atom ${words.matches("ababab")} ${words.matches("abb")}")
+  let hostile = "a.b*[c]$\\^(?)|{}"
+  let literal = ```regex ${hostile}```
+  console.print("hostile ${literal.matches(hostile)} ${literal.matches("axb")}")
+  let nul = "a\0b"
+  let around = ```regex x${nul}y```
+  console.print("nul ${around.matches("xa\0by")}")
+  let n = 42
+  let id = ```regex id=${n}```
+  console.print("number ${id.matches("id=42")}")
+  let empty = ""
+  let nothing = ```regex a${empty}b```
+  console.print("empty hole ${nothing.matches("ab")}")
+  console.print("mentions ${mentions("tea and cake", "tea")} ${mentions("teatime", "tea")}")
+  let mut wide = Builder.create()
+  for i in 0..<16384 {
+    wide.append("ab]$")
+  }
+  let big = wide.finish()
+  let whole = ```regex ^${big}$```
+  console.print("big ${whole.matches(big)} ${big.scalarCount()}")
+  let fold = "Ab"
+  let folded = ```regex (?i)${fold}```
+  console.print("fold ${folded.matches("aB")}")
+}

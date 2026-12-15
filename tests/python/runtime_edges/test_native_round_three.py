@@ -34,6 +34,30 @@ class NativeRoundThree(unittest.TestCase):
         self.assertEqual(self.run_case('d1596_tuple_loan_argument', known=True).out, ['3'])
         self.assertEqual(self.run_case('d1608_closure_payload_native', known=True).out, ['7'])
         self.assertEqual(self.run_case('d1851_pool_closure_from_field', known=True).out, ['-1 4'])
+        # D-360 and D-2305, named refusals since 1.1.0 (X-1156)
+        self.assertEqual(self.run_case('d360_native_aggregate_loans', known=True).out, ['record a', 'pair o p', 'show a', 'end'])
+        self.assertEqual(self.run_case('d2305_class_field_function_list_native', known=True).out, ['6'])
+        # D-2301, D-2379, D-2582, D-1582 and D-2356, named refusals since 1.1.0 (X-1156)
+        self.assertEqual(self.run_case('d2301_generic_codec_bound_native', known=True).out, ['{"item":5}'])
+        self.assertEqual(self.run_case('d2379_returned_trivial_loan_native', known=True).out, ['2', '1'])
+        self.assertEqual(self.run_case('d2582_task_in_sync_function_native', known=True).out, ['1 running'])
+        self.assertEqual(self.run_case('d1582_borrowed_future_task_result', known=True).out, ['end'])
+        self.assertEqual(self.run_case('d2356_data_type_name_native', known=True).out, ['x true'])
+        # D-2650, D-3053, D-3071 and D-3151, named refusals since 1.1.0 (X-1428)
+        self.assertEqual(self.run_case('d2650_closure_class_associated_native', known=True).out, ['x 3|y 2'])
+        self.assertEqual(self.run_case('d3053_tuple_view_native', known=True).out, ['4 2 202'])
+        self.assertEqual(self.run_case('d3071_view_slice_returned_natively', known=True).out, ['h'])
+        self.assertEqual(self.run_case('d3151_alias_coalesce_owned_native', known=True).out, ['b b'])
+
+    def test_a_map_keyed_by_a_map_stops_at_its_first_hash_here(self):
+        # D-1654: no backend hashes a map; this one runs until it hashes one, then stops with a dynamic check, where
+        # native code refuses the program by name (X-1428)
+        from interpreter.values import FortisError
+        path = ROOT / 'conformance' / 'known-defects' / 'd1654_map_key_native.ft'
+        runtime = checked_runtime(path.read_text(encoding='utf-8'), str(path))
+        with self.assertRaisesRegex(FortisError, 'is not Hashable'):
+            runtime.run_main([])
+        self.assertEqual(runtime.out, ['0 0'])
 
     def test_returned_futures_and_closures(self):
         # D-1617, D-1852, D-1607, D-1608's declaration
@@ -44,6 +68,22 @@ class NativeRoundThree(unittest.TestCase):
         self.assertEqual(self.run_case('task_future_chosen_operands').out, ['1 2 5 5 3 8 5 2', '2'])
         self.assertEqual(self.run_case('exec_generic_closure_result').out, ['7'])
         self.assertEqual(self.run_case('exec_enum_closure_payload_declared').out, ['end'])
+
+
+class ReviewNeighbours(unittest.TestCase):
+    """The outside review's follow-up: every program beside a named native refusal (conformance/known-defects/review)
+    is one the checkers accept and the reference backend runs, so native code's refusal of it is a refusal of a valid
+    program, named, and never rustc's."""
+
+    def test_each_runs_on_the_reference_backend(self):
+        folder = ROOT / 'conformance' / 'known-defects' / 'review'
+        programs = sorted(folder.glob('*.ft'))
+        self.assertGreaterEqual(len(programs), 19)
+        for path in programs:
+            with self.subTest(path.name):
+                runtime = checked_runtime(path.read_text(encoding='utf-8'), str(path))
+                self.assertEqual(runtime.run_main([]), 0)
+                self.assertTrue(runtime.out, path.name)
 
 
 class KnownDefectHeaders(unittest.TestCase):

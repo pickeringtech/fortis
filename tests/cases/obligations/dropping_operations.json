@@ -209,6 +209,172 @@
     }
   },
   {
+    "name": "map_replace_linear_key",
+    "input": {
+      "source": "func f[K](xs: editable Map[K, Int], key: owned K) where K: linear, K implements Hashable { discard xs.replace(move key, 1) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "ordered_replace_linear_key",
+    "input": {
+      "source": "func f[K](xs: editable OrderedMap[K, Int], key: owned K) where K: linear, K implements Comparable { discard xs.replace(move key, 1) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "map_replace_result_dropped",
+    "input": {
+      "source": "func f(xs: editable Map[Int, Outcome[Int]]) { xs.replace(1, Outcome.success(1)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "map_replace_result_discarded",
+    "input": {
+      "source": "func f(xs: editable Map[Int, Outcome[Int]]) { discard xs.replace(1, Outcome.success(1)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "ordered_replace_result_wildcard",
+    "input": {
+      "source": "func f(xs: editable OrderedMap[Int, Outcome[Int]]) {\n match xs.replace(1, Outcome.success(1)) {\n  present(_) => {}\n  null => {}\n }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "map_replace_linear_value_accepted",
+    "input": {
+      "source": "recovers func f(xs: editable Map[Int, Outcome[Int]], o: editable OrderedMap[Int, Outcome[Int]]) Int {\n let a = xs.replace(1, Outcome.success(1)) ?? Outcome.success(0)\n let b = o.replace(1, Outcome.success(2)) ?? Outcome.success(0)\n discard b or recover 0\n return a or recover 0\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "plain_replace_unused",
+    "input": {
+      "source": "func f(xs: editable Map[String, Int]) { xs.replace(\"a\", 1) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-140"
+      ]
+    }
+  },
+  {
+    "name": "map_add_linear_key",
+    "input": {
+      "source": "try func f[K](xs: editable Map[K, Int], key: owned K) where K: linear, K implements Hashable { xs.add(move key, 1) or fail }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "ordered_add_linear_value",
+    "input": {
+      "source": "class Ticket { must: Must\n id: Int }\ntry func f(xs: editable OrderedMap[Int, Ticket]) { xs.add(1, Ticket(must: Must.create(), id: 1)) or fail }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "map_add_abandonable_accepted",
+    "input": {
+      "source": "class Lease implements Abandonable {\n must: Must\n export func abandon(owned self) {\n  let Lease(must: must) = move self\n  Must.discharge(move must)\n }\n}\ntry func f(xs: editable Map[Int, Lease], o: editable OrderedMap[Int, String]) {\n xs.add(1, Lease(must: Must.create())) or fail\n o.add(2, \"two\") or fail\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "map_add_outcome_accepted",
+    "input": {
+      "source": "try func f(xs: editable Map[Int, Outcome[Int]], o: owned Outcome[Int]) { xs.add(1, move o) or fail }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "map_add_outcome_of_linear",
+    "input": {
+      "source": "class Ticket { must: Must\n id: Int }\ntry func f(xs: editable Map[Int, Outcome[Ticket]], o: owned Outcome[Ticket]) { xs.add(1, move o) or fail }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "set_replace_result_dropped",
+    "input": {
+      "source": "class Lease implements Equatable, Hashable {\n export id: Int\n token: Must\n export pure func equals(self, other: Lease) Bool => self.id == other.id\n export pure func hash(self, into: editable Hasher) {\n }\n export func release(owned self) {\n  let Lease(id: _, token: t) = move self\n  Must.discharge(move t)\n }\n}\nfunc f(xs: editable Set[Lease], l: owned Lease) { xs.replace(move l) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "set_replace_linear_accepted",
+    "input": {
+      "source": "class Lease implements Equatable, Hashable {\n export id: Int\n token: Must\n export pure func equals(self, other: Lease) Bool => self.id == other.id\n export pure func hash(self, into: editable Hasher) {\n }\n export func release(owned self) {\n  let Lease(id: _, token: t) = move self\n  Must.discharge(move t)\n }\n}\nfunc f(xs: editable Set[Lease], l: owned Lease) {\n match xs.replace(move l) {\n  present(older) => move older.release()\n  null => {}\n }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "set_take_fresh_probe",
+    "input": {
+      "source": "class Lease implements Equatable, Hashable {\n export id: Int\n token: Must\n export pure func equals(self, other: Lease) Bool => self.id == other.id\n export pure func hash(self, into: editable Hasher) {\n }\n export func release(owned self) {\n  let Lease(id: _, token: t) = move self\n  Must.discharge(move t)\n }\n}\nfunc f(xs: editable Set[Lease]) Lease? => xs.take(Lease(id: 1, token: Must.create()))"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "set_take_linear_accepted",
+    "input": {
+      "source": "class Lease implements Equatable, Hashable {\n export id: Int\n token: Must\n export pure func equals(self, other: Lease) Bool => self.id == other.id\n export pure func hash(self, into: editable Hasher) {\n }\n export func release(owned self) {\n  let Lease(id: _, token: t) = move self\n  Must.discharge(move t)\n }\n}\nfunc f(xs: editable Set[Lease], probe: Lease) {\n let taken = xs.take(probe)\n match move taken {\n  present(t) => move t.release()\n  null => {}\n }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
     "name": "plain_values_accepted",
     "input": {
       "source": "func f(xs: editable Map[Int, Int], o: editable OrderedMap[String, String], s: editable Set[String]) { xs.set(1, 2)\n discard xs.remove(1)\n o.set(\"a\", \"b\")\n discard o.remove(\"a\")\n discard s.add(\"a\")\n discard s.remove(\"a\") }"

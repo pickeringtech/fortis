@@ -1,7 +1,10 @@
-//! The blocking pool of natively lowered programs (Language Reference 12.5, 12.7; D-1526).
+//! The blocking pool and the CPU worker pool of natively lowered programs (Language Reference 12.5, 12.7; D-1526,
+//! D-1810).
 //!
-//! `launchBlocking` work whose captures and result own `Send` values (the lowering decides, `fortis-lower` `pool.rs`)
-//! runs on a pool of OS threads, so blocking calls in sibling tasks overlap. The program keeps the logical schedule
+//! `launchBlocking` work whose captures and result own `Send` values runs on a pool of OS threads, so blocking calls in
+//! sibling tasks overlap; `launchParallel` work whose arguments and result do, and whose body suspends only at
+//! `checkpoint()`, runs on the CPU worker pool, as many threads as the cores, so sibling CPU work runs at once (the
+//! lowering decides both, `fortis-lower` `pool.rs`). Both pools work alike. The program keeps the logical schedule
 //! of the interpreter and the VM. The work runs in segments, from one `checkpoint()` to the next, and each segment
 //! waits for its turn: the scheduler grants it when it reaches the task (`task.rs`, `drive_child`), waits for it to
 //! end, and then releases what the segment wrote (console output, records and trace events), which the pool thread
@@ -32,8 +35,43 @@ use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
-/// The most OS threads the pool starts over a run (LR 12.5's bounded blocking pool).
+/// The most OS threads the blocking pool runs at once (LR 12.5's bounded blocking pool).
 pub const BOUND: usize = 64;
+
+/// The pool a piece of work runs on (12.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// `launchBlocking`'s, of at most `BOUND` threads
+    Blocking,
+    /// `launchParallel`'s, of `parallel_workers()` threads
+    Parallel,
+}
+
+/// The CPU worker pool's size forced by the process (0: not forced).
+static FORCED: AtomicUsize = AtomicUsize::new(0);
+
+/// The most threads the CPU worker pool runs at once: `FORTIS_PARALLEL_WORKERS` when it names a number from 1 to
+/// 1024, else the cores this process may use (12.5; D-1810).
+pub fn parallel_workers() -> usize {
+    let forced = FORCED.load(Ordering::SeqCst);
+    if forced > 0 {
+        return forced;
+    }
+    static WORKERS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *WORKERS.get_or_init(|| {
+        std::env::var("FORTIS_PARALLEL_WORKERS")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .filter(|n| (1..=1024).contains(n))
+            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
+    })
+}
+
+/// Force the CPU worker pool's size for the rest of the process (`0` restores the default), as
+/// `FORTIS_PARALLEL_WORKERS` does from the start; work already on a thread keeps it.
+pub fn force_parallel_workers(workers: usize) {
+    FORCED.store(workers, Ordering::SeqCst);
+}
 
 /// What the work produced: its value, or `None` when it observed cancellation.
 pub(crate) type Value = Option<Box<dyn Any + Send>>;
@@ -50,58 +88,168 @@ type Job = Box<dyn FnOnce() + Send>;
 struct Threads {
     idle: Vec<mpsc::Sender<Job>>,
     started: usize,
+    /// threads running a job now
+    busy: usize,
+    /// threads stopped for good by work that ended the process, whose run the logical schedule dropped (`end_work`)
+    stopped: usize,
 }
 
-static THREADS: Mutex<Threads> = Mutex::new(Threads { idle: Vec::new(), started: 0 });
+static BLOCKING: Mutex<Threads> = Mutex::new(Threads { idle: Vec::new(), started: 0, busy: 0, stopped: 0 });
+static PARALLEL: Mutex<Threads> = Mutex::new(Threads { idle: Vec::new(), started: 0, busy: 0, stopped: 0 });
 static STARTED: AtomicUsize = AtomicUsize::new(0);
+
+fn threads(kind: Kind) -> &'static Mutex<Threads> {
+    match kind {
+        Kind::Blocking => &BLOCKING,
+        Kind::Parallel => &PARALLEL,
+    }
+}
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// OS threads the pool has started over the run (the runtime inventory).
+/// Pooled work running now, not waiting for its turn, and the most that ran at once over the run.
+static AT_ONCE: AtomicUsize = AtomicUsize::new(0);
+static MOST_AT_ONCE: AtomicUsize = AtomicUsize::new(0);
+
+fn starts_running() {
+    let now = AT_ONCE.fetch_add(1, Ordering::SeqCst) + 1;
+    MOST_AT_ONCE.fetch_max(now, Ordering::SeqCst);
+}
+
+fn stops_running() {
+    AT_ONCE.fetch_sub(1, Ordering::SeqCst);
+}
+
+/// The most pieces of pooled work that ran at once over the run, none of them waiting for its turn: what shows that
+/// sibling tasks ran in parallel without timing them (LR 12.5; X-1451).
+pub fn most_at_once() -> usize {
+    MOST_AT_ONCE.load(Ordering::SeqCst)
+}
+
+/// When the environment variable `FORTIS_POOL_REPORT` is set, a line on standard error at the end of the run saying how
+/// many pieces of pooled work ran at once at most (LR 12.5; X-1451).
+pub fn report() {
+    if std::env::var_os("FORTIS_POOL_REPORT").is_some_and(|v| !v.is_empty()) {
+        fortis_runtime::output::line(fortis_runtime::output::Stream::Stderr, &format!("pool: at most {} pieces of pooled work ran at once", most_at_once()));
+    }
+}
+
+/// OS threads the pools have started over the run (the runtime inventory).
 pub fn threads_started() -> usize {
     STARTED.load(Ordering::Relaxed)
 }
 
-/// Whether every thread the pool has started waits for work.
+/// OS threads the pool `kind` has started over the run.
 #[cfg(test)]
-pub(crate) fn every_thread_is_idle() -> bool {
-    let threads = lock(&THREADS);
-    threads.idle.len() == threads.started
+pub(crate) fn started_in(kind: Kind) -> usize {
+    lock(threads(kind)).started
 }
 
-/// Run `job` on an idle pool thread, or on a new one while fewer than `BOUND` have started; the job comes back when
-/// every thread is busy.
-fn spawn(job: Job) -> Result<(), Job> {
-    let mut threads = lock(&THREADS);
+/// Whether every thread the pools have started waits for work.
+#[cfg(test)]
+pub(crate) fn every_thread_is_idle() -> bool {
+    [Kind::Blocking, Kind::Parallel].into_iter().all(|kind| {
+        let threads = lock(threads(kind));
+        threads.idle.len() + threads.stopped == threads.started && threads.busy == 0
+    })
+}
+
+/// Run `job` on an idle thread of the pool `kind`, or on a new one, while fewer than the pool's bound run a job; the
+/// job comes back when they all do.
+fn spawn(kind: Kind, job: Job) -> Result<(), Job> {
+    let pool = threads(kind);
+    let bound = match kind {
+        Kind::Blocking => BOUND,
+        Kind::Parallel => parallel_workers(),
+    };
+    let mut threads = lock(pool);
+    if threads.busy >= bound {
+        return Err(job);
+    }
     let mut job = job;
     while let Some(idle) = threads.idle.pop() {
         match idle.send(job) {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                threads.busy += 1;
+                return Ok(());
+            }
             Err(mpsc::SendError(back)) => job = back,
         }
-    }
-    if threads.started >= BOUND {
-        return Err(job);
     }
     let (tx, rx) = mpsc::channel::<Job>();
     let mine = tx.clone();
     // a pool thread gets the program thread's stack, sized for the call-depth bound (LR 10.8; X-1299)
     let stack = crate::stack::pool_stack();
-    let spawned = std::thread::Builder::new().name("fortis-blocking".into()).stack_size(stack).spawn(move || {
+    let name = match kind {
+        Kind::Blocking => "fortis-blocking",
+        Kind::Parallel => "fortis-parallel",
+    };
+    let spawned = std::thread::Builder::new().name(name.into()).stack_size(stack).spawn(move || {
         crate::stack::pool_thread(stack);
         while let Ok(job) = rx.recv() {
+            starts_running();
+            PLACE.with(|p| *p.borrow_mut() = Some((kind, mine.clone())));
             job();
-            lock(&THREADS).idle.push(mine.clone());
+            // a job that ended without publishing an end (`run` always publishes one) gives its place back here
+            give_place_back(false);
+            stops_running();
         }
     });
     if spawned.is_err() {
         return Err(job);
     }
     threads.started += 1;
-    STARTED.store(threads.started, Ordering::Relaxed);
+    threads.busy += 1;
+    STARTED.fetch_add(1, Ordering::Relaxed);
     tx.send(job).map_err(|mpsc::SendError(back)| back)
+}
+
+thread_local! {
+    /// The place in its pool that this thread's job holds, until the job gives it back (`give_place_back`).
+    static PLACE: RefCell<Option<(Kind, mpsc::Sender<Job>)>> = const { RefCell::new(None) };
+}
+
+/// Test only: a pause between a work's end being published and its thread's next step, which widens the window in
+/// which a place given back after the end would still be taken (D-3172).
+#[cfg(test)]
+pub(crate) static END_PAUSE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(test)]
+fn end_pause() {
+    let ms = END_PAUSE_MS.load(Ordering::SeqCst);
+    if ms > 0 {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+}
+
+#[cfg(not(test))]
+fn end_pause() {}
+
+/// Give this thread's place in its pool back, once: back to the idle threads, or, when `stopped`, as a thread that
+/// never runs again (`end_work`). A pooled work gives its place back before it publishes how it ended, so once its
+/// scheduler sees the end, the place is free: a scope that waited for its work leaves the pool with every place
+/// that work held (D-3172).
+fn give_place_back(stopped: bool) {
+    let Some((kind, sender)) = PLACE.with(|p| p.borrow_mut().take()) else { return };
+    let mut threads = lock(threads(kind));
+    threads.busy -= 1;
+    if stopped {
+        threads.stopped += 1;
+    } else {
+        threads.idle.push(sender);
+    }
+}
+
+/// The places of the pool `kind` that no thread holds now.
+#[cfg(test)]
+pub(crate) fn places_free(kind: Kind) -> usize {
+    let bound = match kind {
+        Kind::Blocking => BOUND,
+        Kind::Parallel => parallel_workers(),
+    };
+    bound.saturating_sub(lock(threads(kind)).busy)
 }
 
 // ---- one piece of work ------------------------------------------------------------------------------------------
@@ -167,18 +315,48 @@ struct State {
 
 /// One piece of pooled work, shared by its scheduler and its pool thread.
 pub struct Slot {
+    kind: Kind,
     state: Mutex<State>,
     changed: Condvar,
     cancelled: AtomicBool,
+    /// the work may start before its task's turn, while the scheduler waits on other work (`task.rs`
+    /// `release_others`); work whose captures a task that never starts consumes does not (`at_turn`)
+    early: AtomicBool,
+    /// the work may go on past a checkpoint before its task's turn; work that does not unwind silently does not
+    /// (`no_ahead`): a cancellation the logical schedule delivers at that checkpoint would drop the run, and with it the
+    /// `defer` blocks, `cleanup`s and `abandon`s its unwinding there runs (12.4; D-3096)
+    ahead: AtomicBool,
 }
 
 impl Slot {
-    pub(crate) fn new(make: Make) -> Arc<Slot> {
+    pub(crate) fn new(kind: Kind, make: Make) -> Arc<Slot> {
         Arc::new(Slot {
+            kind,
             state: Mutex::new(State { phase: Phase::Waiting(make), granted: 0, finished: 0, released: 0, ended: false, segments: VecDeque::new() }),
             changed: Condvar::new(),
             cancelled: AtomicBool::new(false),
+            early: AtomicBool::new(true),
+            ahead: AtomicBool::new(true),
         })
+    }
+
+    /// The work starts at its task's turn, never earlier: what it captures holds a failure or a value with a
+    /// `cleanup`, which its scope consumes as the interpreter does if the task never starts (12.3, 12.5; D-1809).
+    /// Its later segments wait for their turns too (`no_ahead`), since such work does not unwind silently (D-3096).
+    pub(crate) fn at_turn(&self) {
+        self.early.store(false, Ordering::SeqCst);
+        self.ahead.store(false, Ordering::SeqCst);
+    }
+
+    /// The work never goes on past a checkpoint before its task's turn, so a cancellation there unwinds it at that
+    /// turn, running its `defer` blocks, `cleanup`s and `abandon`s as the interpreter does (D-3096).
+    pub(crate) fn no_ahead(&self) {
+        self.ahead.store(false, Ordering::SeqCst);
+    }
+
+    /// Whether the work may start before its task's turn.
+    pub(crate) fn starts_early(&self) -> bool {
+        self.early.load(Ordering::SeqCst)
     }
 
     /// The scheduler cancelled the task: the work observes it at its next checkpoint (12.4).
@@ -211,7 +389,7 @@ impl Slot {
             return false;
         }
         let slot = self.clone();
-        if spawn(Box::new(move || run(slot, setup))).is_err() {
+        if spawn(self.kind, Box::new(move || run(slot, setup))).is_err() {
             return false;
         }
         // the thread takes the work when it starts, which is after this lock is released
@@ -239,6 +417,9 @@ impl Slot {
     /// While the scheduler waits on other work: a running piece waiting for its turn may run one more segment (the
     /// scheduler chooses which, `task.rs` `release_others`).
     pub(crate) fn release_early(&self) {
+        if !self.ahead.load(Ordering::SeqCst) {
+            return;
+        }
         let mut state = lock(&self.state);
         if matches!(state.phase, Phase::Running(_)) && !state.ended && state.granted == state.finished {
             state.granted += 1;
@@ -263,10 +444,19 @@ impl Slot {
     // ---- the pool thread's side
 
     fn wait_turn(&self, index: usize) {
-        let mut state = lock(&self.state);
-        while state.granted <= index {
-            state = self.changed.wait(state).unwrap_or_else(|e| e.into_inner());
+        let state = lock(&self.state);
+        if state.granted > index {
+            return;
         }
+        // the work's thread runs no task while it waits for its turn: a lock it holds is not given back meanwhile
+        stops_running();
+        crate::task::idle(move || {
+            let mut state = state;
+            while state.granted <= index {
+                state = self.changed.wait(state).unwrap_or_else(|e| e.into_inner());
+            }
+        });
+        starts_running();
     }
 
     fn finish(&self, segment: Segment) {
@@ -286,6 +476,8 @@ impl Slot {
 /// What pooled work takes on from the thread that launched it.
 pub struct Setup {
     name: String,
+    /// the task's identity, which a mutex records for its holder (12.7)
+    identity: (u64, usize),
     tracing: bool,
     records: crate::records::Settings,
     /// the request's deadline, a cancellation (12.4)
@@ -299,9 +491,10 @@ pub struct Setup {
 
 impl Setup {
     /// Capture the launching thread's settings for the task `name`.
-    pub(crate) fn capture(name: String, deadline: Option<Instant>, trace: Option<fortis_runtime::tracing::Context>) -> Setup {
+    pub(crate) fn capture(name: String, identity: (u64, usize), deadline: Option<Instant>, trace: Option<fortis_runtime::tracing::Context>) -> Setup {
         Setup {
             name,
+            identity,
             tracing: crate::trace::tracing(),
             records: crate::records::settings(),
             deadline,
@@ -315,6 +508,7 @@ impl Setup {
 
 struct Worker {
     name: String,
+    identity: (u64, usize),
     slot: Arc<Slot>,
     deadline: Option<Instant>,
     events: Vec<Event>,
@@ -344,7 +538,7 @@ impl Drop for Entered {
 
 fn enter(slot: &Arc<Slot>, setup: Setup) -> Entered {
     crate::trace::set_tracing(setup.tracing);
-    WORKER.with(|w| *w.borrow_mut() = Some(Worker { name: setup.name, slot: slot.clone(), deadline: setup.deadline, events: Vec::new(), went_on: false }));
+    WORKER.with(|w| *w.borrow_mut() = Some(Worker { name: setup.name, identity: setup.identity, slot: slot.clone(), deadline: setup.deadline, events: Vec::new(), went_on: false }));
     Entered {
         _records: crate::records::adopt(setup.records),
         _limits: fortis_runtime::request_limits::activate(setup.limits),
@@ -405,7 +599,9 @@ fn run(slot: Arc<Slot>, setup: Setup) {
     .unwrap_or_else(End::Panic);
     let last = segment(end);
     drop(entered);
+    give_place_back(false);
     slot.finish(last);
+    end_pause();
 }
 
 fn hold(event: Event) -> Result<(), Event> {
@@ -450,6 +646,11 @@ pub(crate) fn on_worker() -> bool {
     WORKER.with(|w| w.borrow().is_some())
 }
 
+/// The identity of the task whose work this pool thread runs (12.7).
+pub(crate) fn worker_identity() -> Option<(u64, usize)> {
+    WORKER.with(|w| w.borrow().as_ref().map(|w| w.identity))
+}
+
 /// The name of the task whose work this pool thread runs.
 pub(crate) fn worker_name() -> Option<String> {
     WORKER.with(|w| w.borrow().as_ref().map(|w| w.name.clone()))
@@ -467,11 +668,17 @@ pub(crate) fn worker_cancelled() -> Option<bool> {
 pub fn end_work(ending: Ending) {
     let slot = WORKER.with(|w| w.borrow().as_ref().map(|w| w.slot.clone()));
     if let Some(slot) = slot {
+        // the process ends from the scheduler's thread when the logical schedule reaches this work. A run the schedule
+        // drops instead (12.4) goes on without this thread, which is never resumed: it gives its place in the pool back
+        // before its end is published, so later work finds one as soon as its scope has ended (D-3097, D-3172), and
+        // runs no task meanwhile, so a lock its work holds is never waited for (`task::Runner`)
+        give_place_back(true);
         slot.finish(segment(End::Ending(ending)));
-        // the process ends from the scheduler's thread; this thread is never resumed
-        loop {
+        end_pause();
+        stops_running();
+        crate::task::idle(|| loop {
             std::thread::park();
-        }
+        });
     }
 }
 
@@ -492,6 +699,7 @@ mod tests {
     /// The runtime types the lowering treats as plain data (fortis-lower pool.rs) can cross to a pool thread; a type
     /// that stopped being `Send` would fail to compile here, not in a user's program (E-INT-002).
     fn send<T: Send + 'static>() {}
+    fn sync<T: Sync + 'static>() {}
 
     #[test]
     fn the_runtime_types_the_lowering_pools_are_send() {
@@ -519,6 +727,13 @@ mod tests {
         send::<crate::OrderedMap<String, Vec<i64>>>();
         send::<crate::OrderedSet<String>>();
         send::<crate::Outcome<Option<(String, Vec<u8>)>>>();
+        // shared ownership and synchronisation are thread-safe (Appendix C.1; D-1809)
+        send::<crate::Shared<crate::AtomicInt>>();
+        send::<crate::Shared<crate::Mutex<Vec<String>>>>();
+        send::<crate::WeakRef<crate::Mutex<i64>>>();
+        send::<crate::Mutex<crate::OrderedMap<String, i64>>>();
+        sync::<crate::Shared<crate::Mutex<Vec<String>>>>();
+        sync::<crate::Mutex<String>>();
         #[cfg(feature = "http")]
         {
             send::<crate::http::Client>();

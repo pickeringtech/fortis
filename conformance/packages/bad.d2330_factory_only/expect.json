@@ -1,0 +1,13 @@
+{
+  "verdict": "reject",
+  "codes": [
+    "E-NAM-004"
+  ],
+  "covers": [
+    "LANG-09-02"
+  ],
+  "at": [
+    "bad.d2330_factory_only/src/app.ft:4",
+    "bad.d2330_factory_only/src/app.ft:6"
+  ]
+}

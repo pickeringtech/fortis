@@ -65,6 +65,22 @@
     "alloc"
    ],
    "why": "Builds or reads form presentation values; no declared failures."
+  },
+  {
+   "module": "fortis.web.forms",
+   "owner": "Upload",
+   "name": "detectedType",
+   "effects": [
+    "alloc"
+   ],
+   "why": "a new string naming the type the content's first bytes show (Platform 4.2, Uploads; X-1408)"
+  },
+  {
+   "module": "fortis.web.forms",
+   "owner": "Upload",
+   "name": "size",
+   "effects": [],
+   "why": "the byte count of the upload's content, read in place"
   }
  ]
 }

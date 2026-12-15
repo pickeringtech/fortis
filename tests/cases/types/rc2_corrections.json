@@ -68,7 +68,7 @@
  {
   "name": "open_failures_pure_names_match",
   "input": {
-   "source": "error BadLine {\n  code: \"orders.bad_line\"\n  payload { reason: String }\n}\n\npure try func parseQty(text: StringView) Int fails BadLine {\n  return text.trim() as Int<1..40> or fail\n}\n"
+   "source": "error BadLine {\n  code: \"orders.bad_line\"\n  payload { reason: String }\n}\n\nexport class QuantityRow derive Codec {\n  export n: Int\n}\n\npure try func parseQty(text: StringView) Int fails BadLine {\n  let row = QuantityRow.fromText(text) or fail\n  return row.n\n}\n"
   },
   "expect": {
    "codes": [
@@ -89,7 +89,7 @@
  {
   "name": "open_failures_names_report",
   "input": {
-   "source": "error BadLine {\n  code: \"orders.bad_line\"\n  payload { reason: String }\n}\n\ntry func parseQty(text: StringView) Int fails BadLine {\n  return text.trim() as Int<1..40> or fail\n}\n"
+   "source": "error BadLine {\n  code: \"orders.bad_line\"\n  payload { reason: String }\n}\n\nexport class QuantityRow derive Codec {\n  export n: Int\n}\n\ntry func parseQty(text: StringView) Int fails BadLine {\n  let row = QuantityRow.fromText(text) or fail\n  return row.n\n}\n"
   },
   "expect": {
    "codes": [

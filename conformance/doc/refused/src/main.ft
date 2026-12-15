@@ -1,0 +1,2 @@
+// A package that does not check: `fortis doc` prints check's records and writes nothing.
+export pure func answer() Int => "forty-two"

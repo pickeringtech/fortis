@@ -22,9 +22,11 @@ export class Balances {
         updated.addAll(existing) or fail
       }
     }
+
     if self.byAccount.get(key) == null {
       self.names.push(copy account)
     }
+
     updated.add(code, minor) or fail
     self.byAccount.set(move key, move updated)
   }
@@ -71,6 +73,7 @@ export class Balances {
         }
       }
     }
+
     return tree
   }
 }
@@ -88,5 +91,6 @@ export pure try func balancesOf(journal: Journal, period: Period?) Balances {
       }
     }
   }
+
   return balances
 }

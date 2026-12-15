@@ -1,0 +1,4 @@
+// reject: E-SYN-014
+// covers: LANG-08-01, LANG-08-05
+// 8.1, 8.5 (X-1413): `coercion` is the last single-word modifier, directly before `func`.
+coercion try func checked(n: Int) Int<0..9> => n as Int<0..9> or fail      // reject: E-SYN-014

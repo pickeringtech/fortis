@@ -1,0 +1,23 @@
+// accept
+// covers: LANG-03-02, LANG-03-03
+// X-1415: the formatter keeps a map literal and a written `Map.of(...)` each as written, and lays a literal out as it
+// lays out a call's arguments: no space inside the brackets or before a `:`, one after each `:` and `,`, an entry to
+// a line nested one level deeper, the closing bracket back at the statement's level, and `[:]` with no space.
+const scales: Map[String, Int] = ["GBP": 2, "JPY": 0]
+
+class Limits {
+  perRoute: Map[String, Int] = [:]
+}
+
+func size(m: Map[String, Int]) Int => m.count()
+
+func demo(a: owned String) Int {
+  let words: Map[String, Int] = [move a: 1, "b": 2,]
+  let calls = Map.of((1, 2))
+  let nested: Map[Int, Map[String, Int]] = [
+    1: ["a": 1],
+    2: [:],
+  ]
+  let n = size(["c": 3])
+  return Int.wrappingAdd(Int.wrappingAdd(words.count(), calls.count()), Int.wrappingAdd(nested.count(), n))
+}

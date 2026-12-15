@@ -28,8 +28,13 @@ pub fn loan_eq(a: &Loan, b: &Loan) -> bool {
     *a.borrow() == *b.borrow()
 }
 
+/// Two place paths overlap when one is a prefix of the other (7.3: disjoint field paths coexist). An element at a
+/// variable index, `[*]`, may be any element of its list, so it overlaps each of them (7.2; D-2545).
 pub fn overlaps(a: &str, b: &str) -> bool {
-    a == b || a.starts_with(&format!("{b}.")) || b.starts_with(&format!("{a}."))
+    if !a.contains("[*]") && !b.contains("[*]") {
+        return a == b || a.starts_with(&format!("{b}.")) || b.starts_with(&format!("{a}."));
+    }
+    a.split('.').zip(b.split('.')).all(|(x, y)| x == y || (x == "[*]" && y.starts_with('[')) || (y == "[*]" && x.starts_with('[')))
 }
 
 pub fn root_of(path: &str) -> String {
@@ -82,7 +87,10 @@ impl<V: Clone> Ordered<V> {
 #[derive(Clone, Debug, Default)]
 pub struct Owners {
     pub moved: BTreeSet<String>,
+    /// every active loan, with the binding that holds it
     pub loans: Vec<Loan>,
+    /// Loan-holding bindings -> the loan that makes each a path to its owner (7.3). A binding may hold more loans than
+    /// this one: every loan whose holder it is, which a join keeps from each incoming path (`held`; D-3100).
     pub holders: Ordered<Loan>,
     pub reservations: Vec<(String, String)>,
     pub obligations: Ordered<(Token, i64)>,
@@ -107,6 +115,9 @@ impl Owners {
         }
     }
 
+    /// A place is initialised only when it is on every path; a loan is live when live on any path, so a binding holds
+    /// every loan any incoming path gave it (`held`), though `holders` keeps one as its path; an obligation open on one
+    /// path and consumed on the other is a violation the typer reports (7.3, 10.1; D-3100).
     pub fn join(&self, other: &Owners) -> Owners {
         let mut loans = self.loans.clone();
         for l in &other.loans {
@@ -163,6 +174,19 @@ impl Owners {
             return format!("{}{}", h.borrow().owner, rest);
         }
         path.to_string()
+    }
+
+    /// Every loan `binding` holds, whichever path or value gave it: its path (`holders`) first, then each active loan it
+    /// holds. A view assigned on two branches holds both branches' loans after the join (7.3, 7.7; D-3100).
+    pub fn held(&self, binding: &str) -> Vec<Loan> {
+        let h = self.holders.get(binding).cloned();
+        let mut out: Vec<Loan> = h.iter().cloned().collect();
+        for l in &self.loans {
+            if l.borrow().holder.as_deref() == Some(binding) && !h.as_ref().is_some_and(|h| Rc::ptr_eq(h, l)) {
+                out.push(l.clone());
+            }
+        }
+        out
     }
 
     pub fn active(&self, path: &str) -> Vec<Loan> {

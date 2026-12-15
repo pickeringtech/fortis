@@ -1,0 +1,31 @@
+http://10.0.0.5:9000: up, ready unknown                                                     12:06:40
+  now: not measured (--once without --window); since start: since the service started
+
+REQUESTS                       since start    5xx      p50      p95
+  GET   /                              210     0%   2.6 ms     5 ms
+  POST  /login                         301   2.0%    77 ms   142 ms
+  any   unmatched                        8     0%   2.5 ms   4.8 ms
+  /health, /ready and /metrics: 1,383 since start (--all lists them)
+
+FAILURES                                                since start
+  unmatched  http.not_found                                       8
+  /login     data.busy                                            6
+  /login     http.rate_limited                                    5
+
+READINESS  unknown: the service does not serve service_ready
+
+DATABASE (sqlite)              since start             p50      p95
+  CONNECT                            2,500          0.5 ms     1 ms
+  SELECT    accounts                 1,204          0.5 ms     1 ms
+  REACHABLE                             70          0.5 ms     1 ms
+  INSERT    orders                      61          0.5 ms     1 ms
+  REACHABLE includes the readiness checks each read of /metrics makes, this view's own included.
+
+COUNTED EVENTS (metrics:)                               since start
+  sign_in_attempt_total valid=false                              21
+                        valid=true                              280
+
+TRACING  off: the service exports no spans (set OTEL_EXPORTER_OTLP_ENDPOINT where it runs)
+
+Drift is not checked: there is no package's definition to compare with (--url outside a package).
+p50 and p95 are estimated from the histogram's buckets, as the dashboard estimates them.

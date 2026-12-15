@@ -1,0 +1,22 @@
+// X-1403 (LR 9.9): presentation added to another module's types, where it is used.
+import exec.x1403.extensions.ledger { AccountClass, Line }
+
+extend AccountClass {
+  export pure func label(self) StringView from static {
+    return match self {
+      Assets => "Assets"
+      Liabilities => "Liabilities"
+    }
+  }
+}
+
+extend ListView[Line] {
+  // The total of a cart's lines, in pence.
+  export pure try func total(self) Int {
+    let mut sum = 0
+    for line in self {
+      sum = sum + line.pence * line.quantity or fail
+    }
+    return sum
+  }
+}

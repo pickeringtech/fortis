@@ -1,0 +1,48 @@
+// reject: E-TYP-160, E-TYP-040, E-OWN-001, E-OWN-020, E-TYP-140 (at the marked lines)
+// covers: LANG-06-11, LANG-07-01
+// X-1379: a list literal is `List.of(...)`, so where something is wrong it has the records the call has, the call's
+// own at the literal's `[`: an empty literal that nothing expects a type of (6.10), a literal where an `Array`, a
+// `FixedList` or a `Set` is expected (it builds a `List` only), an element of another type, an owned element without
+// its marker and one used after it moved (7.6), and a literal whose value a statement drops (5.5).
+func untyped() Int {
+  let xs = []                                   // reject: E-TYP-160 — nothing fixes the element type
+  return 0
+}
+
+func array() Int {
+  let a: Array[Int, 3] = [1, 2, 3]              // reject: E-TYP-040 — a literal is a List, not an Array
+  return 0
+}
+
+func fixed() Int {
+  let f: FixedList[Int, 3] = [1]                // reject: E-TYP-040 — nor a FixedList
+  return 0
+}
+
+func set() Int {
+  let s: Set[Int] = [1]                         // reject: E-TYP-040 — nor a Set
+  return 0
+}
+
+func mixed() Int {
+  let xs: List[Int] = [1, "a"]                  // reject: E-TYP-040 — an element of another type
+  return xs.count()
+}
+
+func unmarked() Int {
+  let s = String.from("x")
+  let xs = [s]                                  // reject: E-OWN-001 — an owned element takes its marker
+  return xs.count()
+}
+
+func moved() Int {
+  let s = String.from("x")
+  let xs = [move s]
+  return Int.wrappingAdd(xs.count(), s.byteCount())    // reject: E-OWN-020 — `s` moved into the literal
+}
+
+func dropped(a: Int) Int {
+  let b = a
+  [b]                                           // reject: E-TYP-140 — a new statement, whose list is unused
+  return b
+}

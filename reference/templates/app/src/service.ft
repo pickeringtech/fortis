@@ -1,0 +1,151 @@
+// The web app: it signs a person up or in with a password and a cookie session, and then shows the notes and adds to
+// them. `src/pages.ft` writes its pages.
+import fortis.data { BadRow, Busy, Conflict, Database, Unavailable }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { FileSystem, Secret }
+import fortis.http.server { PublicApi, RequestContext, get, operations, post }
+import fortis.security { Authenticator, Authorisation, Identity, PasswordHash, Passwords }
+import fortis.security.sessions { Sessions }
+import fortis.web.forms { Form, Shown }
+import fortis.web.ssr { Flow, Html, Page }
+import starter.notes { Note, openDatabase }
+import starter.pages { NewNote, SignIn, SignUp, notesPage, signInPage, signUpPage }
+
+// A person who can sign in. The email is the key, so the table keeps one account for each.
+export model Account {
+  table: "accounts"
+  key email: String<scalars: 3..254>
+  name: String<scalars: 1..80>
+  password: PasswordHash
+}
+
+// Who is signed in. The session keeps it, and a page with `auth:` receives it as `who`.
+export class Member derive Codec implements Identity {
+  export email: String
+  export name: String
+}
+
+export enum Signed implements Authorisation[Member] {
+  In
+
+  export pure noalloc func grantedTo(self, who: Member) Bool => true
+}
+
+export class Notes {
+  database: Database
+
+  export noalloc func create(database: owned Database) Notes => Notes(database: move database)
+
+  export func databaseUp(self) Bool => self.database.reachable()
+
+  @get("/")
+  export PublicApi pure func home(self) Html[Flow] => ```html
+  <h1>Notes</h1>
+  <p><a href='/signup'>Create an account</a> or <a href='/login'>sign in</a> to read the notes and add to them.</p>
+  ```
+
+  @get("/signup")
+  export PublicApi func signUpForm(self, request: RequestContext) Page => signUpPage(Shown[SignUp].blank(), request.csrf, null)
+
+  @post("/signup", failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func signUp(self, request: RequestContext, form: Form[SignUp]) Page {
+    match form {
+      Invalid(shown) => {
+        return signUpPage(shown, request.csrf, null)
+      }
+      Valid(entry) => {
+        let mut db = self.database.connect() or fail
+        let taken = Account.find(db, entry.email) or fail
+        if taken != null {
+          return signUpPage(Shown[SignUp].blank(), request.csrf, "That email already has an account.")
+        }
+        let account = Account.create(editable db, email: entry.email, name: entry.name, password: Passwords.hash(entry.password)) or fail
+        request.session.start(Member(email: copy account.email, name: copy account.name)) or fail
+        return Page.redirect("/notes")
+      }
+    }
+  }
+
+  @get("/login")
+  export PublicApi func signInForm(self, request: RequestContext) Page => signInPage(Shown[SignIn].blank(), request.csrf, null)
+
+  @post("/login", failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func signIn(self, request: RequestContext, form: Form[SignIn]) Page {
+    match form {
+      Invalid(shown) => {
+        return signInPage(shown, request.csrf, null)
+      }
+      Valid(entry) => {
+        let db = self.database.connect() or fail
+        let found = Account.find(db, entry.email) or fail
+        match found {
+          present(account) => {
+            if account.password.matches(entry.password) {
+              request.session.start(Member(email: copy account.email, name: copy account.name)) or fail
+              return Page.redirect("/notes")
+            }
+          }
+          null => {
+            // the same work for an email that has no account, so that the time taken does not tell which it was
+            discard Passwords.dummyMatch(entry.password)
+          }
+        }
+        return signInPage(Shown[SignIn].blank(), request.csrf, "That email and password do not match.")
+      }
+    }
+  }
+
+  @post("/logout", auth: Signed.In, failures: { Busy: 503, Unavailable: 503 })
+  export PublicApi try func signOut(self, who: Member, request: RequestContext) Page {
+    request.session.end() or fail
+    return Page.redirect("/")
+  }
+
+  @get("/notes", auth: Signed.In, failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func list(self, who: Member, request: RequestContext) Page {
+    let db = self.database.connect() or fail
+    let all = Note.where().all(db) or fail
+    return notesPage(who.name, all, Shown[NewNote].blank(), request.csrf, null)
+  }
+
+  @post("/notes", auth: Signed.In, failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func add(self, who: Member, request: RequestContext, form: Form[NewNote]) Page {
+    let mut db = self.database.connect() or fail
+    match form {
+      Invalid(shown) => {
+        let all = Note.where().all(db) or fail
+        return notesPage(who.name, all, shown, request.csrf, null)
+      }
+      Valid(entry) => {
+        let same = Note.where(text: entry.text).count(db) or fail
+        if same > 0 {
+          let all = Note.where().all(db) or fail
+          return notesPage(who.name, all, Shown[NewNote].blank(), request.csrf, "That note is there already.")
+        }
+        discard Note.create(editable db, text: entry.text) or fail
+        return Page.redirect("/notes")
+      }
+    }
+  }
+}
+
+// `operations` adds /health, /ready and /metrics. /ready answers 503 while the database cannot be reached.
+export application NotesSite {
+  state: Notes
+  caller: Member
+  routes: [Notes.home, Notes.signUpForm, Notes.signUp, Notes.signInForm, Notes.signIn, Notes.signOut, Notes.list, Notes.add, operations]
+  readiness: [Notes.databaseUp]
+}
+
+// Opens the database as `openDatabase` does, with the tables of accounts and sessions made first.
+export try func openSite(files: FileSystem, path: StringView, migrations: StringView) Database {
+  let database = Sqlite.open(files, path) or fail
+  let mut db = database.connect() or fail
+  Account.createTable(editable db) or fail
+  Sessions.createTable(editable db) or fail
+  return openDatabase(files, path, migrations) or fail
+}
+
+// The sessions: rows of the database, named by a cookie signed with `key`. A page that needs one sends a browser
+// that has none to /login.
+export func cookieSessions(database: Database, key: Secret[String]) Authenticator[Member] => Sessions.cookie(database, key: key, sessionLifetime: 336h, loginPage: "/login")

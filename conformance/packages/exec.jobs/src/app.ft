@@ -1,0 +1,118 @@
+// Jobs and schedules (Platform 5.5; v1.1, X-1410), every form of the design's examples in one service: a request that
+// enqueues (and a queue that is full), a job that is refused, an hourly-style schedule that enqueues a job retried as
+// its `retry:` says, a nightly cron, a weekday cron that enqueues one job per watcher, and an async schedule with a
+// deadline whose run logs through its `TaskContext`. A started server runs no job by itself: `main` runs them in job
+// time, which starts at the frozen clock's epoch (a Thursday), so every backend prints the same runs.
+import fortis.host { Clock, Console, Network }
+import fortis.http.client { Header }
+import fortis.http.server { PublicApi, RequestContext, post }
+import fortis.jobs { JobFull, JobOutcome, JobRun, Queue, TaskContext, job, schedule }
+
+export error MailRefused {
+  code: "mail.refused"
+}
+
+export error WarehouseDown {
+  code: "warehouse.down"
+}
+
+export class SendReceipt derive Codec {
+  export order: Int<1..>
+}
+
+export class Reorder derive Codec {
+  export item: String<scalars: 1..20>
+}
+
+export class Digest derive Codec {
+  export to: String
+}
+
+export class Shop {
+  watchers: List[String]
+
+  @post("/orders", status: 201, failures: { JobFull: 503 })
+  export PublicApi try func placeOrder(self, receipts: Queue[SendReceipt], request: RequestContext, order: Int<1..>) Int {
+    receipts.enqueue(SendReceipt(order: order)) or fail
+    request.log.info("order placed", id: order)
+    return order
+  }
+
+  @job(queue: 2)
+  export try func sendReceipt(self, receipt: SendReceipt) {
+    if receipt.order > 5 {
+      fail MailRefused()
+    }
+  }
+
+  @schedule(every: 6h)
+  export try func restock(self, reorders: Queue[Reorder]) {
+    reorders.enqueue(Reorder(item: "tea")) or fail
+  }
+
+  @job(retry: { attempts: 3 })
+  export try func reorder(self, reorder: Reorder) {
+    fail WarehouseDown()
+  }
+
+  @schedule(cron: "0 3 * * *")
+  export try func purge(self) {
+  }
+
+  @schedule(cron: "30 7 * * MON-FRI")
+  export try func digest(self, digests: Queue[Digest]) {
+    for watcher in self.watchers {
+      digests.enqueue(Digest(to: copy watcher)) or fail
+    }
+  }
+
+  @job
+  export try func sendDigest(self, digest: Digest, run: TaskContext) {
+    run.log.info("digest sent", to: digest.to)
+  }
+
+  @schedule(every: 2h, timeout: 10s)
+  export async try func refresh(self, run: TaskContext) {
+    run.log.info("quotes refreshed", attempt: run.attempt)
+  }
+}
+
+application Orders {
+  state: Shop
+  routes: [Shop.placeOrder]
+  jobs: [Shop.sendReceipt, Shop.restock, Shop.reorder, Shop.purge, Shop.digest, Shop.sendDigest, Shop.refresh]
+}
+
+func outcome(o: JobOutcome) String => match o {
+  Succeeded => "succeeded"
+  Retrying => "retrying"
+  Failed => "failed"
+  Skipped => "skipped"
+}
+
+func shown(runs: List[JobRun]) String {
+  let mut line: String = "ran:"
+  for r in runs {
+    let code = (copy r.code) ?? "-"
+    line = "${line} ${r.job} ${r.attempt} ${outcome(r.outcome)} ${code};"
+  }
+  return line
+}
+
+try func main(network: Network, clock: Clock, console: Console) {
+  let server = Orders.start(network, clock.frozen(Timestamp.epoch()), state: Shop(watchers: List.of("ann", "bo"))) or fail
+  let client = server.client()
+  let sent = List.of(Header.of("Content-Type", "application/json"))
+  let mut statuses: String = "orders"
+  for order in List.of(3, 7, 4) {
+    let r = client.send("POST", "/orders", sent, "{\"order\":${order}}") or fail
+    statuses = "${statuses} ${r.status}"
+  }
+  console.print(statuses)
+  console.print(shown(server.runJobs() or fail))
+  console.print(shown(server.advance(by: Duration.hours(3)) or fail))
+  console.print(shown(server.advance(by: Duration.hours(3)) or fail))
+  console.print(shown(server.advance(by: Duration.seconds(10)) or fail))
+  console.print(shown(server.advance(by: Duration.seconds(5390)) or fail))
+  console.print(shown(server.runJobs() or fail))
+}

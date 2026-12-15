@@ -14,3 +14,7 @@ export class Box {
   // implements BOX-03
   export func again(self) Int => self.n
 }
+
+@mark
+// implements BOX-04
+export func top() Int => 1

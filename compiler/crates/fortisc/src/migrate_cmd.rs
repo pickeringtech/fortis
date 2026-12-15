@@ -887,7 +887,7 @@ pub fn main(args: &[String], as_json: bool, refusal: fn(&Path) -> Option<Record>
         Some(f) => f == "json",
         None => args.iter().any(|a| a == "--json"),
     };
-    match migrate(&options, &mut |record| println!("{}", if lines_json { record.to_line() } else { render(&record) })) {
+    match migrate(&options, &mut |record| println!("{}", if lines_json { record.to_record_line() } else { render(&record) })) {
         Ok(code) => ExitCode::from(code),
         Err(MigrateError::Usage(e)) => {
             eprintln!("fortisc migrate: {e}");
@@ -1100,7 +1100,7 @@ mod tests {
         assert_eq!(render(&record(&[("kind", "migrate-edit"), ("package", "shop"), ("path", "src/a.ft"), ("edit", "rewritten by fmt")])), "  src/a.ft: rewritten by fmt");
         assert_eq!(render(&record(&[("kind", "migrate-result"), ("package", "shop"), ("status", "migrated"), ("message", "migrated to edition 1")])), "shop: migrated to edition 1");
         let plan = Json::obj([("kind", Json::str("migrate-plan")), ("package", Json::str("shop")), ("message", Json::str("m")), ("edition", number(None)), ("target", number(Some(1)))]);
-        assert_eq!(plan.to_line(), r#"{"edition": null, "kind": "migrate-plan", "message": "m", "package": "shop", "target": 1}"#);
+        assert_eq!(plan.to_record_line(), r#"{"edition":null,"kind":"migrate-plan","message":"m","package":"shop","target":1}"#);
     }
 
     #[test]

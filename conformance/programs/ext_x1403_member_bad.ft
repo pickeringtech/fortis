@@ -1,0 +1,23 @@
+// reject: E-TYP-191 (at the marked lines)
+// covers: LANG-09-08
+// X-1403 (LR 9.9): an `extend` block adds methods only. An associated function (a head with no `self`), a field, a
+// constant, a conversion, a `cleanup` and an aspect applied to a member are each refused, once, at the member.
+aspect logged() {
+  before { }
+}
+
+type Pence = Int<0..>
+
+extend Pence {
+  pure func zero() Pence => Pence(0)             // reject: E-TYP-191 — an associated function
+  count: Int                                     // reject: E-TYP-191 — a field
+  const limit = 3                                // reject: E-TYP-191 — a constant
+  convert to Int {                               // reject: E-TYP-191 — a conversion
+    return 0
+  }
+  cleanup(editable self) {                       // reject: E-TYP-191 — a cleanup
+  }
+  @logged                                        // reject: E-TYP-191 — an aspect
+  pure func shown(self) Int => 0
+  pure func fine(self) Bool => true
+}

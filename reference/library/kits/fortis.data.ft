@@ -1,13 +1,14 @@
 // Data kit declarations (Platform 5; v0.3.1 R1, R5, R9; X-964, X-967, X-969, X-971).
 // The runtime implements these trusted operations. Model validation and elaboration follow D1.
-import fortis.host { FileSystem }
+import fortis.host { FileSystem, RawSql }
 
 /// The authority a generated model member borrows. Db and Tx hold one connection each.
 export interface Connection requires Authority {}
 
 /// Inside a request, data operations started after its deadline, or still running at it, fail Busy.
 /// Transaction cleanup still rolls back.
-/// A database opened from FileSystem by Sqlite.open. Shareable; connections belong to their activations.
+/// A database opened from FileSystem by Sqlite.open, or from Network by Postgres.open. Shareable; connections belong
+/// to their activations.
 export class Database implements Authority {
   /// Opens a connection for this activation.
   export trusted try func connect(self) Db
@@ -19,7 +20,7 @@ export class Database implements Authority {
 
 /// One activation's connection. Neither copyable nor Shareable (LR 11.6; X-970).
 export class Db implements Authority, Connection {
-  /// Begins a write transaction with BEGIN IMMEDIATE; calls through this Db fail Busy while it is live.
+  /// Begins a write transaction, serialisable on PostgreSQL; calls through this Db fail Busy while it is live.
   export trusted try func transaction(self) Tx
 }
 
@@ -62,10 +63,130 @@ export error BadRow {
 }
 
 // Private elaboration intrinsics, not an application raw-SQL API (X-967, X-971). Each parameter is canonical
-// JSON value text, bound in order. Statements are fixed at check time; values never enter their text.
+// JSON value text, bound in order. Statements are fixed at check time; values never enter their text. Each call
+// passes one statement per engine, and the connection's engine chooses which runs (X-1407).
 // execute returns affected rows; query returns canonical JSON object text per row, using model field names.
-trusted try func execute[C](conn: editable C, statement: StringView, params: ListView[String]) Int where C implements Connection
-trusted try func query[C](conn: C, statement: StringView, params: ListView[String]) List[String] where C implements Connection
+trusted try func execute[C](conn: editable C, sqlite: StringView, postgres: StringView, params: ListView[String]) Int where C implements Connection
+trusted try func query[C](conn: C, sqlite: StringView, postgres: StringView, params: ListView[String]) List[String] where C implements Connection
+
+// The values of `sqlite` blocks (Language Reference 16.3, Platform 5.1; X-993, X-1406). Only a block makes one: its
+// generated code alone may call these constructors. Each holds the statement, its bound values (canonical text, in
+// order) and, for a statement with rows, the decoder of one row; building one is pure, running it is `try` and `block`.
+
+/// A checked SELECT.
+export class Query[R] {
+  statement: String
+  params: List[String]
+  decode: dynamic pure fn(StringView) Outcome[R]
+
+  /// Every row, in the statement's order.
+  export try func all[C](self, conn: C) List[R] where C implements Connection {
+    let rows = query(conn, self.statement, self.params) or fail
+    return decodeRows(rows, self.decode) or fail
+  }
+
+  /// The first row, or null.
+  export try func first[C](self, conn: C) R? where C implements Connection {
+    let rows = query(conn, self.statement, self.params) or fail
+    return decodeFirst(rows, self.decode) or fail
+  }
+}
+
+/// A checked INSERT, UPDATE or DELETE.
+export class Change {
+  statement: String
+  params: List[String]
+
+  /// Runs the statement; the number of rows it changed.
+  export try func run[C](self, conn: editable C) Int<0..> where C implements Connection {
+    let changed = execute(editable conn, self.statement, self.params) or fail
+    return counted(changed) or fail
+  }
+}
+
+/// A checked INSERT, UPDATE or DELETE with RETURNING.
+export class ChangeReturning[R] {
+  statement: String
+  params: List[String]
+  decode: dynamic pure fn(StringView) Outcome[R]
+
+  /// Runs the statement; the rows RETURNING gives.
+  export try func all[C](self, conn: editable C) List[R] where C implements Connection {
+    let rows = query(conn, self.statement, self.params) or fail
+    return decodeRows(rows, self.decode) or fail
+  }
+
+  /// Runs the statement; the first row RETURNING gives, or null.
+  export try func first[C](self, conn: editable C) R? where C implements Connection {
+    let rows = query(conn, self.statement, self.params) or fail
+    return decodeFirst(rows, self.decode) or fail
+  }
+}
+
+/// A raw statement that returns rows, checked only as text; its rows are decoded by label when it runs.
+export class RawQuery[R] {
+  statement: String
+  params: List[String]
+  decode: dynamic pure fn(StringView) Outcome[R]
+
+  /// Runs the statement with the RawSql authority; every row.
+  export try func all[C](self, conn: editable C, sql: RawSql) List[R] where C implements Connection {
+    discard sql
+    let rows = query(conn, self.statement, self.params) or fail
+    return decodeRows(rows, self.decode) or fail
+  }
+
+  /// Runs the statement with the RawSql authority; the first row, or null.
+  export try func first[C](self, conn: editable C, sql: RawSql) R? where C implements Connection {
+    discard sql
+    let rows = query(conn, self.statement, self.params) or fail
+    return decodeFirst(rows, self.decode) or fail
+  }
+}
+
+/// A raw statement that changes rows, checked only as text.
+export class RawChange {
+  statement: String
+  params: List[String]
+
+  /// Runs the statement with the RawSql authority; the number of rows it changed.
+  export try func run[C](self, conn: editable C, sql: RawSql) Int<0..> where C implements Connection {
+    discard sql
+    let changed = execute(editable conn, self.statement, self.params) or fail
+    return counted(changed) or fail
+  }
+}
+
+try func decodeRows[R](rows: List[String], decode: dynamic pure fn(StringView) Outcome[R]) List[R] {
+  let mut out: List[R] = List.default()
+  for row in rows {
+    let item = decode(row) catch caught {
+      discard caught
+      fail BadRow(column: "", message: "a row does not decode")
+    }
+    out.push(move item)
+  }
+  return move out
+}
+
+try func decodeFirst[R](rows: List[String], decode: dynamic pure fn(StringView) Outcome[R]) R? {
+  if rows.isEmpty() {
+    return null
+  }
+  let row = rows.at(0) or fail
+  let item = decode(row) catch caught {
+    discard caught
+    fail BadRow(column: "", message: "a row does not decode")
+  }
+  return move item
+}
+
+try func counted(changed: Int) Int<0..> {
+  if changed < 0 {
+    fail Unavailable(message: "a statement changed a negative number of rows")
+  }
+  return changed
+}
 
 /// The applied migration history differs, or the file sequence has a gap or duplicate number.
 export error MigrationMismatch {

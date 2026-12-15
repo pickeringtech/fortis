@@ -25,8 +25,11 @@ object keys. Each test adapter converts data to the production types and compare
 | Same table, `subtype` | `a` is the source Int refinement, `b` the target; null denotes the unrefined Int base | The actual assignability verdict: true when proved, null when unproved; false is available for a known violation |
 | `syntax/blocks.json` | Fenced source text | Decoded text, segments and `[expression, line, column]` holes, or `code`, `line`, `col`; `phase: "parse"` checks expression restrictions as well as lexing. Also drives formatter value preservation and idempotence. |
 | `html/blocks.json` | Complete source, optionally with fragment text, hole types and values and category | Complete checker records (code, line, column, message and fields), plus accepted markup or verifier code and offset when fragment inputs are present; both checkers consume every row. |
+| `data/block_schemas.json` | `source`: a module of models and row classes | The schema both checkers derive from it: named `types`, `tables` (each model's table, columns, keys, defaults) and row classes' `rows` (X-1406) |
+| `data/blocks.json` | `schema` (a row of `block_schemas.json`), a `sqlite` block's text `segments`, a type spelling per hole, the `expected` type's spelling, optionally `dialect` | The statement with its `/*fortis.data …*/` header, or the first finding's `code`, `offset` (a scalar offset with one slot per hole, or null for the block itself), `message`, `fields` and, for `E-REF-001`, `status` (LR 16.3, X-1406). Each expectation was checked against LR 16.3 by hand, and `conformance/tools/sql_oracle.py` runs every accepted statement through SQLite |
 | `lexer/tokens.json` | Source text as a string | Ordered `[kind, spelling]` pairs, including the final logical newline (`NL`); only the EOF sentinel is omitted |
 | `text/intrinsics.json` | `op`, `text`, `args` (an array of strings) | Text for trim, replace and asciiUpper; array for split; scalar offset or null for find |
+| `proofs/rules.json` | `source`, a module checked on its own | The checker's records as `[code, severity, line]`, sorted: the first cut of proof inference (LR 6.3, 6.4, 6.13; X-1402), each rule's accepting and refusing boundary, and the fixtures that kill SP-18's faults (spikes/SP-18/faults.json) |
 | `pilot/programs.json` | `path`, a program or package of `tests/fixtures/pilot`. Each showed a defect when `examples/apps/ledger` was written, and its header says what happened then. | The checkers' `records` as `[code, severity, line]`; or nothing reported and, on every backend, the output `observed` (lines joined by `\|`, then `fail:CODE` if `main` fails) or the number of tests `passed` |
 
 Containment cases use the interval intersection function; subtype cases exercise the actual assignability
@@ -113,8 +116,11 @@ in both languages.
 Programme 7.1. It covers common fields, each diagnostic class's mandatory fields, the three proof
 statuses, severity and source positions. `diagnostics/malformed.json` covers malformed common fields, class identity and correction edits, plus valid
 kit and extension records. Both validators read the published schema and reject the same invalid rows (D-640).
-`diagnostics/wire.json` maps JSON values to the canonical wire spelling (PROG-DIA-05), including
-Unicode, control characters and signed 64-bit boundaries. Seeded properties exercise nested name
+`diagnostics/wire.json` maps JSON values to the canonical wire spelling of a record's line (PROG-DIA-05: compact, no
+space after `,` and `:`), including Unicode, control characters and signed 64-bit boundaries.
+`diagnostics/short.json` maps a record to its short form (`check --short`, X-1374): each field at the default the
+diagnostic schema publishes left out, values of another type kept, other kinds of record whole; filling the defaults
+back gives the record again. Seeded properties exercise nested name
 scopes and Unicode round trips. These tests check records of all classes, not the other streams'
 ownership, effect or runtime rules that produce them.
 
@@ -278,7 +284,7 @@ checkers. `testing/assertion_runtime.json` takes `source` and expects `passed` a
 `actual` and `expected` evidence strings and optional exact `line` and `column` positions. `formatter/failure_expectations.json` takes the old `source` and expects
 the rewritten `source`, preserving binding identity, grouping and evaluation order (LR 14, X-770 to X-774).
 
-`ownership/aggregate_targets.json` compares loan-bearing source and expected types directly through the ownership judgement. `ownership/g2_rules.json` checks aggregate regions, deferred loans, bare Void inference and owned-argument hint text in both checkers (X-754). Seeded properties check that optional and aggregate wrappers never turn a loan into an owned constituent.
+`ownership/aggregate_targets.json` compares loan-bearing source and expected types directly through the ownership judgement. `ownership/g2_rules.json` checks aggregate regions, deferred loans, bare Void inference and owned-argument hint text in both checkers (X-754). Seeded properties check that optional and aggregate wrappers never turn a loan into an owned constituent. `ownership/element_markers.json` gives both checkers a program each (`source`) and expects its `codes`, a `message` part, and, as `replacement`, the marker its E-OWN-001 correction writes before a list's element at a literal index (null for none); the test applies the correction and expects no record (D-2369).
 
 `names/unused_imports.json` maps source and strict lint selection to unused import records, following
 resolved binding identity in both name resolvers (LR 4.3, X-809).

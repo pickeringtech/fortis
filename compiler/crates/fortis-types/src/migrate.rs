@@ -56,29 +56,31 @@ pub fn rewrites(parsed: &Parsed, file: &str, src: &str) -> (Vec<Record>, Vec<Edi
 /// `rewrites` for the module checked as `unit` says: on its own, or in its package (a package module whose imports
 /// do not resolve alone).
 pub fn rewrites_in(parsed: &Parsed, src: &str, unit: crate::check::Unit) -> (Vec<Record>, Vec<Edit>) {
+    let (records, edits) = crate::check::check_unit_with(parsed, src, unit, |ty| found(parsed, src, ty));
+    let records = crate::redundant::waiting(records);
+    let edits = if records.is_empty() { edits.unwrap_or_default() } else { vec![] };
+    (records, edits)
+}
+
+/// The rewrites of the module `parsed`, whose text is `src`, from the typer that checked it. They hold only when the
+/// check gave no record.
+pub fn found(parsed: &Parsed, src: &str, ty: &crate::typer::Typer) -> Vec<Edit> {
     let lines: Vec<&str> = src.split('\n').collect();
-    let (records, edits) = crate::check::check_unit_with(parsed, src, unit, |ty| {
-        let mut out = ty.migrations.clone();
-        let root = N::new(&parsed.root, &parsed.toks);
-        for n in root.walk() {
-            if n.name() == "matchExpr" {
-                merge_arms(n, &lines, &mut out);
-            }
+    let mut edits = ty.migrations.clone();
+    let root = N::new(&parsed.root, &parsed.toks);
+    for n in root.walk() {
+        if n.name() == "matchExpr" {
+            merge_arms(n, &lines, &mut edits);
         }
-        reading_steps(root, ty, &lines, &mut out);
-        out
-    });
-    let mut edits = edits.unwrap_or_default();
-    if !records.is_empty() {
-        edits.clear();
     }
+    reading_steps(root, ty, &lines, &mut edits);
     // These structural rewrites leave commented forms alone: no comment may be discarded.
     edits.retain(|e| !matches!(e.rule, "R15-text" | "R18" | "R19") || !lines[e.from.0 - 1..e.to.0].iter().any(|line| line.contains("//")));
     // R15 deletes the qualifier up to the variant: a comment inside that span would go with it (D-896).
     edits.retain(|e| e.rule != "R15" || !comment_within(&lines, e.from, e.to));
     edits.sort();
     edits.dedup();
-    (records, edits)
+    edits
 }
 
 /// Two adjacent scalar bindings may collapse when the parsed Int is used exactly once, as the whole

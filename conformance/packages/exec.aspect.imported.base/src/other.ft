@@ -1,0 +1,11 @@
+// Another aspect named `capped`, with other needs: a module that imports it applies `mid`'s `half` all the same.
+import fortis.host { Console }
+
+export aspect capped(tag: Int) {
+  needs out: Console
+  before {
+    out.print("other ${tag}")
+  }
+}
+
+export func note() String => "other"

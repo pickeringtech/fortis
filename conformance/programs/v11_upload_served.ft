@@ -1,0 +1,60 @@
+// accept
+// covers: PLAT-04-06, PLAT-08-04
+// v1.1 uploads (Platform 4.2, Uploads; X-1408): the reference service of the upload corpus. tests/cases/http/uploads.json
+// sends it multipart bodies byte for byte over loopback on every backend (compiler/crates/fortisc/tests/http_backends.rs,
+// tests/python/http_kit/test_boundary_corpus.py): names that are paths or not UTF-8, content that is not UTF-8, a
+// missing boundary, a nested multipart part, a file past its limit and a body past the route's; each gets its answer
+// and its access record, and the service goes on serving. `/items` binds no upload, so its body keeps the host's 1 MiB;
+// `/notes` binds a URL-encoded form, whose malformed body closes the connection on every backend as a multipart one
+// does (D-2700).
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+import fortis.web.forms { Form, Upload }
+
+export class Picture {
+  caption: String<scalars: 0..40>
+  picture: Upload
+}
+
+export class Note {
+  text: String<scalars: 1..40>
+}
+
+export class Item derive Codec {
+  export name: String<scalars: 1..40>
+}
+
+export class Shelf {
+  @post("/pictures", limits: { bodyBytes: 16384, fileBytes: 64 })
+  export PublicApi func picture(self, form: Form[Picture]) String {
+    match form {
+      Valid(entry) => {
+        let kind = entry.picture.detectedType() ?? "none"
+        return "${entry.caption}|${entry.picture.name}|${entry.picture.mediaType}|${entry.picture.size()}|${kind}"
+      }
+      Invalid(shown) => {
+        return "invalid|${shown.error("caption") ?? ""}|${shown.error("picture") ?? ""}"
+      }
+    }
+  }
+
+  @post("/notes")
+  export PublicApi func note(self, form: Form[Note]) String => match form {
+    Valid(entry) => copy entry.text
+    Invalid(_) => "invalid"
+  }
+
+  @post("/items")
+  export PublicApi func item(self, item: Item) String {
+    return copy item.name
+  }
+}
+
+application Uploads {
+  state: Shelf
+  routes: [Shelf.picture, Shelf.note, Shelf.item]
+}
+
+try func main(network: Network) {
+  Uploads.run(network, state: Shelf()) or fail
+}

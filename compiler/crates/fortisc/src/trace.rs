@@ -102,7 +102,7 @@ pub fn main(args: &[String]) -> ExitCode {
     let (rows, records) = traced.trace(&features);
     if json {
         for r in &rows {
-            outln!("{}", r.to_line());
+            outln!("{}", r.to_record_line());
         }
         for r in &records {
             outln!("{}", r.to_json_line());
@@ -155,7 +155,7 @@ pub fn view(args: &[String]) -> ExitCode {
             let Some(view) = traced.spec_view(&id) else {
                 return invalid(&format!("fortisc view --spec: no spec of the package at {dir} has an item {id}"));
             };
-            outln!("{}", if json { view.to_line() } else { render_spec(&view) });
+            outln!("{}", if json { view.to_record_line() } else { render_spec(&view) });
             ExitCode::SUCCESS
         }
         (None, Some(at)) => {
@@ -183,7 +183,7 @@ pub fn view(args: &[String]) -> ExitCode {
                 eprintln!("{file}:{line}: no declaration");
                 return ExitCode::from(1);
             };
-            outln!("{}", if json { view.to_line() } else { render_why(&view) });
+            outln!("{}", if json { view.to_record_line() } else { render_why(&view) });
             ExitCode::SUCCESS
         }
         _ => invalid("fortisc view: give one of --spec ID or --why FILE:LINE"),

@@ -1,0 +1,5 @@
+// reject: E-EMB-002
+// X-1405: a group's name becomes a field, so it is a lowercase identifier that is not a keyword (LR 16.2).
+import fortis.regex { Regex }
+
+export pure func release(text: StringView) Bool => ```regex v(?<version>\d+)```.matches(text) // reject: E-EMB-002

@@ -44,8 +44,8 @@ FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
 HEADS = {"application", "explore", "context", "provide", "inject", "model", "view", "component", "observation"}
 
 MODULES = {"fortis.prelude": "core", "fortis.text": "core", "fortis.collections": "core", "fortis.numeric": "core", "fortis.time": "core", "fortis.money": "core",
-           "fortis.codec": "alloc", "fortis.host": "host", "fortis.runtime": "host", "fortis.runtime.executor": "async", "fortis.di": "host", "fortis.data": "host",
-           "fortis.telemetry": "host", "fortis.security": "host", "fortis.config": "host", "fortis.packages": "host", "fortis.http": "web", "fortis.web": "web",
+           "fortis.codec": "alloc", "fortis.regex": "alloc", "fortis.host": "host", "fortis.runtime": "host", "fortis.runtime.executor": "async", "fortis.di": "host", "fortis.data": "host",
+           "fortis.telemetry": "host", "fortis.security": "host", "fortis.config": "host", "fortis.packages": "host", "fortis.http": "web", "fortis.mail": "web", "fortis.web": "web",
            "fortis.web.spa": "browser", "fortis.web.pwa": "browser", "fortis.desktop": "desktop"}
 TARGETS = {"x86_64-unknown-linux-gnu": {"core", "alloc", "host", "async", "web"}, "aarch64-apple-darwin": {"core", "alloc", "host", "async", "web"},
            "x86_64-pc-windows-msvc": {"core", "alloc", "host", "async", "web"}, "wasm32-wasip1": {"core", "alloc"}, "thumbv7em-none-eabihf": {"core"},

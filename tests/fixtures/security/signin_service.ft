@@ -1,0 +1,68 @@
+// accept
+// The sign-in service the release check serves against a local issuer (conformance/tools/service_check.py; X-1418):
+// two handlers of its own, `begin` and `complete`, then the session it already has.
+import fortis.config { Config }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Clock, Environment, FileSystem, Network, Secret }
+import fortis.http.client { Client }
+import fortis.http.server { PublicApi, RequestContext, get, operations }
+import fortis.security { Authenticator, Authorisation, Identity }
+import fortis.security.issuers { Issuer }
+import fortis.security.openid { OpenIdProvider, SignInCancelled, SignInFailed }
+import fortis.security.sessions { Sessions }
+import fortis.web.ssr { Page }
+
+class Member derive Codec implements Identity {
+  export subject: String
+}
+
+enum Signed implements Authorisation[Member] {
+  In
+
+  export pure func grantedTo(self, who: Member) Bool => true
+}
+
+class Club {
+  provider: OpenIdProvider
+
+  @get("/signin")
+  export PublicApi try func signIn(self, request: RequestContext, next: String?) Page => self.provider.begin(request, returnTo: "/signin/done", next: next) or fail
+
+  @get("/signin/done", failures: { SignInCancelled: 403, SignInFailed: 400 })
+  export PublicApi try func done(self, request: RequestContext) Page {
+    let signIn = self.provider.complete(request) or fail
+    request.session.start(Member(subject: copy signIn.subject)) or fail
+    return Page.redirect(signIn.next ?? "/home")
+  }
+
+  @get("/home", auth: Signed.In)
+  export PublicApi func home(self, who: Member) Page => Page.redirect("/")
+}
+
+application Members {
+  state: Club
+  caller: Member
+  routes: [Club.signIn, Club.done, Club.home, operations]
+  shutdownDeadline: 10s
+}
+
+export class Settings {
+  export port: Int<1..65535> = 8080
+  export issuer: String<scalars: 1..255>
+  export issuerHost: String<scalars: 1..255> = "127.0.0.1"
+  export clientSecret: Secret[String]
+  export sessionKey: Secret[String]
+}
+
+try func main(network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: Settings = Config.load(environment, files, args) or fail
+  let database = Sqlite.open(files, "members.db") or fail
+  let mut db = database.connect() or fail
+  Sessions.createTable(editable db) or fail
+  OpenIdProvider.createTable(editable db) or fail
+  let idp = network.allowHosts([copy config.issuerHost]) or fail
+  let issuer = Issuer.create(Client.create(idp), url: config.issuer) or fail
+  let provider = OpenIdProvider.create(issuer, database, clientId: "club", clientSecret: config.clientSecret, site: "https://club.test") or fail
+  let sessions: Authenticator[Member] = Sessions.cookie(database, key: config.sessionKey, sessionLifetime: 1h, loginPage: "/signin")
+  Members.run(network, clock, port: config.port, authenticate: move sessions, state: Club(provider: move provider)) or fail
+}

@@ -1,0 +1,34 @@
+// reject: E-TYP-070, E-OBL-003 (at the marked lines)
+// covers: LANG-06-06, LANG-10-02
+// X-1160 (X-1400): both checkers judge the keys of `Map.of` and `OrderedMap.of` at the call. A key the checker can see
+// (a literal, a `const` of one, a payload-free enum variant, bare or named with its type: D-2584) written twice is
+// E-TYP-070, whatever the value; at a linear
+// value, an entry whose key it cannot see is E-OBL-003, since it could displace another entry.
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int {
+  fail Bad()
+}
+const usd = "USD"
+enum Side derive Hashable, Equatable, Comparable {
+  Buy
+  Sell
+}
+func twice() Map[String, Int] {
+  return Map.of((usd, 2), ("JPY", 0), ("USD", 8))  // reject: E-TYP-070
+}
+func twiceLinear() OrderedMap[Side, Outcome[Int]] {
+  return OrderedMap.of((Side.Buy, failer()), (Side.Sell, failer()), (Side.Buy, failer()))  // reject: E-TYP-070
+}
+func twiceBare() Map[Side, Int] {
+  return Map.of((Buy, 1), (Side.Sell, 2), (Side.Buy, 3))  // reject: E-TYP-070
+}
+func computed(id: Int) Map[Int, Outcome[Int]] {
+  return Map.of((1, failer()), (id, failer()))  // reject: E-OBL-003
+}
+func given(entry: owned (Int, Outcome[Int])) Map[Int, Outcome[Int]] {
+  return Map.of(move entry)  // reject: E-OBL-003
+}
+func main() {
+}

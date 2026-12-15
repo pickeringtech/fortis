@@ -1,0 +1,132 @@
+// accept
+// covers: LANG-07-01
+// D-2369, D-2545: what a list's element is given with its marker (LR 7.5), at a literal index or a binding's name
+// (X-1380), and what asks none: a trivial element, an element of a function type (D-2300), a `ListView`'s element,
+// and the positions that take a read loan (an interpolation, a comparison, a read argument, a receiver, `match`,
+// `for`).
+class Tag {
+  export n: Int
+  export name: String
+
+  export func size(self) Int => self.n
+}
+
+class Box {
+  export t: Tag
+}
+
+class Cup {
+  export n: Int
+
+  export func drink(owned self) Int => self.n
+
+  export func fill(editable self) {
+    self.n = 1
+  }
+}
+
+func keep(t: owned Tag) Int => t.n
+
+func read(t: Tag) Int => t.n
+
+func bump(t: editable Tag) {
+  t.n = 7
+}
+
+func firstOf[T](xs: List[T], d: owned T) T where T implements Copyable {
+  if 0 < xs.count() {
+    return copy xs[0]
+  }
+  return move d
+}
+
+func pick(ts: List[Tag]) Tag {
+  if 0 < ts.count() {
+    return copy ts[0]
+  }
+  return Tag(n: 0, name: "")
+}
+
+func lent(ts: List[Tag]) (alias Tag from ts)? => ts.get(0)
+
+func body(ts: Array[Tag, 2]) Tag => copy ts[0]
+
+func positions(ts: List[Tag], grid: Array[Array[Tag, 2], 2], opts: List[Tag?], pairs: List[(Tag, Int)]) Int {
+  let mut sum = 0
+  if 0 < ts.count() && 0 < opts.count() && 0 < pairs.count() {
+    let t = alias ts[0]
+    let c = copy ts[0]
+    let nm = alias ts[0].name
+    let row = alias grid[0]
+    let cell = copy grid[0][1]
+    sum = keep(copy ts[0])
+    let l = List.of(copy ts[0])
+    let b = Box(t: copy ts[0])
+    let tup = (copy ts[0], 1)
+    let rec = { t: copy ts[0], k: 1 }
+    let o = copy opts[0] ?? Tag(n: 0, name: "")
+    let (a, k) = copy pairs[0]
+    let g = if k > 0 { give copy ts[0] } else { give Tag(n: 1, name: "") }
+    let mut m = Tag(n: 2, name: "")
+    m = copy ts[0]
+    let v = ts.get(0)
+    sum = Int.wrappingAdd(sum, read(ts[0]))
+    sum = Int.wrappingAdd(sum, ts[0].size())
+    sum = Int.wrappingAdd(sum, ts[0].name.scalarCount())
+    if ts[0].n == 1 && "${ts[0].name}" == "a" {
+      sum = Int.wrappingAdd(sum, 1)
+    }
+    match opts[0] {
+      null => { sum = Int.wrappingAdd(sum, 1) }
+      present(p) => { sum = Int.wrappingAdd(sum, p.n) }
+    }
+    for x in grid[0] {
+      sum = Int.wrappingAdd(sum, x.n)
+    }
+    discard t
+    discard c
+    discard nm
+    discard row
+    discard cell
+    discard l
+    discard b
+    discard tup
+    discard rec
+    discard o
+    discard a
+    discard g
+    discard m
+    discard v
+  }
+  return sum
+}
+
+func edit(ts: editable List[Tag], cs: editable List[Cup]) Int {
+  if 0 < ts.count() {
+    bump(editable ts[0])
+  }
+  if 0 < cs.count() {
+    cs[0].fill()
+    let c = copy cs[0]
+    return move c.drink()
+  }
+  return 0
+}
+
+func unmarked(ns: List[Int], fs: List[fn(Int) Int], ts: List[Tag], vs: ListView[Tag]) Int {
+  let mut sum = 0
+  if 0 < ns.count() && 0 < fs.count() {
+    let n = ns[0]
+    let f = fs[0]
+    sum = Int.wrappingAdd(n, f(1))
+  }
+  for i in 0..<ts.count() {
+    let t = alias ts[i]
+    sum = Int.wrappingAdd(sum, t.n)
+  }
+  if 0 < vs.count() {
+    let w = vs[0]
+    sum = Int.wrappingAdd(sum, w.n)
+  }
+  return sum
+}

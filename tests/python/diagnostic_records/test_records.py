@@ -41,7 +41,7 @@ class SchemaContract(unittest.TestCase):
     def test_schema_uses_the_supported_vocabulary(self):
         allowed = {'$schema', '$id', 'title', 'description', 'type', 'required', 'properties',
                    'enum', 'pattern', 'minimum', 'minItems', 'items', 'allOf', 'if', 'then',
-                   'not', 'const', 'x-fortis-classes'}
+                   'not', 'const', 'default', 'x-fortis-classes'}
         def visit(schema):
             self.assertLessEqual(schema.keys(), allowed)
             for child in schema.get('properties', {}).values(): visit(child)

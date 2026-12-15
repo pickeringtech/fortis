@@ -7,10 +7,11 @@
 
 | Rule | Statement | LR |
 |---|---|---|
-| LANG-08-01 | Every parameter has a type and the success type is written, except that a function or method head leaves out `Void` and a lambda's are inferred as LR 8.2 allows; modifiers in the order `[export] [Contract …] [pure] [noalloc] [async] [try] [recovers] func`; aspects on the lines above. | LR 8.1 |
+| LANG-08-01 | Every parameter has a type and the success type is written, except that a function or method head leaves out `Void` and a lambda's are inferred as LR 8.2 allows; modifiers in the order `[export] [Contract …] [pure] [noalloc] [async] [try] [recovers] [coercion] func`; aspects on the lines above. | LR 8.1 |
 | LANG-08-02 | A directly loaned literal with no written captures or kind infers both (LR 8.2); stored, returned, field and `owned` argument lambdas list captures and kind. Inference must meet the callback type; a body needing a stronger written kind is rejected. | LR 8.2 |
 | LANG-08-03 | A name not in the written or inferred capture list is inaccessible in the lambda body. | LR 8.3 |
 | LANG-08-04 | Callable assignability: kind `fn` ≤ `fn mut` ≤ `fn once`; parameter modes match exactly; modifiers at least as strong; an owned closure's region at least as long. The backend boxes a closure only where `dynamic fn` is written. | LR 8.4 |
+| LANG-08-05 | A coercion is a `pure` function of one read or owned parameter marked `coercion`; a parameter names one with `coerced by`; callers pass the coercion's parameter type; the coercion runs once per call, when the function is entered, in parameter order, before the aspects' hooks; its failures and effects are the function's. | LR 8.5 |
 
 ## Facts
 
@@ -69,8 +70,10 @@ fn(params) => expression
   path, or passed to an `owned fn once` parameter (LR 8.3).
 - `fn() (StringView from s) from s`: when the result is loan-carrying, `from` after it belongs to the result; the
   closure's own region goes on a parenthesised result (LR 8.4).
-- `dynamic fn(…) R`: boxed, owned, allocates on creation; the only way to hold closures of different concrete
-  types in one collection (LR 8.4).
+- `dynamic fn(…) R`: boxed, owned, allocates on creation; holds closures of different concrete types anywhere (LR
+  8.4). A `List`/`Map` of a declared `fn(…) R` element type holds different lambdas too, by `set`/`push` or together
+  where that element type is expected (`let fs: List[fn(Int) Int] = [f, g]`; the owner's decision, D-2572); one
+  annotated so and given one lambda takes another by `push`. Another generic function's `T` takes one closure.
 
 ## Diagnostics
 
@@ -85,6 +88,9 @@ fn(params) => expression
 | E-OWN-001 | a `fn mut` called through a binding that cannot change (a `let`), marked or not; a `fn once` call without `move` | hold the `fn mut` in a `let mut` and call `f(…)`; write `move f(…)` | LR 7.5 |
 | E-OWN-020 | a `fn once` called a second time (the first call moved it) | call it once; restructure | LR 7.4 |
 | E-OWN-011 | a captured place used while the closure holds an exclusive loan of it | end the closure's block before using the place | LR 8.3 |
+| E-TYP-185 | a function marked `coercion` that cannot be one: not one parameter, a receiver, an `editable` or defaulted or coerced parameter, generic, `async`, `recovers`, no written result, an `Outcome`, `Void` or `Never` result, a loan not `from` its parameter; `coercion` on a lambda, a function type or an interface or mixin member | write `try` instead of returning an `Outcome`; otherwise drop `coercion` and call the function in the body | LR 8.5 |
+| E-TYP-186 | a `coerced by` naming a function without `coercion`, a method, a constant or a parameter; on an interface's, mixin's, aspect's, test's or property's parameter, or an endpoint's caller `who` (X-1417); with `owned` or `editable` written; an exported function naming a coercion that is not exported | mark the function `coercion`; drop the mode; export the coercion; or convert in the body | LR 8.5 |
+| E-TYP-187 | a variadic parameter (`...items: T`) outside the standard library, whose own signatures alone declare one (D-3027) | take a `List[T]` parameter and call with a list literal | LR 6.2 |
 
 Modifiers appear in exactly the order of LR 8.1; any other order, or a word written twice, is the canonicalisation
 error `E-SYN-014`, whose correction writes them in canonical order, and `fortis fmt` does the same (LR 8.1, D-59.4).
@@ -353,6 +359,110 @@ pure func double(n: Int) Int => Int.saturatingMul(n, 2)
 test "run" {
   expect applyPure(double, 4) == 8
   expect applyPure(fn(n: Int) Int => Int.saturatingAdd(n, 1), 4) == 5
+}
+```
+
+### E-TYP-187: a program's variadic parameter (LR 6.2)
+
+A variadic parameter is a form of the standard library's own signatures, such as `List.of(...items: T)`; a program's
+function takes a list instead (D-3027):
+
+```fortis
+// reject: E-TYP-187
+func count(...items: Int) Int => 0    // reject: E-TYP-187
+
+func main() {
+  discard count(1, 2, 3)
+}
+```
+
+```fortis
+// accept
+import fortis.host { Console }
+
+func count(items: List[Int]) Int => items.count()
+
+func main(console: Console) {
+  console.print("${count([1, 2, 3])}")
+}
+```
+
+```output
+3
+```
+
+## Parameter coercions (LR 8.5, X-1413)
+
+`name: T coerced by c` names the function `c`, marked `coercion`, that turns each argument into the `T` the body
+sees. Callers pass `c`'s parameter type (the accepted type); the body sees `T` (the body type). Read the name after
+`coerced by` as a call: `fortis view` on its declaration shows what runs. A `try` coercion makes its function `try`,
+and its failure is the call's, before the hooks and the body run.
+
+```fortis
+// accept
+import fortis.text { Text }
+
+// A width as the padding helpers take it.
+coercion func clampWidth(n: Int) Int<0..1000> => Int.clamp(n, 0, 1000)
+
+pure func rule(width: Int<0..1000> coerced by clampWidth) String => "${width}"
+
+pure func key(name: String coerced by Text.lower) Int => name.scalarCount()
+
+test "a rule coerces its width" {
+  expect rule(5000) == "1000"
+  expect clampWidth(-5) == 0
+  expect key("HeLLo") == 5
+}
+```
+
+A parameter names a function marked `coercion`:
+
+```fortis
+// reject: E-TYP-186
+pure func half(n: Int) Int => n / 2
+pure func shown(n: Int coerced by half) String => "${n}"   // reject: E-TYP-186
+```
+
+```fortis
+// accept
+coercion func half(n: Int) Int => n / 2
+pure func shown(n: Int coerced by half) String => "${n}"
+test "the argument is halved" {
+  expect shown(10) == "5"
+}
+```
+
+A coercion takes exactly one parameter; a check that needs two values stays in the body:
+
+```fortis
+// reject: E-TYP-185
+coercion func within(n: Int, high: Int) Int => n   // reject: E-TYP-185
+```
+
+```fortis
+// accept
+coercion func within(n: Int) Int<0..10> => Int.clamp(n, 0, 10)
+test "a coercion is called as any function" {
+  expect within(25) == 10
+}
+```
+
+A coercion that can fail is `try`, never one returning an `Outcome`, and the function that names it is `try` too:
+
+```fortis
+// reject: E-ERR-001
+try coercion func digit(n: Int) Int<0..9> => n as Int<0..9> or fail
+pure func shown(n: Int<0..9> coerced by digit) String => "${n}"   // reject: E-ERR-001
+```
+
+```fortis
+// accept
+try coercion func digit(n: Int) Int<0..9> => n as Int<0..9> or fail
+pure try func shown(n: Int<0..9> coerced by digit) String => "${n}"
+test "a digit is shown and anything else refused" {
+  expect shown(7) == "7"
+  expect shown(12) fails
 }
 ```
 

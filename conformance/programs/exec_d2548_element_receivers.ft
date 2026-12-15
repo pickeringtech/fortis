@@ -1,0 +1,51 @@
+// execute: 1 0 2 0 3 5|cup 1|cup 11
+// requires: runtime
+// covers: LANG-07-01, LANG-07-05
+// D-2548: an `editable self` call on a list's element, written without `editable` on a list that can change (X-345),
+// changes the element where it is, natively as on the interpreter and the VM: a `List`'s, an element of an `Array`'s
+// element, a `FixedList`'s, and one reached through `self` or an `editable` parameter.
+import fortis.host { Console }
+
+class Cup {
+  export n: Int
+
+  export func fill(editable self, n: Int) {
+    self.n = n
+  }
+}
+
+class Shelf {
+  export cups: List[Cup]
+
+  export func top(editable self) {
+    if 0 < self.cups.count() {
+      self.cups[0].fill(5)
+    }
+  }
+}
+
+func refill(cs: editable List[Cup]) {
+  if 1 < cs.count() {
+    cs[1].fill(11)
+  }
+}
+
+try func main(console: Console) {
+  let mut cs = List.of(Cup(n: 0), Cup(n: 0))
+  let mut grid: Array[Array[Cup, 2], 1] = Array.filled(Array.filled(Cup(n: 0)))
+  let mut fixed: FixedList[Cup, 2] = FixedList.default()
+  let mut shelf = Shelf(cups: List.of(Cup(n: 0)))
+  fixed.push(Cup(n: 0)) or fail
+  if 1 < cs.count() && 0 < fixed.count() {
+    cs[0].fill(1)
+    grid[0][1].fill(2)
+    fixed[0].fill(3)
+    shelf.top()
+    let top = shelf.cups.get(0)
+    console.print("${cs[0].n} ${cs[1].n} ${grid[0][1].n} ${grid[0][0].n} ${fixed[0].n} ${top?.n ?? -1}")
+  }
+  refill(editable cs)
+  for c in cs {
+    console.print("cup ${c.n}")
+  }
+}

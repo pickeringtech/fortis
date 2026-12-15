@@ -16,9 +16,11 @@
         "supervisor": "the handle by value (a Copy handle: copied, never consumed)",
         "result": "none"
       },
-      "effects": [],
+      "effects": [
+        "alloc"
+      ],
       "failures": [],
-      "allocation": "none for the transfer; the detached task's future was boxed at launch, since it owns what it holds and may outlive its scope",
+      "allocation": "the supervisor keeps the detached task: a new boxed future that drives it, pushed on the executor's list of detached tasks (fortis-native `Scope::detach`; D-3140); the task's own future was boxed at launch",
       "cancellation": "the detached task is no longer cancelled by its scope's exit; the transfer itself is not a cancellation point"
     },
     "program end": {

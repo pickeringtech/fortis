@@ -1,0 +1,44 @@
+// execute: 1000|0|40|hello|5|8|failed
+// requires: runtime
+// reports: runtime-failure:refinement.out_of_range
+// covers: LANG-08-05
+// 8.5 (X-1413): a coerced parameter's argument is given to its coercion when the function is entered, and the body
+// sees the result: a clamp, a normalisation and a fallible range check; a `try` coercion's failure is the call's.
+import fortis.host { Console }
+import fortis.text { Text }
+
+const maxArguments = 100_000
+
+// A width as the padding helpers take it.
+coercion func clampWidth(n: Int) Int<0..1000> => Int.clamp(n, 0, 1000)
+
+// A position on the command line; a longer command line is refused.
+try coercion func argumentIndex(n: Int) Int<0..maxArguments> => n as Int<0..maxArguments> or fail
+
+pure func rule(width: Int<0..1000> coerced by clampWidth) String => "${width}"
+
+pure func key(name: String coerced by Text.lower) String => copy name
+
+pure try func following(position: Int<0..maxArguments> coerced by argumentIndex) Int => position + 1
+
+recovers func shown(n: Int) String {
+  return match following(n) {
+    success(v) => "${v}"
+    failure(f) => match move f {
+      otherwise(other) => {
+        report other
+        give "failed"
+      }
+    }
+  }
+}
+
+func main(console: Console) {
+  console.print(rule(5000))
+  console.print(rule(-3))
+  console.print(rule(40))
+  console.print(key("HeLLo"))
+  console.print("${clampWidth(5)}")
+  console.print(shown(7))
+  console.print(shown(200_000))
+}

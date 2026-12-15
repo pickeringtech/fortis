@@ -1,0 +1,43 @@
+// reject: E-TYP-185 (at the marked lines)
+// covers: LANG-08-05
+// 8.5 (X-1413): a coercion is a pure function of one read or owned parameter, without a default, with a written
+// result that is no Outcome, Void or Never and lends only from its parameter; never generic, async or recovers,
+// never a method with a receiver, a lambda, a function type or a member of an interface or a mixin.
+coercion func both(a: Int, b: Int) Int => a                                // reject: E-TYP-185 — two parameters
+
+coercion func none() Int => 0                                              // reject: E-TYP-185 — no parameter
+
+coercion func bumped(n: editable Int) Int => 0                             // reject: E-TYP-185 — an editable parameter
+
+coercion func withDefault(n: Int = 3) Int => n                             // reject: E-TYP-185 — a default
+
+coercion func same[T](value: T) T where T implements Copyable => copy value   // reject: E-TYP-185 — generic
+
+async coercion func later(n: Int) Int => n                                 // reject: E-TYP-185 — async
+
+coercion func quiet(n: Int) {                                              // reject: E-TYP-185 — no written result
+}
+
+coercion func outcome(n: Int) Outcome[Int] => Outcome.success(n)          // reject: E-TYP-185 — an Outcome result
+
+coercion func never(n: Int) Never {                                        // reject: E-TYP-185 — a Never result
+  loop {
+  }
+}
+
+class Width {
+  export value: Int
+
+  export coercion func doubled(self, n: Int) Int => n                      // reject: E-TYP-185 — a receiver
+}
+
+interface Sized {
+  coercion func size(n: Int) Int                                           // reject: E-TYP-185 — an interface member
+}
+
+func lambdas() Int {
+  let f = coercion fn(n: Int) Int => n                                     // reject: E-TYP-185 — a lambda
+  return f(1)
+}
+
+func takes(f: coercion fn(Int) Int) Int => f(1)                           // reject: E-TYP-185 — a function type

@@ -304,6 +304,98 @@ def resolve_env(by_env, name, value, source, assign):
     assign(n, (False, value), source)
 
 
+# ---------------------------------------------------------------- one key, read-only (X-1412)
+def resolve(schema: Dict[str, Any], inputs: Dict[str, Any], path: List[str]) -> Dict[str, Any]:
+    """The value `load` gives one leaf, the field at `path` (`["port"]`), and the layer that set it, read through
+    `load`'s layers in its order with its parsing; `fortis metrics` finds a service's port and address with it
+    (Platform 6.8; X-1412, for review). It ignores every other key: another field's value is never converted, kept
+    or returned, so an unknown key, a missing secret or another field's bad value cannot stop it.
+
+    Returns `{"value": v, "source": layer}`, layer being `config/base.yaml`, `config/<stage>.yaml`, `.env`,
+    `environment` or `arguments`; `{"value": None, "source": "initialiser"}` when no layer sets it and the field has an
+    initialiser (whose value the caller knows); `{"value": None, "source": None}` for an optional field no layer sets;
+    or `{"failure": …}` as `load` gives it, for this field or for what stops every key: a stage that is no stage's
+    name, a `.env` outside development and test or readable by every user, a layer that does not parse."""
+    try:
+        return _resolve(schema, inputs, path)
+    except Fail as f:
+        return {"failure": f.failure}
+
+
+def _resolve(schema, inputs, path):
+    roots = [Node(f, []) for f in schema["fields"]]
+    nodes = list(walk(roots))
+    target = next((n for n in nodes if n.path == list(path)), None)
+    if target is None or target.section:
+        raise ValueError(f"{'.'.join(path)} is not a leaf of the schema")
+    by_file: Dict[str, Node] = {}
+    by_env: Dict[str, Node] = {}
+    by_flag: Dict[str, Node] = {}
+    for n in nodes:                                   # two fields one spelling names: the first, as load
+        by_file.setdefault(n.file, n)
+        by_env.setdefault(n.env, n)
+        by_flag.setdefault(n.flag, n)
+    mine = {id(target)} | {id(n) for n in nodes if n.section and target.path[:len(n.path)] == n.path}
+    environment: Dict[str, str] = inputs.get("environment", {})
+    files: Dict[str, Optional[str]] = inputs.get("files", {})
+    stage = environment.get("FORTIS_STAGE", "development")
+    if not STAGE.fullmatch(stage):
+        raise Fail("config.invalid", "FORTIS_STAGE", "environment", "is not a stage name")
+    found: List[Tuple[bool, str, str]] = []
+
+    def assign(n: Optional[Node], scalar_: Optional[Tuple[bool, str]], source: str, mapping: bool = False):
+        if n is None or id(n) not in mine:
+            return                                     # another key: never read
+        if n.section and not mapping:
+            raise Fail("config.invalid", n.dotted, source, "is a section, not a value")
+        if not n.section and mapping:
+            raise Fail("config.invalid", n.dotted, source, "is a value, not a section")
+        if n.section or scalar_ is None:
+            return
+        if n.f["type"] == "secret" and source.endswith(".yaml"):
+            raise Fail("config.secret_source", n.dotted, source, "is a secret and cannot be set in a configuration file")
+        if n.f["type"] == "secret" and source == "arguments":
+            raise Fail("config.secret_source", n.dotted, source, "is a secret and cannot be set on the command line")
+        found[:] = [(scalar_[0], scalar_[1], source)]
+
+    for layer in ("config/base.yaml", f"config/{stage}.yaml"):
+        if layer not in files:
+            continue
+        text = files[layer]
+        if text is None:
+            raise Fail("config.syntax", "", layer, "cannot be read as UTF-8 text")
+        for keys, sc, opens, _ in yaml_entries(text, layer):
+            n = by_file.get(".".join(keys))
+            if opens:
+                assign(n, None, layer, mapping=True)
+            elif not (sc is None and n is not None and n.section):
+                assign(n, sc, layer)
+    if ".env" in files:
+        if stage not in ("development", "test"):
+            raise Fail("config.env_file", "", ".env", f"is present in stage {stage}; `.env` is read only in development and test")
+        if inputs.get("dotenv_world_readable", False):
+            raise Fail("config.env_file", "", ".env", "is readable by every user")
+        text = files[".env"]
+        if text is None:
+            raise Fail("config.syntax", "", ".env", "cannot be read as UTF-8 text")
+        for name, value in dotenv_entries(text):
+            if name == target.env:
+                assign(by_env.get(name), (False, value), ".env")
+    if target.env in environment:
+        assign(by_env.get(target.env), (False, environment[target.env]), "environment")
+    for flag, value in argument_entries(list(inputs.get("args", []))):
+        if flag == target.flag:
+            assign(by_flag.get(flag), (False, value), "arguments")
+    if found:
+        quoted, text, source = found[0]
+        return {"value": convert(target, quoted, text, source), "source": source}
+    if target.f["default"]:
+        return {"value": None, "source": "initialiser"}
+    if target.f["optional"]:
+        return {"value": None, "source": None}
+    raise Fail("config.missing", target.dotted, "", "is required and no layer sets it")
+
+
 def credential(n: Node) -> bool:
     return any(w.lower() in CREDENTIAL_WORDS for w in words(n.f["name"]))
 

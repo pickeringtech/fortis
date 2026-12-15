@@ -52,7 +52,12 @@ class Definitions(dict):
 
 class Sources:
     def __init__(self, text, file):
-        self.file = Path(file).resolve()
+        given = Path(file)
+        self.file = given.resolve()
+        if not given.is_absolute() and not self.file.is_file() and (ROOT / given).is_file():
+            # the interpreter's link names a module by its path from the checkout (checker.decls.root_relative), not
+            # from where the command runs, which for a package of one's own is its folder (D-2450)
+            self.file = (ROOT / given).resolve()
         self.texts = {self.file: text}
         self.parsed = {}
         self.packages = {}

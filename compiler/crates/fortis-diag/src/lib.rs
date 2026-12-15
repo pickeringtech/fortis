@@ -1,12 +1,12 @@
 //! DEL-03 diagnostic records (Delivery Programme 7.1, 7.3, 7.4): a port of `conformance/tools/diagnostics.py`. A record
 //! carries the common fields and its class's mandatory `fields`; JSON lines match the reference's
-//! `json.dumps(record, sort_keys=True, ensure_ascii=False)`.
+//! `json.dumps(record, sort_keys=True, ensure_ascii=False, separators=(",", ":"))`.
 
 use std::collections::BTreeMap;
 pub mod colour;
 pub mod paths;
 mod schema;
-pub use schema::{validate_json, validate_coverage, validate_review};
+pub use schema::{filled, short, validate_json, validate_coverage, validate_review};
 
 /// A JSON value; objects keep sorted keys, as the reference writes them.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,7 +30,20 @@ impl Json {
         Json::Obj(items.into_iter().map(|(k, v)| (k.into(), v)).collect())
     }
 
+    /// The value as the reference's `json.dumps` writes it, a space after each `,` and `:`: the form of files, of a
+    /// value shown in a record's text, and of every JSON text that is not a record line.
     pub fn write(&self, out: &mut String) {
+        self.write_with(out, false)
+    }
+
+    /// The value with no space after `,` and `:`, the same JSON value: the form `--format json` writes a record in
+    /// (the owner's decision of 27 November 2026; the reference's `json.dumps(…, separators=(",", ":"))`).
+    pub fn write_compact(&self, out: &mut String) {
+        self.write_with(out, true)
+    }
+
+    fn write_with(&self, out: &mut String, compact: bool) {
+        let (comma, colon) = if compact { (",", ":") } else { (", ", ": ") };
         match self {
             Json::Null => out.push_str("null"),
             Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
@@ -40,9 +53,9 @@ impl Json {
                 out.push('[');
                 for (i, x) in v.iter().enumerate() {
                     if i > 0 {
-                        out.push_str(", ");
+                        out.push_str(comma);
                     }
-                    x.write(out);
+                    x.write_with(out, compact);
                 }
                 out.push(']');
             }
@@ -50,11 +63,11 @@ impl Json {
                 out.push('{');
                 for (i, (k, v)) in m.iter().enumerate() {
                     if i > 0 {
-                        out.push_str(", ");
+                        out.push_str(comma);
                     }
                     write_str(k, out);
-                    out.push_str(": ");
-                    v.write(out);
+                    out.push_str(colon);
+                    v.write_with(out, compact);
                 }
                 out.push('}');
             }
@@ -64,6 +77,13 @@ impl Json {
     pub fn to_line(&self) -> String {
         let mut s = String::new();
         self.write(&mut s);
+        s
+    }
+
+    /// The value as one record line of `--format json`: compact, no space after `,` and `:` (`write_compact`).
+    pub fn to_record_line(&self) -> String {
+        let mut s = String::new();
+        self.write_compact(&mut s);
         s
     }
 
@@ -341,12 +361,39 @@ pub struct Record {
     pub correction: Option<Json>,
 }
 
+/// The module alias under which a list literal's call names the standard `List` (fortis-syntax `lists`; X-1379): `$`
+/// begins no name a source can write. A record never shows it: the call reads `List.of(…)`, and a span of the alias
+/// alone reads `List` (the reference's diagnostics.unaliased alike).
+pub const STANDARD_ALIAS: &str = "$prelude";
+
+/// `text` without the standard alias.
+pub fn unaliased(text: String) -> String {
+    if !text.contains(STANDARD_ALIAS) {
+        return text;
+    }
+    if text == STANDARD_ALIAS {
+        return "List".into();
+    }
+    text.replace(&format!("{STANDARD_ALIAS} . "), "").replace(&format!("{STANDARD_ALIAS}."), "")
+}
+
+/// A field's value without the standard alias, at any depth.
+fn unaliased_json(value: Json) -> Json {
+    match value {
+        Json::Str(s) => Json::Str(unaliased(s)),
+        Json::Arr(v) => Json::Arr(v.into_iter().map(unaliased_json).collect()),
+        Json::Obj(m) => Json::Obj(m.into_iter().map(|(k, v)| (k, unaliased_json(v))).collect()),
+        other => other,
+    }
+}
+
 impl Record {
     pub fn new(code: &str, message: impl Into<String>, rule: &str, file: &str, line: usize, column: usize, fields: Json) -> Record {
-        let fields = match fields {
+        let fields = match unaliased_json(fields) {
             Json::Obj(m) => m,
             _ => BTreeMap::new(),
         };
+        let message = unaliased(message.into());
         // a record's file is a portable path, `/` on every host, as the reference's diagnostics.make writes it (D-2204)
         let file = paths::slashed(file, std::path::MAIN_SEPARATOR);
         Record { code: code.into(), message: message.into(), rule: rule.into(), file, line, column, severity: "error", status: "violated", fields, correction: None }
@@ -374,8 +421,15 @@ impl Record {
         Json::Obj(m)
     }
 
+    /// The record's line as `--format json` writes it: compact, the reference's `diagnostics.to_json_line`.
     pub fn to_json_line(&self) -> String {
-        self.to_json().to_line()
+        self.to_json().to_record_line()
+    }
+
+    /// The record's line as `--format json --short` writes it: compact, each field at its schema's default left out
+    /// (`short`), the reference's `diagnostics.to_short_line`.
+    pub fn to_short_line(&self) -> String {
+        short(&self.to_json()).to_record_line()
     }
 
     /// A record read back from its JSON form (`to_json`), or None when it is not one.

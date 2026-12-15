@@ -5,6 +5,7 @@
 // Rust has no type for the closure there without boxing it, which the checkers do not charge as an allocation. A
 // declaration alone builds (conformance/programs/exec_enum_closure_payload_declared.ft). Workaround: hold the closure
 // in a class field of its own (D-988).
+// native-refusal: D-1608
 import fortis.host { Console }
 enum Slot {
   Full(f: fn once() Int)

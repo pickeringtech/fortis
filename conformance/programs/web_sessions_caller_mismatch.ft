@@ -2,7 +2,7 @@
 // Platform 8.2: the cookie-session checks (X-1003).
 import fortis.host { Secret }
 import fortis.data { Database }
-import fortis.http.server { Session, LocalPath, health }
+import fortis.http.server { RequestContext, LocalPath, health }
 import fortis.security { Identity, Authenticator, Authenticators, ApiKeys }
 import fortis.security.sessions { Sessions }
 class User derive Codec implements Identity {}
@@ -13,4 +13,5 @@ application Shop {
   caller: User
   routes: [health]
 }
-try func login(session: Session) { session.start(Other()) or fail }
+// the session is reached through the request's context, the authority its storage's I/O needs (11.6; D-3140)
+try func login(request: RequestContext) { request.session.start(Other()) or fail }

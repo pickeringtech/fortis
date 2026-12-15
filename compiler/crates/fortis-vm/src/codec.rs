@@ -398,6 +398,10 @@ enum Desc {
     Enum(String, Vec<(String, Vec<(String, Desc)>)>),
     /// a length refinement on a collection
     Sized(Box<Desc>, Option<i128>, Option<i128>),
+    /// a class or enum without type parameters reached again through an indirection (a `List`, an optional) while its
+    /// own description is being built: described where a value of it is read, as native code decodes it (D-2720);
+    /// native code does not yet decode one reached through a generic wrapper (`List[Box[Tree]]`, D-3050)
+    Lazy(Type, Vec<(String, Desc)>),
 }
 
 fn int_range(name: &str) -> Option<(i128, i128)> {
@@ -427,10 +431,17 @@ fn capacity(n: &fortis_types::types::NamedT, at: usize) -> Result<usize, String>
 }
 
 fn desc(prog: &Program, t: &Type, tenv: &[(String, Desc)], depth: usize) -> Result<Desc, String> {
+    desc_in(prog, t, tenv, depth, &mut Vec::new())
+}
+
+/// `desc`, with the classes and enums whose descriptions are being built (`building`, each by its name and type
+/// arguments): one reached again is a `Desc::Lazy` (D-2720).
+fn desc_in(prog: &Program, t: &Type, tenv: &[(String, Desc)], depth: usize, building: &mut Vec<String>) -> Result<Desc, String> {
     if depth > 40 {
         return Err("a recursive type without indirection is outside the codec".into());
     }
-    let d = |t: &Type| desc(prog, t, tenv, depth + 1);
+    let building = std::cell::RefCell::new(building);
+    let d = |t: &Type| desc_in(prog, t, tenv, depth + 1, &mut building.borrow_mut());
     Ok(match t {
         Type::Optional(i) => Desc::Opt(Box::new(d(i)?)),
         Type::Tuple(ts) => Desc::Tuple(ts.iter().map(d).collect::<Result<_, _>>()?),
@@ -489,17 +500,26 @@ fn desc(prog: &Program, t: &Type, tenv: &[(String, Desc)], depth: usize) -> Resu
                         return Err(format!("{name} is not Decodable"));
                     }
                     let args: Vec<Desc> = n.args.iter().map(d).collect::<Result<_, _>>()?;
-                    let env: Vec<(String, Desc)> = td.type_params.iter().cloned().zip(args).collect();
-                    let d2 = |t: &Type| desc(prog, t, &env, depth + 1);
-                    match &td.kind {
-                        TypeKind::Class { fields } => Desc::Class(td.name.clone(), fields.iter().map(|f| Ok((f.name.clone(), d2(&f.ty)?, f.default.clone()))).collect::<Result<_, String>>()?),
-                        TypeKind::Enum { variants } => Desc::Enum(
-                            td.name.clone(),
-                            variants.iter().map(|v| Ok((v.name.clone(), v.fields.iter().map(|(f, t)| Ok((f.clone(), d2(t)?))).collect::<Result<_, String>>()?))).collect::<Result<_, String>>()?,
-                        ),
-                        TypeKind::Newtype { repr } => d2(repr)?,
-                        _ => return Err(format!("{name} is not Decodable")),
+                    let key = format!("{name}{args:?}");
+                    // one without type parameters, as native code decodes it; a generic one stays outside the codec
+                    if n.args.is_empty() && matches!(td.kind, TypeKind::Class { .. } | TypeKind::Enum { .. }) && building.borrow().contains(&key) {
+                        return Ok(Desc::Lazy(t.clone(), tenv.to_vec()));
                     }
+                    let env: Vec<(String, Desc)> = td.type_params.iter().cloned().zip(args).collect();
+                    building.borrow_mut().push(key);
+                    let d2 = |t: &Type| desc_in(prog, t, &env, depth + 1, &mut building.borrow_mut());
+                    let made = match &td.kind {
+                        TypeKind::Class { fields } => fields.iter().map(|f| Ok((f.name.clone(), d2(&f.ty)?, f.default.clone()))).collect::<Result<_, String>>().map(|fs| Desc::Class(td.name.clone(), fs)),
+                        TypeKind::Enum { variants } => variants
+                            .iter()
+                            .map(|v| Ok((v.name.clone(), v.fields.iter().map(|(f, t)| Ok((f.clone(), d2(t)?))).collect::<Result<_, String>>()?)))
+                            .collect::<Result<_, String>>()
+                            .map(|vs| Desc::Enum(td.name.clone(), vs)),
+                        TypeKind::Newtype { repr } => d2(repr),
+                        _ => Err(format!("{name} is not Decodable")),
+                    };
+                    building.borrow_mut().pop();
+                    made?
                 }
             }
         }
@@ -855,7 +875,7 @@ impl Builder<'_, '_> {
     }
 
     fn default_of(&mut self, e: &Expr) -> D<Value> {
-        let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: std::collections::HashSet::new(), owned: std::collections::HashSet::new(), ret_lent: true, live: Vec::new() };
+        let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: std::collections::HashSet::new(), owned: std::collections::HashSet::new(), ret_lent: true, live: Vec::new(), held: Default::default() };
         self.vm.eval(&mut fr, e).map_err(|_| Invalid { code: "codec.invalid", detail: "a field default could not be evaluated".into() })
     }
 
@@ -895,6 +915,14 @@ impl Builder<'_, '_> {
 
     fn text(&mut self, d: &Desc, t: &J) -> D<Value> {
         match d {
+            Desc::Lazy(ty, env) => {
+                // a type reached again through an indirection, described where a value of it is read (D-2720)
+                let d = match desc(self.vm.prog, ty, env, 0) {
+                    Ok(d) => d,
+                    Err(m) => return bad(m),
+                };
+                return self.text(&d, t);
+            }
             Desc::Sized(inner, lo, hi) => {
                 let v = self.text(inner, t)?;
                 return sized(*lo, *hi, v);
@@ -1123,7 +1151,7 @@ impl Builder<'_, '_> {
                 }
                 _ => return bad("expected a variant"),
             },
-            Desc::Sized(..) | Desc::Opt(_) => unreachable!(),
+            Desc::Sized(..) | Desc::Opt(_) | Desc::Lazy(..) => unreachable!(),
         })
     }
 
@@ -1131,6 +1159,14 @@ impl Builder<'_, '_> {
 
     fn bin(&mut self, d: &Desc, r: &mut Bin) -> D<Value> {
         Ok(match d {
+            Desc::Lazy(ty, env) => {
+                // a type reached again through an indirection, described where a value of it is read (D-2720)
+                let d = match desc(self.vm.prog, ty, env, 0) {
+                    Ok(d) => d,
+                    Err(m) => return bad(m),
+                };
+                self.bin(&d, r)?
+            }
             Desc::Sized(inner, lo, hi) => {
                 let v = self.bin(inner, r)?;
                 sized(*lo, *hi, v)?

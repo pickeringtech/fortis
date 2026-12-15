@@ -1,15 +1,16 @@
 {
   "schema": "fortis.parametric-effects/v1",
   "sources": {
-    "library/fortis/prelude.ft": "76aec1c6329722571a96366663015315b4a79171c8ca01d18e16bd44228acced",
-    "library/fortis/text.ft": "c4de303dd3298279116dbcb8c707347c778d1d56ebfea7994884b157e52be7d8",
+    "library/fortis/prelude.ft": "cbe9c4ad7380e4f112962d69c1aa5da6ee9899f42f6d1074791fcf24cd67c99a",
+    "library/fortis/text.ft": "964ea2def5f7926ee8407d15d7738a44c05f0431968ff33d3b023a3a071bd860",
     "library/fortis/collections.ft": "893616c575430ce6a6b0d6afa00aa34e06d70d1fadea7267d3867bbb66fcd5ea",
     "library/fortis/numeric.ft": "424551b3caa9c9f8af3d23a268b95596575bb56f0794a7ac8cedaafb000e9bcc",
-    "library/fortis/time.ft": "1b3b31179ea033326ac0d2a5e3d71517e235d686ad89b9e77868ba45c50b4024",
-    "library/fortis/money.ft": "3bab6fac383123cc718f182b5edcd7562893d4bd6bd7ad4688a34c1835f6925b",
-    "library/fortis/host.ft": "93cf3b7900cedeed7a9adfba4c99333563cc003d12198a7469641629cda2239b",
+    "library/fortis/time.ft": "990eaa130f41e89916f15b28729b0ca374d5d1e5a8a07af4219db7acec618675",
+    "library/fortis/money.ft": "e8d23be61266671ff1d3919e5ebcbbbbd753f651eb4f097325b5f616ba2e7b66",
+    "library/fortis/host.ft": "c34072bf4ee83ee8e79fed0e8f57c7ff0e84b37dafb790aeff0bdd227fc9a7ca",
     "library/fortis/config.ft": "6b8a25786ce9ab91463a10f273995ad26264f6fc34d7e4dccb4254bb6963fb34",
-    "library/fortis/security.ft": "c76b32d44e69afbd99ec9ddc31f8e6bde794075e7a3e17770fb584c20e202363"
+    "library/fortis/security.ft": "db1f88461aacf1c08bc28482c697b31543c07115ad14f5111ab16321674b19f4",
+    "library/fortis/regex.ft": "9a7bb0300ca6d13c6672e709baec3ed3a4b66cdc04c6cdef2779af0b71320cf1"
   },
   "operations": [
     [
@@ -1468,8 +1469,24 @@
     ],
     [
       "fortis.security",
+      "ApiKeys",
+      "scoped",
+      "C",
+      "cleanup",
+      {}
+    ],
+    [
+      "fortis.security",
       "Authenticators",
       "of",
+      "C",
+      "cleanup",
+      {}
+    ],
+    [
+      "fortis.security",
+      "Bearer",
+      "scoped",
       "C",
       "cleanup",
       {}
@@ -1498,6 +1515,62 @@
       "dynamic",
       {
         "block": "dynamic"
+      }
+    ],
+    [
+      "fortis.regex",
+      "Regex",
+      "findAll",
+      "C",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.regex",
+      "Regex",
+      "fortisRegexBlock",
+      "$callable:build",
+      "destroy",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.regex",
+      "Regex",
+      "fortisRegexBlock",
+      "$callable:build",
+      "dynamic",
+      {
+        "block": "dynamic",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.regex",
+      "Regex",
+      "fortisText",
+      "T",
+      "display",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
       }
     ]
   ],
@@ -2195,6 +2268,22 @@
     [
       "fortis.security",
       "Authenticator",
+      "authenticateScoped",
+      true,
+      [],
+      []
+    ],
+    [
+      "fortis.security",
+      "Authenticator",
+      "identified",
+      true,
+      [],
+      []
+    ],
+    [
+      "fortis.security",
+      "Authenticator",
       "verify",
       true,
       [],
@@ -2204,6 +2293,38 @@
       "fortis.security",
       "Authenticators",
       "of",
+      true,
+      [],
+      []
+    ],
+    [
+      "fortis.regex",
+      "Regex",
+      "find",
+      true,
+      [],
+      []
+    ],
+    [
+      "fortis.regex",
+      "Regex",
+      "findAll",
+      true,
+      [],
+      []
+    ],
+    [
+      "fortis.regex",
+      "Regex",
+      "found",
+      true,
+      [],
+      []
+    ],
+    [
+      "fortis.regex",
+      "Regex",
+      "groups",
       true,
       [],
       []

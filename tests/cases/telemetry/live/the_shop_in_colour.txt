@@ -1,0 +1,33 @@
+Shop (showcase.shop 0.5.0) at http://127.0.0.1:8080: up, [1;31mnot ready[0m                          12:06:50
+  port 8080: the configuration's initialiser; APP__PORT is not set here
+  now: the last 10 s, every 2 s; since start: since 11:52:07, when this process began counting
+
+REQUESTS                         now    5xx      p50      p95 | since start    5xx      p50      p95
+  GET   /                      0.4/s     0%   2.5 ms   4.8 ms |         214     0%   2.6 ms     5 ms
+  POST  /login                 3.6/s  [1;31m66.7%[0m    80 ms   425 ms |         337   [1;31m8.9%[0m    77 ms   152 ms
+  GET   /orders                0.3/s     0%    18 ms    24 ms |           3     0%    18 ms    24 ms
+  any   unmatched              0.1/s     0%   2.5 ms   4.8 ms |           9     0%   2.5 ms   4.8 ms
+  /health, /ready and /metrics: 1.0/s now, 1,393 since start (--all lists them)
+
+FAILURES                                                  now | since start
+  unmatched  http.not_found                             0.1/s |           9
+  /login     data.busy                                      0 |           6
+  /login     http.rate_limited                              0 |           5
+
+READINESS  [1;31mnot ready[0m: a readiness check fails (service_ready 0)
+
+DATABASE (sqlite)                now             p50      p95 | since start             p50      p95
+  CONNECT                      2.2/s          0.5 ms     1 ms |       2,522          0.5 ms     1 ms
+  SELECT    accounts               0                          |       1,204          0.5 ms     1 ms
+  REACHABLE                    0.5/s          0.5 ms     1 ms |          75          0.5 ms     1 ms
+  INSERT    orders                 0                          |          61          0.5 ms     1 ms
+  REACHABLE includes the readiness checks each read of /metrics makes, this view's own included.
+
+COUNTED EVENTS (metrics:)                                 now | since start
+  SignInAttempt valid=false                             0.2/s |          23
+                valid=true                              1.0/s |         290
+
+TRACING  on: 0 spans dropped since start
+
+Every series is in this folder's definition.
+p50 and p95 are estimated from the histogram's buckets, as the dashboard estimates them.

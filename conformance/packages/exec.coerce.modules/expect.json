@@ -1,0 +1,1 @@
+{"verdict": "execute", "expected": "1000|0|5 x tea|refused", "covers": ["LANG-08-05", "LANG-04-03"], "runfile": "src/app.ft"}

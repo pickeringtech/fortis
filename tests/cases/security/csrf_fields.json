@@ -78,5 +78,77 @@
       "header": true
     },
     "expect": false
+  },
+  {
+    "name": "multipart_valid",
+    "input": {
+      "body": "--X\r\nContent-Disposition: form-data; name=\"_csrf\"\r\n\r\nTOKEN\r\n--X--\r\n",
+      "header": false,
+      "contentType": "multipart/form-data; boundary=X"
+    },
+    "expect": true
+  },
+  {
+    "name": "multipart_with_file",
+    "input": {
+      "body": "--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X\r\nContent-Disposition: form-data; name=\"_csrf\"\r\n\r\nTOKEN\r\n--X\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"cat.gif\"\r\n\r\nGIF89a\r\n--X--\r\n",
+      "header": false,
+      "contentType": "multipart/form-data; boundary=X"
+    },
+    "expect": true
+  },
+  {
+    "name": "multipart_duplicate",
+    "input": {
+      "body": "--X\r\nContent-Disposition: form-data; name=\"_csrf\"\r\n\r\nTOKEN\r\n--X\r\nContent-Disposition: form-data; name=\"_csrf\"\r\n\r\nTOKEN\r\n--X--\r\n",
+      "header": false,
+      "contentType": "multipart/form-data; boundary=X"
+    },
+    "expect": false
+  },
+  {
+    "name": "multipart_missing",
+    "input": {
+      "body": "--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nTOKEN\r\n--X--\r\n",
+      "header": false,
+      "contentType": "multipart/form-data; boundary=X"
+    },
+    "expect": false
+  },
+  {
+    "name": "multipart_malformed",
+    "input": {
+      "body": "--X\r\nContent-Disposition: form-data; name=\"_csrf\"\r\n\r\nTOKEN\r\n",
+      "header": false,
+      "contentType": "multipart/form-data; boundary=X"
+    },
+    "expect": false
+  },
+  {
+    "name": "multipart_file_is_not_the_field",
+    "input": {
+      "body": "--X\r\nContent-Disposition: form-data; name=\"_csrf\"; filename=\"token.txt\"\r\n\r\nTOKEN\r\n--X--\r\n",
+      "header": false,
+      "contentType": "multipart/form-data; boundary=X"
+    },
+    "expect": false
+  },
+  {
+    "name": "multipart_name_taken_literally",
+    "input": {
+      "body": "--X\r\nContent-Disposition: form-data; name=\"%5Fcsrf\"\r\n\r\nTOKEN\r\n--X--\r\n",
+      "header": false,
+      "contentType": "multipart/form-data; boundary=X"
+    },
+    "expect": false
+  },
+  {
+    "name": "multipart_header",
+    "input": {
+      "body": "--X\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nA cat\r\n--X--\r\n",
+      "header": true,
+      "contentType": "multipart/form-data; boundary=X"
+    },
+    "expect": true
   }
 ]

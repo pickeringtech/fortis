@@ -12,7 +12,7 @@ cited (LR B).
 |---|---|---|
 | Declaration vs assignment | `let` / `let mut` declare; `=` assigns only | LR 5.1 |
 | Semicolons | `;` is `E-SYN-001` | LR 3.2 |
-| File extension, comments | `.ft`; `//` only; documentation = the `//` run directly above a declaration; no `/* */`, no `///` | LR 3.1, LR 3.7 |
+| File extension, comments | `.ft`; `//` only; documentation = the `//` run directly above a declaration; no `/* */`, no separate `///` form | LR 3.1, LR 3.7 |
 | Integer literal | type from context, default `Int`; must fit the target refinement | LR 3.5 |
 | Float literal | needs `.` or exponent; `f32` suffix for `Float32` | LR 3.5 |
 | Decimal literal | `d` suffix (`19.99d`) | LR 3.5 |
@@ -22,12 +22,13 @@ cited (LR B).
 | Catch binding | explicit: `catch e { … }` | LR 10.4 |
 | Named arguments | after positionals, any order, each once; names are public API | LR 5.8 |
 | Default arguments | pure constant expressions, re-evaluated per call | LR 5.8 |
-| Variadics | none in user code; take `ListView[T]`, pass `List.of(…)` | LR 5.8, LR 6.2 |
+| Variadics | none in user code; take `ListView[T]`, pass `[a, b]` or `List.of(…)` | LR 5.8, LR 6.2 |
 | Constructor naming | `create`, `of`, `from`; no `new` | LR 1.1, LR 9.2 |
 | Transparent type aliases | none; `type` is always nominal | LR 6.9 |
-| Operator overloading | none; `Type.add(a, b)` | LR 6.10 |
+| Operator overloading | none; `Type.add(a, b)`; a newtype over a number may derive its representation's operators (`derive Arithmetic`, X-1404) | LR 6.9, LR 6.10 |
 | Or-patterns | narrow: `A \| B => v`, whole patterns of an arm, no bindings, no guard | LR 9.8 |
-| Range patterns | in v0.1: `a..b`, `a..<b`, one-sided `a..` and `..<b` over the integer types; bounds fold as a refinement's; intervals count for exhaustiveness over a refined scrutinee and narrow the arm | LR 9.8 |
+| `if let` | optionals only: `if let present(x) = e` means `match e { present(x) => … null => … }`; `while let` likewise; no guard, no other pattern (`E-MAT-006`; X-1414, for review) | LR 5.2, LR 5.3 |
+| Range patterns | in v0.1: `a..b`, `a..<b`, one-sided `a..` and `..<b` over the integer types and arithmetic newtypes over them; bounds fold as a refinement's; intervals count for exhaustiveness over a refined scrutinee and narrow the arm | LR 9.8 |
 | Not in v1 | generic lambdas, generic functions over `N`, associated types, explicit type arguments at calls (annotate the binding) | LR 6.2, LR 6.10, LR 8.2, LR 9.5 |
 | Standard package | `fortis`; no `std` | LR 4.3 |
 | Negative example marker | `// reject: E-XXX-NNN` | LR 0 |
@@ -67,8 +68,9 @@ cited (LR B).
 | Interfaces | nominal; `requires` for sub-interfaces; bundles satisfied automatically; no method bodies | LR 9.5 |
 | Serialisation | `derive Codec` = `Encodable` + `Decodable`; canonical `toBytes`/`toText`; formats as packages with `…Serialised` mixins; hand-written `encode` and `derive` never coexist | LR 6.10 |
 | Projection | `...copy p` copies taken fields; `...move p` consumes the whole source; `derive convert from S`; explicit `x as T` conversions | LR 6.10, LR 6.13, LR 9.2 |
-| Constants | include record and variant-map literals, declaration names, `Type.of(…)` intrinsics | LR 5.1 |
-| Variant maps | `VariantMap[E, V]` written `{ Variant: value }`; optional callable `(fn(…) R)?` | LR 6.9 |
+| Constants | include record and variant-map literals, list and map literals, tuples of constants, declaration names, `Type.of(…)` intrinsics | LR 5.1 |
+| Variant maps | `VariantMap[E, V]` written `{ Variant: value }`; `[Variant: value]` is a `Map`; optional callable `(fn(…) R)?` | LR 6.9 |
+| Map literals | `[k: v, …]` is `Map.of((k, v), …)`, `[:]` the empty map, always the standard `Map`; no set literal (X-1415) | LR 6.2 |
 | Entry point | `main` in the manifest's entry module, `export` implied; its parameters are the capabilities and arguments it needs, supplied by type | LR 4.6 |
 
 ## Numbers, collections, concurrency

@@ -110,7 +110,7 @@ fn printed(backend: &str, program: &str, server: &Scripted) -> Vec<String> {
 /// its statement. The interpreter runs the same tests in tests/python/http_kit/test_loopback.py.
 #[test]
 fn native_start_serves_the_loopback_tests() {
-    for (fixture, passed) in [("conformance/programs/r13_loopback_server.ft", 5), ("conformance/programs/http_start_tests.ft", 3), ("conformance/programs/http_tls_served.ft", 3), ("conformance/programs/http_test_secret.ft", 1), ("conformance/programs/http_metrics_per_test.ft", 2), ("conformance/programs/http_cleanup_served.ft", 1), ("conformance/programs/http_pages_forms.ft", 2), ("conformance/programs/http_allowed_hosts_served.ft", 5)] {
+    for (fixture, passed) in [("conformance/programs/r13_loopback_server.ft", 5), ("conformance/programs/http_start_tests.ft", 3), ("conformance/programs/http_tls_served.ft", 3), ("conformance/programs/http_test_secret.ft", 1), ("conformance/programs/http_metrics_per_test.ft", 2), ("conformance/programs/http_cleanup_served.ft", 1), ("conformance/programs/http_pages_forms.ft", 2), ("conformance/programs/http_allowed_hosts_served.ft", 6), ("conformance/programs/v11_upload_forms.ft", 3), ("conformance/programs/v11_download.ft", 2)] {
         let out = Command::new(env!("CARGO_BIN_EXE_fortisc")).args(["native", "--tests", fixture]).current_dir(root()).output().expect("run fortisc native --tests");
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(out.status.success() && text.contains(&format!("observed: {passed} passed, 0 failed")), "{fixture}: {text}{}", String::from_utf8_lossy(&out.stderr));
@@ -121,10 +121,10 @@ fn native_start_serves_the_loopback_tests() {
 /// (D-1028).
 #[test]
 fn the_vms_start_serves_the_loopback_tests() {
-    for (fixture, passed) in [("conformance/programs/r13_loopback_server.ft", 5), ("conformance/programs/http_start_tests.ft", 3), ("conformance/programs/http_tls_served.ft", 3), ("conformance/programs/http_test_secret.ft", 1), ("conformance/programs/http_metrics_per_test.ft", 2), ("conformance/programs/http_cleanup_served.ft", 1), ("conformance/programs/http_pages_forms.ft", 2), ("conformance/programs/http_allowed_hosts_served.ft", 5)] {
+    for (fixture, passed) in [("conformance/programs/r13_loopback_server.ft", 5), ("conformance/programs/http_start_tests.ft", 3), ("conformance/programs/http_tls_served.ft", 3), ("conformance/programs/http_test_secret.ft", 1), ("conformance/programs/http_metrics_per_test.ft", 2), ("conformance/programs/http_cleanup_served.ft", 1), ("conformance/programs/http_pages_forms.ft", 2), ("conformance/programs/http_allowed_hosts_served.ft", 6), ("conformance/programs/v11_upload_forms.ft", 3), ("conformance/programs/v11_download.ft", 2)] {
         let out = Command::new(env!("CARGO_BIN_EXE_fortisc")).args(["test", fixture]).current_dir(root()).output().expect("run fortisc test");
         let text = String::from_utf8_lossy(&out.stdout);
-        let want = format!("{{\"failed\": 0, \"kind\": \"test-summary\", \"passed\": {passed},");
+        let want = format!("{{\"failed\":0,\"kind\":\"test-summary\",\"passed\":{passed},");
         assert!(out.status.success() && text.contains(&want), "{fixture}: {text}{}", String::from_utf8_lossy(&out.stderr));
     }
 }
@@ -137,10 +137,10 @@ fn a_request_that_times_out_mid_handler_fails_its_test_and_the_run_goes_on() {
     let fixture = "conformance/programs/http_test_timeout_mid_handler.ft";
     let vm = Command::new(env!("CARGO_BIN_EXE_fortisc")).args(["test", fixture]).current_dir(root()).output().expect("run fortisc test");
     let text = format!("{}{}", String::from_utf8_lossy(&vm.stdout), String::from_utf8_lossy(&vm.stderr));
-    assert!(text.contains("{\"failed\": 1, \"kind\": \"test-summary\", \"passed\": 1,") && text.contains("\"actual\": \"failure http.timeout\""), "vm: {text}");
+    assert!(text.contains("{\"failed\":1,\"kind\":\"test-summary\",\"passed\":1,") && text.contains("\"actual\":\"failure http.timeout\""), "vm: {text}");
     let native = Command::new(env!("CARGO_BIN_EXE_fortisc")).args(["native", "--tests", fixture]).current_dir(root()).output().expect("run fortisc native --tests");
     let text = format!("{}{}", String::from_utf8_lossy(&native.stdout), String::from_utf8_lossy(&native.stderr));
-    assert!(text.contains("observed: 1 passed, 1 failed") && text.contains("\"actual\": \"failure http.timeout\""), "native: {text}");
+    assert!(text.contains("observed: 1 passed, 1 failed") && text.contains("\"actual\":\"failure http.timeout\""), "native: {text}");
 }
 
 #[test]
@@ -156,25 +156,25 @@ fn every_backend_prints_the_client_table() {
     }
 }
 
-/// D-2330: both checkers accept `Client()`, a client made from no `Network`, and neither compiled backend runs it
+/// D-2330: `Client()`, a client made from no `Network`, is E-NAM-004 (LR 9.2), and neither compiled backend runs it
 /// (tests/python/http_kit/test_client_programs.py runs the interpreter).
 #[test]
 fn a_client_a_program_constructs_runs_on_no_compiled_backend() {
     for backend in ["vm", "native"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_fortisc")).args([backend, "conformance/known-defects/d2330_handle_constructed.ft"]).current_dir(root()).output().expect("run fortisc");
+        let out = Command::new(env!("CARGO_BIN_EXE_fortisc")).args([backend, "tests/fixtures/http/kit_handle_constructed.ft"]).current_dir(root()).output().expect("run fortisc");
         let text = String::from_utf8_lossy(&out.stdout);
-        assert!(!out.status.success() && text.contains("refused-ir:") && !text.contains("before"), "{backend}: {text}");
+        assert!(!out.status.success() && text.contains("refused:E-NAM-004") && !text.contains("before"), "{backend}: {text}");
     }
 }
 
-/// D-2331: an endpoint that takes a capability gets none from a request on the VM, whatever the request says (D-2332:
-/// no backend supplies one; tests/python/http_kit/test_client_programs.py runs the interpreter).
+/// D-2331: no request supplies a capability to an endpoint, since an endpoint that takes one is refused before anything
+/// runs (D-2332, E-HTTP-002; tests/python/http_kit/test_client_programs.py runs the interpreter's command).
 #[test]
 fn no_request_supplies_a_capability_on_the_vm() {
-    let fixture = "conformance/known-defects/d2332_endpoint_capability.ft";
+    let fixture = "conformance/programs/d2332_endpoint_capability_bad.ft";
     let out = Command::new(env!("CARGO_BIN_EXE_fortisc")).args(["test", fixture]).current_dir(root()).output().expect("run fortisc test");
-    let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success() && text.contains("{\"failed\": 0, \"kind\": \"test-summary\", \"passed\": 1,"), "{text}{}", String::from_utf8_lossy(&out.stderr));
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(!out.status.success() && text.contains("E-HTTP-002") && !text.contains("test-result"), "{text}");
 }
 
 /// F1: the same complete browser flows as the interpreter, each with a fresh database and filesystem.
@@ -190,7 +190,7 @@ fn v04_browser_flows_agree_on_both_compiled_backends() {
             let out = command.arg(root().join("conformance/programs").join(fixture)).current_dir(&dir).output().expect("run browser flow");
             std::fs::remove_dir_all(&dir).unwrap();
             let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-            let summary = if backend == "native" { "observed: 1 passed, 0 failed" } else { "\"failed\": 0, \"kind\": \"test-summary\", \"passed\": 1," };
+            let summary = if backend == "native" { "observed: 1 passed, 0 failed" } else { "\"failed\":0,\"kind\":\"test-summary\",\"passed\":1," };
             assert!(out.status.success() && text.contains(summary), "{fixture} {backend}: {text}");
         }
     }
@@ -203,6 +203,6 @@ fn no_request_supplies_an_authority_of_the_programs_own() {
     for command in [&["test"][..], &["native", "--tests"][..]] {
         let out = Command::new(env!("CARGO_BIN_EXE_fortisc")).args(command).arg("tests/fixtures/http/authority_parameters.ft").current_dir(root()).output().expect("run fortisc");
         let text = String::from_utf8_lossy(&out.stdout);
-        assert!(out.status.success() && text.contains("{\"failed\": 0, \"kind\": \"test-summary\", \"passed\": 1,"), "{command:?}: {text}{}", String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success() && text.contains("{\"failed\":0,\"kind\":\"test-summary\",\"passed\":1,"), "{command:?}: {text}{}", String::from_utf8_lossy(&out.stderr));
     }
 }

@@ -194,7 +194,7 @@ pub fn to_json(ir: &FnIr, cfgs: &BTreeMap<String, N>) -> Json {
 /// The function IR of every module of a package directory, by module file (None when the set does not resolve).
 pub fn package_ir(dir: &std::path::Path, search: &std::path::Path) -> Option<Vec<(String, Vec<Json>)>> {
     let mut ps = fortis_names::resolve::PackageSet::load(dir, search).ok()?;
-    if !ps.run().is_empty() {
+    if ps.run().iter().any(|r| r.severity == "error") {
         return None;
     }
     let (_, mods) = fortis_types::check::check_package_set_ir(&ps);

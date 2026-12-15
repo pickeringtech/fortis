@@ -6,33 +6,30 @@
 // code) are also reported, one failure record each, on standard error: the parser hands them over instead of
 // discarding them (see parser.ft).
 import fortis.host { Console, FileSystem, Path }
-import pilot.ledger.cli { Command, Invocation, UsageError, parseArguments, usage, usageProblemText, wantsHelp }
+import pilot.ledger.cli { Command, Invocation, parseArguments, usage, usageProblemText, wantsHelp }
+import pilot.ledger.errors { JournalHasErrors, UsageError }
 import pilot.ledger.validate { Loaded, loadJournal }
 import pilot.ledger.diagnostic { Diagnostics }
 import pilot.ledger.journal { Journal, Period }
 import pilot.ledger.account { AccountName }
 import pilot.ledger.reports { balanceReport, incomeStatement, register, summary, treeReport, trialBalance }
 
-// `ledger check` found errors in the journal.
-export error JournalHasErrors {
-  code: "ledger.journal_has_errors"
-  payload { errors: Int }
-  message: "the journal has ${errors} errors"
-}
-
-// A usage error, an unreadable journal, or `check` on a journal with errors makes `main` fail: the runtime then
-// writes one failure record to standard error and the exit status is 1.
+// A usage error, an unreadable journal, or `ledger check` on a journal with errors makes `main` fail (it fails
+// `UsageError` or `JournalHasErrors`): the runtime then writes one failure record to standard error and the exit
+// status is 1.
 try func main(console: Console, fileSystem: FileSystem, args: List[String]) {
   let invocation = parseArguments(args) catch e {
     explainUsage(console, e)
     console.print(usage)
     fail e
   }
+
   let Invocation(file: file, command: command) = move invocation
   if wantsHelp(command) {
     console.print(usage)
     return
   }
+
   let mut sink: List[Failure] = List.default()
   let outcome = readJournal(fileSystem, file, editable sink)
   // The sink is reported before the outcome is looked at, so that no failure is left in it on any path.
@@ -41,6 +38,7 @@ try func main(console: Console, fileSystem: FileSystem, args: List[String]) {
     console.print("ledger: cannot read ${file}: ${e.code}")
     fail e
   }
+
   let Loaded(journal: journal, diagnostics: diagnostics) = move loaded
   console.print("ledger: ${file}: ${summary(journal)}")
   printProblems(console, diagnostics)

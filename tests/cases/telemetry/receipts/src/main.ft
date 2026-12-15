@@ -1,0 +1,42 @@
+// A service that mails a receipt for each order (X-1419). The telemetry definition's truth check
+// (conformance/tools/telemetry_definition_check.py) serves it on the interpreter, the VM and natively, its mailer
+// pointed at a loopback SMTP relay (APP__RELAY) that refuses one recipient for good, and compares what it emits with
+// what `fortis metrics --definitions` says it emits.
+import fortis.config { Config }
+import fortis.host { Clock, Environment, FileSystem, Network }
+import fortis.http.server { PublicApi, operations, post }
+import fortis.mail { Address, BadAddress, Deferred, Mailer, Message, Rejected, Smtp, SmtpSecurity }
+
+class Settings {
+  port: Int<1..65535> = 8080
+  relay: Int<1..65535> = 2525
+}
+
+export class Receipt derive Codec {
+  export email: String
+  export order: Int<1..>
+}
+
+export class Receipts {
+  mailer: Mailer
+  shop: Address
+
+  @post("/receipts", status: 202, failures: { BadAddress: 422, Rejected: 502, Deferred: 503 })
+  export PublicApi try func send(self, receipt: Receipt) Receipt {
+    let customer = Address.parse(receipt.email) or fail
+    self.mailer.send(Message(sender: copy self.shop, to: List.of(move customer), subject: "Your order ${receipt.order}", text: "Thank you for your order.\n")) or fail
+    return copy receipt
+  }
+}
+
+application ReceiptService {
+  state: Receipts
+  routes: [Receipts.send, operations]
+}
+
+try func main(network: Network, clock: Clock, files: FileSystem, environment: Environment) {
+  let settings: Settings = Config.load(environment, files, List.of()) or fail
+  let mailer = Mailer.create(network, clock, Smtp(host: "127.0.0.1", port: settings.relay, security: Plain)) or fail
+  let shop = Address.parse("orders@shop.example") or fail
+  ReceiptService.run(network, port: settings.port, state: Receipts(mailer: move mailer, shop: shop.withName("Orders"))) or fail
+}

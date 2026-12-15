@@ -1,0 +1,17 @@
+[
+  {"name": "x1414_if_let", "input": {"start": "block", "source": "{\n  if let present(x) = o { f(x) }\n}"}, "expect": "{\n  match o {\npresent(x) => { f(x) }\nnull => {}\n}\n}"},
+  {"name": "x1414_if_let_else", "input": {"start": "block", "source": "{\n  if let present(x) = o { f(x) } else { g() }\n}"}, "expect": "{\n  match o {\npresent(x) => { f(x) }\nnull => { g() }\n}\n}"},
+  {"name": "x1414_if_let_else_if", "input": {"start": "block", "source": "{\n  if let present(x) = o { f(x) } else if c { g() } else { h() }\n}"}, "expect": "{\n  match o {\npresent(x) => { f(x) }\nnull => {\nif c { g() } else { h() }\n}\n}\n}"},
+  {"name": "x1414_else_if_let", "input": {"start": "block", "source": "{\n  if c { a() } else if let present(x) = o { f(x) } else { g() }\n}"}, "expect": "{\n  if c { a() } else {\nmatch o {\npresent(x) => { f(x) }\nnull => { g() }\n}\n}\n}"},
+  {"name": "x1414_else_if_let_chain", "input": {"start": "block", "source": "{\n  if let present(x) = o { f(x) } else if let present(y) = p { g(y) }\n}"}, "expect": "{\n  match o {\npresent(x) => { f(x) }\nnull => {\nmatch p {\npresent(y) => { g(y) }\nnull => {}\n}\n}\n}\n}"},
+  {"name": "x1414_if_let_expression", "input": {"start": "expr", "source": "if let present(x) = o { give x } else { give 0 }"}, "expect": "match o {\npresent(x) => { give x }\nnull => { give 0 }\n}"},
+  {"name": "x1414_if_let_expression_chain", "input": {"start": "expr", "source": "if let present(x) = o { give x } else if c { give 1 } else { give 0 }"}, "expect": "match o {\npresent(x) => { give x }\nnull => if c { give 1 } else { give 0 }\n}"},
+  {"name": "x1414_else_if_let_expression", "input": {"start": "expr", "source": "if c { give 1 } else if let present(x) = o { give x } else { give 0 }"}, "expect": "if c { give 1 } else { give match o {\npresent(x) => { give x }\nnull => { give 0 }\n} }"},
+  {"name": "x1414_while_let", "input": {"start": "block", "source": "{\n  while let present(x) = q.pop() { f(x) }\n}"}, "expect": "{\n  loop {\nmatch q.pop() {\npresent(x) => { f(x) }\nnull => { break }\n}\n}\n}"},
+  {"name": "x1414_while_let_labelled", "input": {"start": "block", "source": "{\n  l: while let present(x) = move s {\n    s = g(x)\n  }\n}"}, "expect": "{\n  l: loop {\nmatch move s {\npresent(x) => {\n    s = g(x)\n  }\nnull => { break }\n}\n}\n}"},
+  {"name": "x1414_if_let_nested", "input": {"start": "block", "source": "{\n  if let present(x) = o {\n    while let present(y) = q.pop() { f(x, y) }\n  }\n}"}, "expect": "{\n  match o {\npresent(x) => {\n    loop {\nmatch q.pop() {\npresent(y) => { f(x, y) }\nnull => { break }\n}\n}\n  }\nnull => {}\n}\n}"},
+  {"name": "x1414_if_let_any_pattern", "input": {"start": "block", "source": "{\n  if let Valid(e) = form { f(e) }\n}"}, "expect": "{\n  match form {\nValid(e) => { f(e) }\nnull => {}\n}\n}"},
+  {"name": "x1414_if_let_in_lambda", "input": {"start": "expr", "source": "fn(o: Int?) Int => if let present(x) = o { give x } else { give 0 }"}, "expect": "fn(o: Int?) Int => match o {\npresent(x) => { give x }\nnull => { give 0 }\n}"},
+  {"name": "x1414_if_let_moving_call", "input": {"start": "block", "source": "{\n  if let present(x) = move p.take() { f(x) }\n}"}, "expect": "{\n  match (move p.take()) {\npresent(x) => { f(x) }\nnull => {}\n}\n}"},
+  {"name": "x1414_if_let_moving_place", "input": {"start": "block", "source": "{\n  if let present(x) = move p { f(x) }\n}"}, "expect": "{\n  match move p {\npresent(x) => { f(x) }\nnull => {}\n}\n}"}
+]
